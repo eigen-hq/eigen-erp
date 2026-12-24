@@ -1,0 +1,254 @@
+// Package match finds which invoice or bill a movement on the bank account pays. It is a rule, not
+// a guess of a model: the same payment always finds the same paper, and it says why.
+package match
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+)
+
+// Open is a paper that is not paid yet.
+type Open struct {
+	ID string
+	// In: a customer pays us. Otherwise we pay.
+	In bool
+	// Numbers that name it: the invoice's, the customer's, the ID of our own transfer.
+	Number, Customer, Ref string
+	// Rest is what is left to pay, always positive.
+	Rest amount.Cents
+	// Early is the smaller sum that is enough until EarlyUntil.
+	Early      amount.Cents
+	EarlyUntil sales.Day
+	Name       string
+	IBANs      []string
+	Date, Due  sales.Day
+}
+
+// Part is how much of a payment goes to one paper. Early is what it left out for paying soon.
+type Part struct {
+	ID    string       `json:"id"`
+	Sum   amount.Cents `json:"sum"`
+	Early amount.Cents `json:"early,omitempty"`
+}
+
+// Hit is what was found. When it is sure it is booked at once, otherwise a person sees it as a
+// suggestion.
+type Hit struct {
+	Parts []Part `json:"parts"`
+	Sure  bool   `json:"sure"`
+	// Why: number, transfer, person (the same person and sum), several, part, sum.
+	Why string `json:"why"`
+}
+
+// grace is how many days late a discount is still taken as meant.
+const grace = 3
+
+// Find looks for what a movement pays.
+func Find(e bank.Entry, open []Open) (Hit, bool) {
+	in, sum := e.Sum > 0, e.Sum.Abs()
+	if sum == 0 {
+		return Hit{}, false
+	}
+	text := e.Text + " " + e.Ref
+	var named, theirs, all []Open
+	for _, o := range open {
+		if o.In != in || o.Rest <= 0 {
+			continue
+		}
+		if o.Ref != "" && squeeze(o.Ref) == squeeze(e.Ref) && o.Rest == sum {
+			return Hit{Parts: []Part{{ID: o.ID, Sum: sum}}, Sure: true, Why: "transfer"}, true
+		}
+		all = append(all, o)
+		if says(text, o.Number) {
+			named = append(named, o)
+		}
+		if person(e, o) {
+			theirs = append(theirs, o)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Due.Before(all[j].Due.Time) })
+	sort.SliceStable(theirs, func(i, j int) bool { return theirs[i].Due.Before(theirs[j].Due.Time) })
+
+	if len(named) > 0 {
+		if p, ok := whole(named, sum, e.Day); ok {
+			return Hit{p, true, "number"}, true
+		}
+		if len(named) == 1 && sum < named[0].Rest {
+			return Hit{[]Part{{ID: named[0].ID, Sum: sum}}, person(e, named[0]), "part"}, true
+		}
+		// They named one invoice and paid several.
+		if len(theirs) > 1 {
+			if p, unique := subset(theirs, sum, e.Day); unique {
+				return Hit{p, true, "several"}, true
+			}
+		}
+		return Hit{}, false
+	}
+	if one, n := single(theirs, sum, e.Day); n > 0 {
+		// The same person and the same sum twice: the older one, which is what they owe first.
+		return Hit{[]Part{one}, n == 1 || alike(theirs, sum), "person"}, true
+	}
+	if len(theirs) > 1 {
+		if p, unique := subset(theirs, sum, e.Day); unique {
+			return Hit{p, true, "several"}, true
+		} else if p != nil {
+			return Hit{p, false, "several"}, true
+		}
+	}
+	if one, n := single(all, sum, e.Day); n == 1 && len(theirs) == 0 {
+		return Hit{[]Part{one}, false, "sum"}, true
+	}
+	return Hit{}, false
+}
+
+// squeeze keeps letters and digits: "RE 2026-0042" and "re2026/0042" are the same number.
+func squeeze(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' {
+			return r
+		}
+		if r >= 'A' && r <= 'Z' {
+			return r + 32
+		}
+		return -1
+	}, s)
+}
+
+// says looks for a number in a text, however the bank or the customer spaced it: "RE 2026-0042",
+// "2026 0042" and "2026-00 42" name 2026-0042, and 120260042 does not.
+func says(text, number string) bool {
+	n := squeeze(number)
+	if len(n) < 3 {
+		return false
+	}
+	text = strings.ToLower(text)
+	for i := range len(text) {
+		if text[i] != n[0] || i > 0 && digit(n[0]) && digit(text[i-1]) {
+			continue
+		}
+		at := i
+		for k := 0; k < len(n) && at < len(text); at++ {
+			if text[at] == n[k] {
+				if k++; k == len(n) && (at+1 == len(text) || !digit(text[at+1])) {
+					return true
+				}
+			} else if squeeze(text[at:at+1]) != "" {
+				break
+			}
+		}
+	}
+	return false
+}
+
+func digit(b byte) bool { return b >= '0' && b <= '9' }
+
+func person(e bank.Entry, o Open) bool {
+	for _, i := range o.IBANs {
+		if e.IBAN != "" && i == e.IBAN {
+			return true
+		}
+	}
+	if o.Customer != "" && len(o.Customer) > 4 && says(e.Text, o.Customer) {
+		return true
+	}
+	return expense.Same(e.Name, o.Name) || !o.In && expense.Same(e.Text, o.Name)
+}
+
+func (o Open) inTime(on sales.Day) bool {
+	return o.Early > 0 && !on.After(o.EarlyUntil.Plus(grace).Time)
+}
+
+// fits says whether a sum pays a paper in full, with or without the discount for paying soon.
+func fits(o Open, sum amount.Cents, on sales.Day) (Part, bool) {
+	if o.Rest == sum {
+		return Part{ID: o.ID, Sum: sum}, true
+	}
+	if o.inTime(on) && (sum-o.Early).Abs() <= 1 {
+		return Part{ID: o.ID, Sum: sum, Early: o.Rest - sum}, true
+	}
+	return Part{}, false
+}
+
+func single(open []Open, sum amount.Cents, on sales.Day) (first Part, n int) {
+	for _, o := range open {
+		if p, ok := fits(o, sum, on); ok {
+			if n == 0 {
+				first = p
+			}
+			n++
+		}
+	}
+	return first, n
+}
+
+func alike(open []Open, sum amount.Cents) bool {
+	for _, o := range open {
+		if o.Rest != sum && o.Early == sum {
+			return false
+		}
+	}
+	return true
+}
+
+// whole takes all of them when they add up to the sum.
+func whole(open []Open, sum amount.Cents, on sales.Day) ([]Part, bool) {
+	if p, n := single(open, sum, on); n > 0 && len(open) == 1 {
+		return []Part{p}, true
+	}
+	var full, early amount.Cents
+	for _, o := range open {
+		full += o.Rest
+		if o.inTime(on) {
+			early += o.Early
+		} else {
+			early += o.Rest
+		}
+	}
+	var out []Part
+	switch {
+	case full == sum:
+		for _, o := range open {
+			out = append(out, Part{ID: o.ID, Sum: o.Rest})
+		}
+	case (early - sum).Abs() <= 1:
+		for _, o := range open {
+			if o.inTime(on) {
+				out = append(out, Part{ID: o.ID, Sum: o.Early, Early: o.Rest - o.Early})
+			} else {
+				out = append(out, Part{ID: o.ID, Sum: o.Rest})
+			}
+		}
+	}
+	return out, out != nil
+}
+
+// subset finds the papers of one customer that add up to the sum. It looks at the 16 oldest.
+func subset(open []Open, sum amount.Cents, _ sales.Day) (parts []Part, unique bool) {
+	open = open[:min(len(open), 16)]
+	found := 0
+	for mask := 1; mask < 1<<len(open); mask++ {
+		var s amount.Cents
+		for i, o := range open {
+			if mask>>i&1 == 1 {
+				s += o.Rest
+			}
+		}
+		if s != sum {
+			continue
+		}
+		if found++; found > 1 {
+			return parts, false
+		}
+		for i, o := range open {
+			if mask>>i&1 == 1 {
+				parts = append(parts, Part{ID: o.ID, Sum: o.Rest})
+			}
+		}
+	}
+	return parts, found == 1
+}
