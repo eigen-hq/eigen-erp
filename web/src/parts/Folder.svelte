@@ -24,6 +24,7 @@
     position: relative;
     aspect-ratio: 4 / 3;
     perspective: 700px;
+    text-align: left;
   }
   .back {
     position: absolute;

@@ -13,7 +13,6 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
-	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -139,6 +138,32 @@ type CompanyView struct {
 	// Next are the numbers the next papers get.
 	Next Numbers `json:"next" jsonschema:"the numbers the next papers get"`
 	Mail bool    `json:"mail" jsonschema:"mail can be sent from here"`
+	// Page is an example of a letter, when asked for.
+	Page *paper.Page `json:"page,omitempty"`
+}
+
+// sample is an invoice as it would look today, to see the letterhead on it.
+func (b *Books) sample(v CompanyView) *paper.Page {
+	c, lang, day := v.Company, b.Lang(), b.Today()
+	key := c.Tax.Usual
+	if c.Tax.Small {
+		key = vat.SmallTrade
+	} else if key == "" {
+		key = vat.Full
+	}
+	price := c.Terms.Rate
+	if price == 0 {
+		price = 8000
+	}
+	p := b.page(c, func(look paper.Look) paper.Page {
+		return paper.Read(sales.Doc{Kind: sales.Invoice, Lang: lang, Number: v.Next.Invoice, Seller: c.Seller, Date: day, From: day, Due: day.Plus(c.Terms.Days), Early: c.Terms.Early,
+			Buyer: sales.Party{Name: text("Buchhandlung am Park", "Park Bookshop").In(lang), Contact: "Jana Lorenz", Street: "Parkweg 12", Zip: "50968", City: "Köln", Country: "DE"},
+			Lines: []sales.Line{
+				{Title: text("Beratung vor Ort", "Advice on site").In(lang), Qty: amount.One * 3 / 2, Unit: "hour", Price: price, Vat: key},
+				{Title: text("Anfahrt", "Travel").In(lang), Qty: amount.One, Unit: "flat", Price: 3500, Vat: key},
+			}}, look)
+	})
+	return &p
 }
 
 var (
@@ -149,7 +174,15 @@ var (
 func (b *Books) companyOps() {
 	op.Add(b.R, op.Op{Name: "getCompany", Kind: op.Read, Title: text("Die eigene Firma ansehen", "See the company"),
 		About: "The company itself: address, tax numbers and bank account as they stand on its letters, terms, number patterns, reminder steps, the tax advisor, what goes out without asking, and what is still missing before the first invoice."},
-		func(ctx context.Context, _ app.None) (CompanyView, error) { return b.companyView(ctx) })
+		func(ctx context.Context, in struct {
+			Page bool `json:"page,omitempty" jsonschema:"also an invoice as an example of how the letters look"`
+		}) (CompanyView, error) {
+			v, err := b.companyView(ctx)
+			if err == nil && in.Page {
+				v.Page = b.sample(v)
+			}
+			return v, err
+		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
 		About: "Changes what is said about the company or how it wants things done. Only what you name changes."},
 		func(ctx context.Context, in struct {

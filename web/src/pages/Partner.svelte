@@ -1,1 +1,177 @@
-<script lang="ts">let _: Record<string, unknown> = $props();</script><div class="page"><h1 class="headline">Partner</h1></div>
+<script lang="ts">
+  // One customer or supplier: how it stands between us, and what stands on
+  // their letters.
+  import { data, Doing, go, t, talk, tell, wrong } from "@cell/app";
+  import Avatar from "@cell/app/Avatar.svelte";
+  import Fault from "@cell/app/Fault.svelte";
+  import Log from "@cell/app/Log.svelte";
+  import Menu from "@cell/app/Menu.svelte";
+  import Sheet from "@cell/app/Sheet.svelte";
+  import Icon from "@cell/ui/Icon.svelte";
+  import { about, api, days, exact, hours, type In } from "../lib.ts";
+  import Bills from "../parts/Bills.svelte";
+  import Facts from "../parts/Facts.svelte";
+  import Num from "../parts/Num.svelte";
+  import Papers from "../parts/Papers.svelte";
+  import Who from "../parts/Who.svelte";
+  let { id }: { id: number } = $props();
+  const read = data(() => api.getPartner({ id }), ["partner", "document", "expense", "payment", "project"]);
+  const d = $derived(read.value?.partner.id === id ? read.value : undefined);
+  const p = $derived(d?.partner), s = $derived(d?.sum);
+  const kinds = data(() => api.listCategories());
+  const names = $derived(Object.fromEntries((kinds.value?.categories ?? []).map((c) => [c.key, c.name])));
+  $effect(() => {
+    talk.ref = `partner/${id}`;
+    return () => (talk.ref = "");
+  });
+  type Change = In<"savePartner">["change"];
+  const save = async (change: Change) => {
+    try {
+      await api.savePartner({ id, change });
+    } catch (x) {
+      wrong(x);
+    }
+    await read.again();
+  };
+  const fields = $derived<[keyof NonNullable<Change["party"]>, string, string?][]>([
+    ["name", t("Name", "Name")],
+    ["contact", t("Ansprechpartner", "Contact")],
+    ["street", t("Straße", "Street")],
+    ["zip", t("PLZ", "Postcode")],
+    ["city", t("Ort", "Town")],
+    ["email", t("E-Mail für Rechnungen", "E-mail for invoices"), "email"],
+    ["phone", t("Telefon", "Phone"), "tel"],
+    ["vatId", t("USt-IdNr.", "VAT ID")],
+    ["reference", t("Leitweg-ID (nur Behörden)", "Leitweg-ID (authorities only)")],
+  ]);
+  const doing = new Doing();
+  const write = (kind: "invoice" | "quote") => doing.do(async () => go("/income/" + (await api.createDocument({ kind, partner: id, lines: [] })).id));
+  const drop = () => doing.do(async () => (await api.removePartner({ id }), await go(p?.supplier && !p.customer ? "/suppliers" : "/customers"), tell(t("Entfernt. Die Papiere bleiben.", "Removed. The papers stay."), { undo: true })));
+  let merge = $state(false), other = $state<{ id: number; name: string }>();
+  const join = () => doing.do(async () => (await api.mergePartners({ keep: id, gone: other!.id }), (merge = false), tell(t("Zusammengeführt.", "Merged."), { undo: true })), true);
+  const supplier = $derived(!!d && !d.papers.length && d.bills.length > 0);
+</script>
+
+<div class="page">
+  <a class="lk back" href={supplier ? "/suppliers" : "/customers"}><Icon name="back" size={14} />{supplier ? t("Lieferanten", "Suppliers") : t("Kunden", "Customers")}</a>
+  {#if read.fault && !d}<Fault fault={read.fault} again={read.again} />
+  {:else if !d || !p || !s}<div class="wait" style:height="280px"></div>
+  {:else}
+    <header class="who">
+      <Avatar name={p.name} company={!p.private && !p.staff} size={64} />
+      <div class="mid"><h1>{p.name}</h1><p class="t2">{[p.party.street, [p.party.zip, p.party.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p></div>
+      <div class="acts">
+        {#if !supplier}<button class="b p" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button><button class="b" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>{/if}
+        <Menu label={t("Mehr", "More")} items={[{ label: t("Mit einem anderen zusammenführen", "Merge with another"), hint: t("Wenn es jemanden doppelt gibt.", "If someone is here twice."), press: () => void (merge = true) }, "-", { label: t("Entfernen", "Remove"), hint: t("Rechnungen und Belege bleiben.", "Invoices and bills stay."), press: () => void drop(), bad: true }]}><Icon name="dots" size={16} /></Menu>
+      </div>
+    </header>
+    <div class="two">
+      <div class="stack">
+        <section class="card tiles">
+          {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz bisher", "earned so far")}</span></div>{/if}
+          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div><div><b class="t-num">{about(s.spent)}</b><span>{t("dort ausgegeben", "spent there")}</span></div>{/if}
+          {#if d.known}<div><b class="t-num">{d.pays > 0 ? `+${d.pays}` : d.pays}</b><span>{d.pays > 1 ? t(`zahlt meist ${days(d.pays)} zu spät`, `usually pays ${days(d.pays)} late`) : t("zahlt pünktlich", "pays on time")}</span></div>{/if}
+        </section>
+        {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}</span><span class="mute">{hours(x.worked)}</span><b>{x.openSum ? t(`${about(x.openSum)} offen`, `${about(x.openSum)} open`) : ""}</b></a>{/each}</div></section>{/if}
+        {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={12} /></section>{/if}
+        {#if d.bills.length}<section class="card"><p class="ct">{t("Belege", "Bills")}</p><Bills bills={d.bills} {names} who={false} open={12} /></section>{/if}
+        <details class="card"><summary>{t("Was hier passiert ist", "What happened here")}</summary><Log ref="partner/{id}" tables={["partner", "document"]} limit={20} /></details>
+      </div>
+      <aside class="card form">
+        <p class="ct">{t("So steht es auf den Briefen", "As it stands on the letters")}</p>
+        {#each fields as f (f[0])}<label class="field {f[0]}"><span>{f[1]}</span><input type={f[2] ?? "text"} value={p.party[f[0]] ?? ""} onchange={(e) => save({ party: { [f[0]]: e.currentTarget.value.trim() } })} /></label>{/each}
+        {#if !supplier}
+          <p class="ct gap">{t("Abgemacht ist", "Agreed is")}</p>
+          <div class="field half"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={p.terms.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { days: n ?? 0 } })} /></div>
+          <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
+          <div class="field"><span>{t("Briefe schreibe ich auf", "I write the letters in")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache der Briefe", "Language of the letters")}>{#each [["de", "Deutsch"], ["en", "English"]] as l (l[0])}<button role="radio" aria-checked={p.lang === l[0]} onclick={() => save({ lang: l[0] })}>{l[1]}</button>{/each}</div></div>
+        {:else}
+          <Facts rows={[p.ibans[0] && ["IBAN", p.ibans[0].replace(/(.{4})(?=.)/g, "$1 ")], p.category && [t("Meist", "Usually"), names[p.category] ?? ""]]} />
+        {/if}
+        <label class="field"><span>{t("Notiz", "Note")}</span><textarea rows="3" value={p.note ?? ""} onchange={(e) => save({ note: e.currentTarget.value.trim() })}></textarea></label>
+      </aside>
+    </div>
+    {#if merge}
+      <Sheet title={t("Zusammenführen", "Merge")} onclose={() => (merge = false)}>
+        <div class="stack"><p class="t2">{t(`Alles vom anderen kommt zu ${p.name}.`, `Everything of the other goes to ${p.name}.`)}</p><Who class="in" value={other?.name ?? ""} picked={other?.id} label={t("Wer ist doppelt?", "Who is here twice?")} placeholder={t("Wer ist doppelt?", "Who is here twice?")} pick={async (c) => c.partner && c.partner !== id && (other = { id: c.partner, name: (await api.getPartner({ id: c.partner })).partner.name })} />{#if doing.fault}<Fault fault={doing.fault} small />{/if}</div>
+        {#snippet foot()}<button class="b p" disabled={!other || doing.now} onclick={join}>{t("Zusammenführen", "Merge")}</button>{/snippet}
+      </Sheet>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-self: start;
+  }
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 20px;
+    padding: 14px 0 22px;
+  }
+  .who .mid {
+    flex: 1 1 260px;
+  }
+  h1 {
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 20px;
+  }
+  .tiles div {
+    display: grid;
+    align-content: start;
+  }
+  .tiles .t-num {
+    font-size: 28px;
+  }
+  .tiles span {
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
+  .form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .form > :global(*) {
+    grid-column: 1 / -1;
+  }
+  .form > .zip,
+  .form > .city,
+  .form > .half {
+    grid-column: auto;
+  }
+  .form .ct {
+    margin: 0;
+  }
+  .gap {
+    padding-top: 10px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--t2);
+    font-weight: 500;
+  }
+  @container (max-width: 900px) {
+    .two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

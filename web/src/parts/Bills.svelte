@@ -1,6 +1,6 @@
 <script lang="ts">
   // Bills as rows with their picture, by month.
-  import { day, daysTo, fileURL, month, shortDay, t } from "@cell/app";
+  import { daysTo, fileURL, month, shortDay, t } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
   import { days, eur, exact, plural, type Bill, type Tone } from "../lib.ts";
   import Dot from "./Dot.svelte";
@@ -30,7 +30,8 @@
         {@const s = stands(b)}
         <a class="row" href="/expenses/{b.id}">
           <span class="pic">{#if b.page}<img src={fileURL(b.page)} alt="" loading="lazy" />{:else}<Icon name="clip" size={14} />{/if}</span>
-          <span class="mid"><span class="cut">{who ? b.name || t("Neuer Beleg", "New bill") : b.text || b.number || t("Beleg", "Bill")}</span><small class="cut">{[who ? b.text : "", b.category ? names[b.category] : "", b.day ? day(b.day) : ""].filter(Boolean).join(", ")}</small></span>
+          <span class="mid"><span class="cut">{who ? b.name || t("Neuer Beleg", "New bill") : b.text || b.number || t("Beleg", "Bill")}</span><small class="cut">{[b.day ? shortDay(b.day) : "", who ? b.text : ""].filter(Boolean).join(" ")}</small></span>
+          <span class="cat cut">{b.category ? names[b.category] : ""}</span>
           <span class="st"><Dot tone={s.tone} text={s.text} /></span>
           <b class="sum">{b.state === "reading" ? "" : exact(b.gross)}</b>
         </a>
@@ -88,11 +89,27 @@
   small {
     color: var(--mute);
   }
+  .cat {
+    flex: 0 0 170px;
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
+  .st {
+    flex: 0 0 210px;
+  }
   .sum {
     min-width: 104px;
     text-align: right;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+  }
+  @container (max-width: 860px) {
+    .cat {
+      display: none;
+    }
+    .st {
+      flex-basis: auto;
+    }
   }
   @container (max-width: 620px) {
     .row {

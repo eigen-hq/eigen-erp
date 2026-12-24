@@ -220,10 +220,10 @@ var customers = map[string]sales.Party{
 var suppliers = map[string]sales.Seller{
 	"wood":    {Party: sales.Party{Name: "Holzhandel Krüger GmbH", Street: "Am Güterbahnhof 4", Zip: "51063", City: "Köln", Country: "DE", VatID: "DE129273398", Email: "rechnung@holz-krueger.example"}, IBAN: iban("37050198", 4711001), Bank: "Sparkasse KölnBonn"},
 	"fitting": {Party: sales.Party{Name: "Beschläge Nord GmbH", Street: "Hafenstraße 30", Zip: "20457", City: "Hamburg", Country: "DE", VatID: "DE118509725", Email: "buchhaltung@beschlaege-nord.example"}, IBAN: iban("20050550", 1288340), Bank: "Haspa"},
-	"paint":   {Party: sales.Party{Name: "Weiss Lacke und Öle", Street: "Ringstraße 8", Zip: "40210", City: "Düsseldorf", Country: "DE", VatID: "DE119376658", Email: "info@weiss-lacke.example"}, IBAN: iban("30050110", 90021), Bank: "Stadtsparkasse Düsseldorf"},
+	"paint":   {Party: sales.Party{Name: "Weiss Lacke und Öle", Street: "Ringstraße 8", Zip: "40210", City: "Düsseldorf", Country: "DE", VatID: "DE119376653", Email: "info@weiss-lacke.example"}, IBAN: iban("30050110", 90021), Bank: "Stadtsparkasse Düsseldorf"},
 	"tools":   {Party: sales.Party{Name: "Werkzeug Maier KG", Street: "Industriestraße 17", Zip: "50735", City: "Köln", Country: "DE", VatID: "DE122779245", Email: "verkauf@werkzeug-maier.example"}, IBAN: iban("37040044", 5320130), Bank: "Commerzbank"},
-	"power":   {Party: sales.Party{Name: "Stadtwerke Rheinland", Street: "Parkgürtel 24", Zip: "50823", City: "Köln", Country: "DE", VatID: "DE122790037", Email: "service@stadtwerke-rheinland.example"}, IBAN: iban("37050198", 2002), Bank: "Sparkasse KölnBonn"},
-	"cloud":   {Party: sales.Party{Name: "Zeichenwerk Software GmbH", Street: "Torstraße 140", Zip: "10119", City: "Berlin", Country: "DE", VatID: "DE136695976", Email: "billing@zeichenwerk.example"}, IBAN: iban("10050000", 777123), Bank: "Berliner Sparkasse"},
+	"power":   {Party: sales.Party{Name: "Stadtwerke Rheinland", Street: "Parkgürtel 24", Zip: "50823", City: "Köln", Country: "DE", VatID: "DE122790030", Email: "service@stadtwerke-rheinland.example"}, IBAN: iban("37050198", 2002), Bank: "Sparkasse KölnBonn"},
+	"cloud":   {Party: sales.Party{Name: "Zeichenwerk Software GmbH", Street: "Torstraße 140", Zip: "10119", City: "Berlin", Country: "DE", VatID: "DE284610752", Email: "billing@zeichenwerk.example"}, IBAN: iban("10050000", 777123), Bank: "Berliner Sparkasse"},
 }
 
 var colors = map[string]string{"wood": "#7a4a21", "fitting": "#0f5c7a", "paint": "#8a1f4b", "tools": "#b3470f", "power": "#0b7a4b", "cloud": "#5b3fd6"}
@@ -371,6 +371,7 @@ func (d *demo) plan() {
 	})
 	d.part(97, 40, 3)
 	d.part(20, 30, -1)
+	d.move(4, -6390, "Baumarkt Köln-Süd", "", "Kartenzahlung, Danke für Ihren Einkauf") // the receipt is still in somebody's pocket
 	d.move(2, 500000, "E. Kaya", iban("50010517", 5407324), "Küche")
 	d.on(64, func() {
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["hotel"], "title": "Empfang", "lines": []sales.Line{line("Empfangstresen bauen, nach Aufwand", 120000, "hour", 6800)}})

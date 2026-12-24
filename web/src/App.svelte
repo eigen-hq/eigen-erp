@@ -85,7 +85,7 @@
       {:else if at.path === "/account"}<Account />
       {:else if at.path === "/months"}<Months />
       {:else if month}{#key month}<Month {month} />{/key}
-      {:else if at.path.startsWith("/settings")}<Settings {me} />
+      {:else if at.path.startsWith("/settings")}<Settings />
       {:else}<div class="page"><Empty mood="ask" title={t("Hier ist nichts.", "There is nothing here.")} text={t("Vielleicht ist die Adresse veraltet.", "Maybe the address is out of date.")}><button class="b p" onclick={() => go("/")}>{t("Zur Startseite", "To the start")}</button></Empty></div>{/if}
     </Frame>
   {/snippet}

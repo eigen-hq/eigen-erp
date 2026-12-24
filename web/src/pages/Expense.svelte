@@ -98,12 +98,12 @@
             <Dot tone={st.tone} text={st.text} />
           </div>
           {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
-          <div class="acts">
+          {#if e.state !== "gone" && !e.handed}<div class="acts">
             {#if e.state === "look"}<button class="b p l" disabled={doing.now} onclick={() => act(() => api.acceptExpense({ id }), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
             {:else if e.state === "ok" && e.pay && !e.pay.ready}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
             {:else if e.pay?.ready}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
-            {#if e.state !== "gone" && !e.handed}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
-          </div>
+            <Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>
+          </div>{/if}
           {#if e.handed}<p class="mute small">{t("Der Beleg liegt schon bei der Steuerberatung. Änderungen schicke ich mit dem nächsten Monat nach.", "The tax advisor has this one already. Changes go with the next month.")}</p>{/if}
         </div>
         {#if e.state !== "reading"}

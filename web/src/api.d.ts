@@ -4008,7 +4008,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description also an invoice as an example of how the letters look */
+                    page?: boolean;
+                };
             };
         };
         responses: {
@@ -4144,6 +4147,62 @@ export interface operations {
                         };
                         /** @description mail can be sent from here */
                         mail: boolean;
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
                     };
                 };
             };
@@ -6261,6 +6320,62 @@ export interface operations {
                         };
                         /** @description mail can be sent from here */
                         mail: boolean;
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
                     };
                 };
             };
@@ -8810,6 +8925,62 @@ export interface operations {
                         };
                         /** @description mail can be sent from here */
                         mail: boolean;
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
                     };
                 };
             };
@@ -9288,6 +9459,62 @@ export interface operations {
                         };
                         /** @description mail can be sent from here */
                         mail: boolean;
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
                     };
                 };
             };
