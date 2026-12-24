@@ -5,7 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -19,6 +23,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/sales/salestest"
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
@@ -562,22 +567,27 @@ func TestModelAway(t *testing.T) {
 			t.Fatalf("given up: %v", err)
 		}
 	}
-	if e := see(first); e.State != look || !e.has(NoModel) || !strings.Contains(e.Findings[0].Says, "von selbst") || len(e.Pages) != 1 {
+	if e := see(first); e.State != look || !e.waits("no-model") || !strings.Contains(e.Findings[0].Says, "von selbst") || len(e.Pages) != 1 {
 		t.Fatalf("%+v", e.Expense)
 	}
 
 	// A model that does not answer: a moment of patience before anyone hears of it.
-	o.Books.reader = func(context.Context, string, [][]byte) (expense.Doc, string, error) {
-		return expense.Doc{}, "", fault.New(502, "model-away", "Weg. | Weg. | Warte.", "Away. | Away. | Wait.")
+	fails := func(err error) {
+		o.Books.reader = func(context.Context, string, [][]byte) (expense.Doc, string, error) { return expense.Doc{}, "", err }
 	}
+	fails(fault.New(502, "model-away", "Weg. | Weg. | Warte.", "Away. | Away. | Wait.").After(time.Minute))
 	if err := try(second); err == nil || errors.As(err, &again) || see(second).State != reading {
 		t.Fatalf("no patience: %v", err)
 	}
 	o.now = o.now.Add(patience)
-	if err := try(second); !errors.As(err, &again) || !see(second).has(Away) {
+	if err := try(second); !errors.As(err, &again) || !see(second).waits("model-away") {
 		t.Fatalf("%v %+v", err, see(second).Expense)
 	}
-	if err := try(first); !errors.As(err, &again) || !see(first).has(Away) {
+	if err := try(first); !errors.As(err, &again) || !see(first).waits("model-away") {
+		t.Fatalf("%v %+v", err, see(first).Expense)
+	}
+	fails(fault.New(502, "model-unpaid", "Leer. | Leer. | Lade.", "Empty. | Empty. | Top up.").After(time.Hour))
+	if err := try(first); !errors.As(err, &again) || time.Until(again.At) < 50*time.Minute || !strings.Contains(see(first).Findings[0].Says, "Guthaben") {
 		t.Fatalf("%v %+v", err, see(first).Expense)
 	}
 	if n := len(o.cards()); n != 2 {
@@ -612,6 +622,16 @@ func TestModelAway(t *testing.T) {
 			t.Fatalf("still asks: %+v", c)
 		}
 	}
+
+	// A model that never gets it right: a person is asked, and it is not tried for ever.
+	third := photo("park.png")
+	fails(fault.New(502, "model-unfit", "Nein. | Nein. | Nein.", "No. | No. | No."))
+	if err := try(third); err != nil {
+		t.Fatal(err)
+	}
+	if e := see(third); e.State != look || e.unread() || o.card("unread").Without == "" {
+		t.Fatalf("%+v", e.Expense)
+	}
 }
 
 // TestGivenUp: papers an earlier version stopped reading are taken up again by the update.
@@ -638,5 +658,37 @@ func TestGivenUp(t *testing.T) {
 	n, err := store.One[int](o.ctx, o.DB, `SELECT count(*) FROM kit_job WHERE kind='read' AND state='waiting' AND payload IN ('{"id":1}','{"id":2}')`)
 	if err != nil || n != 2 {
 		t.Fatalf("%d papers taken up again: %v", n, err)
+	}
+}
+
+// TestReadsPhoto: a photo goes to the model as Claude's models take it, and its copy of the paper
+// becomes an expense that rules have checked.
+func TestReadsPhoto(t *testing.T) {
+	o := newOffice(t)
+	form, _ := json.Marshal(`{"kind":"receipt","supplier":{"name":"Taxi Krause","taxNumber":"214/1/1"},"number":"77","date":"2026-02-27","currency":"EUR","gross":"23,50","taxes":[{"rate":"7","net":"21,96","tax":"1,54"}],"how":"cash","text":"Fahrt zur Messe","category":"travel"}`)
+	pictures := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if bytes.Contains(raw, []byte(`"tool_choice"`)) {
+			http.Error(w, `{"error":{"message":"tool_choice: type \"tool\" and \"any\" are not supported for this model."}}`, http.StatusBadRequest)
+			return
+		}
+		pictures += bytes.Count(raw, []byte("data:image/png;base64,"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":%q,\"arguments\":%s}}]}}]}\n\ndata: [DONE]\n\n", ai.Answer, form)
+	}))
+	defer srv.Close()
+	o.AI = &ai.Client{URL: srv.URL, Key: "k", Default: "big", Fast: "small"}
+	f, err := o.Files.Put(o.ctx, "quittung.png", strings.NewReader("\x89PNG\r\n\x1a\nphoto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := do[struct {
+		Files []Taken `json:"files"`
+	}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`).Files[0].Expense
+	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
+	e := do[ExpenseView](o, "getExpense", `{"id":`+num(id)+`}`)
+	if pictures != 1 || e.ReadBy != "model" || e.Name != "Taxi Krause" || e.Expense.Gross != 2350 || e.Day != "2026-02-27" || e.State != fine || e.Doc.Splits[0].Category != "travel" {
+		t.Fatalf("%d pictures, %+v", pictures, e.Expense)
 	}
 }

@@ -50,7 +50,7 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		e.Pages = []int64{e.File}
 	}
 	if no := (illegible{}); errors.As(err, &no) {
-		return b.unread(ctx, e, Unread, no.why)
+		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.In(b.Lang())}, no.why)
 	} else if err != nil {
 		return b.later(ctx, e, err)
 	}
@@ -129,53 +129,52 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 
 // unread says of an expense that nobody knows yet what the paper says.
 func (e Expense) unread() bool {
-	return e.State == reading || e.State == look && e.ReadBy == "" && e.has(NoModel, Away)
+	return e.State == reading || e.State == look && e.ReadBy == "" && e.waits("")
 }
 
-func (e Expense) has(codes ...string) bool {
-	return slices.ContainsFunc(e.Findings, func(f Finding) bool { return slices.Contains(codes, f.Code) })
+// waits says whether a paper waits for the model for this reason, or for any.
+func (e Expense) waits(why string) bool {
+	return slices.ContainsFunc(e.Findings, func(f Finding) bool { return f.Code == Waits && (why == "" || f.Seen == why) })
 }
 
-const (
-	// A model that does not answer is mostly back after a moment: only then does a person hear of it.
-	patience = 3 * time.Minute
-	// So often a paper is tried again until it is read or a person typed it in.
-	nextTry = 30 * time.Minute
-)
+// A model that does not answer is mostly back after a moment: only then does a person hear of it.
+const patience = 3 * time.Minute
 
-// later is for a paper the model could not read because it does not answer or there is none. A
-// person can type it in right away; until someone does, it is tried again, however long it takes.
+// later is for a paper the model did not read. Where that passes, it is tried again for as long as
+// it takes, and a person can type it in meanwhile.
 func (b *Books) later(ctx context.Context, e Expense, err error) error {
-	code := Away
-	if fault.Of(err).Code == ai.None().Code {
-		code = NoModel
-	} else if e.State == reading && b.Now().Sub(store.Parse(e.At)) < patience {
+	f := fault.Of(err)
+	soon := f.Code != "model-unfit" && (f.Wait == 0 || f.Code == "model-away")
+	switch {
+	case ctx.Err() != nil, soon && e.State == reading && b.Now().Sub(store.Parse(e.At)) < patience:
 		return err // the job tries again
-	}
-	if !e.has(code) {
-		if err := b.unread(ctx, e, code, findingWords(expense.Finding{Code: code})); err != nil {
+	case f.Wait == 0:
+		return b.unread(ctx, e, expense.Finding{Code: Unread}, text("Ich bin mit diesem Beleg nicht zurechtgekommen.", "I could not cope with this paper."))
+	case !e.waits(f.Code):
+		x := expense.Finding{Code: Waits, Seen: f.Code}
+		if err := b.unread(ctx, e, x, findingWords(x)); err != nil {
 			return err
 		}
 	}
-	return jobs.Again{At: time.Now().Add(nextTry)}
+	return jobs.Again{At: time.Now().Add(f.Wait)}
 }
 
 // unread lays a paper nobody could read on the stack: there a person types in what it says.
-func (b *Books) unread(ctx context.Context, e Expense, code string, why words.T) error {
-	if e.Pages == nil {
+func (b *Books) unread(ctx context.Context, e Expense, f expense.Finding, why words.T) error {
+	if f.Stop = true; e.Pages == nil {
 		e.Pages = []int64{}
 	}
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if now, err := b.expense(ctx, e.ID); err != nil || !now.unread() {
 			return err
 		}
-		err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": look, "read_by": "", "pages": e.Pages, "findings": []Finding{{Finding: expense.Finding{Code: code, Stop: true, Seen: why.In(b.Lang())}}}})
+		err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": look, "read_by": "", "pages": e.Pages, "findings": []Finding{{Finding: f}}})
 		if err != nil {
 			return err
 		}
 		name := b.billName(ctx, e)
 		title, without := text("Diesen Beleg konnte ich nicht lesen: "+name, "I could not read this paper: "+name), text("Er fehlt dann in den Büchern.", "It will be missing in the books.")
-		if code != Unread {
+		if f.Code == Waits {
 			title, without = text("Diesen Beleg konnte ich noch nicht lesen: "+name, "I could not read this paper yet: "+name), text("Er wartet, bis ich ihn lesen kann.", "It waits until I can read it.")
 		}
 		in := map[string]any{"id": e.ID, "change": map[string]any{"gross": 0}} // the sum is the least it takes

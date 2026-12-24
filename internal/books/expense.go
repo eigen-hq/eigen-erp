@@ -668,20 +668,30 @@ func findingWords(f expense.Finding) words.T {
 		return say("Das Datum liegt in der Zukunft.", "The date is in the future.")
 	case Unread:
 		return say("Das konnte ich nicht lesen.", "I could not read this.")
-	case NoModel:
-		return say("Es ist kein KI-Modell verbunden, das Belege lesen kann. Sobald eines da ist, lese ich ihn von selbst. Wenn es eilt, trag ihn selbst ein.", "No AI model is connected that can read papers. As soon as there is one, I read it by myself. If it is urgent, type it in yourself.")
-	case Away:
-		return say("Das KI-Modell antwortet gerade nicht. Ich versuche es jede halbe Stunde von selbst wieder. Wenn es eilt, trag ihn selbst ein.", "The AI model does not answer right now. I try again by myself every half hour. If it is urgent, type it in yourself.")
+	case Waits:
+		why := say("Das KI-Modell antwortet gerade nicht.", "The AI model does not answer right now.")
+		switch f.Seen {
+		case "no-model":
+			why = say("Es ist kein KI-Modell verbunden.", "No AI model is connected.")
+		case "model-limit":
+			why = say("Für diese Stunde ist die KI aufgebraucht.", "The AI is used up for this hour.")
+		case "model-unpaid":
+			why = say("Das Guthaben für das KI-Modell ist aufgebraucht.", "The credit for the AI model is used up.")
+		case "model-locked":
+			why = say("Das KI-Modell lässt mich nicht hinein.", "The AI model does not let me in.")
+		case "model-refuses":
+			why = say("Das KI-Modell nimmt Belege gerade nicht an.", "The AI model does not accept papers right now.")
+		}
+		return say(why.De+" Sobald es geht, lese ich ihn von selbst. Wenn es eilt, trag ihn selbst ein.", why.En+" As soon as it works, I read it by myself. If it is urgent, type it in yourself.")
 	}
 	return say("Daran ist etwas ungewöhnlich.", "Something about it is unusual.")
 }
 
-// Findings of ours about papers nobody has read: the file cannot be read, there is no model to read
-// it, or the model does not answer. The last two pass by themselves.
+// Findings of ours about papers nobody has read: one that cannot be read, and one that waits for the
+// model, with the fault that keeps it.
 const (
-	Unread  = "unread"
-	NoModel = "no-model"
-	Away    = "model-away"
+	Unread = "unread"
+	Waits  = "waits"
 )
 
 func spaced(iban string) string {
