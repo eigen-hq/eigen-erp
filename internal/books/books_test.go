@@ -15,12 +15,14 @@ import (
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/sales/salestest"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/scan"
@@ -532,5 +534,109 @@ func TestDemo(t *testing.T) {
 		if text, _, _ := demoAnswer(append(l, call, demoMsg{Role: "tool", Content: said})); !strings.Contains(text, want) {
 			t.Errorf("%s: %s", ask, text)
 		}
+	}
+}
+
+// TestModelAway: a paper the model cannot read right now is never given up. A person can type it in
+// right away, and what they typed stays.
+func TestModelAway(t *testing.T) {
+	o := newOffice(t)
+	photo := func(name string) int64 {
+		t.Helper()
+		f, err := o.Files.Put(o.ctx, name, strings.NewReader("\x89PNG\r\n\x1a\n"+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return do[struct {
+			Files []Taken `json:"files"`
+		}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`).Files[0].Expense
+	}
+	see := func(id int64) ExpenseView { return do[ExpenseView](o, "getExpense", `{"id":`+num(id)+`}`) }
+	try := func(id int64) error { return o.read(who.With(o.ctx, who.App(who.Rule, "de")), id) }
+	var again jobs.Again
+
+	// No model at all: said at once, tried again for as long as it takes.
+	first, second := photo("taxi.png"), photo("hotel.png")
+	for range 2 {
+		if err := try(first); !errors.As(err, &again) {
+			t.Fatalf("given up: %v", err)
+		}
+	}
+	if e := see(first); e.State != look || !e.has(NoModel) || !strings.Contains(e.Findings[0].Says, "von selbst") || len(e.Pages) != 1 {
+		t.Fatalf("%+v", e.Expense)
+	}
+
+	// A model that does not answer: a moment of patience before anyone hears of it.
+	o.Books.reader = func(context.Context, string, [][]byte) (expense.Doc, string, error) {
+		return expense.Doc{}, "", fault.New(502, "model-away", "Weg. | Weg. | Warte.", "Away. | Away. | Wait.")
+	}
+	if err := try(second); err == nil || errors.As(err, &again) || see(second).State != reading {
+		t.Fatalf("no patience: %v", err)
+	}
+	o.now = o.now.Add(patience)
+	if err := try(second); !errors.As(err, &again) || !see(second).has(Away) {
+		t.Fatalf("%v %+v", err, see(second).Expense)
+	}
+	if err := try(first); !errors.As(err, &again) || !see(first).has(Away) {
+		t.Fatalf("%v %+v", err, see(first).Expense)
+	}
+	if n := len(o.cards()); n != 2 {
+		t.Fatalf("%d cards for two papers", n)
+	}
+
+	// The model is back. What someone said about the paper meanwhile stays with it.
+	do[ExpenseView](o, "updateExpense", `{"id":`+num(first)+`,"change":{"note":"Messe","supplier":{"name":"Taxi Krause"}}}`)
+	o.Books.reader = func(context.Context, string, [][]byte) (expense.Doc, string, error) {
+		return expense.Doc{Supplier: sales.Party{Name: "Taxi Krause", City: "Köln"}, Number: "77", Date: sales.On(2026, 2, 27), Gross: 2350, Paid: true, TaxNumber: "214/1/1",
+			Splits: []expense.Split{expense.SplitGross(2350, expense.Reduced)}}, "travel", nil
+	}
+	if err := try(first); err != nil {
+		t.Fatal(err)
+	}
+	if e := see(first); e.State != fine || e.ReadBy != "model" || e.Expense.Gross != 2350 || e.Note != "Messe" || len(e.Pages) != 1 {
+		t.Fatalf("%+v", e.Expense)
+	}
+
+	// Typed in on the card: that settles it, whatever the model says later.
+	c := o.card("unread")
+	o.refused("acceptProposal", `{"id":`+num(c.ID)+`}`, "input")
+	do[desk.Accepted](o, "acceptProposal", `{"id":`+num(c.ID)+`,"changes":{"change":{"gross":119,"date":"2026-02-28","supplier":{"name":"Hotel Linde"},"text":"Übernachtung"}}}`)
+	if err := try(second); err != nil {
+		t.Fatal(err)
+	}
+	if e := see(second); e.ReadBy != "person" || e.Expense.Gross != 11900 || e.Name != "Hotel Linde" {
+		t.Fatalf("%+v", e.Expense)
+	}
+	for _, c := range o.cards() {
+		if c.Kind == "unread" {
+			t.Fatalf("still asks: %+v", c)
+		}
+	}
+}
+
+// TestGivenUp: papers an earlier version stopped reading are taken up again by the update.
+func TestGivenUp(t *testing.T) {
+	o := newOffice(t)
+	sql, err := migrations.ReadFile("migrations/002_unread.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(q string, args ...any) {
+		t.Helper()
+		if _, _, err := o.DB.Exec(o.ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := store.Time(o.now)
+	run(`INSERT INTO expense (id, state, doc, file, at) VALUES (1,'reading','{}',5,?1), (2,'look','{}',6,?1)`, at)
+	run(`INSERT INTO kit_job (kind, key, payload, run_at, at, state, tries) VALUES ('read','1','{"id":1}',?1,?1,'failed',4)`, at)
+	for _, q := range strings.SplitAfter(string(sql), ";\n") {
+		if strings.TrimSpace(q) != "" {
+			run(q)
+		}
+	}
+	n, err := store.One[int](o.ctx, o.DB, `SELECT count(*) FROM kit_job WHERE kind='read' AND state='waiting' AND payload IN ('{"id":1}','{"id":2}')`)
+	if err != nil || n != 2 {
+		t.Fatalf("%d papers taken up again: %v", n, err)
 	}
 }

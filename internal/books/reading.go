@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -15,7 +17,9 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/files"
+	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/words"
@@ -25,8 +29,8 @@ import (
 // by the model. The rules check both the same way.
 func (b *Books) read(ctx context.Context, id int64) error {
 	e, err := b.expense(ctx, id)
-	if err != nil || e.State != reading {
-		return nil //nolint:nilerr // thrown away in the meantime
+	if err != nil || !e.unread() {
+		return nil //nolint:nilerr // thrown away or typed in by someone in the meantime
 	}
 	f, raw, err := b.Files.Read(ctx, e.File)
 	if err != nil {
@@ -34,6 +38,7 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	}
 	ctx = store.Begin(ctx, &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")})
 	r, err := b.understand(ctx, f, raw)
+	e.Pages = nil
 	for i, pic := range r.pages {
 		x, err := b.keep(ctx, fmt.Sprintf("%s, %d.jpg", strings.TrimSuffix(f.Name, ".pdf"), i+1), pic)
 		if err != nil {
@@ -45,17 +50,21 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		e.Pages = []int64{e.File}
 	}
 	if no := (illegible{}); errors.As(err, &no) {
-		return b.unread(ctx, e, no.why)
+		return b.unread(ctx, e, Unread, no.why)
 	} else if err != nil {
-		return err // the job tries again
+		return b.later(ctx, e, err)
 	}
-	if e.ReadBy = r.by; e.How == "transfer" {
-		if r.doc.Paid || r.doc.Debit {
-			e.How = "card"
+	if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		now, err := b.expense(ctx, id)
+		if err != nil || !now.unread() {
+			return err // someone was faster than the model: what a person typed in stays
 		}
-	}
-	e.Doc = r.doc
-	if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.judge(ctx, e, r.guess, false) }); err != nil {
+		now.ReadBy, now.Doc, now.Pages = r.by, r.doc, e.Pages
+		if now.How == "transfer" && (r.doc.Paid || r.doc.Debit) {
+			now.How = "card"
+		}
+		return b.judge(ctx, now, r.guess, false)
+	}); err != nil {
 		return err
 	}
 	b.matchSoon(ctx)
@@ -110,7 +119,7 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 	if b.reader != nil {
 		ask = b.reader
 	} else if !b.AI.Ready() || strings.Contains(b.AI.URL, ".invalid") {
-		return r, illegible{text("Es ist kein KI-Modell verbunden, das Belege lesen kann.", "No AI model is connected that can read papers.")}
+		return r, ai.None()
 	}
 	r.by = "model"
 	var err error
@@ -118,18 +127,60 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 	return r, err
 }
 
-func (b *Books) unread(ctx context.Context, e Expense, why words.T) error {
-	says := why.In(b.Lang())
+// unread says of an expense that nobody knows yet what the paper says.
+func (e Expense) unread() bool {
+	return e.State == reading || e.State == look && e.ReadBy == "" && e.has(NoModel, Away)
+}
+
+func (e Expense) has(codes ...string) bool {
+	return slices.ContainsFunc(e.Findings, func(f Finding) bool { return slices.Contains(codes, f.Code) })
+}
+
+const (
+	// A model that does not answer is mostly back after a moment: only then does a person hear of it.
+	patience = 3 * time.Minute
+	// So often a paper is tried again until it is read or a person typed it in.
+	nextTry = 30 * time.Minute
+)
+
+// later is for a paper the model could not read because it does not answer or there is none. A
+// person can type it in right away; until someone does, it is tried again, however long it takes.
+func (b *Books) later(ctx context.Context, e Expense, err error) error {
+	code := Away
+	if fault.Of(err).Code == ai.None().Code {
+		code = NoModel
+	} else if e.State == reading && b.Now().Sub(store.Parse(e.At)) < patience {
+		return err // the job tries again
+	}
+	if !e.has(code) {
+		if err := b.unread(ctx, e, code, findingWords(expense.Finding{Code: code})); err != nil {
+			return err
+		}
+	}
+	return jobs.Again{At: time.Now().Add(nextTry)}
+}
+
+// unread lays a paper nobody could read on the stack: there a person types in what it says.
+func (b *Books) unread(ctx context.Context, e Expense, code string, why words.T) error {
 	if e.Pages == nil {
 		e.Pages = []int64{}
 	}
-	err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": look, "read_by": "", "pages": e.Pages, "findings": []Finding{{Finding: expense.Finding{Code: Unread, Stop: true, Seen: says}}}})
-	if err != nil {
-		return err
-	}
-	name := b.billName(ctx, e)
-	return b.propose(ctx, desk.Proposal{Kind: "expense", Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, text("Diesen Beleg konnte ich nicht lesen: "+name, "I could not read this paper: "+name), why,
-		text("Er fehlt dann in den Büchern.", "It will be missing in the books."))
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if now, err := b.expense(ctx, e.ID); err != nil || !now.unread() {
+			return err
+		}
+		err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": look, "read_by": "", "pages": e.Pages, "findings": []Finding{{Finding: expense.Finding{Code: code, Stop: true, Seen: why.In(b.Lang())}}}})
+		if err != nil {
+			return err
+		}
+		name := b.billName(ctx, e)
+		title, without := text("Diesen Beleg konnte ich nicht lesen: "+name, "I could not read this paper: "+name), text("Er fehlt dann in den Büchern.", "It will be missing in the books.")
+		if code != Unread {
+			title, without = text("Diesen Beleg konnte ich noch nicht lesen: "+name, "I could not read this paper yet: "+name), text("Er wartet, bis ich ihn lesen kann.", "It waits until I can read it.")
+		}
+		in := map[string]any{"id": e.ID, "change": map[string]any{"gross": 0}} // the sum is the least it takes
+		return b.propose(ctx, desk.Proposal{Op: "updateExpense", Kind: "unread", Ref: ref("expense", e.ID), Rank: 60}, in, title, why, without)
+	})
 }
 
 // form is what the model fills in. Sums are text as printed: the rules turn them into numbers.

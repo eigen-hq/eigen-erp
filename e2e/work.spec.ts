@@ -104,3 +104,23 @@ test("the month goes to the tax advisor with its files", async ({ page }) => {
   // The page changes by itself once the mail has really gone.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
 });
+
+test("a paper nobody can read right now is typed in on its card", async ({ page }) => {
+  await page.goto("/expenses");
+  const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } });
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "quittung-taxi.png", mimeType: "image/png", buffer: photo });
+  await expect(page.getByText("Der Beleg ist da")).toBeVisible();
+  await card(page, /noch nicht lesen: quittung-taxi/);
+  const c = page.getByRole("article", { name: /quittung-taxi/ });
+  await expect(c.getByText("lese ich ihn von selbst")).toBeVisible();
+  // Without the sum it says what is missing, and what was typed stays.
+  await c.getByLabel("Von wem").fill("Taxi Krause");
+  await c.getByRole("button", { name: "Eintragen" }).click();
+  await expect(c.getByText("Wie hoch ist der Betrag?")).toBeVisible();
+  await c.getByLabel("Betrag", { exact: true }).fill("23,50");
+  await c.getByLabel("Vom", { exact: true }).fill("2026-12-20");
+  await c.getByRole("button", { name: "Eintragen" }).click();
+  await expect(c).toBeHidden();
+  await page.goto("/expenses");
+  await expect(page.locator("a.row", { hasText: "Taxi Krause" })).toContainText("23,50");
+});

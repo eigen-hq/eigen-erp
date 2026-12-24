@@ -7,6 +7,7 @@ import Expense from "./Expense.svelte";
 import Month from "./Month.svelte";
 import Payments from "./Payments.svelte";
 import Reminder from "./Reminder.svelte";
+import Unread from "./Unread.svelte";
 
 const send = { de: "Senden", en: "Send" }, sent = { de: "Ist unterwegs.", en: "It is on its way." };
 cards({
@@ -17,6 +18,7 @@ cards({
   sendReminder: { card: Reminder, yes: { de: "Erinnern", en: "Remind them" }, did: { de: "Die Erinnerung ist raus.", en: "The reminder is out." } },
   expense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   acceptExpense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
+  unread: { card: Unread, yes: { de: "Eintragen", en: "Enter it" }, did: { de: "Eingetragen.", en: "Entered." } },
   preparePayments: { card: Payments, yes: { de: "Vorbereiten", en: "Prepare them" }, did: { de: "Bereit für die Bank.", en: "Ready for the bank." } },
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." } },
