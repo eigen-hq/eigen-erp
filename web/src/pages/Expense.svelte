@@ -48,6 +48,7 @@
   $effect(() => () => void save());
 
   const one = $derived(e && e.doc.splits.length <= 1 ? e.doc.splits[0] : undefined);
+  const unread = $derived(!!e && !e.readBy);
   const off = $derived((e?.findings ?? []).filter((f) => !f.fine));
   const rest = $derived(e ? Math.round((e.gross - e.paid) * 100) / 100 : 0);
   const done = $derived(!!e && (rest <= 0 || e.how === "cash"));
@@ -95,12 +96,12 @@
         <div class="card now">
           <div class="sum">
             <h1>{e.name || t("Neuer Beleg", "New bill")}</h1>
-            <p class="t-num">{e.state === "reading" ? "…" : exact(e.gross)}</p>
+            <p class="t-num">{unread ? "…" : exact(e.gross)}</p>
             <Dot tone={st.tone} text={st.text} />
           </div>
           {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
           {#if e.state !== "gone" && !e.handed}<div class="acts">
-            {#if e.state === "look"}<button class="b p l" disabled={doing.now} onclick={() => act(() => api.acceptExpense({ id }), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
+            {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => api.acceptExpense({ id }), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
             {:else if e.state === "ok" && e.pay && !e.pay.ready}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
             {:else if e.pay?.ready}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
             <Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>
@@ -109,11 +110,11 @@
         </div>
         {#if e.state !== "reading"}
           <div class="card form">
-            <p class="ct">{t("Das habe ich gelesen", "This is what I read")}</p>
+            <p class="ct">{unread ? t("Was steht darauf?", "What does it say?") : t("Das habe ich gelesen", "This is what I read")}</p>
             <div class="field"><span>{t("Von wem", "From whom")}</span><Who class="in" kind="supplier" label={t("Lieferant", "Supplier")} placeholder={t("Name", "Name")} value={e.name} picked={e.partner} pick={async (c) => change({ supplier: { name: c.customer?.name ?? (await api.getPartner({ id: c.partner })).partner.name } })} /></div>
             <label class="field"><span>{t("Wofür", "What for")}</span><input value={e.doc.text ?? ""} onchange={(x) => change({ text: x.currentTarget.value })} /></label>
             <div class="two">
-              <div class="field"><span>{t("Betrag", "Amount")}</span><Num money value={e.gross} change={(v) => v && v !== e.gross && change({ gross: v }, true)} label={t("Betrag", "Amount")} /></div>
+              <div class="field"><span>{t("Betrag", "Amount")}</span><Num money value={unread ? undefined : e.gross} change={(v) => v && v !== e.gross && change({ gross: v }, true)} label={t("Betrag", "Amount")} /></div>
               <label class="field"><span>{t("Nummer", "Number")}</span><input value={e.number ?? ""} onchange={(x) => change({ number: x.currentTarget.value })} /></label>
               <label class="field"><span>{t("Vom", "Dated")}</span><input type="date" value={e.day ?? ""} onchange={(x) => change({ date: x.currentTarget.value })} /></label>
               {#if e.how === "transfer"}<label class="field"><span>{t("Fällig", "Due")}</span><input type="date" value={e.due ?? ""} onchange={(x) => change({ due: x.currentTarget.value })} /></label>{/if}
@@ -205,7 +206,7 @@
   }
   .two {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 12px;
   }
   table {

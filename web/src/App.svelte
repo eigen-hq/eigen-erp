@@ -90,3 +90,10 @@
     </Frame>
   {/snippet}
 </Start>
+
+<style>
+  /* A field for a day is wider by itself than half a phone. */
+  :global(.field > input) {
+    min-width: 0;
+  }
+</style>

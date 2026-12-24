@@ -230,6 +230,9 @@ func (b *Books) expenseOps() {
 			if err != nil {
 				return ExpenseView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 			}
+			if in.Change.Has("gross") && info.Gross == 0 {
+				return ExpenseView{}, fault.Bad("Wie hoch ist der Betrag? | Ohne ihn kann ich den Beleg nicht einsortieren. | Trag ein, was unten auf dem Beleg steht.", "What is the sum? | I cannot sort the paper without it. | Enter what it says at the bottom of the paper.")
+			}
 			if len(info.Splits) > 0 && in.Change.Has("category") {
 				for i := range info.Splits {
 					info.Splits[i].Category = string(info.Category)
@@ -473,7 +476,11 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	if e.How == "transfer" {
 		d.Paid, d.Debit = false, false
 	}
-	e.Project, e.Note, e.Doc, e.ReadBy = in.Project, in.Note, d, "person"
+	e.Project, e.Note, e.Doc = in.Project, in.Note, d
+	if e.unread() && d.Gross == 0 { // too little to go by: it is kept, and the paper still gets read
+		return b.DB.Update(ctx, "expense", e.ID, store.Set{"doc": d, "project": null(e.Project), "person": null(e.Person), "how": e.How, "note": e.Note})
+	}
+	e.ReadBy = "person"
 	return b.judge(ctx, e, "", true)
 }
 
@@ -599,6 +606,9 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 	if e.State != look {
 		return b.drop(ctx, ref("expense", e.ID))
 	}
+	if err := b.Desk.Drop(ctx, ref("expense", e.ID), "unread"); err != nil {
+		return err
+	}
 	why := text("Ich konnte Betrag oder Datum nicht erkennen.", "I could not make out the sum or the date.")
 	for _, f := range e.Findings {
 		if f.Stop && !f.Fine {
@@ -607,11 +617,7 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 		}
 	}
 	name := b.billName(ctx, e)
-	oper, title := "acceptExpense", text("Stimmt dieser Beleg? "+name, "Is this paper right? "+name)
-	if e.ReadBy == "" {
-		oper = ""
-	}
-	return b.propose(ctx, desk.Proposal{Op: oper, Kind: "expense", Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, title, why,
+	return b.propose(ctx, desk.Proposal{Op: "acceptExpense", Kind: "expense", Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, text("Stimmt dieser Beleg? "+name, "Is this paper right? "+name), why,
 		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
 }
 
@@ -662,12 +668,31 @@ func findingWords(f expense.Finding) words.T {
 		return say("Das Datum liegt in der Zukunft.", "The date is in the future.")
 	case Unread:
 		return say("Das konnte ich nicht lesen.", "I could not read this.")
+	case Waits:
+		why := say("Das KI-Modell antwortet gerade nicht.", "The AI model does not answer right now.")
+		switch f.Seen {
+		case "no-model":
+			why = say("Es ist kein KI-Modell verbunden.", "No AI model is connected.")
+		case "model-limit":
+			why = say("Für diese Stunde ist die KI aufgebraucht.", "The AI is used up for this hour.")
+		case "model-unpaid":
+			why = say("Das Guthaben für das KI-Modell ist aufgebraucht.", "The credit for the AI model is used up.")
+		case "model-locked":
+			why = say("Das KI-Modell lässt mich nicht hinein.", "The AI model does not let me in.")
+		case "model-refuses":
+			why = say("Das KI-Modell nimmt Belege gerade nicht an.", "The AI model does not accept papers right now.")
+		}
+		return say(why.De+" Sobald es geht, lese ich ihn von selbst. Wenn es eilt, trag ihn selbst ein.", why.En+" As soon as it works, I read it by myself. If it is urgent, type it in yourself.")
 	}
 	return say("Daran ist etwas ungewöhnlich.", "Something about it is unusual.")
 }
 
-// Unread is a finding of ours: nobody could read the paper.
-const Unread = "unread"
+// Findings of ours about papers nobody has read: one that cannot be read, and one that waits for the
+// model, with the fault that keeps it.
+const (
+	Unread = "unread"
+	Waits  = "waits"
+)
 
 func spaced(iban string) string {
 	var out []string

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
 )
@@ -109,6 +110,7 @@ type row struct {
 	Key     string `json:"key"`
 	Payload string `json:"payload"`
 	Tries   int    `json:"tries"`
+	At      string `json:"at"`
 }
 
 // Run works until the context ends, then waits for what is under way.
@@ -166,7 +168,7 @@ func (r *Runner) due(ctx context.Context) {
 }
 
 func (r *Runner) start(ctx context.Context) error {
-	jobs, err := store.All[row](ctx, r.db, `SELECT id, kind, key, payload, tries FROM kit_job WHERE state='waiting' AND run_at<=? ORDER BY run_at LIMIT 200`, store.Now())
+	jobs, err := store.All[row](ctx, r.db, `SELECT id, kind, key, payload, tries, at FROM kit_job WHERE state='waiting' AND run_at<=? ORDER BY run_at LIMIT 200`, store.Now())
 	if err != nil {
 		return err
 	}
@@ -209,15 +211,23 @@ type Again struct{ At time.Time }
 
 func (a Again) Error() string { return "again at " + store.Time(a.At) }
 
+// patience is how long a job waits for somebody else, such as a model that answers again.
+const patience = 14 * 24 * time.Hour
+
 func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 	keep := context.WithoutCancel(ctx)
 	var again Again
+	var f *fault.Fault
+	if !errors.As(err, &again) && errors.As(err, &f) && f.Wait > 0 && time.Since(store.Parse(j.At)) < patience {
+		slog.Info("job waits", "kind", j.Kind, "key", j.Key, "for", f.Wait.String(), "error", err)
+		again.At = time.Now().Add(f.Wait)
+	}
 	switch {
 	case err == nil:
 		_, _, err = r.db.Exec(keep, `DELETE FROM kit_job WHERE id=?`, j.ID)
 	case ctx.Err() != nil:
 		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE id=?`, j.ID)
-	case errors.As(err, &again):
+	case !again.At.IsZero():
 		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1, run_at=? WHERE id=?`, store.Time(again.At), j.ID)
 	case j.Tries+1 >= k.tries:
 		slog.Error("job given up", "kind", j.Kind, "key", j.Key, "error", err)

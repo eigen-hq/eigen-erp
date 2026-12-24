@@ -62,6 +62,9 @@ type Mail struct {
 	Invites   []Invite     `json:"invites,omitempty"`
 	// Bulk says why no person wrote this to someone; empty: a person did.
 	Bulk string `json:"bulk,omitempty"`
+	// Returned: this is no letter but a report that a mail of ours did not arrive. Known by the head
+	// alone; what it is about comes with the whole mail.
+	Returned *Returned `json:"returned,omitempty"`
 	// Header is every header as it came, by its name in lower case.
 	Header map[string][]string `json:"-"`
 }
@@ -113,6 +116,9 @@ func Parse(raw []byte) (Mail, error) {
 	if from := whos(&h, "From"); len(from) > 0 {
 		m.From = from[0]
 	}
+	if m.report() {
+		m.Returned = &Returned{IDs: []string{}, To: []string{}}
+	}
 	var plain, rich strings.Builder
 	for {
 		p, err := r.NextPart()
@@ -137,6 +143,10 @@ func Parse(raw []byte) (Mail, error) {
 			attached = true
 		}
 		switch {
+		case m.Returned != nil && kind == "message/delivery-status":
+			m.Returned.status(data)
+		case m.Returned != nil && (kind == "message/rfc822" || kind == "text/rfc822-headers"):
+			m.Returned.about(data)
 		case kind == "text/calendar":
 			m.Invites = append(m.Invites, Calendar(data, params["method"])...)
 		case !attached && (kind == "text/plain" || kind == ""):
@@ -163,10 +173,17 @@ func Parse(raw []byte) (Mail, error) {
 	if strings.TrimSpace(text) == "" {
 		text = Plain(rich.String())
 	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if m.Returned != nil {
+		m.Returned.words(text)
+	}
 	if forward.MatchString(m.Subject) {
 		m.Text = strings.TrimSpace(text) // what it brings along is new to who reads it
 	} else {
 		m.Text, m.Quote = SplitQuote(text)
+		if b := Between(m.Quote); b != "" && !strings.Contains(m.Text, b) {
+			m.Text += "\n\n" + b
+		}
 	}
 	m.Text, m.Signature = SplitSignature(m.Text)
 	m.Bulk = m.bulk()
