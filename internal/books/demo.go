@@ -21,6 +21,12 @@ import (
 	"github.com/eigen-hq/eigen-kit/who"
 )
 
+// demoCRM is whom the example's CRM knows and nobody wrote an invoice for yet.
+var demoCRM = []crmCompany{
+	{ID: 31, Name: "Weingut Sonnenberg GbR", Street: "Am Hang 12", Zip: "53474", City: "Bad Neuenahr-Ahrweiler", Country: "DE", BillingMail: "buero@weingut-sonnenberg.example"},
+	{ID: 32, Name: "Praxis Dr. Winter", Street: "Venloer Straße 210", Zip: "50823", City: "Köln", Country: "DE", BillingMail: "praxis@winter.example", Sole: true},
+}
+
 // DemoPeople work at the example's company.
 var DemoPeople = []who.Person{
 	{Sub: "mia", Name: "Mia Sommer", Username: "mia", Email: "mia@tischlerei-sommer.example", Admin: true},

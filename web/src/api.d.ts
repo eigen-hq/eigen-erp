@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Wrote a draft
-         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer, what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing.
+         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -7048,6 +7048,8 @@ export interface operations {
                     kind?: string;
                     /** @description how many, 100 when left out */
                     limit?: number;
+                    /** @description also look in the cell's CRM */
+                    crm?: boolean;
                 };
             };
         };
@@ -7076,6 +7078,11 @@ export interface operations {
                             spent: number;
                             staff?: boolean;
                             crm?: string;
+                        }[];
+                        /** @description companies only the CRM knows: write a paper for one by its name, and its address comes along */
+                        others?: {
+                            name: string;
+                            city?: string;
                         }[];
                     };
                 };

@@ -229,6 +229,7 @@ func (b *Books) projectOps() {
 			if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 				return ProjectView{}, fault.Bad("Wie heißt das Projekt? | Ein Name fehlt noch. | Ein paar Worte genügen.", "What is the project called? | A name is still missing. | A few words are enough.")
 			}
+			p.Partner = b.introduce(ctx, p.Partner, p.Customer)
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if p.Partner == 0 && p.Customer.Name != "" {
 					who, err := b.meet(ctx, PartnerInfo{Party: p.Customer})
@@ -480,7 +481,7 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 }
 
 func nothingToBill() error {
-	return fault.New(409, "nothing-to-bill", "Hier ist gerade nichts abzurechnen. | Alles, was gebucht ist, steht schon auf einer Rechnung. | ", "There is nothing to bill here right now. | Everything booked is on an invoice already. | ")
+	return fault.New(409, "nothing-to-bill", "Hier ist gerade nichts abzurechnen. | Alles, was gebucht ist, steht schon auf einer Rechnung. | Sobald neue Stunden bestätigt sind, geht es hier weiter.", "There is nothing to bill here right now. | Everything booked is on an invoice already. | Once new hours are confirmed, it goes on from here.")
 }
 
 // The cell's app for working time is reached through its tools, whichever app it is. It offers
@@ -488,22 +489,8 @@ func nothingToBill() error {
 
 const ourName = "erp"
 
-// tool finds another app's tool by what it is called there.
-func (b *Books) tool(ctx context.Context, name string) (string, error) {
-	l, err := b.Cell.OtherTools(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, t := range l {
-		if a, n, ok := strings.Cut(t.Name, "_"); ok && a != ourName && n == name {
-			return t.Name, nil
-		}
-	}
-	return "", cell.ErrOff
-}
-
-// use calls it, and stays quiet where the cell has no such app.
-func (b *Books) use(ctx context.Context, name string, in, out any) (string, bool) {
+// use calls another app's tool, named as it is there, and says which app that was. cell.ErrOff: the cell has no such app.
+func (b *Books) use(ctx context.Context, name string, in, out any) (string, error) {
 	t, err := b.tool(ctx, name)
 	if err == nil {
 		err = b.Cell.Use(ctx, t, in, out)
@@ -512,10 +499,10 @@ func (b *Books) use(ctx context.Context, name string, in, out any) (string, bool
 		if !errors.Is(err, cell.ErrOff) {
 			slog.Warn("other app", "tool", name, "error", err)
 		}
-		return "", false
+		return "", err
 	}
 	a, _, _ := strings.Cut(t, "_")
-	return a, true
+	return a, nil
 }
 
 func (b *Books) tellProject(ctx context.Context, id int64) {
@@ -527,15 +514,24 @@ func (b *Books) tellProject(ctx context.Context, id int64) {
 	if x, err := b.partner(ctx, p.Partner); err == nil {
 		customer = x.Name
 	}
+	// An activity's name is its id too: what was booked keeps the name it was booked under.
+	type activity struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	does := []activity{}
+	for _, a := range p.Activities {
+		does = append(does, activity{a, a})
+	}
 	b.use(ctx, "keepProject", map[string]any{"source": ourName, "externalId": itoa(int(p.ID)), "number": p.Number, "name": p.Name, "customer": customer, "billable": p.Billing != "none",
-		"open": p.State == "open", "activities": p.Activities, "managers": p.Managers, "url": b.Config.URL + "/projects/" + itoa(int(p.ID))}, nil)
+		"open": p.State == "open", "activities": does, "managers": p.Managers, "url": b.Config.URL + "/projects/" + itoa(int(p.ID))}, nil) //nolint:errcheck // use has written it down, and the next look at the project tries again
 }
 
 // syncProject fetches the time booked on a project elsewhere. false: there is no such app.
 func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	var out struct {
-		Times []struct {
-			ID     int64 `json:"id"`
+		Entries []struct {
+			ID     string `json:"id"`
 			Person struct {
 				Username, Name string
 			} `json:"person"`
@@ -545,22 +541,25 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 			Note     string `json:"note"`
 			Billable bool   `json:"billable"`
 			State    string `json:"state"`
-		} `json:"times"`
+		} `json:"entries"`
 	}
 	from := b.Today().AddDate(-1, 0, 0).Format(time.DateOnly)
-	source, ok := b.use(ctx, "listProjectTime", map[string]any{"source": ourName, "externalId": itoa(int(id)), "from": from, "to": b.Today().Plus(1).String(), "state": "all"}, &out)
-	if !ok {
+	source, err := b.use(ctx, "listProjectTime", map[string]any{"source": ourName, "externalId": itoa(int(id)), "from": from, "to": b.Today().Plus(1).String(), "state": "all"}, &out)
+	if errors.Is(err, cell.ErrOff) {
 		return false
 	}
+	if err != nil { // most likely it does not know the project yet, such as when that app came later
+		b.tellProject(ctx, id)
+		return true
+	}
 	ctx = store.Begin(ctx, &store.Act{Op: "fetchTime", Title: text("Zeiten abgeholt", "Fetched time")})
-	err := b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
 		seen := map[string]bool{}
-		for _, t := range out.Times {
-			ext := itoa(int(t.ID))
-			seen[ext] = true
+		for _, t := range out.Entries {
+			seen[t.ID] = true
 			if _, err := tx.ExecContext(ctx, `INSERT INTO worked (project, sub, person, day, minutes, activity, note, billable, source, external, approved, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 				ON CONFLICT(source, external) WHERE external<>'' DO UPDATE SET person=excluded.person, day=excluded.day, minutes=excluded.minutes, activity=excluded.activity, note=excluded.note, billable=excluded.billable, approved=excluded.approved
-				WHERE document IS NULL`, id, "", t.Person.Name, t.Date, t.Minutes, t.Activity, t.Note, t.Billable, source, ext, t.State == "approved", b.stamp()); err != nil {
+				WHERE document IS NULL`, id, "", t.Person.Name, t.Date, t.Minutes, t.Activity, t.Note, t.Billable, source, t.ID, t.State == "approved", b.stamp()); err != nil {
 				return err
 			}
 		}

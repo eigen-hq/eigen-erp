@@ -237,8 +237,9 @@ func (b *Books) documentOps() {
 			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"),
-		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer, what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing."},
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
+			in.Partner = b.introduce(ctx, in.Partner, in.Customer)
 			id, err := b.create(ctx, in, nil)
 			if err != nil {
 				return DocumentView{}, err
@@ -261,6 +262,9 @@ func (b *Books) documentOps() {
 			dr, err := in.Change.On(d.draft())
 			if err != nil {
 				return DocumentView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
+			}
+			if in.Change.Has("partner") || in.Change.Has("customer") {
+				dr.Partner = b.introduce(ctx, dr.Partner, dr.Customer)
 			}
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.save(ctx, d.ID, dr, nil) })
 			if err != nil {
@@ -383,7 +387,7 @@ func (b *Books) documentOps() {
 }
 
 func notOpen() error {
-	return fault.New(409, "not-open", "Hier ist nichts mehr offen. | Das Papier ist bezahlt, storniert oder noch ein Entwurf. | ", "Nothing is open here any more. | The paper is paid, cancelled or still a draft. | ")
+	return fault.New(409, "not-open", "Hier ist nichts mehr offen. | Das Papier ist bezahlt, storniert oder noch ein Entwurf. | Unter Einnahmen steht, wie es damit steht.", "Nothing is open here any more. | The paper is paid, cancelled or still a draft. | The page Income says where it stands.")
 }
 
 func issuedStays(d Document) error {
@@ -435,6 +439,12 @@ func (b *Books) meet(ctx context.Context, in PartnerInfo) (Partner, error) {
 	if err != nil {
 		return p, err
 	}
+	return b.addTo(ctx, p, in)
+}
+
+// addTo adds to a partner what was not known before.
+func (b *Books) addTo(ctx context.Context, p Partner, in PartnerInfo) (Partner, error) {
+	var err error
 	info := p.info()
 	fresh := Change(in)
 	if p.ID != 0 {
@@ -934,7 +944,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		return out, err
 	}
 	if d.Kind != sales.Invoice || (d.State != open && d.State != paid && d.State != lost) {
-		return out, fault.New(409, "not-to-cancel", "Das lässt sich nicht stornieren. | Es ist keine ausgestellte Rechnung, oder sie ist schon storniert. | ", "This cannot be cancelled. | It is not an issued invoice, or it is cancelled already. | ")
+		return out, fault.New(409, "not-to-cancel", "Das lässt sich nicht stornieren. | Es ist keine ausgestellte Rechnung, oder sie ist schon storniert. | Einen Entwurf kannst du einfach löschen.", "This cannot be cancelled. | It is not an issued invoice, or it is cancelled already. | A draft can simply be deleted.")
 	}
 	c, err := b.company(ctx)
 	if err != nil {

@@ -50,6 +50,9 @@ type Books struct {
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
 
+	toolsMu sync.Mutex
+	tools   map[string]toolList
+
 	// edits lets one change of a part at a time read the whole, change it and write it back: a person
 	// who types fast sends the next field while the last is still being saved.
 	edits sync.Mutex
