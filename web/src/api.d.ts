@@ -144,6 +144,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/closeInbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stopped taking bills by mail
+         * @description Stops reading an address for bills. The mailbox and the mail in it stay, and so does every bill that came from it.
+         */
+        post: operations["closeInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/copyDocument": {
         parameters: {
             query?: never;
@@ -398,6 +418,26 @@ export interface paths {
          * @description One bill or receipt: what it says, what we noticed about it, how it was or will be paid.
          */
         post: operations["getExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getInbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the address for bills
+         * @description The mail addresses suppliers send their bills to, such as invoices@: what arrives there is read by itself. Says too whether one can be set up.
+         */
+        post: operations["getInbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -958,6 +998,26 @@ export interface paths {
          * @description Says that there is no paper for a payment and none will come, so nobody asks again. It costs the tax in it.
          */
         post: operations["noPaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/openInbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Took in bills by mail
+         * @description Sets up a mail address for bills on the company's own mail server, such as invoices@, or takes one that is there, and reads what suppliers send to it from then on. People who read it go on doing so.
+         */
+        post: operations["openInbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2782,6 +2842,50 @@ export interface operations {
                         draft?: number;
                         /** @description what the customer paid already and gets back */
                         refund?: number;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    closeInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what is sent there is read by itself */
+                        addresses: string[];
+                        /** @description this person can set up an address with openInbox */
+                        can: boolean;
+                        /** @description what stands behind the @ */
+                        domain?: string;
+                        /** @description a good name for one: an address the company has already, else the usual one */
+                        name?: string;
                     };
                 };
             };
@@ -4810,6 +4914,48 @@ export interface operations {
             };
         };
     };
+    getInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what is sent there is read by itself */
+                        addresses: string[];
+                        /** @description this person can set up an address with openInbox */
+                        can: boolean;
+                        /** @description what stands behind the @ */
+                        domain?: string;
+                        /** @description a good name for one: an address the company has already, else the usual one */
+                        name?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -4848,6 +4994,15 @@ export interface operations {
                         demo: boolean;
                         /** @description a model is connected, so the agent works */
                         model: boolean;
+                        /** @description why the agent does nothing right now; missing while it works */
+                        still?: {
+                            error: string;
+                            code: string;
+                            detail?: string;
+                            next?: string;
+                            operation?: string;
+                            raw?: string;
+                        };
                         /** @description spoken words can be written down */
                         speech: boolean;
                         /** @description other apps of the cell can be used from here */
@@ -7427,6 +7582,51 @@ export interface operations {
                         }[];
                         /** @description what it is for, in words */
                         says?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    openInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description what stands before the @, such as invoices */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what is sent there is read by itself */
+                        addresses: string[];
+                        /** @description this person can set up an address with openInbox */
+                        can: boolean;
+                        /** @description what stands behind the @ */
+                        domain?: string;
+                        /** @description a good name for one: an address the company has already, else the usual one */
+                        name?: string;
                     };
                 };
             };

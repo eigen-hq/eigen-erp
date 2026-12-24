@@ -189,6 +189,7 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 	k.R = op.New(db)
 	k.Desk = desk.New(k.R)
 	k.AI = &ai.Client{URL: env("MODEL_URL", ""), Key: env("MODEL_KEY", ""), Default: env("MODEL_DEFAULT", "default"), Fast: env("MODEL_FAST", env("MODEL_DEFAULT", "default")), Speech: env("SPEECH_MODEL", ""), Slots: make(chan struct{}, number("MODEL_SLOTS", 4))}
+	k.AI.Turned = func() { db.Tell("kit_setting") } // the pages ask anew who thinks along
 	k.Jobs.Lang = func() string { return k.Lang() }
 	k.Jobs.Zone = func() *time.Location { return c.Zone }
 

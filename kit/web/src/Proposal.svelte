@@ -83,6 +83,7 @@
         <button class="b" disabled={doing.now}>{t("Weg damit", "Drop it")}</button>
       </form>
     {:else}
+      <div class="veil" aria-hidden="true"><i></i></div>
       <div class="acts bar">
         <button class="b p l" disabled={doing.now} onclick={yes}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>
         <button class="b l" onclick={() => talk.begin({ ref: `proposal/${p.id}`, label: p.title })}><Icon name="ai" size={14} />{t("Ändern lassen", "Have it changed")}</button>
@@ -104,6 +105,7 @@
 
 <style>
   .p {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
@@ -152,10 +154,26 @@
     position: sticky;
     z-index: 2;
     bottom: 92px;
-    margin: 0 -10px -10px;
-    padding: 10px;
-    border-radius: 30px;
+    margin-top: 6px;
+  }
+  /* What runs on below fades out before it, down to the lower edge of the window. */
+  .veil {
+    position: absolute;
+    z-index: 1;
+    inset: 0 -4px;
+    display: flex;
+    align-items: flex-end;
+    overflow: clip;
+    pointer-events: none;
+  }
+  .veil i {
+    position: sticky;
+    bottom: 0;
+    flex: 1;
+    height: 156px;
+    margin-bottom: -92px;
     background: linear-gradient(var(--shade, var(--surface)), var(--shade, var(--surface))), var(--bg-page);
+    mask: linear-gradient(transparent, #000 20px);
   }
   dl {
     display: grid;

@@ -208,7 +208,7 @@ func (b *Books) expenseOps() {
 		})
 	op.Add(b.R, op.Op{Name: "updateExpense", Kind: op.Write, Title: text("Ausgabe geändert", "Changed an expense"),
 		About: "Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id"`
 			Change Patch[ExpenseInfo] `json:"change"`
 		}) (ExpenseView, error) {
@@ -240,7 +240,8 @@ func (b *Books) expenseOps() {
 			}
 			b.matchSoon(ctx)
 			return b.expenseView(ctx, in.ID)
-		})
+		}))
+
 	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Title: text("Ausgabe geprüft", "Checked an expense"),
 		About: "Says that what was noticed about a bill is all right after all, so it can be paid."},
 		func(ctx context.Context, in documentID) (ExpenseView, error) {

@@ -209,7 +209,7 @@ func (b *Books) projectOps() {
 		func(ctx context.Context, in documentID) (ProjectView, error) { return b.projectView(ctx, in.ID) })
 	op.Add(b.R, op.Op{Name: "saveProject", Kind: op.Write, Title: text("Projekt gespeichert", "Saved a project"),
 		About: "Adds a project or changes one: customer, price by the hour or fixed, planned time, who leads it, whether it is done. Where the cell has an app for working time, people can book on it there right away."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[ProjectInfo] `json:"change"`
 		}) (ProjectView, error) {
@@ -283,7 +283,8 @@ func (b *Books) projectOps() {
 			}
 			b.tellProject(ctx, in.ID)
 			return b.projectView(ctx, in.ID)
-		})
+		}))
+
 	op.Add(b.R, op.Op{Name: "bookTime", Kind: op.Write, Title: text("Zeit gebucht", "Booked time"),
 		About: "Books time someone worked on a project, or changes a booking when its id is given. Where the cell has an app for working time, people book there and it arrives here by itself."},
 		func(ctx context.Context, in struct {

@@ -10,6 +10,7 @@
   import Bills from "../parts/Bills.svelte";
   import Costs from "../parts/Costs.svelte";
   import Drop from "../parts/Drop.svelte";
+  import Inbox from "../parts/Inbox.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
 
   const read = data(() => api.listExpenses({}), ["expense", "payment", "partner"]);
@@ -72,6 +73,7 @@
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
     <Drop title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
+    <Inbox />
     {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
     {#if lanes.length}
       <section class="card">

@@ -185,7 +185,7 @@ func (b *Books) companyOps() {
 		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
 		About: "Changes what is said about the company or how it wants things done. Only what you name changes."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
 		}) (CompanyView, error) {
 			c, err := b.company(ctx)
@@ -220,7 +220,8 @@ func (b *Books) companyOps() {
 				return CompanyView{}, err
 			}
 			return b.companyView(ctx)
-		})
+		}))
+
 	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Write, Title: text("Nächste Nummer festgelegt", "Set the next number"),
 		About: "Sets the count the next invoice, quote or project gets, for a company that wrote papers elsewhere before. It never goes back behind a number already given."},
 		func(ctx context.Context, in struct {

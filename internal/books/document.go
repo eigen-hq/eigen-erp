@@ -247,7 +247,7 @@ func (b *Books) documentOps() {
 		})
 	op.Add(b.R, op.Op{Name: "updateDocument", Kind: op.Write, Title: text("Entwurf geändert", "Changed a draft"),
 		About: "Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: use cancelInvoice with again."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			ID     int64        `json:"id"`
 			Change Patch[Draft] `json:"change"`
 		}) (DocumentView, error) {
@@ -267,7 +267,8 @@ func (b *Books) documentOps() {
 				return DocumentView{}, err
 			}
 			return b.view(ctx, d.ID)
-		})
+		}))
+
 	op.Add(b.R, op.Op{Name: "deleteDraft", Kind: op.Write, Title: text("Entwurf gelöscht", "Deleted a draft"),
 		About: "Throws a draft away. Booked hours in it can be billed again. An issued paper is never deleted: cancelInvoice takes it back."},
 		func(ctx context.Context, in documentID) (struct{}, error) {

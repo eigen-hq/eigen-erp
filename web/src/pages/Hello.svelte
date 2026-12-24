@@ -1,7 +1,7 @@
 <script lang="ts">
   // The first day. One old invoice is enough: from it the letterhead fills
   // itself, before the person's eyes. Then the account, then real work.
-  import { data, Doing, first, go, t, upload, type Me } from "@cell/app";
+  import { data, Doing, first, go, t, upload, wrong, type Me } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
@@ -24,8 +24,17 @@
       if (pick) pick.value = "";
     }, true);
   type Seller = NonNullable<In<"updateCompany">["change"]["seller"]>;
-  const save = (seller: Seller) => doing.do(async () => (await api.updateCompany({ change: { seller } }), read.again()));
-  const small = (on: boolean) => doing.do(async () => (await api.updateCompany({ change: { tax: { small: on } } }), read.again()));
+  // The next field may be done before the last one is saved: nothing here waits.
+  async function change(change: In<"updateCompany">["change"]) {
+    try {
+      await api.updateCompany({ change });
+    } catch (x) {
+      wrong(x);
+    }
+    await read.again();
+  }
+  const save = (seller: Seller) => change({ seller });
+  const small = (on: boolean) => change({ tax: { small: on } });
   const fields: [keyof Seller, string, string?][] = [
     ["name", t("Name der Firma", "Name of the company"), "wide"],
     ["street", t("Straße", "Street"), "wide"],

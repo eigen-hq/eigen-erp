@@ -173,7 +173,7 @@
         mail={d.mail}
         files={[d.kind === "quote" ? t("Angebot.pdf", "Quote.pdf") : t("Rechnung.pdf, mit E-Rechnung darin", "Invoice.pdf, with the e-invoice inside")]}
         yes={t("Senden", "Send")}
-        hint={draft ? t("Danach hat sie eine Nummer und ändert sich nicht mehr.", "After that it has a number and no longer changes.") : ""}
+        hint={draft ? t("Statt … setze ich beim Senden die Nummer ein. Danach ändert sich nichts mehr.", "I fill in the number for … when it goes out. After that nothing changes any more.") : ""}
         onclose={() => (sheet = "")}
         send={async (m) => {
           const out = await api.sendDocument({ id, ...m });

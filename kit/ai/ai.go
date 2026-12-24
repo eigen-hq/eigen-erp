@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -36,6 +37,44 @@ type Client struct {
 	Used func(what, model string, in, out int)
 	// Slots bounds the calls at one time, so a burst of mail does not flood a small machine.
 	Slots chan struct{}
+	// Turned hears when the model stops answering and when it is back.
+	Turned func()
+
+	mu  sync.Mutex
+	bad *fault.Fault
+	// since is when it first did not answer.
+	since time.Time
+}
+
+// Still is why nobody thinks along right now; nil while the model answers. A
+// single answer that did not come is no reason to say so.
+func (c *Client) Still() *fault.Fault {
+	if !c.Ready() {
+		return None()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bad != nil && (c.bad.Code != "model-away" || time.Since(c.since) > 2*time.Minute) {
+		return c.bad
+	}
+	return nil
+}
+
+func (c *Client) heard(err error) {
+	var bad *fault.Fault
+	if errors.As(err, &bad) && bad.Code != "no-model" && bad.Code != "model-limit" && bad.Code != "model-away" || err != nil && bad == nil {
+		return // stopped by the person, or a request of ours that was wrong
+	}
+	c.mu.Lock()
+	turned := (c.bad == nil) != (bad == nil) || bad != nil && c.bad.Code != bad.Code
+	if turned && bad != nil && c.bad == nil {
+		c.since = time.Now()
+	}
+	c.bad = bad
+	c.mu.Unlock()
+	if turned && c.Turned != nil {
+		c.Turned()
+	}
 }
 
 func (c *Client) Ready() bool { return c != nil && c.URL != "" }
@@ -188,9 +227,13 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 	for try := 0; ; try++ {
 		m, again, err := c.ask(ctx, b, r)
 		if err == nil {
+			c.heard(nil)
 			return m, nil
 		}
 		if again == 0 || try >= 3 {
+			if ctx.Err() == nil {
+				c.heard(err)
+			}
 			return Msg{}, err
 		}
 		select {
@@ -242,6 +285,9 @@ func (c *Client) ask(ctx context.Context, body []byte, r Req) (Msg, time.Duratio
 			return Msg{}, 0, fault.New(429, "model-limit",
 				"Für diese Stunde ist die KI aufgebraucht. | Die Grenze, die für diese App gilt, ist erreicht. | Ich mache in der nächsten Stunde von selbst weiter.",
 				"The AI is used up for this hour. | The limit set for this app is reached. | I go on by myself in the next hour.").With(err)
+		}
+		if res.StatusCode == 404 { // the gateway knows no model by this name: nobody connected one
+			return Msg{}, 0, None().With(err)
 		}
 		return Msg{}, wait, away(err)
 	}

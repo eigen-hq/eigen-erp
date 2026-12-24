@@ -12,7 +12,7 @@ import (
 )
 
 // Rows are read into structs by column name: a field takes the column named
-// by its db tag, else by its json tag. A field tagged db:",json" holds JSON.
+// by its db tag, else by its json tag, else by its own name in lower case. A field tagged db:",json" holds JSON.
 // A column without a field is an error, so a typo shows at once.
 
 type field struct {
@@ -40,8 +40,11 @@ func shape(t reflect.Type) map[string]field {
 			if tag == "" {
 				tag, _, _ = strings.Cut(f.Tag.Get("json"), ",")
 			}
-			if tag == "" || tag == "-" || !f.IsExported() {
+			if tag == "-" || !f.IsExported() {
 				continue
+			}
+			if tag == "" {
+				tag = strings.ToLower(f.Name)
 			}
 			s[tag] = field{path: path, json: opt == "json"}
 		}

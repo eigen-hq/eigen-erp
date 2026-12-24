@@ -157,7 +157,7 @@ func (b *Books) partnerOps() {
 	}
 	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
 		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Drafts for them follow; issued papers stay as they are."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
 		}) (saved, error) {
@@ -186,7 +186,8 @@ func (b *Books) partnerOps() {
 				return err
 			})
 			return out, err
-		})
+		}))
+
 	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Write, Title: text("Kontakte zusammengelegt", "Merged contacts"),
 		About: "Two entries are the same company or person: everything of the second goes to the first."},
 		func(ctx context.Context, in struct {

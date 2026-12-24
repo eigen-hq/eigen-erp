@@ -117,7 +117,7 @@
     letter-spacing: var(--tr-s);
   }
   small {
-    color: #6b6e76;
+    color: #64676e;
     font-size: var(--t-micro);
   }
   .maybe small {

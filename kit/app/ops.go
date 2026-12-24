@@ -31,9 +31,11 @@ type Me struct {
 	Zone    string     `json:"zone"`
 	Demo    bool       `json:"demo" jsonschema:"example data, no cell"`
 	// What the cell gives the app here.
-	Model  bool `json:"model" jsonschema:"a model is connected, so the agent works"`
-	Speech bool `json:"speech" jsonschema:"spoken words can be written down"`
-	Tools  bool `json:"tools" jsonschema:"other apps of the cell can be used from here"`
+	Model bool `json:"model" jsonschema:"a model is connected, so the agent works"`
+	// Still says why the agent does nothing at the moment.
+	Still  *fault.Said `json:"still,omitempty" jsonschema:"why the agent does nothing right now; missing while it works"`
+	Speech bool        `json:"speech" jsonschema:"spoken words can be written down"`
+	Tools  bool        `json:"tools" jsonschema:"other apps of the cell can be used from here"`
 	// More is what this app adds.
 	More map[string]any `json:"more"`
 }
@@ -70,6 +72,10 @@ func (k *Kit) operations() {
 		About: "Who is signed in, the company, and what works here (a model, speech, other apps)."},
 		func(ctx context.Context, _ None) (Me, error) {
 			m := Me{Person: who.From(ctx), App: k.App.Name, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != ""}
+			if f := k.AI.Still(); f != nil {
+				s := f.Say(m.Person.Lang)
+				m.Still = &s
+			}
 			if k.App.Features != nil {
 				m.More = k.App.Features(ctx, k)
 			}

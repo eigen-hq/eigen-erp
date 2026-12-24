@@ -11,7 +11,27 @@ the pinned version. Update the row with every new or bumped block.
 | [go-pdfium](https://github.com/klippa-app/go-pdfium) | 1.22.0 | MIT; PDFium itself BSD-3-Clause and Apache-2.0 | Read PDFs that come in |
 | [wazero](https://github.com/tetratelabs/wazero) | 1.12.0 | Apache-2.0 | The sandbox PDFium runs in |
 | [shopspring/decimal](https://github.com/shopspring/decimal) | 1.6.0 | MIT | Decimals of the e-invoice library |
+| [x/image](https://golang.org/x/image) | 0.49.0 | BSD-3-Clause | Shrink photos of bills |
 | [Figtree](https://github.com/erikdkennedy/figtree) | variable | OFL-1.1 (`internal/paper/font/OFL.txt`) | The typeface of the letters |
+
+What the kit brings along:
+
+| Block | Version | License | What for |
+|---|---|---|---|
+| [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | 1.64.0 | BSD-3-Clause; SQLite itself is public domain | The database |
+| [go-oidc](https://github.com/coreos/go-oidc), [x/oauth2](https://golang.org/x/oauth2) | 3.22.0, 0.38.0 | Apache-2.0, BSD-3-Clause | Sign-in |
+| [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), [jsonschema-go](https://github.com/google/jsonschema-go) | 1.9.1, 0.4.4 | MIT | The tools for assistants |
+| [go-imap](https://github.com/emersion/go-imap), go-smtp, go-message, go-sasl | 2.0.0-beta.10, 0.26.0, 0.18.2, 2024-10-20 | MIT | Mail |
+| [golang-ical](https://github.com/arran4/golang-ical) | 0.4.0 | Apache-2.0 | Invitations in mails |
+| [Svelte](https://github.com/sveltejs/svelte) | 5.59.1 | MIT | The page |
+| [eigen-ui](https://github.com/eigen-hq/eigen-ui) | 0.3.1 | Apache-2.0; its typefaces OFL-1.1, its brand icons CC0-1.0 | Look and building blocks |
+
+Only for building and testing, not in the image: Vite and its Svelte plugin (MIT), svelte-check (MIT), TypeScript
+(Apache-2.0), openapi-typescript (MIT), Lightning CSS (MPL-2.0), Playwright (Apache-2.0), axe-core (MPL-2.0), Mustang 2.27.0
+(Apache-2.0).
+
+The program is linked from about fifty Go modules. All of them are MIT, BSD, Apache-2.0 or CC0; the image
+carries each license in `/notices`.
 
 The column names in `internal/datev/*.txt` are those of DATEV's published EXTF format.
 

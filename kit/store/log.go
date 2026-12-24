@@ -295,6 +295,9 @@ func (d *DB) Forget(ctx context.Context, rows map[string][]int64, refs ...string
 		if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys=ON`); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE kit_now SET forget=1`); err != nil {
+			return err
+		}
 		for t, ids := range rows {
 			if _, ok := d.logged[t]; !ok {
 				return fmt.Errorf("no table %q to forget from", t)
@@ -305,18 +308,8 @@ func (d *DB) Forget(ctx context.Context, rows map[string][]int64, refs ...string
 				}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE kit_now SET forget=1`); err != nil {
+		if err := silence(ctx, tx, rows); err != nil {
 			return err
-		}
-		for t, ids := range rows {
-			for _, id := range ids {
-				if _, err := tx.ExecContext(ctx, `UPDATE kit_act SET note='' WHERE note<>'' AND id IN (SELECT act FROM kit_change WHERE tbl=? AND rid=?)`, t, id); err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `UPDATE kit_change SET before=NULL, after=NULL WHERE tbl=? AND rid=?`, t, id); err != nil {
-					return err
-				}
-			}
 		}
 		for _, r := range refs {
 			if _, err := tx.ExecContext(ctx, `UPDATE kit_act SET note='' WHERE ref=?`, r); err != nil {
@@ -326,4 +319,32 @@ func (d *DB) Forget(ctx context.Context, rows map[string][]int64, refs ...string
 		_, err := tx.ExecContext(ctx, `UPDATE kit_now SET forget=0`)
 		return err
 	})
+}
+
+// Silence takes what the log says about rows out of it for good. The rows stay as they are.
+func (d *DB) Silence(ctx context.Context, rows map[string][]int64) error {
+	return d.Do(ctx, func(ctx context.Context, tx *Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE kit_now SET forget=1`); err != nil {
+			return err
+		}
+		if err := silence(ctx, tx, rows); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE kit_now SET forget=0`)
+		return err
+	})
+}
+
+func silence(ctx context.Context, tx *Tx, rows map[string][]int64) error {
+	for t, ids := range rows {
+		for _, id := range ids {
+			if _, err := tx.ExecContext(ctx, `UPDATE kit_act SET note='' WHERE note<>'' AND id IN (SELECT act FROM kit_change WHERE tbl=? AND rid=?)`, t, id); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE kit_change SET before=NULL, after=NULL WHERE tbl=? AND rid=?`, t, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -12,7 +12,7 @@
   const fit = (list: HTMLElement) => {
     const r = list.getBoundingClientRect();
     if (r.bottom > innerHeight - (box!.closest('[role="dialog"]') ? 12 : 104) && box!.getBoundingClientRect().top > r.height + 60) list.classList.add("up");
-    if (r.left < 8) list.classList.add("start");
+    if (r.left < Math.max(8, box!.closest('[role="dialog"], main')?.getBoundingClientRect().left ?? 0)) list.classList.add("start");
   };
   const move = (e: KeyboardEvent) => {
     const all = [...box!.querySelectorAll<HTMLElement>("[role=menuitem]")], i = all.indexOf(document.activeElement as HTMLElement);

@@ -298,7 +298,8 @@ func (k *Kit) mcp() http.Handler {
 		}
 		return s
 	}
-	h := mcp.NewStreamableHTTPHandler(server, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: k.Demo})
+	// A real call carries a token no web page has; the example knows its people without one, so there the check stays.
+	h := mcp.NewStreamableHTTPHandler(server, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: !k.Demo})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, token, err := k.Auth.Bearer(r)
 		if err != nil {

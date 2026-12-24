@@ -1,0 +1,85 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// One example company, worked through in order, as a person would.
+test.describe.configure({ mode: "serial" });
+const undo = (page: Page) => page.locator("[aria-live=polite]").getByRole("button", { name: "Rückgängig" });
+/** Lays the card on top whose title fits. */
+const card = async (page: Page, title: RegExp) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: title }).click();
+  await expect(page.getByRole("region", { name: "Braucht dein Ja" }).getByRole("heading", { name: title })).toBeVisible();
+};
+
+test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
+  await card(page, /^Stimmt dieser Beleg/);
+  await expect(page.getByText("So arbeiten auch Betrüger")).toBeVisible();
+  await page.getByRole("button", { name: "Stimmt so" }).click();
+  await expect(page.getByRole("button", { name: /^Stimmt dieser Beleg/ })).toHaveCount(0);
+  await undo(page).click();
+  await expect(page.getByRole("button", { name: /^Stimmt dieser Beleg/ })).toBeVisible();
+});
+
+test("bills get paid: one yes, then a file for the bank or a code for the phone", async ({ page }) => {
+  await card(page, /Rechnungen bezahlen/);
+  await page.getByRole("button", { name: "Vorbereiten" }).click();
+  await expect(page).toHaveURL(/\/expenses/);
+  await expect(page.getByRole("link", { name: "Datei laden" })).toBeVisible();
+  await page.getByRole("button", { name: "Codes zeigen" }).click();
+  await expect(page.getByRole("img", { name: /^Code für/ })).toBeVisible();
+});
+
+test("money that nearly fits is matched with one yes", async ({ page }) => {
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bei 2 Zahlungen brauche ich dich.");
+  await page.getByRole("button", { name: "Ja, stimmt" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bei einer Zahlung brauche ich dich.");
+});
+
+test("an e-invoice without a picture reads like a paper", async ({ page }) => {
+  await page.goto("/expenses");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID><cbc:ID>L-77</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:DueDate>2027-01-15</cbc:DueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Am Hafen 2</cbc:StreetName><cbc:CityName>Bremen</cbc:CityName><cbc:PostalZone>28195</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyLegalEntity><cbc:RegistrationName>Lichtwerk Bremen GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Tischlerei Sommer GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty><cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>DE02120300000000202051</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:TaxTotal><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">100.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">119.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Werkstattlampe</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>`;
+  await page.locator("main input[type=file]").first().setInputFiles({ name: "L-77.xml", mimeType: "application/xml", buffer: Buffer.from(xml) });
+  await page.getByRole("button", { name: "Ansehen" }).click();
+  await expect(page.locator(".told").getByText("Werkstattlampe")).toBeVisible();
+  await expect(page.locator(".told").getByText("119,00 €")).toBeVisible();
+});
+
+test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }) => {
+  await page.goto("/");
+  const line = page.locator("textarea").last();
+  await line.fill("Schreib Weber eine Rechnung über 12 Stunden");
+  await line.press("Enter");
+  await expect(page.getByText("Der Entwurf für")).toBeVisible();
+  await page.getByRole("paragraph").filter({ hasText: "Der Entwurf für" }).getByRole("link").click();
+  await expect(page).toHaveURL(/\/income\/\d+$/);
+  await page.getByLabel("Zeile 1: Menge").fill("10");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("aside").getByText("809,20 €")).toBeVisible();
+  const from = page.locator("input[type=date]").first();
+  await from.fill("2026-12-01");
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
+  await expect(page.getByText(/^Rechnung 20\d\d-\d+$/).first()).toBeVisible();
+  await expect(page.getByLabel("Zeile 1: Menge")).toHaveCount(0);
+});
+
+test("hours on a project become an invoice", async ({ page }) => {
+  await page.goto("/projects/3");
+  await page.getByRole("button", { name: "Zeit eintragen" }).click();
+  await page.getByLabel("Wie lange").fill("2,5");
+  await page.getByRole("dialog").getByRole("button", { name: "Eintragen" }).click();
+  await page.getByRole("button", { name: "Abrechnen" }).click();
+  await page.getByRole("button", { name: "Rechnung schreiben" }).click();
+  await expect(page).toHaveURL(/\/income\/\d+$/);
+  await expect(page.getByRole("combobox", { name: "Kunde" })).toHaveValue("Hotel am Markt GmbH");
+});
+
+test("the month goes to the tax advisor with its files", async ({ page }) => {
+  await card(page, / an Frau Kern schicken/);
+  await page.getByRole("button", { name: "Übergeben" }).click();
+  await expect(undo(page)).toBeVisible();
+  await page.goto("/months");
+  // The page changes by itself once the mail has really gone.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
+});

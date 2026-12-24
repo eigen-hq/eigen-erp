@@ -264,10 +264,10 @@
   .p {
     --m: calc(100cqi / 210);
     --pt: calc(var(--m) * 0.402);
-    --g: #6b6e76;
+    --g: #64676e;
     --l: #dcdde1;
     --ink: #17181c;
-    --mute: #6b6e76;
+    --mute: #64676e;
     --field: #17181c0d;
     --surface: #fff;
     --bg: #fff;
@@ -478,6 +478,7 @@
   /* Where one can type: quiet until the pointer or the keyboard comes. */
   .p :global(.e) {
     min-width: 0;
+    min-height: 24px;
     margin: -2px -5px;
     padding: 2px 5px;
     border: 0;
@@ -495,7 +496,7 @@
     background: #fff;
   }
   .p :global(.e::placeholder) {
-    color: #9a9ca3;
+    color: #6c6f76;
   }
   .p :global(textarea.e) {
     display: block;
@@ -504,6 +505,10 @@
     field-sizing: content;
     line-height: inherit;
     overflow: hidden;
+  }
+  .to :global(.e),
+  .facts .e {
+    margin-block: 0;
   }
   .to .e {
     width: 100%;

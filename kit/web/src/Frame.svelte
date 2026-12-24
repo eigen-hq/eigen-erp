@@ -12,6 +12,7 @@
   import type { Snippet } from "svelte";
   import { alive } from "./alive.ts";
   import Aurora from "./Aurora.svelte";
+  import Fault from "./Fault.svelte";
   import Line, { type Hit } from "./Line.svelte";
   import type { Me } from "./me.svelte.ts";
   import { strip } from "./more.ts";
@@ -76,7 +77,12 @@
       <span class="sp"></span>
       <a class="av" href="/settings" aria-label={me.person.name} title={me.person.name} data-i={initials(me.person.name)}></a>
     </header>
-    <main id="main" tabindex="-1" use:alive>{@render children()}</main>
+    <main id="main" tabindex="-1" use:alive>
+      {#if me.still && at.path === "/"}
+        <div class="still"><section class="card need"><Fault fault={{ message: me.still.error, detail: "", next: "", raw: "", ...me.still }} /></section></div>
+      {/if}
+      {@render children()}
+    </main>
   </div>
   <Line {ideas} {find} speech={me.speech} model={me.model} />
 </div>
@@ -88,6 +94,10 @@
     grid-template-columns: var(--nav-w) minmax(0, 1fr);
     min-height: 100vh;
     background: var(--chrome);
+  }
+  .still {
+    max-width: 1240px;
+    padding: var(--s8) var(--pad) 0;
   }
   .skip {
     position: fixed;

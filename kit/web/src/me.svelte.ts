@@ -11,6 +11,8 @@ export type Me = {
   zone: string;
   demo: boolean;
   model: boolean;
+  /** Why the agent does nothing right now; missing while it works. */
+  still?: { error: string; code: string; detail?: string; next?: string; raw?: string };
   speech: boolean;
   tools: boolean;
   more: Record<string, any>;

@@ -27,12 +27,14 @@ it should feel, what the AI decides alone.
 
 `internal/amount` money without rounding surprises · `internal/vat` German VAT · `internal/sales` documents and their totals ·
 `internal/einvoice` EN 16931 both ways · `internal/paper` the letters · `internal/expense` papers that come in and what is wrong with them ·
-`internal/scan` PDFs · `internal/bank` statements · `internal/match` which payment pays what · `internal/dunning` reminders ·
-`internal/accounts` SKR03/04 · `internal/datev` the hand-over · `internal/outlook` the account in the next weeks · `internal/pay` IBAN, GiroCode, SEPA
+`internal/bank` statements · `internal/match` which payment pays what · `internal/dunning` reminders ·
+`internal/accounts` SKR03/04 · `internal/datev` the hand-over · `internal/outlook` the account in the next weeks · `internal/pay` IBAN, GiroCode, SEPA · `internal/books`
+the office itself: operations, work in the background, the example (`demo*.go`) · `web/src` the pages: `pages`, `cards` (what waits for a yes),
+`parts` · `kit/scan` PDFs
 
 ## Before you hand over
 
-`make check`, then look at what you changed: German and English, light and dark, on a desk and at 390 px, with the keyboard, and
+`make check` and `make e2e`, then look at what you changed: German and English, light and dark, on a desk and at 390 px, with the keyboard, and
 standing still with reduced motion. Changed an invoice or its XML: `make validate` runs the official rules.
 
 Language of code, docs and commits: English. Commits: Conventional Commits, small and on one topic.

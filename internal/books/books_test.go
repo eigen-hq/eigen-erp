@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -437,6 +438,27 @@ func TestOperations(t *testing.T) {
 	for _, x := range o.R.All() {
 		if x.About == "" || x.Title.De == "" || x.Title.En == "" {
 			t.Errorf("%s says too little", x.Name)
+		}
+	}
+}
+
+// TestEdits sends field after field without waiting, as someone who types fast does.
+func TestEdits(t *testing.T) {
+	o := newOffice(t)
+	fields := map[string]string{"street": "Kai 1", "zip": "20457", "city": "Hamburg", "phone": "040 1", "email": "a@b.example", "taxNumber": "22/123/45678"}
+	var all sync.WaitGroup
+	for k, v := range fields {
+		all.Go(func() {
+			if _, err := o.R.Run(o.ctx, "updateCompany", json.RawMessage(`{"change":{"seller":{"`+k+`":"`+v+`"}}}`)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	raw, _ := json.Marshal(do[CompanyView](o, "getCompany", `{}`).Company.Seller)
+	for k, v := range fields {
+		if !strings.Contains(string(raw), `"`+k+`":"`+v+`"`) {
+			t.Errorf("%s is lost: %s", k, raw)
 		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -45,6 +46,22 @@ type Books struct {
 	// reader stands in for the model that reads papers, for the example.
 	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
 	types  map[reflect.Type]*jsonschema.Schema
+
+	// pretend are the addresses for bills in the example, where there is no mail server.
+	pretend []string
+
+	// edits lets one change of a part at a time read the whole, change it and write it back: a person
+	// who types fast sends the next field while the last is still being saved.
+	edits sync.Mutex
+}
+
+// edit wraps an operation that changes a part of something, so that two at once both count.
+func edit[I, O any](b *Books, f func(context.Context, I) (O, error)) func(context.Context, I) (O, error) {
+	return func(ctx context.Context, in I) (O, error) {
+		b.edits.Lock()
+		defer b.edits.Unlock()
+		return f(ctx, in)
+	}
 }
 
 // New registers everything the office can do.
@@ -60,6 +77,7 @@ func New(k *app.Kit) *Books {
 	b.documentOps()
 	b.contractOps()
 	b.expenseOps()
+	b.inboxOps()
 	b.bankOps()
 	b.payOps()
 	b.dunningOps()

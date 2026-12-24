@@ -68,7 +68,7 @@ func (b *Books) contractOps() {
 		})
 	op.Add(b.R, op.Op{Name: "saveContract", Kind: op.Write, Title: text("Vertrag gespeichert", "Saved a contract"),
 		About: "Adds something that is billed again and again, or changes, pauses or ends it. Its invoices then come by themselves: as a prepared step, or straight to the customer when the company set that."},
-		func(ctx context.Context, in struct {
+		edit(b, func(ctx context.Context, in struct {
 			ID     int64               `json:"id,omitempty"`
 			Change Patch[ContractInfo] `json:"change"`
 		}) (Contract, error) {
@@ -138,7 +138,8 @@ func (b *Books) contractOps() {
 				return Contract{}, err
 			}
 			return l[0], nil
-		})
+		}))
+
 }
 
 func months(d sales.Day, n int) sales.Day {

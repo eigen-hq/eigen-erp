@@ -32,7 +32,7 @@
     <div class="ring">
       {#each on as c (c.id)}
         <article class="card" class:off={c.state !== "on"}>
-          <button class="open" onclick={() => (sheet = c)} aria-label={t(`${c.name} ändern`, `Change ${c.name}`)}>
+          <button class="open" onclick={() => (sheet = c)}>
             <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle class="v" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="{c.state === 'on' ? part(c) * 100 : 0} 100" /><text x="32" y="33">{c.state === "on" ? Math.max(0, daysTo(c.next)) : "–"}</text><text class="u" x="32" y="44">{t("Tage", "days")}</text></svg>
             <span class="mid"><b>{c.name}</b><span class="t2">{c.who}</span><span class="sum">{exact(c.net)} <span class="mute">{often(c.months)}</span></span></span>
           </button>

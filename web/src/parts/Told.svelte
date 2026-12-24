@@ -43,7 +43,7 @@
 <style>
   .told {
     container-type: inline-size;
-    --mute: #6b6e76;
+    --mute: #64676e;
     --ink: #17181c;
     display: grid;
     gap: 28px;

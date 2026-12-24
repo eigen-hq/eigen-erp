@@ -63,7 +63,7 @@
       0 8px 18px -12px #00000059;
   }
   .leaf > span {
-    color: #6b6e76;
+    color: #64676e;
   }
   @container (max-width: 560px) {
     .pair {
