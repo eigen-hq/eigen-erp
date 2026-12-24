@@ -65,6 +65,8 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
 });
 
 test("a customer only the CRM knows gets an invoice, sent to someone it knows there", async ({ page }) => {
+  // Answers take a moment: nothing that was typed meanwhile may go.
+  await page.route("**/api/{getDocument,updateDocument}", (r) => new Promise((ok) => setTimeout(() => ok(r.continue()), 250)));
   await page.goto("/income");
   await page.getByRole("button", { name: "Rechnung", exact: true }).click();
   await expect(page).toHaveURL(/\/income\/\d+$/);
