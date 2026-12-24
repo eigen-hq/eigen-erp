@@ -45,7 +45,7 @@
     address?: (c: { street?: string; zip?: string; city?: string; email?: string; contact?: string }) => void;
   } = $props();
 
-  let root = $state<HTMLElement>();
+  let root = $state<HTMLElement>(), rows = $state<HTMLElement>();
   let lines = $state<(Line & { key: number; more?: boolean })[]>([]);
   let n = 0;
   // What the server knows shows here, except where someone is typing.
@@ -53,7 +53,7 @@
     const now = doc?.lines;
     if (!edit || !now) return;
     untrack(() => {
-      if (root?.querySelector("tbody")?.contains(document.activeElement) && lines.length >= now.length) return;
+      if (rows?.contains(document.activeElement) && lines.length >= now.length) return;
       lines = now.map((l, i) => ({ ...l, key: lines[i]?.key ?? ++n, more: lines[i]?.more }));
     });
   });
@@ -165,7 +165,7 @@
         <thead>
           <tr><th class="no">{page.heads[0]}</th><th class="what">{page.heads[1]}</th><th class="qty">{page.heads[2]}</th><th class="price">{page.heads[3]}</th>{#if edit || page.manyVats}<th class="vat">{page.heads[4]}</th>{/if}<th class="sum">{page.heads[5]}</th></tr>
         </thead>
-        <tbody>
+        <tbody bind:this={rows}>
           {#if edit}
             {#each lines as l, i (l.key)}
               <tr class:opt={l.optional}>

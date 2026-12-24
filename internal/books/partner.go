@@ -159,6 +159,22 @@ func (b *Books) partnerOps() {
 			}
 			return out, nil
 		})
+	op.Add(b.R, op.Op{Name: "listContacts", Kind: op.Read, Title: text("Ansprechpartner ansehen", "See who to write to"),
+		About: "The people the cell's CRM knows at a customer who has no mail address here yet, each with what they do there. For a paper that has nowhere to go: send it to one of them."},
+		func(ctx context.Context, in struct {
+			Partner int64 `json:"partner"`
+		}) (struct {
+			Contacts []Contact `json:"contacts"`
+		}, error) {
+			out := struct {
+				Contacts []Contact `json:"contacts"`
+			}{Contacts: []Contact{}}
+			p, err := b.partner(ctx, in.Partner)
+			if err == nil {
+				out.Contacts = append(out.Contacts, b.contacts(ctx, p)...)
+			}
+			return out, err
+		})
 	op.Add(b.R, op.Op{Name: "getPartner", Kind: op.Read, Title: text("Kontakt ansehen", "See a contact"),
 		About: "One customer, supplier or colleague with address, terms, everything open between us, their quotes, invoices, bills and projects, and how punctually they pay. By number, by the CRM's reference, or by name."},
 		func(ctx context.Context, in struct {

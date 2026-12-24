@@ -603,5 +603,5 @@ func (b *Books) markTime(ctx context.Context, doc int64, back bool) error {
 	if err != nil {
 		return err
 	}
-	return b.Jobs.Add(ctx, "mark", itoa(int(doc)), markJob{who.From(ctx).Sub, ids, d.Number, b.Config.URL + "/papers/" + itoa(int(doc)), back}, b.Now())
+	return b.Jobs.Add(ctx, "mark", itoa(int(doc)), markJob{who.From(ctx).Sub, ids, d.Number, b.Config.URL + "/income/" + itoa(int(doc)), back}, b.Now())
 }

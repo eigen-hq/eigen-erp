@@ -25,6 +25,8 @@ import (
 var demoCRM = []crmCompany{
 	{ID: 31, Name: "Weingut Sonnenberg GbR", Street: "Am Hang 12", Zip: "53474", City: "Bad Neuenahr-Ahrweiler", Country: "DE", BillingMail: "buero@weingut-sonnenberg.example"},
 	{ID: 32, Name: "Praxis Dr. Winter", Street: "Venloer Straße 210", Zip: "50823", City: "Köln", Country: "DE", BillingMail: "praxis@winter.example", Sole: true},
+	{ID: 33, Name: "Hofgut Birkenau GmbH", Street: "Birkenau 1", Zip: "50259", City: "Pulheim", Country: "DE",
+		people: []Contact{{"Ines Rahn", "Leitung Gastronomie", "rahn@hofgut-birkenau.example"}, {"Paul Birk", "Geschäftsführung", "birk@hofgut-birkenau.example"}}},
 }
 
 // DemoPeople work at the example's company.

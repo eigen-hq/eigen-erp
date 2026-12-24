@@ -96,7 +96,7 @@
             { label: t("In einem Monat", "In a month"), press: () => later(30) },
             "-",
             { label: t("Brauche ich nicht", "I do not need this"), press: () => (no = true) },
-          ]}>{t("Nicht jetzt", "Not now")}</Menu
+          ]}><span class="long">{t("Nicht jetzt", "Not now")}</span><span class="short"><Icon name="clock" size={16} /></span></Menu
         >
       </div>
     {/if}
@@ -191,8 +191,20 @@
     overflow-wrap: anywhere;
     white-space: pre-line;
   }
+  .short {
+    display: none;
+  }
+  @media (max-width: 480px) {
+    .long {
+      display: none;
+    }
+    .short {
+      display: contents;
+    }
+  }
   @media (max-width: 720px) {
     .bar {
+      flex-wrap: nowrap;
       gap: 6px;
     }
     .bar :global(.b) {

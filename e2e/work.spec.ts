@@ -64,6 +64,27 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
   await expect(page.getByLabel("Zeile 1: Menge")).toHaveCount(0);
 });
 
+test("a customer only the CRM knows gets an invoice, sent to someone it knows there", async ({ page }) => {
+  // Answers take a moment: nothing that was typed meanwhile may go.
+  await page.route("**/api/{getDocument,updateDocument}", (r) => new Promise((ok) => setTimeout(() => ok(r.continue()), 250)));
+  await page.goto("/income");
+  await page.getByRole("button", { name: "Rechnung", exact: true }).click();
+  await expect(page).toHaveURL(/\/income\/\d+$/);
+  await page.getByRole("combobox", { name: "Kunde" }).fill("Hofgut");
+  await page.getByRole("option", { name: /Hofgut Birkenau GmbH.*aus dem CRM/ }).click();
+  await expect(page.getByLabel("Postleitzahl")).toHaveValue("50259");
+  await page.getByLabel("Geleistet von").fill("2026-12-01");
+  await page.getByRole("button", { name: "Zeile", exact: true }).click();
+  await page.getByLabel("Zeile 1: Leistung").fill("Tresen aus Eiche");
+  await page.getByLabel("Zeile 1: Preis").fill("1850");
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await page.getByRole("button", { name: /Ines Rahn/ }).click();
+  await expect(page.getByLabel("An", { exact: true })).toHaveValue("rahn@hofgut-birkenau.example");
+  await page.getByRole("button", { name: "Senden", exact: true }).click();
+  await expect(page.getByText("Ist unterwegs an rahn@hofgut-birkenau.example.")).toBeVisible();
+});
+
 test("hours on a project become an invoice", async ({ page }) => {
   await page.goto("/projects/3");
   await page.getByRole("button", { name: "Zeit eintragen" }).click();

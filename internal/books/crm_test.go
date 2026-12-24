@@ -31,6 +31,15 @@ func TestCustomersFromTheCRM(t *testing.T) {
 		Companies []company `json:"companies"`
 		Total     int       `json:"total"`
 	}
+	type person struct {
+		Name  string   `json:"name"`
+		Role  string   `json:"role,omitempty"`
+		Mails []string `json:"mails,omitempty"`
+	}
+	type whole struct {
+		Company company  `json:"company"`
+		People  []person `json:"people"`
+	}
 	all := []company{
 		{ID: 12, Name: "Architekturbüro Weber GmbH", Street: "Lindenallee 4", Zip: "50968", City: "Köln", Country: "DE", VAT: "DE214578930", BillingMail: "rechnung@weber.example", Standing: "wartet auf das Angebot"},
 		{ID: 13, Name: "Bäckerei Nord", Street: "Hafen 1", Zip: "20457", City: "Hamburg", Country: "DE"},
@@ -47,6 +56,11 @@ func TestCustomersFromTheCRM(t *testing.T) {
 			}
 		}
 		return nil, out, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "crm_getCompany"}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+		ID int64 `json:"id"`
+	}) (*mcp.CallToolResult, whole, error) {
+		return nil, whole{all[in.ID-12], []person{{"Nora Nord", "Inhaberin", []string{"nora@nord.example"}}, {Name: "Ohne Adresse"}}}, nil
 	})
 	o := newOffice(t)
 	o.others(s)
@@ -80,8 +94,16 @@ func TestCustomersFromTheCRM(t *testing.T) {
 	if x := draft("Nord"); x.Document.Doc.Buyer.Street != "" || len(x.Gaps) == 0 {
 		t.Fatalf("%+v", x.Document.Doc.Buyer)
 	}
-	if x := draft("Bäckerei Nord"); x.Document.Doc.Buyer.Street != "Hafen 1" {
+	x := draft("Bäckerei Nord")
+	if x.Document.Doc.Buyer.Street != "Hafen 1" {
 		t.Fatalf("%+v", x.Document.Doc.Buyer)
+	}
+	// No address for invoices there: the people it knows are offered.
+	w := do[struct {
+		Contacts []Contact `json:"contacts"`
+	}](o, "listContacts", `{"partner":`+num(x.Document.Partner)+`}`)
+	if len(w.Contacts) != 1 || w.Contacts[0] != (Contact{"Nora Nord", "Inhaberin", "nora@nord.example"}) {
+		t.Fatalf("%+v", w)
 	}
 }
 

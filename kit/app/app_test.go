@@ -110,6 +110,15 @@ func TestApp(t *testing.T) {
 	if st, _ := call("addNote", map[string]any{"text": 3}, &f); st != 400 || f["code"] != "input" || f["next"] == "" {
 		t.Fatal("wrong input", st, f)
 	}
+	if st, _ := call("addNote", map[string]any{"text": nil}, &f); st != 400 {
+		t.Fatal("null for what is needed went through", st)
+	}
+	if st, _ := call("listLog", map[string]any{"ref": nil}, nil); st != 200 {
+		t.Fatal("null for what may be left out", st)
+	}
+	if res, err := http.Post(s.URL+"/api/files", "application/json", strings.NewReader(`{}`)); err != nil || res.StatusCode != 400 {
+		t.Fatal("an upload without a file", res.StatusCode, err)
+	}
 	if st, _ := call("nothing", nil, &f); st != 404 {
 		t.Fatal(st)
 	}

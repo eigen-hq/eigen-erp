@@ -6,8 +6,9 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import type { Snippet } from "svelte";
+  import Contacts from "./Contacts.svelte";
   type Mail = { to: string; subject: string; text: string };
-  let { title, mail, files, yes, send, onclose, hint = "", children }: { title: string; mail: Mail; files: string[]; yes: string; send: (m: Partial<Mail>) => Promise<unknown>; onclose: () => void; hint?: string; children?: Snippet } = $props();
+  let { title, mail, files, yes, send, onclose, hint = "", partner = 0, children }: { title: string; mail: Mail; files: string[]; yes: string; send: (m: Partial<Mail>) => Promise<unknown>; onclose: () => void; hint?: string; partner?: number; children?: Snippet } = $props();
   // svelte-ignore state_referenced_locally
   let to = $state(mail.to), subject = $state(mail.subject), text = $state(mail.text);
   const doing = new Doing();
@@ -23,6 +24,7 @@
   <form id="mail" onsubmit={(e) => (e.preventDefault(), void go())}>
     {@render children?.()}
     <label class="mf"><span>{t("An", "To")}</span><input type="email" bind:value={to} placeholder="name@firma.de" required /></label>
+    {#if partner && !mail.to}<Contacts {partner} picked={to} pick={(x) => (to = x)} />{/if}
     <label class="mf"><span>{t("Betreff", "Subject")}</span><input bind:value={subject} required /></label>
     <textarea aria-label={t("Text der Mail", "The mail's text")} bind:value={text}></textarea>
     <div class="files">{#each files as f (f)}<span class="tag"><Icon name="clip" size={12} />{f}</span>{/each}</div>

@@ -190,6 +190,9 @@ func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
 func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
 	f, h, err := r.FormFile("file")
+	if big := (*http.MaxBytesError)(nil); err != nil && !errors.As(err, &big) {
+		return fault.New(400, "no-file", "Hier kam keine Datei an. | Die Anfrage enthält keine Datei im Feld file (multipart/form-data). | Wähle die Datei noch einmal aus.", "No file arrived. | The request holds no file in the field file (multipart/form-data). | Choose the file once more.").With(err)
+	}
 	if err != nil {
 		return fault.New(413, "file-too-big", "Diese Datei ist zu groß. | Mehr als 20 MB nehme ich nicht an. | Verkleinere sie, oder schick mir nur den Teil, um den es geht.", "This file is too big. | I take up to 20 MB. | Make it smaller, or send me only the part that matters.").With(err)
 	}
