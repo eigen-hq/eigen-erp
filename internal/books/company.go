@@ -208,6 +208,8 @@ func (b *Books) companyOps() {
 					"Diese Nummer ist schon vergeben. | Rechnungsnummern dürfen nie zweimal vorkommen. | Nimm eine höhere.",
 					"This number is already taken. | Invoice numbers may never come up twice. | Pick a higher one.")
 			}
+			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
+			store.Note(ctx, "company", write(in.Next))
 			if _, _, err := b.DB.Exec(ctx, `INSERT INTO counter (name, last) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET last=excluded.last`, name, in.Next-1); err != nil {
 				return CompanyView{}, err
 			}

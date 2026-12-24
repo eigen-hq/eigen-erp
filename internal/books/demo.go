@@ -30,7 +30,7 @@ var DemoPeople = []who.Person{
 
 // Play goes through four months of a small joinery through the same operations people use, up to today.
 func (b *Books) Play(ctx context.Context) error {
-	d := &demo{Books: b, ctx: ctx, today: b.Today(), now: b.Now, reads: map[string]expense.Doc{}, ids: map[string]int64{}}
+	d := &demo{kinds: map[string]string{"wood": "goods", "fitting": "goods", "paint": "goods", "tools": "equipment", "power": "energy", "cloud": "software"}, Books: b, ctx: ctx, today: b.Today(), now: b.Now, reads: map[string]expense.Doc{}, ids: map[string]int64{}}
 	b.Now = d.clock
 	b.reader = func(_ context.Context, _ string, pictures [][]byte) (expense.Doc, string, error) {
 		return d.reads[string(pictures[0])], "", nil
@@ -54,6 +54,8 @@ type step struct {
 }
 
 type demo struct {
+	// kinds is where the bills of a supplier belong, until someone said it once.
+	kinds map[string]string
 	*Books
 	ctx     context.Context
 	today   sales.Day
@@ -269,7 +271,11 @@ func (d *demo) bill(ago int, supplier, number, title string, after int, change f
 		}
 		pdf, _, err := paper.Invoice(x, paper.Look{Color: colors[supplier]})
 		d.fail(err)
-		d.takes("Rechnung "+number+".pdf", pdf, nil)
+		id := d.takes("Rechnung "+number+".pdf", pdf, nil)
+		if c := d.kinds[supplier]; c != "" { // sorted once, and the next one goes there by itself
+			d.do("updateExpense", m{"id": id, "change": m{"category": c}})
+			delete(d.kinds, supplier)
+		}
 		if after >= 0 && ago-after > 0 {
 			d.move(ago-after, -x.Totals().Gross, x.Seller.Name, x.Seller.IBAN, "Rechnung "+number)
 		}

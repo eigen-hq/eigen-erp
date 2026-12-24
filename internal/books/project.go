@@ -307,6 +307,7 @@ func (b *Books) projectOps() {
 			if in.Day.IsZero() {
 				in.Day = b.Today()
 			}
+			store.Note(ctx, ref("project", p.ID), strings.TrimSpace(p.Name+", "+strings.Replace(amount.Group(amount.Qty(in.Minutes*1000/60).Decimal(), b.Lang()), ",00", "", 1)+text(" Std.", " h").In(b.Lang())))
 			s := store.Set{"project": p.ID, "day": in.Day.String(), "minutes": in.Minutes, "activity": strings.TrimSpace(in.Activity), "note": strings.TrimSpace(in.Note), "billable": !in.Free && p.Billing != "none"}
 			if in.ID != 0 {
 				w, err := b.booking(ctx, in.ID)
@@ -329,7 +330,6 @@ func (b *Books) projectOps() {
 					return Worked{}, err
 				}
 			}
-			store.Note(ctx, ref("project", p.ID), p.Name)
 			return store.One[Worked](ctx, b.DB, workedCols+`WHERE id=?`, in.ID)
 		})
 	op.Add(b.R, op.Op{Name: "deleteTime", Kind: op.Write, Title: text("Zeitbuchung gelöscht", "Deleted booked time"),
