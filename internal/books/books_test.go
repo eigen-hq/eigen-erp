@@ -218,6 +218,7 @@ func TestBills(t *testing.T) {
 	o := newOffice(t)
 	d := salestest.Plain()
 	d.Buyer.Name = "Tischlerei Sommer GmbH"
+	d.Seller.VatID = "DE214578930"
 	d.Date, d.From, d.To, d.Due = sales.On(2026, 2, 20), sales.On(2026, 2, 1), sales.On(2026, 2, 19), sales.On(2026, 3, 6)
 	pdf, _, err := paper.Invoice(d, paper.Look{})
 	if err != nil {
@@ -245,8 +246,8 @@ func TestBills(t *testing.T) {
 	if again := take(); again.Kind != "twin" {
 		t.Fatalf("%+v", again)
 	}
-	if e.Expense.State == "look" {
-		do[ExpenseView](o, "acceptExpense", `{"id":`+num(x.Expense)+`,"change":{"category":"services"}}`)
+	if e.Expense.State != "ok" {
+		t.Fatalf("%+v", e.Expense)
 	}
 	// Pay it, and the statement says that it happened.
 	b := do[Batch](o, "preparePayments", `{"refs":["expense/`+num(x.Expense)+`"]}`)

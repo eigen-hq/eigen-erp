@@ -25,6 +25,7 @@ func TestCheck(t *testing.T) {
 		t.Errorf("a clean paper: %v", f)
 	}
 	for want, change := range map[string]func(*Doc, *Known){
+		"ours ":      func(d *Doc, _ *Known) { d.Supplier.Name, d.Supplier.VatID = "Studio Nord GmbH", "" },
 		"twin ":      func(_ *Doc, k *Known) { k.Twin = "e7" },
 		"new-iban ":  func(d *Doc, _ *Known) { d.IBAN = "DE02120300000000202051" },
 		"bad-iban ":  func(d *Doc, _ *Known) { d.IBAN = "DE02120300000000202052" },

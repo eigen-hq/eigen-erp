@@ -9,11 +9,11 @@ metadata:
     cell.internal/source: https://github.com/eigen-hq/eigen-erp
     cell.internal/category: Finance
     cell.internal/follows: releases
-    cell.internal/capabilities: invoices, expenses, erp
+    cell.internal/capabilities: invoices, expenses
 spec:
   title: Eigen ERP
   usedFor: Invoices, expenses and projects
-  version: '0.1.0'
+  version: '0.1.1'
   autoUpdate: true
   architectures: [amd64, arm64]
   source:
