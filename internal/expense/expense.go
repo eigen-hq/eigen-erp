@@ -141,6 +141,7 @@ type Finding struct {
 
 // Findings of Check, by code. The words for people are in the messages of the app.
 const (
+	Ours          = "ours"           // we wrote it ourselves
 	Twin          = "twin"           // we have this paper already
 	NewIBAN       = "new-iban"       // the money goes to another account than before
 	BadIBAN       = "bad-iban"       // the account number has a typing error
@@ -162,11 +163,24 @@ const (
 // SmallInvoice is the sum up to which a receipt needs neither our name nor a number (§ 33 UStDV).
 const SmallInvoice amount.Cents = 25000
 
+// Own says whether we are the supplier: one of our own invoices came back to us.
+func (d Doc) Own(k Known) bool {
+	if d.Supplier.VatID != "" && k.VatID != "" {
+		return strings.EqualFold(strings.ReplaceAll(d.Supplier.VatID, " ", ""), strings.ReplaceAll(k.VatID, " ", ""))
+	}
+	name := strings.Join(words(d.Supplier.Name), " ")
+	return name != "" && name == strings.Join(words(k.Name), " ")
+}
+
 // Check looks at a paper the way a careful bookkeeper would.
 func Check(d Doc, k Known) []Finding {
 	var out []Finding
 	add := func(code string, stop bool, seen, expected string) {
 		out = append(out, Finding{code, stop, seen, expected})
+	}
+	if d.Own(k) { // nothing else about it matters
+		add(Ours, true, "", "")
+		return out
 	}
 	if k.Twin != "" {
 		add(Twin, true, k.Twin, "")

@@ -487,7 +487,7 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	d := &e.Doc
 	k := expense.Known{Today: b.Today(), Name: c.Seller.Name, VatID: c.Seller.VatID}
 	var p Partner
-	if d.Supplier.Name != "" {
+	if d.Supplier.Name != "" && !d.Own(k) {
 		if e.Partner == 0 {
 			if p, err = b.meet(ctx, PartnerInfo{Party: d.Supplier, TaxNumber: d.TaxNumber}); err != nil {
 				// An odd VAT ID on a bill is a finding, no reason to stop.
@@ -625,6 +625,8 @@ func findingWords(f expense.Finding) words.T {
 	sde, sen := money(f.Seen)
 	ede, een := money(f.Expected)
 	switch f.Code {
+	case expense.Ours:
+		return say("Die haben wir selbst geschrieben, da ist nichts zu bezahlen. Vermutlich ist sie aus Versehen hier.", "We wrote this one ourselves, there is nothing to pay. It is probably here by mistake.")
 	case expense.Twin:
 		return say("Diese Rechnung haben wir schon einmal bekommen.", "We already got this bill once.")
 	case expense.NewIBAN:
