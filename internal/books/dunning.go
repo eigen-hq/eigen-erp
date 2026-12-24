@@ -133,17 +133,19 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 		who = " " + r.Buyer.Contact
 	}
 	var numbers []string
+	l, list := r.Lang, ""
 	for _, o := range r.Owed {
 		numbers = append(numbers, o.Number)
+		list += text(fmt.Sprintf("Rechnung %s vom %s, fällig am %s: %s\n", o.Number, o.Date.Text("de"), o.Due.Text("de"), o.Rest.Text("de", "EUR")),
+			fmt.Sprintf("Invoice %s of %s, due on %s: %s\n", o.Number, o.Date.Text("en"), o.Due.Text("en"), o.Rest.Text("en", "EUR"))).In(l)
 	}
-	l := r.Lang
 	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, kindWord(sales.Invoice, l), strings.Join(numbers, ", "))}
 	if v.Mail.To == "" {
 		if v.Mail.To = docs[0].SentTo; v.Mail.To == "" {
 			v.Mail.To = p.Party.Email
 		}
 	}
-	v.Mail.Text = text("Guten Tag", "Hello").In(l) + who + ",\n\n" + v.Text + "\n\n" +
+	v.Mail.Text = text("Guten Tag", "Hello").In(l) + who + ",\n\n" + v.Text + "\n\n" + list + "\n" +
 		text(fmt.Sprintf("Offen sind %s. Bitte überweisen Sie den Betrag bis zum %s, die Einzelheiten stehen im Anhang.", v.Total.Text("de", "EUR"), r.Until.Text("de")),
 			fmt.Sprintf("%s is open. Please transfer it by %s, the attached letter has the details.", v.Total.Text("en", "EUR"), r.Until.Text("en"))).In(l) + "\n\n" + b.goodbye(c, l)
 	return v, docs, nil

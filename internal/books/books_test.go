@@ -1,0 +1,441 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/paper"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/sales/salestest"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/scan"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+// TestMain answers as the process that reads PDFs, which starts this same program again.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == scan.Command {
+		if err := scan.Main(os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// office is a whole app on a clock of its own.
+type office struct {
+	*Books
+	t     *testing.T
+	ctx   context.Context
+	now   time.Time
+	mails []mail.Out
+}
+
+func newOffice(t *testing.T) *office {
+	t.Helper()
+	o := &office{t: t, now: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
+	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
+		Setup: func(k *app.Kit) error {
+			o.Books = New(k)
+			o.Now = func() time.Time { return o.now }
+			o.Post = func(_ context.Context, m mail.Out) error { o.mails = append(o.mails, m); return nil }
+			return nil
+		}}, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = o.DB.Close() })
+	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
+	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer GmbH","street":"Werkstraße 3","zip":"50667","city":"Köln","country":"DE","vatId":"DE136695976","taxNumber":"214/5678/0123","iban":"DE02120300000000202051","email":"buero@sommer.example"},"greeting":"Viele Grüße\nMia Sommer","advisor":{"name":"Frau Kern","email":"kern@steuer.example"}}}`)
+	return o
+}
+
+func do[O any](o *office, name, in string) O {
+	o.t.Helper()
+	var out O
+	v, err := o.R.Run(o.ctx, name, json.RawMessage(in))
+	if err != nil {
+		o.t.Fatalf("%s %s: %v", name, in, err)
+	}
+	raw, _ := json.Marshal(v)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		o.t.Fatalf("%s: %v", name, err)
+	}
+	return out
+}
+
+func (o *office) refused(name, in, code string) {
+	o.t.Helper()
+	_, err := o.R.Run(o.ctx, name, json.RawMessage(in))
+	var f *fault.Fault
+	if !errors.As(err, &f) || f.Code != code {
+		o.t.Fatalf("%s %s: %v, want %s", name, in, err, code)
+	}
+}
+
+func (o *office) day(y int, m time.Month, d int) { o.now = time.Date(y, m, d, 9, 0, 0, 0, time.UTC) }
+
+func (o *office) job(f func(context.Context) error) {
+	o.t.Helper()
+	if err := f(who.With(o.ctx, who.App(who.Rule, "de"))); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+func (o *office) match() {
+	o.t.Helper()
+	o.job(func(ctx context.Context) error { _, err := o.matchAll(ctx); return err })
+}
+
+func (o *office) statement(day sales.Day, balance amount.Cents, e ...bank.Entry) {
+	o.t.Helper()
+	for i := range e {
+		if e[i].ID == "" {
+			e[i].ID = e[i].Day.String() + e[i].Name + e[i].Text + e[i].Sum.Decimal()
+		}
+	}
+	if _, _, err := o.addStatements(o.ctx, []bank.Statement{{IBAN: "DE02120300000000202051", Entries: e, Balance: balance, BalanceDay: day}}); err != nil {
+		o.t.Fatal(err)
+	}
+	o.match()
+}
+
+func (o *office) cards() []desk.Proposal {
+	o.t.Helper()
+	return do[struct {
+		Proposals []desk.Proposal `json:"proposals"`
+	}](o, "listProposals", `{}`).Proposals
+}
+
+func (o *office) card(kind string) desk.Proposal {
+	o.t.Helper()
+	for _, p := range o.cards() {
+		if p.Kind == kind {
+			return p
+		}
+	}
+	o.t.Fatalf("no card %s in %+v", kind, o.cards())
+	return desk.Proposal{}
+}
+
+func num(n int64) string { return itoa(int(n)) }
+
+const cafe = `{"name":"Café Lindgren","street":"Marktplatz 1","zip":"50667","city":"Köln","email":"anna@lindgren.example","contact":"Anna Lindgren"}`
+
+func TestFromQuoteToMoney(t *testing.T) {
+	o := newOffice(t)
+	q := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+cafe+`,"title":"Neue Theke","lines":[{"title":"Theke aus Eiche","qty":1,"unit":"piece","price":4800},{"title":"Einbau","qty":12.5,"unit":"hour","price":68},{"title":"Regal darüber","qty":1,"price":900,"optional":true}]}`)
+	if len(q.Gaps) != 0 || q.Document.Net != 565000 || q.Totals.Gross != 672350 {
+		t.Fatalf("%+v %+v", q.Gaps, q.Totals)
+	}
+	q = do[DocumentView](o, "sendDocument", `{"id":`+num(q.Document.ID)+`}`)
+	if q.Document.Number != "A-2026-001" || q.Document.State != "sent" || len(o.mails) != 1 || len(o.mails[0].Files) != 1 || !bytes.HasPrefix(o.mails[0].Files[0].Data, []byte("%PDF")) {
+		t.Fatalf("%+v %d", q.Document, len(o.mails))
+	}
+	do[DocumentView](o, "answerQuote", `{"id":`+num(q.Document.ID)+`,"yes":true}`)
+	i := do[DocumentView](o, "copyDocument", `{"id":`+num(q.Document.ID)+`,"kind":"invoice"}`)
+	if len(i.Document.Doc.Lines) != 2 {
+		t.Fatalf("%+v", i.Document.Doc.Lines)
+	}
+	// An invoice needs to say when the work was done.
+	o.refused("sendDocument", `{"id":`+num(i.Document.ID)+`}`, "not-ready")
+	do[DocumentView](o, "updateDocument", `{"id":`+num(i.Document.ID)+`,"change":{"from":"2026-02-16","to":"2026-02-27","early":{"rate":2,"days":7}}}`)
+	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
+	if i.Document.Number != "2026-001" || i.Document.State != "open" || i.Document.Due != "2026-03-16" {
+		t.Fatalf("%+v", i.Document)
+	}
+	o.refused("updateDocument", `{"id":`+num(i.Document.ID)+`,"change":{"title":"x"}}`, "issued")
+	if err := o.DB.Update(o.ctx, "document", i.Document.ID, store.Set{"gross": 1}); err == nil {
+		t.Fatal("an issued invoice changed")
+	}
+
+	// The customer pays within a week and takes the two per cent.
+	o.day(2026, 3, 9)
+	o.statement(sales.On(2026, 3, 8), 1500000, bank.Entry{Day: sales.On(2026, 3, 6), Sum: 658903, Name: "CAFE LINDGREN", IBAN: "DE75512108001245126199", Text: "RG 2026-001 abzgl. Skonto"})
+	i = do[DocumentView](o, "getDocument", `{"id":`+num(i.Document.ID)+`}`)
+	if i.Document.State != "paid" || len(i.Payments) != 1 || i.Payments[0].Early != 13447 {
+		t.Fatalf("%+v %+v", i.Document, i.Payments)
+	}
+	p := do[PartnerView](o, "getPartner", `{"id":`+num(i.Document.Partner)+`}`)
+	if len(p.Partner.IBANs) != 1 || p.Partner.Customer != 10001 {
+		t.Fatalf("%+v", p.Partner)
+	}
+
+	// The match is an act of its own that can be taken back, and then nobody makes it again by itself.
+	l, err := store.One[int64](o.ctx, o.DB, `SELECT id FROM kit_act WHERE op='matchPayment' ORDER BY id DESC LIMIT 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.R.Run(o.ctx, "undo", json.RawMessage(`{"act":`+num(l)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	o.match()
+	if i = do[DocumentView](o, "getDocument", `{"id":`+num(i.Document.ID)+`}`); i.Document.State != "open" || i.Document.Paid != 0 {
+		t.Fatalf("%+v", i.Document)
+	}
+	e, _ := o.entries(o.ctx, `1=1`)
+	do[Entry](o, "assignEntry", `{"entry":`+num(e[0].ID)+`,"papers":[{"ref":"document/`+num(i.Document.ID)+`"}],"rest":"early"}`)
+	if i = do[DocumentView](o, "getDocument", `{"id":`+num(i.Document.ID)+`}`); i.Document.State != "paid" {
+		t.Fatalf("%+v", i.Document)
+	}
+}
+
+func TestCancelAndRefund(t *testing.T) {
+	o := newOffice(t)
+	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
+	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
+	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: "DE75512108001245126199", Text: "2026-001"})
+	c := do[Cancelled](o, "cancelInvoice", `{"id":`+num(i.Document.ID)+`,"again":true}`)
+	if c.Cancellation.Document.Number != "2026-002" || c.Draft == 0 || c.Refund != 119000 {
+		t.Fatalf("%+v", c)
+	}
+	l := do[struct {
+		Payables []Payable `json:"payables"`
+	}](o, "listPayables", `{}`)
+	if len(l.Payables) != 1 || l.Payables[0].Sum != 119000 || l.Payables[0].IBAN == "" {
+		t.Fatalf("%+v", l)
+	}
+}
+
+func TestBills(t *testing.T) {
+	o := newOffice(t)
+	d := salestest.Plain()
+	d.Buyer.Name = "Tischlerei Sommer GmbH"
+	d.Date, d.From, d.To, d.Due = sales.On(2026, 2, 20), sales.On(2026, 2, 1), sales.On(2026, 2, 19), sales.On(2026, 3, 6)
+	pdf, _, err := paper.Invoice(d, paper.Look{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	take := func() Taken {
+		f, err := o.Files.Put(o.ctx, "Rechnung.pdf", bytes.NewReader(pdf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := do[struct {
+			Files []Taken `json:"files"`
+		}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`)
+		return l.Files[0]
+	}
+	x := take()
+	if x.Kind != "expense" {
+		t.Fatalf("%+v", x)
+	}
+	o.job(func(ctx context.Context) error { return o.read(ctx, x.Expense) })
+	e := do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`)
+	if e.Expense.Gross != d.Totals().Gross || e.Expense.ReadBy != "data" || e.Expense.Number != "2026-0042" || len(e.Expense.Doc.Splits) != 2 {
+		t.Fatalf("%+v", e.Expense)
+	}
+	if again := take(); again.Kind != "twin" {
+		t.Fatalf("%+v", again)
+	}
+	if e.Expense.State == "look" {
+		do[ExpenseView](o, "acceptExpense", `{"id":`+num(x.Expense)+`,"change":{"category":"services"}}`)
+	}
+	// Pay it, and the statement says that it happened.
+	b := do[Batch](o, "preparePayments", `{"refs":["expense/`+num(x.Expense)+`"]}`)
+	if len(b.Transfers) != 1 || b.File == 0 {
+		t.Fatalf("%+v", b)
+	}
+	o.day(2026, 3, 4)
+	o.statement(sales.On(2026, 3, 3), 800000, bank.Entry{Day: sales.On(2026, 3, 3), Sum: -b.Transfers[0].Sum, Name: "Studio Nord GmbH", IBAN: "DE02120300000000202051", Ref: b.Transfers[0].Ref})
+	if e = do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`); e.Expense.Paid != e.Expense.Gross {
+		t.Fatalf("%+v", e.Expense)
+	}
+	// A receipt told in one sentence.
+	r := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
+	if r.Expense.State != "ok" || r.Expense.Paid != 7140 || r.Expense.Doc.Splits[0].Net != 6000 {
+		t.Fatalf("%+v", r.Expense)
+	}
+}
+
+func TestReminders(t *testing.T) {
+	o := newOffice(t)
+	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
+	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
+	o.statement(sales.On(2026, 3, 2), 1000000)
+	o.day(2026, 3, 30)
+	o.job(o.chase)
+	// The last statement is old: it asks for a new one before it reminds anyone.
+	o.card("statement")
+	o.statement(sales.On(2026, 3, 29), 1000000)
+	o.job(o.chase)
+	p := o.card("reminder")
+	n := len(o.mails)
+	if _, err := o.R.Run(o.ctx, "acceptProposal", json.RawMessage(`{"id":`+num(p.ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(o.mails) != n+1 || !strings.Contains(o.mails[n].Text, "2026-001") {
+		t.Fatalf("%d mails: %s", len(o.mails), o.mails[n].Text)
+	}
+	o.job(o.chase)
+	for _, c := range o.cards() {
+		if c.Kind == "reminder" {
+			t.Fatalf("reminded twice: %+v", c)
+		}
+	}
+	v := do[Today](o, "getToday", `{}`)
+	if v.Late.Count != 1 || v.Late.Sum != 119000 || !strings.Contains(v.Says, "überfällig") {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestContractsAndProjects(t *testing.T) {
+	o := newOffice(t)
+	do[Contract](o, "saveContract", `{"change":{"customer":`+cafe+`,"name":"Pflege der Möbel","ahead":true,"next":"2026-03-01","lines":[{"title":"Pflege","qty":1,"unit":"month","price":120}]}}`)
+	o.job(o.billContracts)
+	o.job(o.billContracts)
+	p := o.card("document")
+	out, err := o.R.Run(o.ctx, "acceptProposal", json.RawMessage(`{"id":`+num(p.ID)+`}`))
+	if err != nil || len(o.mails) != 1 {
+		t.Fatalf("%v %+v", err, out)
+	}
+
+	v := do[ProjectView](o, "saveProject", `{"change":{"name":"Hotel am Markt","customer":{"name":"Hotel am Markt","street":"Markt 2","zip":"50667","city":"Köln","email":"info@hotel.example"},"rate":68,"minutes":2400,"activities":["Werkstatt","Montage"]}}`)
+	id := num(v.Project.ID)
+	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-25","minutes":450,"activity":"Werkstatt"}`)
+	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":240,"activity":"Montage","person":"Jonas"}`)
+	w := do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":60,"activity":"Werkstatt","free":true}`)
+	if v = do[ProjectView](o, "getProject", `{"id":`+id+`}`); v.Sum.Worked != 750 || v.Sum.Open != 690 || v.Sum.OpenSum != 78200 {
+		t.Fatalf("%+v", v.Sum)
+	}
+	o.job(o.billMonth)
+	d := do[ProjectView](o, "getProject", `{"id":`+id+`}`).Papers
+	if len(d) != 1 || d[0].Net != 78200 || d[0].State != "draft" {
+		t.Fatalf("%+v", d)
+	}
+	o.refused("billProject", `{"project":`+id+`}`, "nothing-to-bill")
+	do[struct{}](o, "deleteTime", `{"id":`+num(w.ID)+`}`)
+	// Throwing the draft away frees the time again.
+	if _, err := o.R.Run(o.ctx, "deleteDraft", json.RawMessage(`{"id":`+num(d[0].ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	if v = do[ProjectView](o, "getProject", `{"id":`+id+`}`); v.Sum.Open != 690 {
+		t.Fatalf("%+v", v.Sum)
+	}
+}
+
+func TestMonth(t *testing.T) {
+	o := newOffice(t)
+	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","early":{"rate":2,"days":10},"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
+	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card"}`)
+	o.statement(sales.On(2026, 3, 31), 1000000,
+		bank.Entry{Day: sales.On(2026, 3, 6), Sum: 116620, Name: "Café Lindgren", Text: "2026-001"},
+		bank.Entry{Day: sales.On(2026, 3, 5), Sum: -11900, Name: "Trattoria", Text: "Kartenzahlung"},
+		bank.Entry{Day: sales.On(2026, 3, 31), Sum: -990, Name: "", Text: "Entgeltabrechnung Kontoführung"},
+		bank.Entry{Day: sales.On(2026, 3, 20), Sum: -4990, Name: "Unbekannt AG", Text: "Dauerauftrag"})
+	o.refused("handOverMonth", `{"month":"2026-03"}`, "month-running")
+	o.day(2026, 4, 3)
+	v := do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
+	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16000 || v.Tax != 19000-3040 {
+		t.Fatalf("%+v", v)
+	}
+	id, _ := refID(v.Gaps[0].Ref, "entry")
+	do[Entry](o, "noPaper", `{"entry":`+num(id)+`,"category":"software","reason":"verloren"}`)
+	o.job(o.closeMonths)
+	p := o.card("month")
+	if _, err := o.R.Run(o.ctx, "acceptProposal", json.RawMessage(`{"id":`+num(p.ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	m := o.mails[len(o.mails)-1]
+	if m.To[0].Address != "kern@steuer.example" || len(m.Files) != 3 {
+		t.Fatalf("%+v", m.To)
+	}
+	csv := string(m.Files[0].Data)
+	for _, want := range []string{
+		`1190,00;"S";"EUR";;;;10001;8400;`,  // the invoice
+		`71,40;"S";"EUR";;;;4530;70001;"9"`, // fuel
+		`71,40;"H";"EUR";;;;1000;70001`,     // paid in cash
+		`1166,20;"S";"EUR";;;;1200;10001`,   // the customer paid
+		`23,80;"S";"EUR";;;;8736;10001`,     // and took the discount
+		`83,30;"S";"EUR";;;;4650;70002;"9"`, // 70 % of the dinner
+		`119,00;"H";"EUR";;;;1200;70002`,
+		`9,90;"H";"EUR";;;;1200;4970`,
+		`49,90;"H";"EUR";;;;1200;4806`, // the lost paper
+	} {
+		if !strings.Contains(csv, want) {
+			t.Errorf("no %s in\n%s", want, csv)
+		}
+	}
+	v = do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
+	if v.State != "handed" || v.Fresh != 0 || len(v.Files) != 3 {
+		t.Fatalf("%+v", v)
+	}
+	o.refused("handOverMonth", `{"month":"2026-03"}`, "nothing-new")
+	// What comes late goes with the next month, in a file of its own.
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-28","gross":50,"category":"car","tax":"19","how":"cash"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-04-02","gross":60,"category":"car","tax":"19","how":"cash"}`)
+	o.day(2026, 5, 4)
+	v = do[MonthView](o, "handOverMonth", `{"month":"2026-04","self":true}`)
+	if len(v.Files) != 3 || !strings.Contains(v.Files[0].Name, "Nachtrag_2026-03") || v.SentTo != "" {
+		t.Fatalf("%+v", v.Files)
+	}
+	if l := do[struct {
+		Months []Month `json:"months"`
+	}](o, "listMonths", `{}`); len(l.Months) != 3 {
+		t.Fatalf("%+v", l)
+	}
+}
+
+func TestToday(t *testing.T) {
+	o := newOffice(t)
+	if v := do[Today](o, "getToday", `{}`); !v.Empty || v.Known {
+		t.Fatalf("%+v", v)
+	}
+	var e []bank.Entry
+	for m := time.November; m <= time.December+3; m++ {
+		e = append(e, bank.Entry{Day: sales.On(2025, m, 1), Sum: -120000, Name: "Hausverwaltung", IBAN: "DE75512108001245126199", Text: "Miete Werkstatt"})
+	}
+	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
+	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
+	o.statement(sales.On(2026, 3, 1), 100000, e...)
+	v := do[Today](o, "getToday", `{}`)
+	kinds := map[string]int{}
+	for _, x := range v.Outlook.Items {
+		kinds[x.Kind]++
+	}
+	if !v.Known || v.Balance != 100000 || kinds["invoice"] != 1 || kinds["regular"] != 2 || kinds["tax"] != 1 {
+		t.Fatalf("%+v", v.Outlook)
+	}
+	if v.Outlook.Low.Sum >= 0 || !strings.Contains(v.Says, "eng auf dem Konto") {
+		t.Fatalf("%s %+v", v.Says, v.Outlook.Low)
+	}
+	if len(v.Past) < 60 || v.Past[len(v.Past)-1].Sum != 100000 {
+		t.Fatalf("%d", len(v.Past))
+	}
+}
+
+// TestOperations holds every operation against what the page and other apps rely on.
+func TestOperations(t *testing.T) {
+	o := newOffice(t)
+	raw, err := json.Marshal(o.R.OpenAPI("ERP", "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"createDocument", "getPartner", "handOverMonth", "getToday"} {
+		if !bytes.Contains(raw, []byte(`"`+name+`"`)) {
+			t.Errorf("no %s", name)
+		}
+	}
+	for _, x := range o.R.All() {
+		if x.About == "" || x.Title.De == "" || x.Title.En == "" {
+			t.Errorf("%s says too little", x.Name)
+		}
+	}
+}

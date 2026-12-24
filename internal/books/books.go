@@ -89,6 +89,8 @@ func (b *Books) shapes() {
 	shape[expense.Tax](b, &jsonschema.Schema{Type: "string", Enum: append(taxes, "")})
 	shape[Unit](b, &jsonschema.Schema{Type: "string", Enum: units})
 	shape[Category](b, &jsonschema.Schema{Type: "string", Enum: append(cats, "")})
+	needs[sales.Line](b, "title")
+	needs[expense.Split](b, "net")
 	shapePatch[Company](b)
 	shapePatch[Draft](b)
 	shapePatch[PartnerInfo](b)
@@ -168,6 +170,16 @@ func shapePatch[T any](b *Books) {
 	}
 	loosen(s)
 	shape[Patch[T]](b, s)
+}
+
+// needs says which fields of a T must be there; the rest follows by itself.
+func needs[T any](b *Books, names ...string) {
+	s, err := jsonschema.ForType(reflect.TypeFor[T](), &jsonschema.ForOptions{TypeSchemas: b.types})
+	if err != nil {
+		panic(err)
+	}
+	s.Required = names
+	shape[T](b, s)
 }
 
 func shape[T any](b *Books, s *jsonschema.Schema) {
