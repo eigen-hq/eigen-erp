@@ -1,4 +1,4 @@
-// Package scan opens a PDF someone sent: its words, the files inside it (an e-invoice hides there)
+// Package scan opens a PDF someone sent: its words, the files inside it (an e-invoice travels that way)
 // and, for a scan without words, pictures of its pages. PDFium does the reading in a WebAssembly
 // sandbox, in a process of its own that ends right after: a broken or hostile file reaches nothing,
 // and the memory is only used while a paper comes in.

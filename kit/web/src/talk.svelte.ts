@@ -1,0 +1,125 @@
+// The talk with the app's agent: one at a time, open over any page.
+import { asFault, call, upload, type Fault, type Uploaded } from "./api.ts";
+import type { TalkEvent } from "./data.svelte.ts";
+
+export type Step = { op: string; title: string; ok: boolean };
+export type Turn = { id: number; role: "user" | "agent"; text?: string; steps?: Step[]; cards?: number[]; files?: { id?: number; name: string; mime: string }[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string }; at: string };
+export type Head = { id: number; title: string; ref?: string; at: string; lastAt: string };
+type Whole = { talk: Head; turns: Turn[]; running: boolean };
+
+const KEY = "app.talk";
+class Talk {
+  /** The panel is open. */
+  open = $state(false);
+  id = $state(0);
+  turns = $state.raw<Turn[]>([]);
+  /** The answer on its way. */
+  live = $state.raw<{ text: string; steps: Step[]; cards: number[] }>();
+  fault = $state.raw<Fault>();
+  /** What the page shows, such as company/12: the agent knows what "this" is. */
+  ref = $state("");
+  /** What the next message is about, when it is not the page: a card someone wants changed. */
+  about = $state<{ ref: string; label: string }>();
+  /** Files that go along. */
+  files = $state.raw<(Uploaded | { name: string; wait: true })[]>([]);
+  /** Asks the line to take the keyboard. */
+  focus = $state(0);
+  draft = $state("");
+
+  get busy() {
+    return !!this.live;
+  }
+
+  async say(text: string) {
+    const files = this.files.filter((f): f is Uploaded => "id" in f), about = this.about?.ref ?? this.ref;
+    this.open = true;
+    this.fault = undefined;
+    this.turns = [...this.turns, { id: -Date.now(), role: "user", text, files, at: new Date().toISOString() }];
+    this.live = { text: "", steps: [], cards: [] };
+    this.files = [];
+    this.about = undefined;
+    try {
+      const r = await call<Whole>("say", { talk: this.id || undefined, text, files: files.map((f) => f.id), ref: about || undefined });
+      this.id = r.talk.id;
+      sessionStorage.setItem(KEY, String(this.id));
+      // What came before the number was known is in the talk itself.
+      const now = await call<Whole>("getTalk", { talk: this.id });
+      if (!now.running) this.took(now);
+    } catch (e) {
+      this.live = undefined;
+      this.fault = asFault(e);
+      this.draft = text; // nothing typed is lost
+      this.turns = this.turns.slice(0, -1);
+    }
+  }
+
+  heard(e: TalkEvent) {
+    if (e.talk !== this.id) return;
+    const l = this.live ?? { text: "", steps: [], cards: [] };
+    if (e.kind === "text") this.live = { ...l, text: l.text + (e.text ?? "") };
+    else if (e.kind === "step") this.live = { text: l.text && !l.text.endsWith("\n\n") ? l.text + "\n\n" : l.text, steps: [...l.steps, ...(e.steps ?? [])], cards: [...l.cards, ...(e.cards ?? [])] };
+    else void this.load(this.id);
+  }
+
+  private took(w: Whole) {
+    this.id = w.talk.id;
+    this.turns = w.turns;
+    this.live = w.running ? (this.live ?? { text: "", steps: [], cards: [] }) : undefined;
+  }
+  async load(id: number) {
+    try {
+      const w = await call<Whole>("getTalk", { talk: id });
+      if (this.id === id || !this.id) this.took(w);
+    } catch (e) {
+      if (this.id === id) (this.fault = asFault(e)), (this.live = undefined);
+    }
+  }
+  async show(id: number) {
+    this.fresh();
+    this.id = id;
+    this.open = true;
+    sessionStorage.setItem(KEY, String(id));
+    await this.load(id);
+  }
+  /** The talk one was in, after a reload. */
+  resume() {
+    const id = Number(sessionStorage.getItem(KEY));
+    if (id && !this.id) void ((this.id = id), this.load(id).then(() => this.fault && this.fresh()));
+  }
+  fresh() {
+    this.id = 0;
+    this.turns = [];
+    this.live = undefined;
+    this.fault = undefined;
+    this.about = undefined;
+    sessionStorage.removeItem(KEY);
+  }
+  stop() {
+    void call("stopTalk", { talk: this.id }).then(() => this.load(this.id));
+  }
+  /** Takes files that were dropped, pasted or picked. */
+  async take(list: Iterable<File>) {
+    this.focus++;
+    await Promise.all(
+      [...list].map(async (f) => {
+        const wait = { name: f.name, wait: true as const };
+        this.files = [...this.files, wait];
+        try {
+          const up = await upload(f);
+          this.files = this.files.map((x) => (x === wait ? up : x));
+        } catch (e) {
+          this.files = this.files.filter((x) => x !== wait);
+          this.fault = asFault(e);
+          this.open = true;
+        }
+      }),
+    );
+  }
+  /** Begins a sentence for the person, about something they pressed. */
+  begin(about: { ref: string; label: string } | undefined, draft = "") {
+    this.about = about;
+    if (draft) this.draft = draft;
+    this.focus++;
+  }
+}
+export const talk = new Talk();

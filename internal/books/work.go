@@ -1,0 +1,241 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/jobs"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+// work is what goes on by itself.
+func (b *Books) work() {
+	r := b.Jobs
+	jobs.Handle(r, "read", 2, 4, func(ctx context.Context, in documentID) error { return b.read(ctx, in.ID) })
+	jobs.Handle(r, "match", 1, 3, func(ctx context.Context, _ struct{}) error { _, err := b.matchAll(ctx); return err })
+	jobs.Handle(r, "contracts", 1, 3, func(ctx context.Context, _ struct{}) error { return b.billContracts(ctx) })
+	jobs.Handle(r, "mark", 1, 8, b.markBilled)
+
+	r.Daily("contracts", 6, -1, b.billContracts)
+	r.Daily("unbilled", 7, -1, b.billMonth)
+	r.Daily("reminders", 8, -1, b.chase)
+	r.Daily("months", 8, -1, b.closeMonths)
+	r.Every("mailboxes", 5*time.Minute, b.collect)
+	b.Desk.Decided = b.learn
+}
+
+func (b *Books) markBilled(ctx context.Context, in markJob) error {
+	args := map[string]any{"ids": in.IDs}
+	if in.Back {
+		args["release"] = true
+	} else {
+		args["invoice"] = map[string]any{"number": in.Number, "url": in.URL}
+	}
+	ctx = who.With(ctx, who.Person{Sub: in.Sub})
+	t, err := b.tool(ctx, "markTimeBilled")
+	if errors.Is(err, cell.ErrOff) {
+		return nil // there is no app any more that wants to know
+	}
+	if err != nil {
+		return err
+	}
+	return b.Cell.Use(ctx, t, args, nil)
+}
+
+// billMonth lays the invoice for the work of the last month on the stack, in its first days.
+func (b *Books) billMonth(ctx context.Context) error {
+	today := b.Today()
+	if today.Day() > 5 {
+		return nil
+	}
+	until := sales.On(today.Year(), today.Month(), 1).Plus(-1)
+	l, err := store.All[struct {
+		Project int64 `json:"project"`
+		Minutes int   `json:"minutes"`
+	}](ctx, b.DB, `SELECT w.project, sum(w.minutes) AS minutes FROM worked w JOIN project p ON p.id=w.project WHERE p.billing='hours' AND p.partner IS NOT NULL AND w.billable AND w.approved AND w.document IS NULL AND w.day<=? GROUP BY w.project`, until.String())
+	if err != nil {
+		return err
+	}
+	for _, x := range l {
+		ctx := store.Begin(ctx, &store.Act{Op: "billProject", Title: text("Gebuchte Stunden zu einer Rechnung gemacht", "Turned booked hours into an invoice")})
+		id, err := b.billProject(ctx, billIn{Project: x.Project, Until: until})
+		if err != nil {
+			slog.Info("not billed", "project", x.Project, "error", err)
+			continue
+		}
+		h := hours(x.Minutes)
+		if err := b.offer(ctx, id, text(fmt.Sprintf("Das sind die %s Stunden, die bis Ende %s gebucht und noch nicht berechnet sind.", amount.Group(h.Decimal(), "de"), monthName(until.Format("2006-01"), "de")),
+			fmt.Sprintf("These are the %s hours booked until the end of %s and not billed yet.", amount.Group(h.Decimal(), "en"), monthName(until.Format("2006-01"), "en"))), 35); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// learn hears every decision. After three times the same yes, unchanged, it offers to do it alone.
+func (b *Books) learn(ctx context.Context, p desk.Proposal) {
+	if p.State != "done" {
+		return
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return
+	}
+	var alone Alone
+	var title, why, without = text("", ""), text("", ""), text("Ich frage weiter jedes Mal.", "I keep asking each time.")
+	switch {
+	case p.Kind == "document" && !c.Alone.Contracts:
+		id, _ := refID(p.Ref, "document")
+		if d, err := b.document(ctx, id); err != nil || d.Contract == 0 {
+			return
+		}
+		alone.Contracts = true
+		title, why = text("Rechnungen aus Verträgen künftig gleich verschicken?", "Send invoices of contracts right away from now on?"), text("Du hast sie jetzt dreimal unverändert freigegeben.", "You have approved them three times now without a change.")
+	case p.Kind == "reminder" && !c.Alone.Reminders:
+		alone.Reminders = true
+		title, why = text("Die erste, freundliche Erinnerung künftig selbst verschicken?", "Send the first, friendly reminder by myself from now on?"), text("Du hast sie jetzt dreimal unverändert freigegeben. Alles danach zeige ich dir weiter vorher.", "You have approved them three times now without a change. I will still show you everything after that.")
+	case p.Kind == "month" && !c.Alone.Months:
+		alone.Months = true
+		title, why = text("Vollständige Monate künftig selbst an die Steuerberatung schicken?", "Hand complete months to the tax advisor by myself from now on?"), text("Du hast das jetzt dreimal unverändert freigegeben.", "You have approved it three times now without a change.")
+	default:
+		return
+	}
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM proposal WHERE kind=? AND state='done'`, p.Kind)
+	if err != nil || n < 3 {
+		return
+	}
+	in := map[string]any{"change": map[string]any{"alone": alone}}
+	if err := b.propose(ctx, desk.Proposal{Op: "updateCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without); err != nil {
+		slog.Error("learn", "error", err)
+	}
+}
+
+// collect takes bills out of the shared mailboxes an admin let us into, such as invoices@.
+func (b *Books) collect(ctx context.Context) error {
+	list, err := b.Cell.Shared(ctx)
+	if err != nil {
+		if errors.Is(err, cell.ErrOff) {
+			return nil
+		}
+		return err
+	}
+	for _, address := range list {
+		if err := b.collectFrom(ctx, address); err != nil {
+			slog.Warn("mailbox", "address", address, "error", err)
+		}
+	}
+	return nil
+}
+
+func (b *Books) collectFrom(ctx context.Context, address string) error {
+	box, err := b.Cell.SharedBox(address, "")
+	if err != nil {
+		return err
+	}
+	x, err := box.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	at, err := store.All[struct {
+		Valid int64 `json:"valid"`
+		UID   int64 `json:"uid"`
+	}](ctx, b.DB, `SELECT valid, uid FROM x_mailbox WHERE address=?`, address)
+	if err != nil {
+		return err
+	}
+	var place mail.Place
+	if len(at) > 0 {
+		place = mail.Place{Valid: uint32(at[0].Valid), Next: uint32(at[0].UID)} //nolint:gosec // it came from there
+	}
+	heads, now, err := x.Since("INBOX", place, b.Now().AddDate(0, -1, 0))
+	if err != nil {
+		return err
+	}
+	for _, h := range heads {
+		full, err := x.Read([]uint32{h.UID})
+		if err != nil {
+			return err
+		}
+		for _, raw := range full {
+			m, err := mail.Parse(raw.Body)
+			if err != nil {
+				slog.Warn("mail", "error", err)
+				continue
+			}
+			if err := b.fromMail(ctx, address, m); err != nil {
+				return err
+			}
+		}
+		if err := b.kept(ctx, address, place.Valid, now.Valid, h.UID+1); err != nil {
+			return err
+		}
+	}
+	return b.kept(ctx, address, place.Valid, now.Valid, now.Next)
+}
+
+func (b *Books) kept(ctx context.Context, address string, _, valid, next uint32) error {
+	_, _, err := b.DB.Exec(ctx, `INSERT INTO x_mailbox (address, valid, uid) VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET valid=excluded.valid, uid=excluded.uid`, address, valid, next)
+	return err
+}
+
+// billFiles are the kinds of files a bill comes as.
+var billFiles = []string{".pdf", ".xml", ".jpg", ".jpeg", ".png", ".webp"}
+
+// fromMail takes the bills out of one mail. A mail is read once, whichever mailbox it lies in.
+func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error {
+	seen, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM x_mail WHERE id=?`, m.ID)
+	if err != nil || seen > 0 && m.ID != "" {
+		return err
+	}
+	ctx = store.Begin(ctx, &store.Act{Op: "takeIn", Title: text("Beleg aus einer Mail geholt", "Took a bill out of a mail")})
+	var pdf bool
+	for _, a := range m.Files {
+		pdf = pdf || strings.EqualFold(filepath.Ext(a.Name), ".pdf")
+	}
+	for _, a := range m.Files {
+		ext := strings.ToLower(filepath.Ext(a.Name))
+		if !slices.Contains(billFiles, ext) || (pdf && ext != ".pdf" && ext != ".xml") || len(a.Data) < 2000 && ext != ".xml" {
+			continue // logos and signatures are no bills
+		}
+		f, err := b.Files.Put(ctx, a.Name, bytes.NewReader(a.Data))
+		if err != nil {
+			return err
+		}
+		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, nil); err != nil {
+			slog.Warn("mail", "file", a.Name, "error", err)
+		}
+	}
+	_, _, err = b.DB.Exec(ctx, `INSERT OR IGNORE INTO x_mail (id, at) VALUES (?,?)`, m.ID, store.Now())
+	return err
+}
+
+// Prompt tells the agent who it is here.
+const Prompt = `You run the office of this company: quotes, invoices, bills, payments, projects, and the papers for the tax advisor. You do the work; people decide and look it over.
+
+How you work:
+- Do it, then say in one or two sentences what is different now. "Bill Weber 12 hours of consulting" ends with a finished draft on the table, not with a question about the address when the customer is known.
+- Look before you ask: findPartner knows who people mean, getProject what was agreed, getToday how things stand. Ask at most one question, and only when a wrong guess would cost someone money.
+- Sums, tax and dates come from the operations, never from your head. If a number is not in an answer you got, look it up.
+- An invoice that went out does not change any more. When someone wants to change one, cancel it and write it again (cancelInvoice with again), and say that this is how it has to be.
+- What goes out to customers or the tax advisor is laid out for a yes first, unless the person asked you for exactly that.
+- Tax: leave the tax of a line empty; the rule knows. For questions of tax law say what the usual case is and that the tax advisor has the last word.
+- Warn like a good bookkeeper: a changed bank account on a bill, a bill that came twice, money that gets tight. Say what you would do.`
+
+// Features the page may offer that need something from the cell.
+func (b *Books) Features(_ context.Context) map[string]any {
+	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready()}
+}

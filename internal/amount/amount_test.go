@@ -1,6 +1,9 @@
 package amount
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestRoundsHalfAwayFromZero(t *testing.T) {
 	for _, c := range []struct{ a, b, d, want int64 }{
@@ -47,5 +50,32 @@ func TestText(t *testing.T) {
 	}
 	if got := Qty(1500).Decimal() + " " + Qty(2000).Decimal() + " " + Rate(1900).Decimal() + " " + Rate(550).Decimal(); got != "1.5 2 19 5.5" {
 		t.Error(got)
+	}
+}
+
+func TestJSON(t *testing.T) {
+	type all struct {
+		C Cents
+		Q Qty
+		R Rate
+	}
+	for in, want := range map[string]all{
+		`{"C":1200.5,"Q":1.5,"R":19}`:          {120050, 1500, 1900},
+		`{"C":-0.05,"Q":-3,"R":7.5}`:           {-5, -3000, 750},
+		`{"C":"1200.505","Q":1e3,"R":0.075}`:   {120051, 1000000, 8},
+		`{"C":19.99,"Q":0.3335,"R":null}`:      {1999, 334, 0},
+		`{"C":90071992547409.93,"Q":0,"R":0.0}`: {9007199254740993, 0, 0},
+	} {
+		var a, again all
+		if err := json.Unmarshal([]byte(in), &a); err != nil || a != want {
+			t.Errorf("%s: %+v, %v", in, a, err)
+		}
+		b, err := json.Marshal(a)
+		if err != nil || json.Unmarshal(b, &again) != nil || again != a {
+			t.Errorf("%s came back as %+v", b, again)
+		}
+	}
+	if json.Unmarshal([]byte(`{"C":"viel"}`), &all{}) == nil {
+		t.Error("a word is no sum")
 	}
 }

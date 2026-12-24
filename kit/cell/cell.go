@@ -1,0 +1,428 @@
+// Package cell is what the platform gives the app: its API and the other
+// apps' tools for the person signed in, the company's Knowledge, and mail
+// from the app itself. Without a cell every part says so and the app runs on.
+package cell
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+// Cell is the app's way to the platform.
+type Cell struct {
+	// The app's client and where it exchanges tokens.
+	TokenURL, ClientID, ClientSecret string
+	// API is the platform's address, with the audience and scope its tokens carry.
+	API, Audience, Scope string
+	// Tools is the gateway to the other apps' tools, with its scope.
+	Tools, ToolsScope string
+	// Knowledge is where the app writes what people may find, with its key.
+	Knowledge, KnowledgeKey string
+	// The mail servers of people's own mailboxes in the cell, and the domain of their addresses.
+	IMAP, SMTP mail.Server
+	MailDomain string
+	// Post is the app's own address for mail to people. Where the cell lets
+	// the app into shared mailboxes, its IMAP end is set too.
+	Post *mail.Box
+
+	// Token is an access token of a person, as the sign-in keeps it.
+	Token func(ctx context.Context, sub string) (string, error)
+	HTTP  *http.Client
+
+	mu     sync.Mutex
+	traded map[string]traded
+}
+
+type traded struct {
+	token string
+	until time.Time
+}
+
+type bearerKey struct{}
+
+// WithBearer keeps the token a call came in with, so the app acts with it for this person.
+func WithBearer(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, bearerKey{}, token)
+}
+
+func (c *Cell) client() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 60 * time.Second}
+}
+
+// ErrOff says the cell does not give the app this.
+var ErrOff = errors.New("the cell does not offer this here")
+
+// For exchanges the person's token for one with this audience and scope (RFC 8693).
+func (c *Cell) For(ctx context.Context, sub, audience, scope string) (string, error) {
+	key := sub + "\n" + audience + "\n" + scope
+	c.mu.Lock()
+	t := c.traded[key]
+	c.mu.Unlock()
+	if time.Now().Add(30 * time.Second).Before(t.until) {
+		return t.token, nil
+	}
+	mine, _ := ctx.Value(bearerKey{}).(string)
+	if mine == "" || who.From(ctx).Sub != sub {
+		if c.Token == nil {
+			return "", ErrOff
+		}
+		var err error
+		if mine, err = c.Token(ctx, sub); err != nil {
+			return "", err
+		}
+	}
+	form := url.Values{
+		"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {mine},
+		"subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "scope": {scope},
+	}
+	if audience != "" {
+		form.Set("audience", audience)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(c.ClientSecret))
+	res, err := c.client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("exchanging the token: HTTP %d: %.300s", res.StatusCode, raw)
+	}
+	var a struct {
+		Token string `json:"access_token"`
+		In    int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	if c.traded == nil {
+		c.traded = map[string]traded{}
+	}
+	for k, old := range c.traded {
+		if time.Now().After(old.until) {
+			delete(c.traded, k)
+		}
+	}
+	c.traded[key] = traded{a.Token, time.Now().Add(time.Duration(a.In) * time.Second)}
+	c.mu.Unlock()
+	return a.Token, nil
+}
+
+// Call asks the platform's API for the person in ctx. path begins with /v0.
+func (c *Cell) Call(ctx context.Context, method, path string, in, out any) error {
+	if c.API == "" {
+		return ErrOff
+	}
+	t, err := c.For(ctx, who.From(ctx).Sub, c.Audience, c.Scope)
+	if err != nil {
+		return err
+	}
+	return c.send(ctx, method, strings.TrimSuffix(c.API, "/")+path, t, in, out)
+}
+
+func (c *Cell) send(ctx context.Context, method, to, key string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, to, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "application/json")
+	if l := who.From(ctx).Lang; l != "" {
+		req.Header.Set("Accept-Language", l)
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.client().Do(req)
+	if err != nil {
+		return fault.New(502, "platform-away",
+			"Die Plattform antwortet gerade nicht. | Ohne sie komme ich an diesen Teil nicht heran. | Ich versuche es später noch einmal.",
+			"The platform does not answer right now. | I cannot get to this part without it. | I will try again later.").With(err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode > 299 {
+		var s fault.Said
+		_ = json.Unmarshal(raw, &s)
+		if s.Error == "" {
+			s.Error, s.Code = "HTTP "+res.Status, "platform"
+		}
+		text := s.Error + " | " + s.Detail + " | " + s.Next
+		return fault.New(res.StatusCode, s.Code, text, text).With(fmt.Errorf("%s %s: HTTP %d: %.500s", method, to, res.StatusCode, raw))
+	}
+	if out == nil || len(raw) == 0 {
+		return nil
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// Hit is one page the web search found.
+type Hit struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	Text  string `json:"text"`
+}
+
+// Search asks the web through the cell's own search, for the person in ctx.
+func (c *Cell) Search(ctx context.Context, q string, count int) ([]Hit, error) {
+	var a struct {
+		Results []struct {
+			Title   string `json:"title"`
+			URL     string `json:"url"`
+			Content string `json:"content"`
+		} `json:"results"`
+	}
+	if err := c.Call(ctx, http.MethodGet, "/v0/web/search?q="+url.QueryEscape(q)+fmt.Sprintf("&count=%d", count), nil, &a); err != nil {
+		return nil, err
+	}
+	var out []Hit
+	for _, r := range a.Results {
+		out = append(out, Hit{r.Title, r.URL, r.Content})
+	}
+	return out, nil
+}
+
+// session opens MCP to the other apps, as the person in ctx.
+func (c *Cell) session(ctx context.Context) (*mcp.ClientSession, error) {
+	if c.Tools == "" {
+		return nil, ErrOff
+	}
+	t, err := c.For(ctx, who.From(ctx).Sub, "", c.ToolsScope)
+	if err != nil {
+		return nil, err
+	}
+	h := *c.client()
+	h.Transport = bearer{t, h.Transport}
+	return mcp.NewClient(&mcp.Implementation{Name: "cell-app", Version: "1"}, nil).
+		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.Tools, HTTPClient: &h, DisableStandaloneSSE: true}, nil)
+}
+
+type bearer struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	if b.next == nil {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return b.next.RoundTrip(r)
+}
+
+// OtherTools lists the other apps' tools this person may use, named <app>_<tool>.
+func (c *Cell) OtherTools(ctx context.Context) ([]ai.Tool, error) {
+	s, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	var out []ai.Tool
+	for t, err := range s.Tools(ctx, nil) {
+		if err != nil {
+			return out, err
+		}
+		out = append(out, ai.Tool{Name: t.Name, About: t.Description, Schema: t.InputSchema})
+	}
+	return out, nil
+}
+
+// Use calls another app's tool for the person in ctx. out gets its structured answer.
+func (c *Cell) Use(ctx context.Context, tool string, in, out any) error {
+	s, err := c.session(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: in})
+	if err != nil {
+		return err
+	}
+	var text strings.Builder
+	for _, p := range r.Content {
+		if t, ok := p.(*mcp.TextContent); ok {
+			text.WriteString(t.Text)
+		}
+	}
+	if r.IsError {
+		var said fault.Said
+		if json.Unmarshal([]byte(text.String()), &said) == nil && said.Error != "" {
+			line := said.Error + " | " + said.Detail + " | " + said.Next
+			return fault.New(502, said.Code, line, line)
+		}
+		return fmt.Errorf("%s: %s", tool, text.String())
+	}
+	if out == nil {
+		return nil
+	}
+	if r.StructuredContent != nil {
+		raw, err := json.Marshal(r.StructuredContent)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	}
+	return json.Unmarshal([]byte(text.String()), out)
+}
+
+// Doc is something people find in the company's Knowledge.
+type Doc struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"` // document, ticket, person or company
+	Title   string   `json:"title"`
+	Body    string   `json:"body"`
+	URL     string   `json:"url,omitempty"`
+	Refs    []string `json:"refs,omitempty"`
+	Version string   `json:"version,omitempty"`
+	Author  string   `json:"author,omitempty"`
+	Readers []string `json:"readers,omitempty"`
+	Check   bool     `json:"check,omitempty"`
+}
+
+// Teach makes Knowledge hold exactly what the app has: all says what there is
+// with its version, read one of them whole. Only what differs is sent.
+func (c *Cell) Teach(ctx context.Context, all map[string]string, read func(ctx context.Context, id string) (Doc, error)) error {
+	if c.Knowledge == "" {
+		return ErrOff
+	}
+	var has struct {
+		Versions map[string]string `json:"versions"`
+	}
+	if err := c.send(ctx, http.MethodGet, c.Knowledge, c.KnowledgeKey, nil, &has); err != nil {
+		return err
+	}
+	type batch struct {
+		Documents []Doc          `json:"documents,omitempty"`
+		Deleted   []string       `json:"deleted,omitempty"`
+		Report    map[string]any `json:"report,omitempty"`
+	}
+	b, size := batch{}, 0
+	flush := func() error {
+		if len(b.Documents) == 0 && len(b.Deleted) == 0 && b.Report == nil {
+			return nil
+		}
+		err := c.send(ctx, http.MethodPost, c.Knowledge, c.KnowledgeKey, b, nil)
+		b, size = batch{}, 0
+		return err
+	}
+	for id := range has.Versions {
+		if _, ok := all[id]; !ok {
+			b.Deleted = append(b.Deleted, id)
+			if len(b.Deleted) == 1000 {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for id, v := range all {
+		if has.Versions[id] == v {
+			continue
+		}
+		d, err := read(ctx, id)
+		if err != nil {
+			return err
+		}
+		d.ID, d.Version = id, v
+		if len(b.Documents) == 100 || size+len(d.Body) > 700<<10 {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		b.Documents, size = append(b.Documents, d), size+len(d.Body)+500
+	}
+	b.Report = map[string]any{"total": len(all)}
+	return flush()
+}
+
+// Mailbox is a person's own mailbox in the cell, opened with their token.
+func (c *Cell) Mailbox(p who.Person) (*mail.Box, error) {
+	if c.IMAP.Host == "" || c.MailDomain == "" || p.Username == "" || c.Token == nil {
+		return nil, ErrOff
+	}
+	a := strings.ToLower(p.Username) + "@" + c.MailDomain
+	return &mail.Box{IMAP: c.IMAP, SMTP: c.SMTP, User: a, Address: a, Name: p.Name,
+		Token: func(ctx context.Context) (string, error) { return c.Token(ctx, p.Sub) }}, nil
+}
+
+const sharedRoot = "Shared Folders/"
+
+// Shared lists the addresses of the shared mailboxes an admin let the app into.
+func (c *Cell) Shared(ctx context.Context) ([]string, error) {
+	if c.Post == nil || c.Post.IMAP.Host == "" {
+		return nil, ErrOff
+	}
+	b := *c.Post
+	b.Root = sharedRoot
+	x, err := b.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer x.Close()
+	fs, err := x.Folders()
+	seen, out := map[string]bool{}, []string{}
+	for _, f := range fs {
+		if a, _, _ := strings.Cut(strings.TrimPrefix(f.Name, sharedRoot), "/"); strings.Contains(a, "@") && !seen[a] {
+			seen[a], out = true, append(out, a)
+		}
+	}
+	return out, err
+}
+
+// SharedBox is a shared mailbox, read and written with the app's own login.
+func (c *Cell) SharedBox(address, name string) (*mail.Box, error) {
+	if c.Post == nil || c.Post.IMAP.Host == "" {
+		return nil, ErrOff
+	}
+	b := *c.Post
+	b.Address, b.Name, b.Root = address, name, sharedRoot+address
+	return &b, nil
+}
+
+// Mail sends a mail from the app's own address.
+func (c *Cell) Mail(ctx context.Context, m mail.Out) error {
+	if c.Post == nil {
+		return fault.New(409, "no-mail",
+			"Diese App kann noch keine Mails verschicken. | In der Zelle ist dafür kein Mailserver eingeschaltet. | Schalte Mail in der Plattform ein, dann geht es sofort.",
+			"This app cannot send mail yet. | The cell has no mail server switched on for it. | Switch mail on in the platform, and it works right away.")
+	}
+	_, err := c.Post.Send(ctx, m)
+	return err
+}

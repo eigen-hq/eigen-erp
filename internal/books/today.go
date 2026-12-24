@@ -1,0 +1,343 @@
+package books
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/outlook"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+// Today is how the company stands.
+type Today struct {
+	Says string `json:"says" jsonschema:"how things stand, in one or two sentences"`
+	// Known: there is a bank account, so we know the balance.
+	Known      bool            `json:"known" jsonschema:"there is a bank account with a statement, so the balance is known"`
+	Balance    amount.Cents    `json:"balance"`
+	BalanceDay string          `json:"balanceDay,omitempty"`
+	Past       []outlook.Point `json:"past" jsonschema:"the balance at the end of each day so far"`
+	Outlook    outlook.Outlook `json:"outlook" jsonschema:"where the balance is going: open invoices when that customer usually pays, bills, contracts, what comes every month, tax"`
+	Owed       Heap            `json:"owed" jsonschema:"what customers still have to pay"`
+	Late       Heap            `json:"late" jsonschema:"of that, what is overdue"`
+	ToPay      Heap            `json:"toPay" jsonschema:"what we have to pay"`
+	Unbilled   Heap            `json:"unbilled" jsonschema:"work done and not billed yet"`
+	Offered    Heap            `json:"offered" jsonschema:"quotes nobody answered yet"`
+	Drafts     int             `json:"drafts"`
+	Look       int             `json:"look" jsonschema:"bills that wait for someone to look at them"`
+	Reading    int             `json:"reading" jsonschema:"bills being read right now"`
+	Unclear    int             `json:"unclear" jsonschema:"movements on the account nobody has explained"`
+	Gaps       []Gap           `json:"gaps" jsonschema:"what is missing before the first invoice may go out"`
+	Empty      bool            `json:"empty" jsonschema:"nothing has happened here yet"`
+}
+
+// Heap is some papers and what they come to.
+type Heap struct {
+	Count int          `json:"count"`
+	Sum   amount.Cents `json:"sum"`
+}
+
+const ahead = 60 // days the outlook goes
+
+func (b *Books) todayOps() {
+	op.Add(b.R, op.Op{Name: "getToday", Kind: op.Read, Title: text("Lage ansehen", "See how things stand"),
+		About: "How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person."},
+		func(ctx context.Context, _ app.None) (Today, error) { return b.today(ctx) })
+}
+
+func (b *Books) today(ctx context.Context) (Today, error) {
+	v := Today{Past: []outlook.Point{}, Gaps: []Gap{}}
+	today := b.Today()
+	c, err := b.companyView(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.Gaps = c.Gaps
+	if err := b.heaps(ctx, &v); err != nil {
+		return v, err
+	}
+	if v.Known, err = b.past(ctx, &v); err != nil {
+		return v, err
+	}
+	items, err := b.expected(ctx, c.Company, today)
+	if err != nil {
+		return v, err
+	}
+	v.Outlook = outlook.Look(today, v.Balance, ahead, items)
+	if v.Outlook.Items == nil {
+		v.Outlook.Items = []outlook.Item{}
+	}
+	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document)+(SELECT count(*) FROM expense)+(SELECT count(*) FROM entry)`)
+	v.Empty = n == 0
+	v.Says = v.words().In(b.lang(ctx))
+	return v, err
+}
+
+func (b *Books) heaps(ctx context.Context, v *Today) error {
+	today := b.Today().String()
+	for _, x := range []struct {
+		to  *Heap
+		sql string
+	}{
+		{&v.Owed, `SELECT count(*) AS count, coalesce(sum(gross-paid),0) AS sum FROM document WHERE kind='invoice' AND state='open' AND ?<>''`},
+		{&v.Late, `SELECT count(*) AS count, coalesce(sum(gross-paid),0) AS sum FROM document WHERE kind='invoice' AND state='open' AND due<?`},
+		{&v.Offered, `SELECT count(*) AS count, coalesce(sum(net),0) AS sum FROM document WHERE kind='quote' AND state='sent' AND ?<>''`},
+	} {
+		h, err := store.One[Heap](ctx, b.DB, x.sql, today)
+		if err != nil {
+			return err
+		}
+		*x.to = h
+	}
+	l, err := b.payables(ctx, 0)
+	if err != nil {
+		return err
+	}
+	for _, p := range l {
+		v.ToPay.Count++
+		v.ToPay.Sum += p.Sum
+	}
+	ps, err := b.projects(ctx, `p.state='open' AND p.billing='hours'`)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if p.OpenSum > 0 {
+			v.Unbilled.Count++
+			v.Unbilled.Sum += p.OpenSum
+		}
+	}
+	n, err := store.One[struct {
+		Drafts  int `json:"drafts"`
+		Look    int `json:"look"`
+		Reading int `json:"reading"`
+		Unclear int `json:"unclear"`
+	}](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state='draft') AS drafts, (SELECT count(*) FROM expense WHERE state='look') AS look, (SELECT count(*) FROM expense WHERE state='reading') AS reading,
+		(SELECT count(*) FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id WHERE e.state='open' AND l.id IS NULL) AS unclear`)
+	v.Drafts, v.Look, v.Reading, v.Unclear = n.Drafts, n.Look, n.Reading, n.Unclear
+	return err
+}
+
+// past works the balance back from the last statement, day by day.
+func (b *Books) past(ctx context.Context, v *Today) (bool, error) {
+	l, err := b.accounts(ctx)
+	if err != nil {
+		return false, err
+	}
+	known := false
+	for _, a := range l {
+		if a.BalanceDay == "" {
+			continue
+		}
+		known = true
+		v.Balance += a.Balance
+		if v.BalanceDay == "" || a.BalanceDay < v.BalanceDay {
+			v.BalanceDay = a.BalanceDay // as old as the oldest of them
+		}
+	}
+	if !known {
+		return false, nil
+	}
+	today := b.Today()
+	from := today.Plus(-90)
+	first, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM entry`)
+	if err != nil {
+		return true, err
+	}
+	if d, err := sales.ParseDay(first); err == nil && d.After(from.Time) {
+		from = d
+	}
+	moved, err := store.All[struct {
+		Day string       `json:"day"`
+		Sum amount.Cents `json:"sum"`
+	}](ctx, b.DB, `SELECT day, sum(sum) AS sum FROM entry WHERE day>=? GROUP BY day`, from.String())
+	if err != nil {
+		return true, err
+	}
+	on := map[string]amount.Cents{}
+	for _, m := range moved {
+		on[m.Day] = m.Sum
+	}
+	at := v.Balance
+	for d := today; !d.Before(from.Time); d = d.Plus(-1) {
+		v.Past = append(v.Past, outlook.Point{Day: d, Sum: at})
+		at -= on[d.String()]
+	}
+	for i, j := 0, len(v.Past)-1; i < j; i, j = i+1, j-1 {
+		v.Past[i], v.Past[j] = v.Past[j], v.Past[i]
+	}
+	return true, nil
+}
+
+// expected is all that will move on the account soon, as far as we know.
+func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]outlook.Item, error) {
+	end := today.Plus(ahead)
+	var out []outlook.Item
+	habits, err := b.habits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	docs, err := b.documents(ctx, `d.kind='invoice' AND d.state='open'`)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		day, _ := sales.ParseDay(d.Due)
+		if day.IsZero() {
+			day, _ = sales.ParseDay(d.Day)
+		}
+		day = day.Plus(max(0, habits[d.Partner]))
+		if day.Before(today.Time) {
+			if day.Until(today) > 60 {
+				continue // nobody should count on this money
+			}
+			day = today.Plus(7)
+		}
+		out = append(out, outlook.Item{Day: day, Sum: d.Gross - d.Paid, Name: d.Name, Kind: "invoice", ID: ref("document", d.ID)})
+	}
+	bills, err := b.payables(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	paying := map[string]bool{}
+	for _, p := range bills {
+		day, _ := sales.ParseDay(p.Due)
+		if t, err := sales.ParseDay(p.Ready); err == nil && !t.IsZero() {
+			day = t
+		}
+		if day.IsZero() {
+			day = today.Plus(7)
+		}
+		paying[p.IBAN] = true
+		out = append(out, outlook.Item{Day: day, Sum: -p.Sum, Name: p.Name, Kind: "bill", ID: p.Ref})
+	}
+	contracts, err := b.contracts(ctx, `c.state='on'`)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range contracts {
+		p, err := b.partner(ctx, x.Partner)
+		if err != nil {
+			return nil, err
+		}
+		gross := b.fill(c, p, sales.Doc{Kind: sales.Invoice, Lines: x.Lines}).Totals().Gross
+		from, _ := sales.ParseDay(x.Next)
+		for i := 0; i < 6 && !from.IsZero() && !from.After(end.Time); i++ {
+			next := months(from, x.Months)
+			made := from
+			if !x.Ahead {
+				made = next.Plus(-1)
+			}
+			if day := made.Plus(c.Terms.Days + max(0, habits[x.Partner])); !day.After(end.Time) && (x.Until == "" || from.String() <= x.Until) {
+				out = append(out, outlook.Item{Day: day, Sum: gross, Name: x.Who, Kind: "contract", ID: ref("contract", x.ID)})
+			}
+			from = next
+		}
+	}
+	entries, err := b.entries(ctx, `e.day>=?`, today.Plus(-130).String())
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	var list []bank.Entry
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		list = append(list, e.bank())
+		// What customers pay comes with their invoices, what we owe with its bill, tax is worked out below.
+		if e.Sum > 0 && len(e.Papers) > 0 || e.IBAN != "" && paying[e.IBAN] || e.Purpose == "vat" && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
+			known[e.Key] = true
+		}
+	}
+	out = append(out, outlook.Regular(list, today, end, func(e bank.Entry) bool { return known[e.ID] })...)
+	tax, err := b.taxDue(ctx, c, today, end)
+	return append(out, tax...), err
+}
+
+// taxDue is the VAT that will go to the tax office, by the tenth of the month after.
+func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]outlook.Item, error) {
+	if c.Tax.Small || c.Tax.Every == "never" {
+		return nil, nil
+	}
+	step := 1
+	if c.Tax.Every == "quarter" {
+		step = 3
+	}
+	var out []outlook.Item
+	first := sales.On(today.Year(), today.Month(), 1)
+	for i := -5; i <= 1; i++ {
+		start := months(first, i)
+		if int(start.Month()-1)%step != 0 {
+			continue
+		}
+		due := months(start, step).Plus(9)
+		if c.Tax.Later {
+			due = months(due, 1)
+		}
+		if !due.After(today.Time) || due.After(end.Time) {
+			continue
+		}
+		var sum amount.Cents
+		for n := range step {
+			m := months(start, n)
+			if m.After(today.Time) {
+				break
+			}
+			v, err := b.month(ctx, m.Format("2006-01"))
+			if err != nil {
+				return nil, err
+			}
+			sum += v.Tax
+		}
+		if sum != 0 {
+			out = append(out, outlook.Item{Day: due, Sum: -sum, Name: text("Umsatzsteuer", "VAT").In(b.lang(ctx)), Kind: "tax"})
+		}
+	}
+	return out, nil
+}
+
+// words says how things stand, the way a colleague would who has the books in front of them.
+func (v Today) words() words.T {
+	if v.Empty {
+		return text("Hier ist noch nichts, und das ist in Ordnung. Gib mir eine Rechnung, die du bekommen hast, oder sag mir, was du jemandem berechnen willst.",
+			"There is nothing here yet, and that is fine. Hand me a bill you got, or tell me what you want to charge someone for.")
+	}
+	var out words.T
+	say := func(t words.T) {
+		if out.De != "" {
+			out.De, out.En = out.De+" ", out.En+" "
+		}
+		out.De, out.En = out.De+t.De, out.En+t.En
+	}
+	round := func(c amount.Cents, l string) string { return amount.Group(itoa(int((c+50)/100)), l) + " €" }
+	low := v.Outlook.Low
+	if v.Known {
+		switch {
+		case low.Sum < 0 && v.Owed.Sum > 0:
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto: Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Text("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s: about %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
+		case low.Sum < 0:
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto: Dann fehlen etwa %s.", low.Day.Text("de"), round(-low.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s: about %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
+		case low.Sum < v.Balance*9/10:
+			say(text(fmt.Sprintf("Das Geld reicht: Weniger als etwa %s werden es in den nächsten zwei Monaten nicht.", round(low.Sum, "de")),
+				fmt.Sprintf("The money lasts: it will not drop below about %s in the next two months.", round(low.Sum, "en"))))
+		default:
+			say(text("Auf dem Konto sieht es gut aus, es wird in den nächsten zwei Monaten eher mehr.", "The account looks good, it is more likely to grow over the next two months."))
+		}
+	}
+	switch {
+	case v.Late.Count == 1:
+		say(text(fmt.Sprintf("Eine Rechnung über %s ist überfällig.", round(v.Late.Sum, "de")), fmt.Sprintf("One invoice over %s is overdue.", round(v.Late.Sum, "en"))))
+	case v.Late.Count > 1:
+		say(text(fmt.Sprintf("%d Rechnungen sind überfällig, zusammen %s.", v.Late.Count, round(v.Late.Sum, "de")), fmt.Sprintf("%d invoices are overdue, %s together.", v.Late.Count, round(v.Late.Sum, "en"))))
+	case v.Owed.Count > 0:
+		say(text("Niemand ist mit einer Zahlung zu spät.", "Nobody is late with a payment."))
+	}
+	return out
+}

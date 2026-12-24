@@ -1,0 +1,374 @@
+/* What every page of an app is made of, on top of @cell/ui/base.css: the
+   headline, cards, rows, fields. The same names, sizes and light as in the
+   console, so moving from one to the other feels like one house. */
+
+@property --lit {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+:root {
+  --r-card: var(--r-lg);
+  --field: color-mix(in oklch, var(--ink) 6%, transparent);
+  --bad-ink: color-mix(in oklch, var(--bad) 82%, var(--ink));
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+svg {
+  flex: none;
+}
+
+/* A page: a headline that says how things are, then cards. */
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  max-width: 1240px;
+  padding: var(--s8) var(--pad) 180px;
+}
+.head {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4) 0 var(--s5);
+}
+.eyebrow {
+  color: var(--t2);
+  font-size: var(--t-lead);
+}
+.headline {
+  max-width: 22ch;
+  font-size: clamp(28px, 4.6cqi, var(--t-hero));
+  font-weight: var(--fw-h);
+  line-height: 1.08;
+  letter-spacing: var(--tr-d);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.headline.long {
+  max-width: 30ch;
+  font-size: clamp(24px, 3.6cqi, 36px);
+}
+.lead {
+  max-width: 62ch;
+  color: var(--t2);
+  font-size: var(--t-lead);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.card {
+  position: relative;
+  min-width: 0;
+  padding: var(--s5);
+  border-radius: var(--r-card);
+  background-color: var(--surface);
+}
+:root[data-lv] .card {
+  background-color: var(--shade);
+}
+.card.flat {
+  padding: 0;
+  background: none !important;
+}
+/* Needs someone: the console's frame for it, and never a colored box. */
+.card.need {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+/* The agent prepared it: its light runs along the edge. */
+.card.ready::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: var(--grad);
+  background-size: 200% 100%;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: shim var(--gspd, 7s) linear infinite;
+  animation-play-state: var(--gplay, running);
+  pointer-events: none;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--s3);
+  align-items: start;
+}
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+
+/* A card's title line. */
+.ct {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  margin-bottom: var(--s4);
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+.ct svg {
+  width: 16px;
+  height: 16px;
+}
+.ct .end {
+  margin-left: auto;
+}
+.t-title {
+  font-size: var(--t-title);
+  font-weight: 600;
+  letter-spacing: var(--tr-t);
+  line-height: 1.25;
+}
+.t-num {
+  font-size: var(--t-num);
+  font-weight: 600;
+  letter-spacing: var(--tr-d);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.mute {
+  color: var(--mute);
+}
+.t2 {
+  color: var(--t2);
+}
+.small {
+  font-size: var(--t-sm);
+}
+.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A row one can open. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  text-align: left;
+  transition: background var(--d1) var(--ease);
+}
+a.row:hover,
+button.row:hover,
+.row.on {
+  background: var(--tint-ink);
+}
+.row > .mid {
+  flex: 1;
+  min-width: 0;
+}
+.rows {
+  margin: 0 -12px;
+}
+
+/* A word in a small shape. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  color: var(--t2);
+  font-size: var(--t-cap);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Fields: a filled shape, its label above it. */
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field > span:first-child {
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+:is(.in, .field input:not([type="checkbox"], [type="radio"]), .field textarea, .field select) {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--field);
+  color: var(--ink);
+  outline-offset: 0;
+}
+.field textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+  field-sizing: content;
+}
+.b.l {
+  height: var(--h-l);
+  padding: 0 18px;
+  font-size: var(--t-body);
+}
+.b.round {
+  width: var(--h-m);
+  padding: 0;
+  justify-content: center;
+}
+:root[data-lv] .b:not(.p, .q) {
+  background: transparent;
+}
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One of a few. */
+.seg {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seg > button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg > button:is([aria-checked="true"], [aria-pressed="true"]) {
+  background: var(--ink);
+  color: var(--bg-page);
+}
+
+/* On and off. */
+.sw {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--ink) 22%, transparent);
+  transition: background var(--d1) var(--ease);
+}
+.sw::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--white);
+  transition: transform var(--d2) var(--ease);
+}
+.sw[aria-checked="true"] {
+  background: var(--ok);
+}
+.sw[aria-checked="true"]::before {
+  transform: translateX(16px);
+}
+
+/* What is still on its way: the shape of what comes, never a spinner. */
+.wait {
+  border-radius: var(--r-md);
+  background: linear-gradient(90deg, var(--field) 25%, var(--tint2) 50%, var(--field) 75%);
+  background-size: 200% 100%;
+  animation: shim 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-lv] main .card {
+    animation: rise 0.5s var(--ease) backwards;
+  }
+  :root[data-lv] main .grid2 > .card:nth-child(2n) {
+    animation-delay: 50ms;
+  }
+  :root[data-lv] main :is(.card, .play):not([data-seen]),
+  :root[data-lv] main :is(.card, .play):not([data-seen]) * {
+    animation-play-state: paused !important;
+  }
+}
+:root[data-lv] main .card {
+  background-image: radial-gradient(560px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklch, var(--gp, var(--a2)) calc(var(--plw, 0%) * var(--lit)), transparent), transparent 72%);
+  transition: --lit 0.5s var(--ease);
+}
+:root[data-lv] main .card:hover {
+  --lit: 1;
+}
+
+:root.turning main {
+  view-transition-name: page;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 1ms;
+}
+::view-transition-old(page) {
+  animation: fadeout 0.12s ease both;
+}
+::view-transition-new(page) {
+  animation: fadein 0.24s ease both;
+}
+::view-transition-group(page) {
+  animation-duration: 1ms;
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: var(--s5) var(--s4) 160px;
+  }
+  .card {
+    padding: var(--s4);
+  }
+  .b.l {
+    height: 44px;
+  }
+}
+@media print {
+  .side,
+  .top,
+  .dock {
+    display: none !important;
+  }
+}

@@ -1,0 +1,54 @@
+package books
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+func (b *Books) lang(ctx context.Context) string {
+	if l := who.From(ctx).Lang; l != "" {
+		return l
+	}
+	return b.Lang()
+}
+
+func (b *Books) gap(ctx context.Context, g sales.Gap) Gap { return Gap{g, gapWords(g).In(b.lang(ctx))} }
+
+// gapWords says what is missing on a paper.
+func gapWords(g sales.Gap) words.T {
+	switch g.Name {
+	case "seller-address":
+		return text("Die Anschrift der eigenen Firma fehlt.", "Your own company's address is missing.")
+	case "seller-tax":
+		return text("Die eigene Steuernummer oder USt-IdNr. fehlt.", "Your own tax number or VAT ID is missing.")
+	case "seller-iban":
+		return text("Das eigene Bankkonto fehlt, auf das gezahlt werden soll.", "Your own bank account to pay to is missing.")
+	case "buyer-name":
+		return text("Es steht noch nicht darauf, für wen es ist.", "It does not say yet who it is for.")
+	case "buyer-address":
+		return text("Die Anschrift des Kunden fehlt.", "The customer's address is missing.")
+	case "buyer-vat-id":
+		return text("Die USt-IdNr. des Kunden fehlt. Ohne sie fällt hier deutsche Steuer an.", "The customer's VAT ID is missing. Without it German tax applies.")
+	case "when-done":
+		return text("Es fehlt, wann die Arbeit gemacht wurde.", "It is missing when the work was done.")
+	case "no-lines":
+		return text("Es steht noch keine Leistung darauf.", "There is nothing listed on it yet.")
+	case "line-title":
+		return text(fmt.Sprintf("In Zeile %d fehlt, wofür sie ist.", g.Line), fmt.Sprintf("Line %d does not say what it is for.", g.Line))
+	case "line-qty":
+		return text(fmt.Sprintf("In Zeile %d fehlt die Menge.", g.Line), fmt.Sprintf("Line %d has no quantity.", g.Line))
+	case "line-vat":
+		return text(fmt.Sprintf("In Zeile %d fehlt die Steuer.", g.Line), fmt.Sprintf("Line %d has no tax.", g.Line))
+	case "line-optional":
+		return text(fmt.Sprintf("Zeile %d ist nur ein Vorschlag, der auf keine Rechnung gehört.", g.Line), fmt.Sprintf("Line %d is only an option, which does not belong on an invoice.", g.Line))
+	case "small-mixed":
+		return text("Mit und ohne Steuer geht nicht auf einem Papier.", "With and without tax does not go on one paper.")
+	case "negative":
+		return text("Die Summe liegt unter null. Dafür ist eine Stornorechnung da.", "The total is below zero. A cancellation is there for that.")
+	}
+	return text("Es fehlt noch etwas.", "Something is still missing.")
+}

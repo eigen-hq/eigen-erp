@@ -4,6 +4,7 @@ package amount
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"strconv"
 	"strings"
@@ -194,6 +195,69 @@ func parse(s string, digits int) (int64, error) {
 		v++
 	}
 	if neg {
+		v = -v
+	}
+	return v, nil
+}
+
+// In JSON money, quantities and rates are plain decimal numbers, 1200.5 for 1.200,50 €: people's
+// assistants and other apps get what a person would write, and nobody has to know our units.
+
+// MarshalJSON writes 1200.50.
+func (c Cents) MarshalJSON() ([]byte, error) { return []byte(c.Decimal()), nil }
+
+// UnmarshalJSON reads it, exactly and never through a float.
+func (c *Cents) UnmarshalJSON(b []byte) error {
+	v, err := number(b, 2)
+	*c = Cents(v)
+	return err
+}
+
+// MarshalJSON writes 1.5.
+func (q Qty) MarshalJSON() ([]byte, error) { return []byte(q.Decimal()), nil }
+
+// UnmarshalJSON reads it.
+func (q *Qty) UnmarshalJSON(b []byte) error {
+	v, err := number(b, 3)
+	*q = Qty(v)
+	return err
+}
+
+// MarshalJSON writes 19 or 7.5.
+func (r Rate) MarshalJSON() ([]byte, error) { return []byte(r.Decimal()), nil }
+
+// UnmarshalJSON reads it.
+func (r *Rate) UnmarshalJSON(b []byte) error {
+	v, err := number(b, 2)
+	*r = Rate(v)
+	return err
+}
+
+// number reads a JSON number with so many places behind the point, rounding what is finer.
+func number(b []byte, places int) (int64, error) {
+	s := strings.Trim(string(b), `"`)
+	if s == "null" || s == "" {
+		return 0, nil
+	}
+	if strings.ContainsAny(s, "eE") {
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return 0, err
+		}
+		s = strconv.FormatFloat(f, 'f', places+1, 64)
+	}
+	digits, minus := strings.CutPrefix(s, "-")
+	whole, rest, _ := strings.Cut(digits, ".")
+	up := len(rest) > places && rest[places] >= '5'
+	rest = (rest + "0000")[:places]
+	v, err := strconv.ParseInt(whole+rest, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%q is no number", s)
+	}
+	if up {
+		v++
+	}
+	if minus {
 		v = -v
 	}
 	return v, nil

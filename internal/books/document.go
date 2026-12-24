@@ -1,0 +1,1044 @@
+package books
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/einvoice"
+	"github.com/eigen-hq/eigen-erp/internal/paper"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+)
+
+// States of quotes and invoices.
+const (
+	draft     = "draft"
+	sent      = "sent" // a quote on its way
+	accepted  = "accepted"
+	declined  = "declined"
+	open      = "open" // an invoice waiting for its money
+	paid      = "paid"
+	cancelled = "cancelled"
+	lost      = "lost" // will not be paid any more
+)
+
+// Document is a quote, an invoice or a cancellation.
+type Document struct {
+	ID        int64        `json:"id"`
+	Kind      sales.Kind   `json:"kind" jsonschema:"quote, invoice or cancellation"`
+	Number    string       `json:"number,omitempty" jsonschema:"empty while it is a draft"`
+	State     string       `json:"state" jsonschema:"draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices"`
+	Partner   int64        `json:"partner,omitempty"`
+	Project   int64        `json:"project,omitempty"`
+	Contract  int64        `json:"contract,omitempty"`
+	Quote     int64        `json:"quote,omitempty" jsonschema:"the quote it came from"`
+	Refers    int64        `json:"refers,omitempty" jsonschema:"the invoice a cancellation takes back"`
+	Title     string       `json:"title,omitempty"`
+	Day       string       `json:"day"`
+	Due       string       `json:"due,omitempty" jsonschema:"to be paid by; for a quote: good until"`
+	Net       amount.Cents `json:"net"`
+	Gross     amount.Cents `json:"gross"`
+	Paid      amount.Cents `json:"paid"`
+	Doc       sales.Doc    `json:"doc" db:"doc,json"`
+	PDF       int64        `json:"pdf,omitempty" jsonschema:"the file as it went out"`
+	XML       int64        `json:"xml,omitempty"`
+	IssuedAt  string       `json:"issuedAt,omitempty" db:"issued_at"`
+	SentAt    string       `json:"sentAt,omitempty" db:"sent_at"`
+	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
+	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
+	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
+	At        string       `json:"at"`
+}
+
+const documentCols = `SELECT id, kind, number, state, partner, project, contract, quote, refers, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, wait_until, handed, at FROM document `
+
+// DocumentLine is one of a list.
+type DocumentLine struct {
+	ID       int64        `json:"id"`
+	Kind     sales.Kind   `json:"kind"`
+	Number   string       `json:"number,omitempty"`
+	State    string       `json:"state"`
+	Partner  int64        `json:"partner,omitempty"`
+	Name     string       `json:"name" jsonschema:"who it is for"`
+	Project  int64        `json:"project,omitempty"`
+	Title    string       `json:"title,omitempty"`
+	Day      string       `json:"day"`
+	Due      string       `json:"due,omitempty"`
+	Net      amount.Cents `json:"net"`
+	Gross    amount.Cents `json:"gross"`
+	Paid     amount.Cents `json:"paid"`
+	SentAt   string       `json:"sentAt,omitempty" db:"sent_at"`
+	Reminded int          `json:"reminded,omitempty" jsonschema:"how many reminders went out"`
+	PaidOn   string       `json:"paidOn,omitempty" db:"paid_on"`
+	Late     int          `json:"late,omitempty" db:"-" jsonschema:"days it is overdue"`
+	Handed   string       `json:"handed,omitempty"`
+}
+
+const documentLines = `SELECT d.id, d.kind, d.number, d.state, d.partner, coalesce(p.name, d.doc->>'$.buyer.name', '') AS name, d.project, d.title, d.day, d.due, d.net, d.gross, d.paid, d.sent_at, d.handed,
+  (SELECT max(level) FROM reminder r WHERE r.document=d.id) AS reminded,
+  (SELECT max(day) FROM payment y WHERE y.document=d.id) AS paid_on
+  FROM document d LEFT JOIN partner p ON p.id=d.partner `
+
+// documents lists papers, drafts first, then the newest.
+func (b *Books) documents(ctx context.Context, where string, args ...any) ([]DocumentLine, error) {
+	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.issued_at='' DESC, d.day DESC, d.id DESC LIMIT 1000`, args...)
+	today := b.Today()
+	for i := range l {
+		if l[i].Kind == sales.Invoice && l[i].State == open {
+			if due, err := sales.ParseDay(l[i].Due); err == nil && !due.IsZero() {
+				l[i].Late = max(0, due.Until(today))
+			}
+		}
+	}
+	return l, err
+}
+
+// Gap is something missing on a paper, with what to say about it.
+type Gap struct {
+	sales.Gap
+	Says string `json:"says" jsonschema:"what is missing, for the person"`
+}
+
+// Mail is how a paper goes out.
+type Mail struct {
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	Text    string `json:"text"`
+}
+
+// Payment is money for a paper.
+type Payment struct {
+	ID       int64        `json:"id"`
+	Entry    int64        `json:"entry,omitempty"`
+	Document int64        `json:"document,omitempty"`
+	Expense  int64        `json:"expense,omitempty"`
+	Day      string       `json:"day"`
+	Sum      amount.Cents `json:"sum"`
+	Early    amount.Cents `json:"early,omitempty" jsonschema:"let off for paying soon"`
+	How      string       `json:"how" jsonschema:"bank, cash or word"`
+	Handed   string       `json:"handed,omitempty"`
+	At       string       `json:"at"`
+}
+
+const paymentCols = `SELECT id, entry, document, expense, day, sum, early, how, handed, at FROM payment `
+
+// Reminder is a letter that went out.
+type Reminder struct {
+	ID       int64        `json:"id"`
+	Document int64        `json:"document"`
+	Level    int          `json:"level"`
+	Day      string       `json:"day"`
+	Until    string       `json:"until"`
+	Extra    amount.Cents `json:"extra,omitempty" jsonschema:"interest and fees asked for"`
+	File     int64        `json:"file,omitempty"`
+	At       string       `json:"at"`
+}
+
+// DocumentView is a paper with everything around it.
+type DocumentView struct {
+	Document
+	Totals    sales.Totals   `json:"totals"`
+	Gaps      []Gap          `json:"gaps" jsonschema:"what is missing before it may go out"`
+	Mail      Mail           `json:"mail" jsonschema:"the mail it goes out with"`
+	Payments  []Payment      `json:"payments"`
+	Reminders []Reminder     `json:"reminders"`
+	Related   []DocumentLine `json:"related" jsonschema:"the quote, the invoices or the cancellation that belong to it"`
+	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
+	// Auto are the taxes the rule chose, line by line, so a page knows which ones a person did.
+	Hours int `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
+}
+
+// Draft is what a person or an AI says about a paper; the rest follows from the company, the customer and arithmetic.
+type Draft struct {
+	Kind    sales.Kind `json:"kind,omitempty" jsonschema:"quote or invoice; invoice when left out"`
+	Partner int64      `json:"partner,omitempty" jsonschema:"the customer, by number"`
+	// Customer by name: a known one is found, a new one added.
+	Customer sales.Party  `json:"customer,omitzero" jsonschema:"instead of partner: name and address; a known customer is found by name, a new one is added"`
+	Project  int64        `json:"project,omitempty"`
+	Title    string       `json:"title,omitempty" jsonschema:"what it is about, in a few words"`
+	Intro    string       `json:"intro,omitempty" jsonschema:"the sentence before the lines; empty: the usual one"`
+	Outro    string       `json:"outro,omitempty" jsonschema:"a sentence at the end"`
+	Lang     string       `json:"lang,omitempty" jsonschema:"de or en; empty: the customer's"`
+	Contact  string       `json:"contact,omitempty" jsonschema:"the person it goes to, if another than usual"`
+	Order    string       `json:"order,omitempty" jsonschema:"the customer's own order number"`
+	Date     sales.Day    `json:"date,omitzero" jsonschema:"the day on the paper; empty: the day it goes out"`
+	From     sales.Day    `json:"from,omitzero" jsonschema:"the day of the work, or its first day"`
+	To       sales.Day    `json:"to,omitzero" jsonschema:"its last day"`
+	Due      sales.Day    `json:"due,omitzero" jsonschema:"to be paid by, or for a quote good until; empty: as agreed with the customer"`
+	Early    sales.Early  `json:"early,omitzero" jsonschema:"a discount for paying soon, if another than agreed"`
+	Lines    []sales.Line `json:"lines"`
+}
+
+func (d Document) draft() Draft {
+	return Draft{Kind: d.Kind, Partner: d.Partner, Project: d.Project, Title: d.Doc.Title, Intro: d.Doc.Intro, Outro: d.Doc.Outro, Lang: d.Doc.Lang, Contact: d.Doc.Buyer.Contact, Order: d.Doc.Order,
+		Date: d.Doc.Date, From: d.Doc.From, To: d.Doc.To, Due: d.Doc.Due, Early: d.Doc.Early, Lines: d.Doc.Lines}
+}
+
+type documentID struct {
+	ID int64 `json:"id"`
+}
+
+func (b *Books) documentOps() {
+	type list struct {
+		Papers []DocumentLine `json:"papers"`
+	}
+	op.Add(b.R, op.Op{Name: "listDocuments", Kind: op.Read, Title: text("Angebote und Rechnungen ansehen", "See quotes and invoices"),
+		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words."},
+		func(ctx context.Context, in struct {
+			Kind    string `json:"kind,omitempty" jsonschema:"quote, invoice or cancellation"`
+			State   string `json:"state,omitempty" jsonschema:"draft, sent, accepted, declined, open, paid, cancelled, lost, or overdue"`
+			Partner int64  `json:"partner,omitempty"`
+			Project int64  `json:"project,omitempty"`
+			From    string `json:"from,omitempty" jsonschema:"dated on or after this day"`
+			To      string `json:"to,omitempty" jsonschema:"dated on or before this day"`
+			Text    string `json:"text,omitempty" jsonschema:"in the number, the customer's name, the title or a line"`
+		}) (list, error) {
+			state := in.State
+			late := ""
+			if state == "overdue" {
+				state, late = open, b.Today().String()
+			}
+			l, err := b.documents(ctx, `(?1='' OR d.kind=?1) AND (?2='' OR d.state=?2) AND (?3=0 OR d.partner=?3) AND (?4=0 OR d.project=?4) AND d.day>=?5 AND (?6='' OR d.day<=?6)
+				AND (?7='' OR d.kind='invoice' AND d.due<?7) AND (?8='' OR d.number LIKE '%'||?8||'%' OR p.name LIKE '%'||?8||'%' OR d.doc LIKE '%'||?8||'%')`,
+				in.Kind, state, in.Partner, in.Project, in.From, in.To, late, in.Text)
+			return list{l}, err
+		})
+	op.Add(b.R, op.Op{Name: "getDocument", Kind: op.Read, Title: text("Papier ansehen", "See a paper"),
+		About: "One quote, invoice or cancellation with its lines, sums, what is missing before it may go out, the mail it goes with, payments, reminders and related papers. By id or by number."},
+		func(ctx context.Context, in struct {
+			ID     int64  `json:"id,omitempty"`
+			Number string `json:"number,omitempty" jsonschema:"such as 2026-017"`
+		}) (DocumentView, error) {
+			if in.ID == 0 {
+				id, err := store.One[int64](ctx, b.DB, `SELECT id FROM document WHERE number=? COLLATE NOCASE`, strings.TrimSpace(in.Number))
+				if err != nil {
+					return DocumentView{}, fault.Missing("Dieses Papier", "This paper").With(err)
+				}
+				in.ID = id
+			}
+			return b.view(ctx, in.ID)
+		})
+	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"),
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer, what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing."},
+		func(ctx context.Context, in Draft) (DocumentView, error) {
+			id, err := b.create(ctx, in, nil)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, id)
+		})
+	op.Add(b.R, op.Op{Name: "updateDocument", Kind: op.Write, Title: text("Entwurf geändert", "Changed a draft"),
+		About: "Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: use cancelInvoice with again."},
+		func(ctx context.Context, in struct {
+			ID     int64        `json:"id"`
+			Change Patch[Draft] `json:"change"`
+		}) (DocumentView, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			if d.State != draft {
+				return DocumentView{}, issuedStays(d)
+			}
+			dr, err := in.Change.On(d.draft())
+			if err != nil {
+				return DocumentView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
+			}
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.save(ctx, d.ID, dr, nil) })
+			if err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, d.ID)
+		})
+	op.Add(b.R, op.Op{Name: "deleteDraft", Kind: op.Write, Title: text("Entwurf gelöscht", "Deleted a draft"),
+		About: "Throws a draft away. Booked hours in it can be billed again. An issued paper is never deleted: cancelInvoice takes it back."},
+		func(ctx context.Context, in documentID) (struct{}, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if d.State != draft {
+				return struct{}{}, issuedStays(d)
+			}
+			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			return struct{}{}, b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.ExecContext(ctx, `UPDATE worked SET document=NULL WHERE document=?`, d.ID); err != nil {
+					return err
+				}
+				if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+					return err
+				}
+				return b.DB.Delete(ctx, "document", d.ID)
+			})
+		})
+	op.Add(b.R, op.Op{Name: "copyDocument", Kind: op.Write, Title: text("Papier kopiert", "Copied a paper"),
+		About: "Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote. The quote counts as accepted then."},
+		func(ctx context.Context, in struct {
+			ID   int64      `json:"id"`
+			Kind sales.Kind `json:"kind,omitempty" jsonschema:"quote or invoice; left out: the same as it is"`
+		}) (DocumentView, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			id, err := b.copy(ctx, d, in.Kind)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, id)
+		})
+	op.Add(b.R, op.Op{Name: "answerQuote", Kind: op.Write, Title: text("Antwort auf ein Angebot", "Answer to a quote"),
+		About: "Notes that a customer said yes or no to a quote."},
+		func(ctx context.Context, in struct {
+			ID  int64 `json:"id"`
+			Yes bool  `json:"yes"`
+		}) (DocumentView, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			if d.Kind != sales.Quote || d.State == draft {
+				return DocumentView{}, fault.New(409, "not-a-quote", "Dazu gibt es noch keine Antwort. | Es ist kein Angebot, das schon beim Kunden liegt. | Schick es zuerst.", "There is no answer to this yet. | It is not a quote the customer has. | Send it first.").Then("sendDocument")
+			}
+			st := declined
+			if in.Yes {
+				st = accepted
+			}
+			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": st}); err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, d.ID)
+		})
+	card := func(de, en string) op.Option[sendIn] {
+		return op.Card(func(ctx context.Context, in sendIn) (string, string) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return "", ""
+			}
+			return text(fmt.Sprintf(de, b.nameIn(d, "de")), fmt.Sprintf(en, b.nameIn(d, "en"))).In(b.Lang()), ref("document", d.ID)
+		})
+	}
+	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
+		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones."},
+		b.send, card("%s verschicken", "Send %s"))
+	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: text("Papier ausgestellt", "Issued a paper"),
+		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
+		func(ctx context.Context, in sendIn) (DocumentView, error) {
+			if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.issue(ctx, in.ID) }); err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, in.ID)
+		}, card("%s ausstellen", "Issue %s"))
+	op.Add(b.R, op.Op{Name: "cancelInvoice", Kind: op.Final, Lasting: "Eine Stornorechnung bleibt in den Büchern.", Title: text("Rechnung storniert", "Cancelled an invoice"),
+		About: "Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct."},
+		b.cancel, op.Card(func(ctx context.Context, in cancelIn) (string, string) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return "", ""
+			}
+			return text(b.nameIn(d, "de")+" stornieren", "Cancel "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
+		}))
+	op.Add(b.R, op.Op{Name: "writeOff", Kind: op.Write, Title: text("Rechnung aufgegeben", "Gave up on an invoice"),
+		About: "An open invoice will not be paid any more: it leaves the open ones, and the tax advisor is told so the tax comes back."},
+		func(ctx context.Context, in documentID) (DocumentView, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			if d.Kind != sales.Invoice || d.State != open {
+				return DocumentView{}, notOpen()
+			}
+			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": lost}); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, d.ID)
+		})
+}
+
+func notOpen() error {
+	return fault.New(409, "not-open", "Hier ist nichts mehr offen. | Das Papier ist bezahlt, storniert oder noch ein Entwurf. | ", "Nothing is open here any more. | The paper is paid, cancelled or still a draft. | ")
+}
+
+func issuedStays(d Document) error {
+	if d.Kind == sales.Quote {
+		return fault.New(409, "issued", "Dieses Angebot liegt schon beim Kunden. | Was dort ankam, soll auch hier so bleiben. | Mach eine Kopie und ändere die.", "The customer already has this quote. | What they got should stay the same here. | Make a copy and change that.").Then("copyDocument")
+	}
+	return fault.New(409, "issued", "Diese Rechnung ist schon ausgestellt. | Das Gesetz verbietet, sie noch zu ändern oder zu löschen. | Storniere sie und schreib sie neu, das geht in einem Schritt.", "This invoice is already issued. | The law does not allow changing or deleting it. | Cancel it and write it again, that is one step.").Then("cancelInvoice")
+}
+
+func (b *Books) document(ctx context.Context, id int64) (Document, error) {
+	d, err := store.One[Document](ctx, b.DB, documentCols+`WHERE id=?`, id)
+	if err != nil {
+		return d, fault.Missing("Dieses Papier", "This paper").With(err)
+	}
+	return d, nil
+}
+
+// create writes a new draft. more sets columns a person does not choose, such as the contract it comes from.
+func (b *Books) create(ctx context.Context, in Draft, more store.Set) (id int64, err error) {
+	if in.Kind != sales.Quote {
+		in.Kind = sales.Invoice
+	}
+	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if in.Partner == 0 && in.Customer.Name != "" {
+			p, err := b.meet(ctx, PartnerInfo{Party: in.Customer})
+			if err != nil {
+				return err
+			}
+			in.Partner = p.ID
+		}
+		if in.Partner == 0 && in.Project != 0 {
+			p, err := b.project(ctx, in.Project)
+			if err != nil {
+				return err
+			}
+			in.Partner = p.Partner
+		}
+		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "at": store.Now()}); err != nil {
+			return err
+		}
+		return b.save(ctx, id, in, more)
+	})
+	return id, err
+}
+
+// meet finds a partner by what is known about them and adds what is new, or makes a new one.
+func (b *Books) meet(ctx context.Context, in PartnerInfo) (Partner, error) {
+	p, _, err := b.sameOrNew(ctx, in)
+	if err != nil {
+		return p, err
+	}
+	info := p.info()
+	fresh := Change(in)
+	if p.ID != 0 {
+		// What we know already stays: this only fills what was empty.
+		have := Change(info)
+		merge(fresh.raw, have.raw)
+	}
+	if info, err = fresh.On(info); err != nil {
+		return p, err
+	}
+	if p.ID != 0 && fmt.Sprint(info) == fmt.Sprint(p.info()) {
+		return p, nil
+	}
+	return b.savePartner(ctx, p.ID, info)
+}
+
+// save writes a draft: what the person said stays apart from what follows by itself.
+func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) error {
+	c, err := b.company(ctx)
+	if err != nil {
+		return err
+	}
+	var p Partner
+	if in.Partner == 0 && in.Customer.Name != "" {
+		if p, err = b.meet(ctx, PartnerInfo{Party: in.Customer}); err != nil {
+			return err
+		}
+		in.Partner = p.ID
+	} else if in.Partner != 0 {
+		if p, err = b.partner(ctx, in.Partner); err != nil {
+			return err
+		}
+	}
+	d := sales.Doc{Kind: in.Kind, Lang: in.Lang, Title: strings.TrimSpace(in.Title), Intro: strings.TrimSpace(in.Intro), Outro: strings.TrimSpace(in.Outro), Order: in.Order,
+		Date: in.Date, From: in.From, To: in.To, Due: in.Due, Early: in.Early, Lines: in.Lines}
+	if in.Contact != p.Party.Contact {
+		d.Buyer.Contact = in.Contact
+	}
+	if !d.To.IsZero() && d.To.Before(d.From.Time) {
+		d.From, d.To = d.To, d.From
+	}
+	if d.Lines == nil {
+		d.Lines = []sales.Line{}
+	}
+	for i := range d.Lines {
+		l := &d.Lines[i]
+		l.Title, l.Text = strings.TrimSpace(l.Title), strings.TrimSpace(l.Text)
+		if l.Unit = sales.UnitOf(l.Unit).Key; l.Vat == b.auto(c, p, *l) {
+			l.Vat = "" // what the rule says anyway follows the customer from now on
+		}
+	}
+	full := b.fill(c, p, d)
+	t := full.Totals()
+	s := store.Set{"doc": d, "partner": null(in.Partner), "project": null(in.Project), "title": d.Title, "net": t.Net, "gross": t.Gross, "day": full.Date.String(), "due": full.Due.String()}
+	for k, v := range more {
+		s[k] = v
+	}
+	store.Note(ctx, ref("document", id), strings.TrimSpace(kindWord(d.Kind, b.Lang())+" "+p.Name))
+	return b.DB.Update(ctx, "document", id, s)
+}
+
+func null(id int64) any {
+	if id == 0 {
+		return nil
+	}
+	return id
+}
+
+// auto is the tax the rule gives a line.
+func (b *Books) auto(c Company, p Partner, l sales.Line) vat.Key {
+	goods := false
+	switch l.Unit {
+	case "piece", "kg", "l", "m", "m2", "m3", "kwh":
+		goods = true
+	}
+	return vat.For(vat.Sale{Small: c.Tax.Small, Country: p.Party.Country, VatID: p.Party.VatID, Goods: goods, Usual: c.Tax.Usual})
+}
+
+// fill makes a draft whole as it would go out today.
+func (b *Books) fill(c Company, p Partner, d sales.Doc) sales.Doc {
+	t := c.terms(p)
+	contact := d.Buyer.Contact
+	d.Seller, d.Buyer = c.Seller, p.Party
+	if contact != "" {
+		d.Buyer.Contact = contact
+	}
+	if p.Customer != 0 {
+		d.Buyer.Number = itoa(p.Customer)
+	}
+	if d.Lang == "" {
+		if d.Lang = p.Lang; d.Lang == "" {
+			d.Lang = "de"
+		}
+	}
+	if d.Date.IsZero() {
+		d.Date = b.Today()
+	}
+	if d.Kind == sales.Quote {
+		d.Early = sales.Early{}
+		if d.Due.IsZero() {
+			d.Due = d.Date.Plus(c.QuoteDays)
+		}
+	} else {
+		if d.Due.IsZero() {
+			d.Due = d.Date.Plus(t.Days)
+		}
+		if d.Early.IsZero() {
+			d.Early = t.Early
+		}
+	}
+	if d.Intro == "" {
+		d.Intro = usualIntro(d)
+	}
+	d.Lines = append([]sales.Line{}, d.Lines...)
+	for i := range d.Lines {
+		if d.Lines[i].Vat == "" {
+			d.Lines[i].Vat = b.auto(c, p, d.Lines[i])
+		}
+	}
+	return d
+}
+
+func usualIntro(d sales.Doc) string {
+	switch {
+	case d.Kind == sales.Quote && d.Lang == "en":
+		return "thank you for your interest. This is what we offer:"
+	case d.Kind == sales.Quote:
+		return "vielen Dank für Ihre Anfrage. Das bieten wir Ihnen an:"
+	case d.Lang == "en":
+		return "thank you for your trust. For our work we charge:"
+	}
+	return "vielen Dank für Ihr Vertrauen. Für unsere Leistung berechnen wir:"
+}
+
+// whole is the paper as it went out, or as it would go out today.
+func (b *Books) whole(ctx context.Context, d Document) (Document, Company, Partner, error) {
+	c, err := b.company(ctx)
+	if err != nil {
+		return d, c, Partner{}, err
+	}
+	var p Partner
+	if d.Partner != 0 {
+		if p, err = b.partner(ctx, d.Partner); err != nil {
+			return d, c, p, err
+		}
+	}
+	if d.IssuedAt == "" {
+		d.Doc = b.fill(c, p, d.Doc)
+		t := d.Doc.Totals()
+		d.Net, d.Gross, d.Day, d.Due = t.Net, t.Gross, d.Doc.Date.String(), d.Doc.Due.String()
+	}
+	return d, c, p, nil
+}
+
+func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
+	d, err := b.document(ctx, id)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	d, c, p, err := b.whole(ctx, d)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	v := DocumentView{Document: d, Totals: d.Doc.Totals(), Mail: b.letter(c, p, d)}
+	if d.IssuedAt == "" {
+		for _, g := range d.Doc.Gaps() {
+			v.Gaps = append(v.Gaps, b.gap(ctx, g))
+		}
+	}
+	if v.Payments, err = store.All[Payment](ctx, b.DB, paymentCols+`WHERE document=? ORDER BY day, id`, id); err != nil {
+		return v, err
+	}
+	if v.Reminders, err = store.All[Reminder](ctx, b.DB, `SELECT id, document, level, day, until, extra, file, at FROM reminder WHERE document=? ORDER BY level`, id); err != nil {
+		return v, err
+	}
+	if v.Related, err = b.documents(ctx, `d.id<>?1 AND (d.id=?2 OR d.id=?3 OR d.quote=?1 OR d.refers=?1 OR ?2<>0 AND d.quote=?2)`, id, d.Quote, d.Refers); err != nil {
+		return v, err
+	}
+	if v.Hours, err = store.One[int](ctx, b.DB, `SELECT coalesce(sum(minutes),0)/60 FROM worked WHERE document=?`, id); err != nil {
+		return v, err
+	}
+	if due, err := sales.ParseDay(d.Due); err == nil && !due.IsZero() && d.Kind == sales.Invoice && d.State == open {
+		v.Late = max(0, due.Until(b.Today()))
+	}
+	return v, nil
+}
+
+func kindWord(k sales.Kind, lang string) string {
+	switch k {
+	case sales.Quote:
+		return text("Angebot", "Quote").In(lang)
+	case sales.Cancellation:
+		return text("Stornorechnung", "Cancellation").In(lang)
+	}
+	return text("Rechnung", "Invoice").In(lang)
+}
+
+// nameOf is what a person calls it: "Rechnung 2026-017, Weber GmbH".
+func (b *Books) nameOf(d Document) string { return b.nameIn(d, b.Lang()) }
+
+func (b *Books) nameIn(d Document, lang string) string {
+	n := kindWord(d.Kind, lang)
+	if d.Number != "" {
+		n += " " + d.Number
+	}
+	name := d.Doc.Buyer.Name
+	if name == "" && d.Partner != 0 {
+		if p, err := b.partner(context.Background(), d.Partner); err == nil {
+			name = p.Name
+		}
+	}
+	if name != "" {
+		n += text(" an ", " to ").In(lang) + name
+	}
+	return n
+}
+
+// letter is the mail a paper goes out with.
+func (b *Books) letter(c Company, p Partner, d Document) Mail {
+	l := d.Doc.Lang
+	de := l != "en"
+	who := ""
+	if d.Doc.Buyer.Contact != "" {
+		who = " " + d.Doc.Buyer.Contact
+	}
+	pick := func(a, b string) string {
+		if de {
+			return a
+		}
+		return b
+	}
+	number := d.Number
+	if number == "" {
+		number = "…"
+	}
+	what := kindWord(d.Kind, l) + " " + number
+	m := Mail{To: p.Party.Email, Subject: what + pick(" von ", " from ") + c.Seller.Name}
+	if d.SentTo != "" {
+		m.To = d.SentTo
+	}
+	money := d.Doc.Totals().Due.Text(l, "EUR")
+	about := ""
+	if d.Doc.Title != "" {
+		about = pick(" für „"+d.Doc.Title+"“", " for \""+d.Doc.Title+"\"")
+	}
+	var body string
+	switch d.Kind {
+	case sales.Quote:
+		body = pick(fmt.Sprintf("anbei unser Angebot %s%s über %s. Es gilt bis %s.\n\nPasst es so? Eine kurze Antwort genügt, dann legen wir los. Wenn etwas anders sein soll, schreiben Sie uns einfach.", number, about, money, d.Doc.Due.Text(l)),
+			fmt.Sprintf("please find attached our quote %s%s over %s. It is good until %s.\n\nDoes it suit you? A short reply is enough and we start. If something should be different, just write to us.", number, about, money, d.Doc.Due.Text(l)))
+	case sales.Cancellation:
+		body = pick(fmt.Sprintf("anbei die Stornorechnung %s. Sie hebt unsere Rechnung %s vollständig auf, zu zahlen ist dafür nichts mehr.", number, d.Doc.Refers),
+			fmt.Sprintf("please find attached cancellation %s. It takes back our invoice %s in full, nothing is left to pay for it.", number, d.Doc.Refers))
+	default:
+		body = pick(fmt.Sprintf("anbei unsere Rechnung %s%s über %s, zahlbar bis %s.\n\nVielen Dank für die gute Zusammenarbeit.", number, about, money, d.Doc.Due.Text(l)),
+			fmt.Sprintf("please find attached our invoice %s%s over %s, due by %s.\n\nThank you for working with us.", number, about, money, d.Doc.Due.Text(l)))
+	}
+	m.Text = pick("Guten Tag", "Hello") + who + ",\n\n" + body + "\n\n" + b.goodbye(c, l)
+	return m
+}
+
+func (b *Books) goodbye(c Company, lang string) string {
+	if c.Greeting != "" {
+		return c.Greeting
+	}
+	name := c.Seller.Name
+	if c.Seller.Contact != "" {
+		name = c.Seller.Contact + "\n" + name
+	}
+	return text("Freundliche Grüße\n", "Kind regards\n").In(lang) + name
+}
+
+type sendIn struct {
+	ID      int64  `json:"id"`
+	To      string `json:"to,omitempty" jsonschema:"another address than the customer's"`
+	Subject string `json:"subject,omitempty"`
+	Text    string `json:"text,omitempty" jsonschema:"the mail's text; the number … in it is filled in"`
+}
+
+func noAddress(name string) error {
+	return fault.New(409, "no-address",
+		"Wohin soll das gehen? | Bei "+name+" steht noch keine Mailadresse. | Schreib die Adresse dazu, dann geht es los.",
+		"Where should this go? | There is no mail address for "+name+" yet. | Add the address and off it goes.").Then("savePartner")
+}
+
+func (b *Books) canMail() error {
+	if b.Cell.Post == nil && !b.Demo {
+		return fault.New(409, "no-mail",
+			"Ich kann noch keine Mails verschicken. | In der Zelle ist dafür noch kein Mailserver eingeschaltet. | Stell das Papier aus und lade es herunter, oder schalte Mail in der Plattform ein.",
+			"I cannot send mail yet. | The cell has no mail server switched on for it. | Issue the paper and download it, or switch mail on in the platform.").Then("issueDocument")
+	}
+	return nil
+}
+
+// send issues what is still a draft and mails it.
+func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
+	d, err := b.document(ctx, in.ID)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	d, c, p, err := b.whole(ctx, d)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	fresh := d.IssuedAt == ""
+	to := strings.TrimSpace(in.To)
+	if to == "" {
+		to = b.letter(c, p, d).To
+	}
+	if err := b.canMail(); err != nil {
+		return DocumentView{}, err
+	}
+	// What is missing on the paper is said before the address.
+	if fresh && len(d.Doc.Gaps()) > 0 {
+		return DocumentView{}, b.notReady(ctx, d.Doc.Gaps())
+	}
+	if to == "" {
+		return DocumentView{}, noAddress(d.Doc.Buyer.Name)
+	}
+	if fresh {
+		err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+			if p.Party.Email == "" { // the first address someone gives is theirs
+				info := p.info()
+				info.Party.Email = to
+				if _, err := b.savePartner(ctx, p.ID, info); err != nil {
+					return err
+				}
+			}
+			return b.issue(ctx, d.ID)
+		})
+		if err != nil {
+			return DocumentView{}, err
+		}
+		if d, err = b.document(ctx, d.ID); err != nil {
+			return DocumentView{}, err
+		}
+	}
+	m := b.letter(c, p, d)
+	if in.Subject != "" {
+		m.Subject = strings.ReplaceAll(in.Subject, "…", d.Number)
+	}
+	if in.Text != "" {
+		m.Text = strings.ReplaceAll(in.Text, "…", d.Number)
+	}
+	if err := b.mail(ctx, to, d.Doc.Buyer.Contact, m, d.PDF, d.XML); err != nil {
+		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
+	}
+	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": store.Now(), "sent_to": to}); err != nil {
+		return DocumentView{}, err
+	}
+	return b.view(ctx, d.ID)
+}
+
+func unsent(de, en string, err error) error {
+	f := fault.Of(err)
+	return fault.New(502, "not-sent",
+		de+" ist fertig, aber noch nicht verschickt. | Der Mailserver hat sie nicht angenommen. Nichts ist verloren. | Versuch es gleich noch einmal, oder lade das PDF herunter.",
+		en+" is ready, but not sent yet. | The mail server did not take it. Nothing is lost. | Try again in a moment, or download the PDF.").With(f)
+}
+
+func (b *Books) mail(ctx context.Context, to, name string, m Mail, attach ...int64) error {
+	out := mail.Out{To: []mail.Who{{Name: name, Address: to}}, Subject: m.Subject, Text: m.Text}
+	for _, id := range attach {
+		if id == 0 {
+			continue
+		}
+		f, raw, err := b.Files.Read(ctx, id)
+		if err != nil {
+			return err
+		}
+		out.Files = append(out.Files, mail.Attachment{Name: f.Name, Mime: f.Mime, Data: raw})
+	}
+	return b.Post(ctx, out)
+}
+
+func (b *Books) notReady(ctx context.Context, gaps []sales.Gap) error {
+	var de, en []string
+	for _, g := range gaps {
+		w := gapWords(g)
+		de, en = append(de, w.De), append(en, w.En)
+	}
+	return fault.New(409, "not-ready",
+		"Das Papier ist noch nicht ganz fertig. | "+strings.Join(de, " ")+" | Ergänze das, dann kann es raus.",
+		"The paper is not quite ready yet. | "+strings.Join(en, " ")+" | Add that, then it can go out.").Then("updateDocument")
+}
+
+// issue turns a draft into the paper that stays: number, day, PDF and e-invoice. It runs in a
+// transaction, so a number is only used up when all of it worked.
+func (b *Books) issue(ctx context.Context, id int64) error {
+	d, err := b.document(ctx, id)
+	if err != nil {
+		return err
+	}
+	if d.IssuedAt != "" {
+		return nil
+	}
+	d, c, p, err := b.whole(ctx, d)
+	if err != nil {
+		return err
+	}
+	if gaps := d.Doc.Gaps(); len(gaps) > 0 {
+		return b.notReady(ctx, gaps)
+	}
+	if d.Kind != sales.Quote && p.ID != 0 {
+		n, err := b.accountNumber(ctx, p, true)
+		if err != nil {
+			return err
+		}
+		d.Doc.Buyer.Number = itoa(n)
+	}
+	if err := b.write(ctx, c, p, &d); err != nil {
+		return err
+	}
+	st := open
+	if d.Kind == sales.Quote {
+		st = sent
+	} else if d.Gross == 0 {
+		st = paid
+	}
+	t := d.Doc.Totals()
+	err = b.DB.Update(ctx, "document", id, store.Set{"number": d.Number, "doc": d.Doc, "day": d.Doc.Date.String(), "due": d.Doc.Due.String(), "net": t.Net, "gross": t.Gross,
+		"pdf": d.PDF, "xml": d.XML, "issued_at": store.Now(), "state": st})
+	if err != nil {
+		return err
+	}
+	store.Note(ctx, ref("document", id), b.nameOf(d))
+	if err := b.drop(ctx, ref("document", id)); err != nil {
+		return err
+	}
+	if d.Kind == sales.Quote {
+		return nil
+	}
+	return b.billed(ctx, id)
+}
+
+// write gives a paper its number and makes its files.
+func (b *Books) write(ctx context.Context, c Company, p Partner, d *Document) error {
+	kind := "invoice"
+	if d.Kind == sales.Quote {
+		kind = "quote"
+	}
+	var err error
+	if d.Number, err = b.number(ctx, c, kind, d.Doc.Date); err != nil {
+		return err
+	}
+	d.Doc.Number = d.Number
+	name := kindWord(d.Kind, d.Doc.Lang) + " " + d.Number
+	var pdf, xml []byte
+	if d.Kind == sales.Quote {
+		pdf, err = paper.PDF(d.Doc, b.look(ctx, c), nil)
+	} else {
+		pdf, _, err = paper.Invoice(d.Doc, b.look(ctx, c))
+		if err == nil && c.terms(p).Format == string(einvoice.XRechnung) {
+			xml, err = einvoice.Write(d.Doc, einvoice.XRechnung)
+		}
+	}
+	if err != nil {
+		return fault.New(500, "no-paper",
+			"Das Papier ließ sich nicht schreiben. | Etwas darin nimmt die Form einer E-Rechnung nicht an. Nichts ist verloren, es bleibt ein Entwurf. | Frag mich danach, ich sehe es mir mit dir an.",
+			"The paper could not be written. | Something in it does not fit the form of an e-invoice. Nothing is lost, it stays a draft. | Ask me about it, I will look at it with you.").With(err)
+	}
+	f, err := b.keep(ctx, name+".pdf", pdf)
+	if err != nil {
+		return err
+	}
+	d.PDF = f.ID
+	if xml != nil {
+		if f, err = b.keep(ctx, name+".xml", xml); err != nil {
+			return err
+		}
+		d.XML = f.ID
+	}
+	return nil
+}
+
+func (b *Books) keep(ctx context.Context, name string, data []byte) (files.File, error) {
+	return b.Files.Put(ctx, strings.NewReplacer("/", "-", "\\", "-").Replace(name), strings.NewReader(string(data)))
+}
+
+type cancelIn struct {
+	ID    int64 `json:"id"`
+	Again bool  `json:"again,omitempty" jsonschema:"also make a new draft with the same content, to correct it"`
+	Quiet bool  `json:"quiet,omitempty" jsonschema:"do not mail the cancellation to the customer"`
+}
+
+// Cancelled is a cancellation and what came of it.
+type Cancelled struct {
+	Cancellation DocumentView `json:"cancellation"`
+	Draft        int64        `json:"draft,omitempty" jsonschema:"the new draft, when it is written again"`
+	Refund       amount.Cents `json:"refund,omitempty" jsonschema:"what the customer paid already and gets back"`
+}
+
+func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
+	var out Cancelled
+	d, err := b.document(ctx, in.ID)
+	if err != nil {
+		return out, err
+	}
+	if d.Kind != sales.Invoice || (d.State != open && d.State != paid && d.State != lost) {
+		return out, fault.New(409, "not-to-cancel", "Das lässt sich nicht stornieren. | Es ist keine ausgestellte Rechnung, oder sie ist schon storniert. | ", "This cannot be cancelled. | It is not an issued invoice, or it is cancelled already. | ")
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return out, err
+	}
+	p, err := b.partner(ctx, d.Partner)
+	if err != nil {
+		return out, err
+	}
+	x := Document{Kind: sales.Cancellation, Partner: d.Partner, Project: d.Project, Refers: d.ID, Title: d.Title, Doc: sales.Cancel(d.Doc)}
+	x.Doc.Date = b.Today()
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := b.write(ctx, c, p, &x); err != nil {
+			return err
+		}
+		t := x.Doc.Totals()
+		st := paid
+		if d.Paid != 0 {
+			st = open // the money that came in goes back
+		}
+		if x.ID, err = b.DB.Insert(ctx, "document", store.Set{"kind": x.Kind, "number": x.Number, "state": st, "partner": null(d.Partner), "project": null(d.Project), "refers": d.ID, "title": d.Title,
+			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": t.Net, "gross": t.Gross, "paid": t.Gross + d.Paid, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": store.Now(), "at": store.Now()}); err != nil {
+			return err
+		}
+		if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": cancelled}); err != nil {
+			return err
+		}
+		if err := b.unbilled(ctx, d.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE worked SET document=NULL WHERE document=?`, d.ID); err != nil {
+			return err
+		}
+		if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+			return err
+		}
+		if in.Again {
+			out.Draft, err = b.copy(ctx, d, "")
+		}
+		store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+		return err
+	})
+	if err != nil {
+		return out, err
+	}
+	out.Refund = d.Paid
+	if d.SentTo != "" && !in.Quiet && b.canMail() == nil {
+		x, err := b.document(ctx, x.ID)
+		if err != nil {
+			return out, err
+		}
+		if err := b.mail(ctx, d.SentTo, x.Doc.Buyer.Contact, b.letter(c, p, x), x.PDF, x.XML); err != nil {
+			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), err)
+		}
+		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": store.Now(), "sent_to": d.SentTo}); err != nil {
+			return out, err
+		}
+	}
+	out.Cancellation, err = b.view(ctx, x.ID)
+	return out, err
+}
+
+func (b *Books) copy(ctx context.Context, d Document, kind sales.Kind) (int64, error) {
+	in := d.draft()
+	in.Date, in.Due, in.Intro = sales.Day{}, sales.Day{}, ""
+	more := store.Set{}
+	if kind != "" && kind != d.Kind {
+		in.Kind, in.Outro = kind, ""
+		if kind == sales.Invoice {
+			more["quote"] = d.ID
+			lines := []sales.Line{}
+			for _, l := range in.Lines {
+				if !l.Optional {
+					lines = append(lines, l)
+				}
+			}
+			in.Lines = lines
+			if d.State == sent {
+				if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": accepted}); err != nil {
+					return 0, err
+				}
+				if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+					return 0, err
+				}
+			}
+		}
+	} else if d.Quote != 0 {
+		more["quote"] = d.Quote
+	}
+	return b.create(ctx, in, more)
+}
+
+// settle works out again what is paid of a paper, after a payment came or went.
+func (b *Books) settle(ctx context.Context, id int64) error {
+	d, err := b.document(ctx, id)
+	if err != nil {
+		return err
+	}
+	got, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(sum+early),0) FROM payment WHERE document=?`, id)
+	if err != nil {
+		return err
+	}
+	s := store.Set{"paid": got}
+	if d.Kind == sales.Cancellation {
+		o, err := b.document(ctx, d.Refers)
+		if err != nil {
+			return err
+		}
+		got = d.Gross + o.Paid - got
+		s["paid"] = got
+	}
+	if d.State == open || d.State == paid {
+		s["state"] = open
+		if got == d.Gross || d.Kind == sales.Invoice && got > d.Gross {
+			s["state"] = paid
+		}
+	}
+	return b.DB.Update(ctx, "document", id, s)
+}

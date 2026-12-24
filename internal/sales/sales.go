@@ -25,19 +25,19 @@ const (
 type Party struct {
 	Name string `json:"name"`
 	// Contact is the person it goes to, Extra a second line such as a department.
-	Contact string `json:"contact,omitempty"`
-	Extra   string `json:"extra,omitempty"`
+	Contact string `json:"contact,omitempty" jsonschema:"the person it goes to"`
+	Extra   string `json:"extra,omitempty" jsonschema:"a second line, such as a department"`
 	Street  string `json:"street,omitempty"`
 	Zip     string `json:"zip,omitempty"`
 	City    string `json:"city,omitempty"`
-	Country string `json:"country,omitempty"`
+	Country string `json:"country,omitempty" jsonschema:"two letters, such as DE"`
 	VatID   string `json:"vatId,omitempty"`
 	Email   string `json:"email,omitempty"`
 	Phone   string `json:"phone,omitempty"`
 	// Number is the customer's number here.
-	Number string `json:"number,omitempty"`
+	Number string `json:"number,omitempty" jsonschema:"the customer's number here; the app gives it"`
 	// Reference is what the buyer wants to find on the invoice, for an authority its Leitweg-ID.
-	Reference string `json:"reference,omitempty"`
+	Reference string `json:"reference,omitempty" jsonschema:"what the buyer wants to find on the invoice; for an authority its Leitweg-ID"`
 }
 
 // Seller is the company itself, with what the law wants on its letters.
@@ -45,7 +45,7 @@ type Seller struct {
 	Party
 	TaxNumber string `json:"taxNumber,omitempty"`
 	// Register is court and number, such as "Amtsgericht Berlin (Charlottenburg), HRB 12345".
-	Register  string `json:"register,omitempty"`
+	Register  string `json:"register,omitempty" jsonschema:"court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345"`
 	Directors string `json:"directors,omitempty"`
 	Website   string `json:"website,omitempty"`
 	Bank      string `json:"bank,omitempty"`
@@ -59,13 +59,13 @@ type Line struct {
 	Text  string `json:"text,omitempty"`
 	// Qty in thousandths, Unit one of Units.
 	Qty   amount.Qty   `json:"qty"`
-	Unit  string       `json:"unit"`
-	Price amount.Cents `json:"price"`
+	Unit  string       `json:"unit" jsonschema:"piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person"`
+	Price amount.Cents `json:"price" jsonschema:"for one, without tax, in euros"`
 	// Discount on this line.
-	Discount amount.Rate `json:"discount,omitempty"`
-	Vat      vat.Key     `json:"vat"`
+	Discount amount.Rate `json:"discount,omitempty" jsonschema:"off this line, in per cent"`
+	Vat      vat.Key     `json:"vat,omitempty"`
 	// Optional is offered but not counted, on quotes only.
-	Optional bool `json:"optional,omitempty"`
+	Optional bool `json:"optional,omitempty" jsonschema:"offered but not counted, on quotes only"`
 }
 
 // Net is what the line comes to, without tax.

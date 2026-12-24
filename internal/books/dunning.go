@@ -1,0 +1,338 @@
+package books
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/dunning"
+	"github.com/eigen-hq/eigen-erp/internal/paper"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+)
+
+type remindIn struct {
+	Documents []int64 `json:"documents" jsonschema:"overdue invoices of one customer, by number"`
+	Level     int     `json:"level,omitempty" jsonschema:"1 a friendly word, 2 a reminder, 3 the last one; left out: whichever is due"`
+	Text      string  `json:"text,omitempty" jsonschema:"another first sentence"`
+	To        string  `json:"to,omitempty" jsonschema:"another address than the customer's"`
+}
+
+// ReminderView is a reminder as it would go out.
+type ReminderView struct {
+	Letter paper.Reminder `json:"letter"`
+	Name   string         `json:"name" jsonschema:"what it is called"`
+	Text   string         `json:"text" jsonschema:"its first sentence"`
+	Total  amount.Cents   `json:"total"`
+	Mail   Mail           `json:"mail"`
+	Sent   bool           `json:"sent,omitempty"`
+}
+
+func (b *Books) dunningOps() {
+	op.Add(b.R, op.Op{Name: "getReminder", Kind: op.Read, Title: text("Erinnerung ansehen", "See a reminder"),
+		About: "The reminder for overdue invoices of one customer as it would go out today, with what the law lets us ask for on top."},
+		func(ctx context.Context, in remindIn) (ReminderView, error) {
+			v, _, err := b.reminder(ctx, in)
+			return v, err
+		})
+	op.Add(b.R, op.Op{Name: "sendReminder", Kind: op.Reach, Lasting: "Die Erinnerung ist beim Kunden.", Title: text("An Zahlung erinnert", "Reminded about a payment"),
+		About: "Mails a customer a reminder about overdue invoices, with the letter as a PDF. Each invoice gets one letter per step."},
+		b.remind, op.Card(func(ctx context.Context, in remindIn) (string, string) {
+			v, docs, err := b.reminder(ctx, in)
+			if err != nil {
+				return "", ""
+			}
+			return v.Name + text(" an ", " to ").In(b.Lang()) + v.Letter.Buyer.Name, ref("document", docs[0].ID)
+		}))
+	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"),
+		About: "Sends no reminder about an invoice before a day, for example because the customer promised to pay then."},
+		func(ctx context.Context, in struct {
+			ID    int64     `json:"id" jsonschema:"the invoice"`
+			Until sales.Day `json:"until"`
+		}) (DocumentView, error) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return DocumentView{}, err
+			}
+			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"wait_until": in.Until.String()}); err != nil {
+				return DocumentView{}, err
+			}
+			return b.view(ctx, d.ID)
+		})
+}
+
+// reminder writes the letter without sending it.
+func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Document, error) {
+	var v ReminderView
+	c, err := b.company(ctx)
+	if err != nil {
+		return v, nil, err
+	}
+	var docs []Document
+	level := in.Level
+	today := b.Today()
+	for _, id := range in.Documents {
+		d, err := b.document(ctx, id)
+		if err != nil {
+			return v, nil, err
+		}
+		if d.Kind != sales.Invoice || d.State != open || len(docs) > 0 && docs[0].Partner != d.Partner {
+			return v, nil, notOpen()
+		}
+		if d.Doc.Due.Until(today) <= 0 {
+			return v, nil, fault.New(409, "not-due", "Diese Rechnung ist noch nicht fällig. | Bis "+d.Doc.Due.Text("de")+" hat der Kunde Zeit. | Warte so lange.", "This invoice is not due yet. | The customer has time until "+d.Doc.Due.Text("en")+". | Wait until then.")
+		}
+		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=?`, id)
+		if err != nil {
+			return v, nil, err
+		}
+		if in.Level == 0 {
+			level = max(level, n+1)
+		}
+		docs = append(docs, d)
+	}
+	if len(docs) == 0 {
+		return v, nil, fault.Bad("Um welche Rechnung geht es? | | Wähl eine überfällige aus.", "Which invoice is it about? | | Pick an overdue one.")
+	}
+	level = min(max(level, 1), max(1, len(c.Reminders)))
+	step := Step{Days: 7}
+	if level <= len(c.Reminders) {
+		step = c.Reminders[level-1]
+	}
+	p, err := b.partner(ctx, docs[0].Partner)
+	if err != nil {
+		return v, nil, err
+	}
+	last := docs[0].Doc
+	r := paper.Reminder{Level: min(3, level), Lang: last.Lang, Seller: c.Seller, Buyer: p.Party, Date: today, Until: today.Plus(step.Days), Intro: strings.TrimSpace(in.Text), Fee: step.Fee}
+	if last.Buyer.Contact != "" {
+		r.Buyer.Contact = last.Buyer.Contact
+	}
+	r.Buyer.Number = last.Buyer.Number
+	for _, d := range docs {
+		rest := d.Gross - d.Paid
+		r.Owed = append(r.Owed, paper.Owed{Number: d.Number, Date: d.Doc.Date, Due: d.Doc.Due, Rest: rest})
+		if step.Interest {
+			r.Interest += dunning.Interest(rest, d.Doc.Due, today, !p.Private)
+		}
+	}
+	if step.Interest && !p.Private {
+		r.Lump = dunning.LumpSum
+	}
+	v = ReminderView{Letter: r, Name: r.Name(), Text: r.Text(), Total: r.Total()}
+	who := ""
+	if r.Buyer.Contact != "" {
+		who = " " + r.Buyer.Contact
+	}
+	var numbers []string
+	for _, o := range r.Owed {
+		numbers = append(numbers, o.Number)
+	}
+	l := r.Lang
+	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, kindWord(sales.Invoice, l), strings.Join(numbers, ", "))}
+	if v.Mail.To == "" {
+		if v.Mail.To = docs[0].SentTo; v.Mail.To == "" {
+			v.Mail.To = p.Party.Email
+		}
+	}
+	v.Mail.Text = text("Guten Tag", "Hello").In(l) + who + ",\n\n" + v.Text + "\n\n" +
+		text(fmt.Sprintf("Offen sind %s. Bitte überweisen Sie den Betrag bis zum %s, die Einzelheiten stehen im Anhang.", v.Total.Text("de", "EUR"), r.Until.Text("de")),
+			fmt.Sprintf("%s is open. Please transfer it by %s, the attached letter has the details.", v.Total.Text("en", "EUR"), r.Until.Text("en"))).In(l) + "\n\n" + b.goodbye(c, l)
+	return v, docs, nil
+}
+
+func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
+	v, docs, err := b.reminder(ctx, in)
+	if err != nil {
+		return v, err
+	}
+	if v.Mail.To == "" {
+		return v, noAddress(v.Letter.Buyer.Name)
+	}
+	if err := b.canMail(); err != nil {
+		return v, err
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return v, err
+	}
+	pdf, err := v.Letter.Letter(b.look(ctx, c))
+	if err != nil {
+		return v, err
+	}
+	f, err := b.keep(ctx, v.Name+" "+v.Letter.Owed[0].Number+".pdf", pdf)
+	if err != nil {
+		return v, err
+	}
+	if err := b.mail(ctx, v.Mail.To, v.Letter.Buyer.Contact, v.Mail, f.ID, docs[0].PDF); err != nil {
+		return v, unsent(v.Name, v.Name, err)
+	}
+	v.Sent = true
+	store.Note(ctx, ref("document", docs[0].ID), v.Name+", "+v.Letter.Buyer.Name)
+	return v, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		for _, d := range docs {
+			n, err := store.One[int](ctx, b.DB, `SELECT count(*)+1 FROM reminder WHERE document=?`, d.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := b.DB.Insert(ctx, "reminder", store.Set{"document": d.ID, "level": n, "day": v.Letter.Date.String(), "until": v.Letter.Until.String(), "extra": v.Letter.Interest + v.Letter.Lump + v.Letter.Fee, "file": f.ID, "at": store.Now()}); err != nil {
+				return err
+			}
+			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// chase looks every day whom to remind. It never does so blindly: without a recent statement
+// someone may have paid long ago, and then it asks for the statement first.
+func (b *Books) chase(ctx context.Context) error {
+	c, err := b.company(ctx)
+	if err != nil {
+		return err
+	}
+	today := b.Today()
+	l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='open' AND due<? AND (wait_until='' OR wait_until<=?) ORDER BY partner, due`, today.String(), today.String())
+	if err != nil || len(l) == 0 {
+		return err
+	}
+	steps := make([]dunning.Step, len(c.Reminders))
+	for i, s := range c.Reminders {
+		steps[i] = dunning.Step(s)
+	}
+	type group struct {
+		docs  []Document
+		level int
+	}
+	var groups []*group
+	by := map[int64]*group{}
+	for _, d := range l {
+		days, err := store.All[string](ctx, b.DB, `SELECT day FROM reminder WHERE document=? ORDER BY day`, d.ID)
+		if err != nil {
+			return err
+		}
+		var sentDays []sales.Day
+		for _, s := range days {
+			x, _ := sales.ParseDay(s)
+			sentDays = append(sentDays, x)
+		}
+		n, ok := dunning.Next(steps, d.Doc.Due, sentDays, today)
+		if !ok {
+			if len(sentDays) >= len(steps) && len(steps) > 0 && sentDays[len(sentDays)-1].Plus(steps[len(steps)-1].Days).Until(today) > 0 {
+				if err := b.stuck(ctx, d); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		g := by[d.Partner]
+		if g == nil {
+			g = &group{}
+			by[d.Partner] = g
+			groups = append(groups, g)
+		}
+		g.docs, g.level = append(g.docs, d), max(g.level, n)
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	if stale, day, err := b.stale(ctx, 4); err != nil {
+		return err
+	} else if stale {
+		return b.wantStatement(ctx, day)
+	}
+	for _, g := range groups {
+		in := remindIn{Level: g.level}
+		var rest amount.Cents
+		for _, d := range g.docs {
+			in.Documents = append(in.Documents, d.ID)
+			rest += d.Gross - d.Paid
+		}
+		v, _, err := b.reminder(ctx, in)
+		if err != nil {
+			return err
+		}
+		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" {
+			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
+			if _, err := b.remind(ctx, in); err != nil {
+				return err
+			}
+			continue
+		}
+		late := g.docs[0].Doc.Due.Until(today)
+		name := v.Letter.Buyer.Name
+		many := len(g.docs) > 1
+		one := func(de, en, des, ens string) (string, string) {
+			if many {
+				return des, ens
+			}
+			return de, en
+		}
+		wde, wen := one(fmt.Sprintf("Die Rechnung %s ist seit %d Tagen fällig.", g.docs[0].Number, late), fmt.Sprintf("Invoice %s is %d days overdue.", g.docs[0].Number, late),
+			fmt.Sprintf("%d Rechnungen sind fällig, die älteste seit %d Tagen.", len(g.docs), late), fmt.Sprintf("%d invoices are due, the oldest for %d days.", len(g.docs), late))
+		if err := b.propose(ctx, desk.Proposal{Op: "sendReminder", Kind: "reminder", Ref: ref("document", g.docs[0].ID), Rank: 50 + g.level}, in,
+			text(fmt.Sprintf("%s an %s über %s", v.Name, name, v.Total.Text("de", "EUR")), fmt.Sprintf("%s to %s over %s", v.Name, name, v.Total.Text("en", "EUR"))),
+			text(wde, wen), text("Das Geld fehlt weiter, und mit der Zeit wird es schwerer, es zu bekommen.", "The money stays away, and with time it gets harder to get.")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stuck: all letters are out and nothing came. A person decides what is next.
+func (b *Books) stuck(ctx context.Context, d Document) error {
+	return b.propose(ctx, desk.Proposal{Op: "writeOff", Kind: "stuck", Ref: ref("document", d.ID), Rank: 45}, documentID{d.ID},
+		text(b.nameIn(d, "de")+" wird wohl nicht bezahlt. Aufgeben?", b.nameIn(d, "en")+" will probably not be paid. Give up on it?"),
+		text("Alle Erinnerungen sind verschickt, es kam nichts. Ein Anruf hilft oft, sonst ein Mahnbescheid vom Gericht (online-mahnantrag.de). Aufgeben holt wenigstens die Steuer zurück.", "All reminders are out and nothing came. A call often helps, otherwise an order from the court (online-mahnantrag.de). Giving up at least brings the tax back."),
+		text("Sie bleibt als offen stehen.", "It stays open."))
+}
+
+// stale says whether what we know about the account is older than so many days, and from when it is.
+func (b *Books) stale(ctx context.Context, days int) (bool, string, error) {
+	l, err := b.accounts(ctx)
+	if err != nil || len(l) == 0 {
+		return false, "", err // nobody uses statements here
+	}
+	day := ""
+	for _, a := range l {
+		day = max(day, a.BalanceDay)
+	}
+	d, err := sales.ParseDay(day)
+	if err != nil || d.IsZero() {
+		return true, "", nil //nolint:nilerr // no day is old enough
+	}
+	return d.Until(b.Today()) > days, day, nil
+}
+
+func (b *Books) wantStatement(ctx context.Context, day string) error {
+	d, _ := sales.ParseDay(day)
+	return b.propose(ctx, desk.Proposal{Kind: "statement", Ref: "account", Rank: 70}, struct{}{},
+		text("Gib mir bitte den neuen Kontoauszug", "Please hand me the new bank statement"),
+		text("Mein letzter ist vom "+d.Text("de")+". Einige Rechnungen sind fällig, vielleicht sind sie längst bezahlt. Ich möchte niemanden zu Unrecht erinnern.", "My last one is of "+d.Text("en")+". Some invoices are due, perhaps they are paid already. I do not want to remind anyone wrongly."),
+		text("Ich erinnere so lange niemanden.", "I remind nobody until then."))
+}
+
+// reminded takes the open question about a paper off the stack once money came for it.
+func (b *Books) reminded(ctx context.Context, paper string) error {
+	if id, ok := refID(paper, "document"); ok {
+		d, err := b.document(ctx, id)
+		if err != nil {
+			return err
+		}
+		if d.State == paid {
+			return b.drop(ctx, paper)
+		}
+		return b.Desk.Drop(ctx, paper, "reminder")
+	}
+	return nil
+}

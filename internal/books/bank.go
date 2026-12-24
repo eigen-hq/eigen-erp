@@ -1,0 +1,776 @@
+package books
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/accounts"
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/match"
+	"github.com/eigen-hq/eigen-erp/internal/pay"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+)
+
+const done = "done"
+
+// Account is a bank account of the company.
+type Account struct {
+	ID         int64        `json:"id"`
+	Name       string       `json:"name"`
+	IBAN       string       `json:"iban,omitempty"`
+	Balance    amount.Cents `json:"balance"`
+	BalanceDay string       `json:"balanceDay,omitempty" db:"balance_day" jsonschema:"the day the balance is from: we know the account up to then"`
+	At         string       `json:"at"`
+}
+
+// Entry is one movement on an account.
+type Entry struct {
+	ID      int64        `json:"id"`
+	Account int64        `json:"account"`
+	Key     string       `json:"-" db:"key"`
+	Day     string       `json:"day"`
+	Sum     amount.Cents `json:"sum" jsonschema:"above zero: money came in"`
+	Name    string       `json:"name"`
+	IBAN    string       `json:"iban,omitempty"`
+	Text    string       `json:"text,omitempty"`
+	Ref     string       `json:"-" db:"ref"`
+	Reason  string       `json:"-" db:"reason"`
+	State   string       `json:"state" jsonschema:"open: nobody knows yet what it is for; done"`
+	Purpose string       `json:"purpose,omitempty" jsonschema:"what it is for when no paper belongs to it"`
+	Why     string       `json:"why,omitempty" jsonschema:"how that was found: number, transfer, person, several, part, sum, words, before, hand"`
+	Hint    *match.Hit   `json:"hint,omitempty" db:"hint,json" jsonschema:"what it could be; a person decides"`
+	Handed  string       `json:"handed,omitempty"`
+	At      string       `json:"at"`
+	// NoPaper says that nobody will find a paper for it.
+	NoPaper bool   `json:"noPaper,omitempty" db:"no_paper"`
+	Lost    string `json:"lost,omitempty" jsonschema:"why there is no paper"`
+	Papers  []Paid `json:"papers" db:"-" jsonschema:"what it paid"`
+	Says    string `json:"says,omitempty" db:"-" jsonschema:"what it is for, in words"`
+}
+
+// Paid is a paper a movement belongs to.
+type Paid struct {
+	Ref   string       `json:"ref" jsonschema:"such as document/12 or expense/3"`
+	Name  string       `json:"name"`
+	Sum   amount.Cents `json:"sum"`
+	Early amount.Cents `json:"early,omitempty"`
+}
+
+const entryCols = `SELECT e.id, e.account, e.key, e.day, e.sum, e.name, e.iban, e.text, e.ref, e.reason, e.state, e.purpose, e.why, e.hint, e.handed, e.at, l.id IS NOT NULL AS no_paper, l.reason AS lost
+  FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id `
+
+func (e Entry) bank() bank.Entry {
+	d, _ := sales.ParseDay(e.Day)
+	return bank.Entry{ID: e.Key, Day: d, Sum: e.Sum, Name: e.Name, IBAN: e.IBAN, Text: e.Text, Ref: e.Ref, Reason: e.Reason}
+}
+
+func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry, error) {
+	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.day DESC, e.id DESC LIMIT 1000`, args...)
+	if err != nil || len(l) == 0 {
+		return l, err
+	}
+	at := map[int64]int{}
+	ids := make([]int64, len(l))
+	lang := b.lang(ctx)
+	for i := range l {
+		at[l[i].ID], ids[i] = i, l[i].ID
+		if p, ok := accounts.PurposeOf(l[i].Purpose); ok {
+			l[i].Says = p.Name[lang]
+		}
+	}
+	papers, err := store.All[struct {
+		Entry int64        `json:"entry"`
+		Ref   string       `json:"ref"`
+		Name  string       `json:"name"`
+		Sum   amount.Cents `json:"sum"`
+		Early amount.Cents `json:"early"`
+	}](ctx, b.DB, `SELECT y.entry, CASE WHEN y.document IS NULL THEN 'expense/'||y.expense ELSE 'document/'||y.document END AS ref,
+		coalesce(d.number||' '||coalesce(p.name,''), coalesce(q.name,x.doc->>'$.supplier.name','')) AS name, y.sum, y.early
+		FROM payment y LEFT JOIN document d ON d.id=y.document LEFT JOIN partner p ON p.id=d.partner LEFT JOIN expense x ON x.id=y.expense LEFT JOIN partner q ON q.id=x.partner
+		WHERE y.entry IN (`+marks(len(ids))+`) ORDER BY y.id`, anys(ids)...)
+	for _, p := range papers {
+		e := &l[at[p.Entry]]
+		e.Papers = append(e.Papers, Paid{p.Ref, p.Name, p.Sum, p.Early})
+	}
+	return l, err
+}
+
+func (b *Books) entry(ctx context.Context, id int64) (Entry, error) {
+	l, err := b.entries(ctx, `e.id=?`, id)
+	if err != nil || len(l) == 0 {
+		return Entry{}, fault.Missing("Diese Bewegung", "This movement").With(err)
+	}
+	return l[0], nil
+}
+
+// Candidate is a paper a movement could belong to.
+type Candidate struct {
+	Ref  string       `json:"ref"`
+	Name string       `json:"name"`
+	Text string       `json:"text,omitempty"`
+	Day  string       `json:"day"`
+	Rest amount.Cents `json:"rest" jsonschema:"what is open on it"`
+	Hint bool         `json:"hint,omitempty" jsonschema:"the likeliest"`
+}
+
+type assignIn struct {
+	Entry  int64 `json:"entry"`
+	Papers []struct {
+		Ref string       `json:"ref" jsonschema:"such as document/12 or expense/3"`
+		Sum amount.Cents `json:"sum,omitempty" jsonschema:"how much of it; left out: as much as is open and there"`
+	} `json:"papers"`
+	Rest string `json:"rest,omitempty" jsonschema:"when a customer paid a little less: early (a discount for paying soon) lets the rest go; left out, the rest stays open"`
+}
+
+func (b *Books) bankOps() {
+	type list struct {
+		Accounts []Account `json:"accounts"`
+		Entries  []Entry   `json:"entries"`
+	}
+	op.Add(b.R, op.Op{Name: "listEntries", Kind: op.Read, Title: text("Konto ansehen", "See the account"),
+		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for."},
+		func(ctx context.Context, in struct {
+			Account int64  `json:"account,omitempty"`
+			State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
+			From    string `json:"from,omitempty"`
+			To      string `json:"to,omitempty"`
+			Text    string `json:"text,omitempty"`
+		}) (list, error) {
+			var out list
+			var err error
+			if out.Accounts, err = b.accounts(ctx); err != nil {
+				return out, err
+			}
+			out.Entries, err = b.entries(ctx, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4) AND (?5='' OR e.name LIKE '%'||?5||'%' OR e.text LIKE '%'||?5||'%')`,
+				in.Account, in.State, in.From, in.To, in.Text)
+			return out, err
+		})
+	type entryOut struct {
+		Entry      Entry       `json:"entry"`
+		Candidates []Candidate `json:"candidates" jsonschema:"open papers it could belong to, the likeliest first"`
+	}
+	op.Add(b.R, op.Op{Name: "getEntry", Kind: op.Read, Title: text("Bewegung ansehen", "See a movement"),
+		About: "One movement on the account, what it belongs to, and the open papers it could belong to."},
+		func(ctx context.Context, in documentID) (entryOut, error) {
+			e, err := b.entry(ctx, in.ID)
+			if err != nil {
+				return entryOut{}, err
+			}
+			c, err := b.candidates(ctx, e)
+			return entryOut{e, c}, err
+		})
+	op.Add(b.R, op.Op{Name: "assignEntry", Kind: op.Write, Title: text("Zahlung zugeordnet", "Matched a payment"),
+		About: "Says which invoices or bills a movement on the account pays. Several papers for one payment and several payments for one paper are fine."},
+		func(ctx context.Context, in assignIn) (Entry, error) {
+			e, err := b.entry(ctx, in.Entry)
+			if err != nil {
+				return e, err
+			}
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if err := b.free(ctx, e); err != nil {
+					return err
+				}
+				left := e.Sum.Abs()
+				var parts []match.Part
+				for _, p := range in.Papers {
+					o, err := b.openPaper(ctx, p.Ref)
+					if err != nil {
+						return err
+					}
+					if o.In != (e.Sum > 0) {
+						return fault.New(409, "wrong-way", "Das passt nicht zusammen. | Hier kam Geld herein, das Papier will aber welches hinaus, oder umgekehrt. | Nimm ein anderes Papier.", "These do not belong together. | Money came in here while the paper wants it out, or the other way round. | Pick another paper.")
+					}
+					sum := p.Sum
+					if sum <= 0 {
+						sum = min(left, o.Rest)
+					}
+					if sum <= 0 || sum > left {
+						return fault.New(409, "too-much", "So viel war es nicht. | Die Teile ergeben mehr, als auf dem Konto bewegt wurde. | Verteil es neu.", "It was not that much. | The parts come to more than what moved on the account. | Share it out again.")
+					}
+					left -= sum
+					part := match.Part{ID: p.Ref, Sum: sum}
+					if in.Rest == "early" && o.Rest > sum {
+						part.Early = o.Rest - sum
+					}
+					parts = append(parts, part)
+				}
+				if len(parts) == 0 {
+					return fault.Bad("Wozu gehört die Zahlung? | Es ist kein Papier ausgewählt. | Wähl eine Rechnung oder einen Beleg.", "What does the payment belong to? | No paper is picked. | Pick an invoice or a bill.")
+				}
+				return b.pays(ctx, e, parts, "hand")
+			})
+			if err != nil {
+				return e, err
+			}
+			return b.entry(ctx, e.ID)
+		})
+	op.Add(b.R, op.Op{Name: "setPurpose", Kind: op.Write, Title: text("Bewegung erklärt", "Explained a movement"),
+		About: "Says what a movement without a paper is for, such as wages, tax, private or between own accounts (keys from listCategories, purposes). The next one from the same sender is recognized."},
+		func(ctx context.Context, in struct {
+			Entry   int64  `json:"entry"`
+			Purpose string `json:"purpose"`
+		}) (Entry, error) {
+			e, err := b.entry(ctx, in.Entry)
+			if err != nil {
+				return e, err
+			}
+			p, ok := accounts.PurposeOf(in.Purpose)
+			if !ok || p.In != (e.Sum > 0) {
+				return e, fault.Bad("Das passt nicht zu dieser Bewegung. | | Such etwas anderes aus.", "That does not fit this movement. | | Pick something else.").Then("listCategories")
+			}
+			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if err := b.free(ctx, e); err != nil {
+					return err
+				}
+				if err := b.drop(ctx, ref("entry", e.ID)); err != nil {
+					return err
+				}
+				return b.DB.Update(ctx, "entry", e.ID, store.Set{"state": done, "purpose": p.Key, "why": "hand", "hint": ""})
+			})
+			if err != nil {
+				return e, err
+			}
+			b.matchSoon(ctx)
+			return b.entry(ctx, e.ID)
+		})
+	op.Add(b.R, op.Op{Name: "releaseEntry", Kind: op.Write, Title: text("Zuordnung gelöst", "Released a payment"),
+		About: "Takes back what a movement was matched with, so it is open again. It is not matched by itself again."},
+		func(ctx context.Context, in struct {
+			Entry int64 `json:"entry"`
+		}) (Entry, error) {
+			e, err := b.entry(ctx, in.Entry)
+			if err != nil {
+				return e, err
+			}
+			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if err := b.free(ctx, e); err != nil {
+					return err
+				}
+				return b.DB.Update(ctx, "entry", e.ID, store.Set{"state": open, "purpose": "", "why": "hand", "hint": ""})
+			})
+			if err != nil {
+				return e, err
+			}
+			return b.entry(ctx, e.ID)
+		})
+	op.Add(b.R, op.Op{Name: "noPaper", Kind: op.Write, Title: text("Beleg fehlt endgültig", "No paper to be had"),
+		About: "Says that there is no paper for a payment and none will come, so nobody asks again. It costs the tax in it."},
+		func(ctx context.Context, in struct {
+			Entry    int64    `json:"entry"`
+			Category Category `json:"category,omitempty" jsonschema:"what it was for"`
+			Reason   string   `json:"reason,omitempty"`
+		}) (Entry, error) {
+			e, err := b.entry(ctx, in.Entry)
+			if err != nil {
+				return e, err
+			}
+			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			if _, _, err := b.DB.Exec(ctx, `INSERT INTO lost_paper (entry, reason, at) VALUES (?,?,?) ON CONFLICT(entry) DO UPDATE SET reason=excluded.reason`, e.ID, strings.TrimSpace(string(in.Category)+" "+in.Reason), store.Now()); err != nil {
+				return e, err
+			}
+			return b.entry(ctx, e.ID)
+		})
+	op.Add(b.R, op.Op{Name: "recordPayment", Kind: op.Write, Title: text("Zahlung eingetragen", "Recorded a payment"),
+		About: "Notes that a paper was paid without a movement on a known account: in cash, or because someone says so. With a bank statement this happens by itself."},
+		func(ctx context.Context, in struct {
+			Ref string       `json:"ref" jsonschema:"the paper, such as document/12 or expense/3"`
+			Sum amount.Cents `json:"sum,omitempty" jsonschema:"left out: all that is open"`
+			Day sales.Day    `json:"day,omitzero" jsonschema:"left out: today"`
+			How string       `json:"how,omitempty" jsonschema:"cash, or word (someone says so); word when left out"`
+		}) (Paid, error) {
+			o, err := b.openPaper(ctx, in.Ref)
+			if err != nil {
+				return Paid{}, err
+			}
+			if in.Sum <= 0 || in.Sum > o.Rest {
+				in.Sum = o.Rest
+			}
+			if in.How != "cash" {
+				in.How = "word"
+			}
+			if in.Day.IsZero() {
+				in.Day = b.Today()
+			}
+			store.Note(ctx, in.Ref, strings.TrimSpace(o.Name+" "+o.Number))
+			return Paid{Ref: in.Ref, Name: o.Name, Sum: in.Sum}, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				return b.addPayment(ctx, in.Ref, 0, in.Day.String(), in.Sum, 0, in.How)
+			})
+		})
+	op.Add(b.R, op.Op{Name: "saveAccount", Kind: op.Write, Title: text("Konto gespeichert", "Saved an account"),
+		About: "Adds a bank account of the company or changes its name. Accounts also appear by themselves with their first statement."},
+		func(ctx context.Context, in struct {
+			ID   int64  `json:"id,omitempty"`
+			Name string `json:"name"`
+			IBAN string `json:"iban,omitempty"`
+		}) (Account, error) {
+			s := store.Set{"name": strings.TrimSpace(in.Name)}
+			if in.IBAN != "" {
+				clean, err := pay.IBAN(in.IBAN)
+				if err != nil {
+					return Account{}, badIBAN(err)
+				}
+				s["iban"] = clean
+			}
+			var err error
+			if in.ID == 0 {
+				s["at"] = store.Now()
+				in.ID, err = b.DB.Insert(ctx, "account", s)
+			} else {
+				err = b.DB.Update(ctx, "account", in.ID, s)
+			}
+			if err != nil {
+				return Account{}, err
+			}
+			store.Note(ctx, "account", in.Name)
+			return store.One[Account](ctx, b.DB, `SELECT id, name, iban, balance, balance_day, at FROM account WHERE id=?`, in.ID)
+		})
+	op.Add(b.R, op.Op{Name: "matchPayments", Kind: op.Write, Title: text("Zahlungen zugeordnet", "Matched payments"),
+		About: "Looks through all unexplained movements once more and matches what is certain. It also happens by itself whenever a statement or a paper comes in."},
+		func(ctx context.Context, _ app.None) (struct {
+			Found int `json:"found"`
+		}, error) {
+			n, err := b.matchAll(ctx)
+			return struct {
+				Found int `json:"found"`
+			}{n}, err
+		})
+}
+
+// missing picks payments out that should have a paper and have none.
+const missing = `(e.sum<0 AND e.state='open' AND l.id IS NULL)`
+
+func (e Entry) what(lang string) string {
+	name := e.Name
+	if name == "" {
+		name = e.Text
+	}
+	return name + ", " + e.Sum.Text(lang, "EUR")
+}
+
+func (b *Books) accounts(ctx context.Context) ([]Account, error) {
+	return store.All[Account](ctx, b.DB, `SELECT id, name, iban, balance, balance_day, at FROM account ORDER BY id`)
+}
+
+// addStatements takes over what is new on statements.
+func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh, seen int, err error) {
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		c, err := b.company(ctx)
+		if err != nil {
+			return err
+		}
+		for _, st := range list {
+			all, err := b.accounts(ctx)
+			if err != nil {
+				return err
+			}
+			var a Account
+			for _, x := range all {
+				if st.IBAN != "" && x.IBAN == st.IBAN || st.IBAN == "" && len(all) == 1 {
+					a = x
+				}
+			}
+			if a.ID == 0 {
+				a.IBAN = st.IBAN
+				if a.IBAN == "" && len(all) == 0 {
+					a.IBAN = c.Seller.IBAN
+				}
+				a.Name = text("Geschäftskonto", "Business account").In(b.Lang())
+				if len(all) > 0 {
+					a.Name = fmt.Sprintf("%s %d", text("Konto", "Account").In(b.Lang()), len(all)+1)
+				}
+				if a.ID, err = b.DB.Insert(ctx, "account", store.Set{"name": a.Name, "iban": a.IBAN, "at": store.Now()}); err != nil {
+					return err
+				}
+			}
+			var moved amount.Cents
+			last := a.BalanceDay
+			for _, e := range st.Entries {
+				seen++
+				r, err := tx.ExecContext(ctx, `INSERT INTO entry (account, key, day, sum, name, iban, text, ref, reason, at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account, key) DO NOTHING`,
+					a.ID, e.ID, e.Day.String(), int64(e.Sum), e.Name, e.IBAN, e.Text, e.Ref, e.Reason, store.Now())
+				if err != nil {
+					return err
+				}
+				if n, _ := r.RowsAffected(); n > 0 {
+					fresh++
+					moved += e.Sum
+					last = max(last, e.Day.String())
+				}
+			}
+			switch {
+			case !st.BalanceDay.IsZero() && st.BalanceDay.String() >= a.BalanceDay:
+				err = b.DB.Update(ctx, "account", a.ID, store.Set{"balance": st.Balance, "balance_day": st.BalanceDay.String()})
+			case st.BalanceDay.IsZero() && last != "":
+				// The file does not say: what moved is added to what we knew.
+				err = b.DB.Update(ctx, "account", a.ID, store.Set{"balance": a.Balance + moved, "balance_day": last})
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return fresh, seen, err
+}
+
+// openPapers is everything that still waits for money, in or out.
+func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
+	type row struct {
+		Ref      string       `json:"ref"`
+		In       bool         `json:"in"`
+		Number   string       `json:"number"`
+		Customer int          `json:"customer"`
+		Rest     amount.Cents `json:"rest"`
+		Name     string       `json:"name"`
+		IBANs    []string     `json:"ibans" db:"ibans,json"`
+		Day      string       `json:"day"`
+		Due      string       `json:"due"`
+		Gross    amount.Cents `json:"gross"`
+		Early    struct {
+			Rate amount.Rate `json:"rate"`
+			Days int         `json:"days"`
+		} `json:"early" db:"early,json"`
+	}
+	l, err := store.All[row](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.gross-d.paid>0 AS "in", d.number, p.customer, abs(d.gross-d.paid) AS rest, coalesce(p.name,'') AS name, p.ibans, d.day, d.due, abs(d.gross) AS gross, d.doc->'$.early' AS early
+		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind<>'quote' AND d.state='open' AND d.gross<>d.paid
+		UNION ALL SELECT 'expense/'||e.id, e.gross-e.paid<0, e.number, NULL, abs(e.gross-e.paid), coalesce(w.name, p.name, ''), coalesce(w.ibans, p.ibans), e.day, e.due, abs(e.gross), e.doc->'$.early'
+		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state IN ('ok','look') AND e.how<>'cash' AND e.gross<>e.paid`)
+	if err != nil {
+		return nil, err
+	}
+	var out []match.Open
+	for _, r := range l {
+		o := match.Open{ID: r.Ref, In: r.In, Number: r.Number, Rest: r.Rest, Name: r.Name, IBANs: r.IBANs}
+		if r.Customer != 0 {
+			o.Customer = itoa(r.Customer)
+		}
+		o.Date, _ = sales.ParseDay(r.Day)
+		o.Due, _ = sales.ParseDay(r.Due)
+		if r.Early.Rate != 0 && r.Rest == r.Gross && !o.Date.IsZero() {
+			o.Early, o.EarlyUntil = r.Rest-r.Rest.Percent(r.Early.Rate), o.Date.Plus(r.Early.Days)
+		}
+		out = append(out, o)
+	}
+	// Our own transfers come back with the name we gave them.
+	ready, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state='ready'`)
+	for _, t := range ready {
+		id := ref("expense", t.Expense)
+		if t.Document != 0 {
+			id = ref("document", t.Document)
+		}
+		for i := range out {
+			if out[i].ID == id {
+				out = append(out, match.Open{ID: id, In: false, Ref: t.Ref, Rest: t.Sum, Name: t.Name, IBANs: []string{t.IBAN}})
+				break
+			}
+		}
+	}
+	return out, err
+}
+
+func (b *Books) openPaper(ctx context.Context, ref string) (match.Open, error) {
+	all, err := b.openPapers(ctx)
+	if err != nil {
+		return match.Open{}, err
+	}
+	for _, o := range all {
+		if o.ID == ref {
+			return o, nil
+		}
+	}
+	return match.Open{}, notOpen()
+}
+
+func (b *Books) candidates(ctx context.Context, e Entry) ([]Candidate, error) {
+	all, err := b.openPapers(ctx)
+	if err != nil || e.State == done {
+		return nil, err
+	}
+	hint := map[string]bool{}
+	if e.Hint != nil {
+		for _, p := range e.Hint.Parts {
+			hint[p.ID] = true
+		}
+	}
+	var first, near, rest []Candidate
+	for _, o := range all {
+		if o.In != (e.Sum > 0) || o.Ref != "" {
+			continue
+		}
+		c := Candidate{Ref: o.ID, Name: o.Name, Text: o.Number, Day: o.Date.String(), Rest: o.Rest, Hint: hint[o.ID]}
+		switch {
+		case c.Hint:
+			first = append(first, c)
+		case o.Rest == e.Sum.Abs():
+			near = append(near, c)
+		default:
+			rest = append(rest, c)
+		}
+	}
+	out := append(append(first, near...), rest...)
+	return out[:min(len(out), 30)], nil
+}
+
+// addPayment settles a paper with money.
+func (b *Books) addPayment(ctx context.Context, paper string, entry int64, day string, sum, early amount.Cents, how string) error {
+	s := store.Set{"entry": null(entry), "day": day, "sum": sum, "early": early, "how": how, "at": store.Now()}
+	id, document := refID(paper, "document")
+	if document {
+		s["document"] = id
+	} else if id, _ = refID(paper, "expense"); id != 0 {
+		s["expense"] = id
+	}
+	if _, err := b.DB.Insert(ctx, "payment", s); err != nil {
+		return err
+	}
+	if document {
+		if err := b.settle(ctx, id); err != nil {
+			return err
+		}
+	} else if err := b.settleExpense(ctx, id); err != nil {
+		return err
+	}
+	return b.reminded(ctx, paper)
+}
+
+// settleExpense works out again what is paid of a bill.
+func (b *Books) settleExpense(ctx context.Context, id int64) error {
+	e, err := b.expense(ctx, id)
+	if err != nil {
+		return err
+	}
+	got, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(sum+early),0) FROM payment WHERE expense=?`, id)
+	if err != nil {
+		return err
+	}
+	if e.Gross < 0 {
+		got = -got
+	}
+	if e.How == "cash" {
+		got = e.Gross
+	}
+	return b.DB.Update(ctx, "expense", id, store.Set{"paid": got})
+}
+
+// pays books a movement on the papers it belongs to.
+func (b *Books) pays(ctx context.Context, e Entry, parts []match.Part, why string) error {
+	for _, p := range parts {
+		if err := b.addPayment(ctx, p.ID, e.ID, e.Day, p.Sum, p.Early, "bank"); err != nil {
+			return err
+		}
+	}
+	if err := b.learnIBAN(ctx, e, parts); err != nil {
+		return err
+	}
+	if why == "transfer" {
+		if _, _, err := b.DB.Exec(ctx, `UPDATE transfer SET state='seen' WHERE ref=?`, e.Ref); err != nil {
+			return err
+		}
+	}
+	store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+	if err := b.drop(ctx, ref("entry", e.ID)); err != nil {
+		return err
+	}
+	return b.DB.Update(ctx, "entry", e.ID, store.Set{"state": done, "why": why, "hint": "", "purpose": ""})
+}
+
+// learnIBAN remembers from which account someone pays, so the next payment is recognized.
+func (b *Books) learnIBAN(ctx context.Context, e Entry, parts []match.Part) error {
+	if e.IBAN == "" || e.Sum < 0 {
+		return nil // whom we pay we know; an account to pay to is only learned from their bill
+	}
+	id, ok := refID(parts[0].ID, "document")
+	if !ok {
+		return nil
+	}
+	d, err := b.document(ctx, id)
+	if err != nil || d.Partner == 0 {
+		return err
+	}
+	p, err := b.partner(ctx, d.Partner)
+	if err != nil {
+		return err
+	}
+	if u := union([]string{e.IBAN}, p.IBANs); len(u) != len(p.IBANs) {
+		return b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": u})
+	}
+	return nil
+}
+
+// unpay takes payments away again.
+func (b *Books) unpay(ctx context.Context, where string, args ...any) error {
+	l, err := store.All[Payment](ctx, b.DB, paymentCols+`WHERE `+where, args...)
+	if err != nil {
+		return err
+	}
+	for _, p := range l {
+		if p.Handed != "" {
+			return handedStays()
+		}
+		if err := b.DB.Delete(ctx, "payment", p.ID); err != nil {
+			return err
+		}
+		if p.Document != 0 {
+			err = b.settle(ctx, p.Document)
+		} else {
+			err = b.settleExpense(ctx, p.Expense)
+		}
+		if err != nil {
+			return err
+		}
+		if p.Entry != 0 {
+			if err := b.DB.Update(ctx, "entry", p.Entry, store.Set{"state": open, "why": "hand"}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (b *Books) free(ctx context.Context, e Entry) error { return b.unpay(ctx, `entry=?`, e.ID) }
+
+// matchSoon looks for payments once what is under way is through.
+func (b *Books) matchSoon(ctx context.Context) {
+	if err := b.Jobs.Add(ctx, "match", "all", struct{}{}, b.Now()); err != nil {
+		slog.Error("match", "error", err)
+	}
+}
+
+// matchAll goes through every movement nobody has explained. What is certain is booked, each as an
+// act of its own that can be taken back; what is not is asked. What a person took back is left alone.
+func (b *Books) matchAll(ctx context.Context) (int, error) {
+	list, err := b.entries(ctx, `e.state='open' AND e.why<>'hand' AND NOT EXISTS (SELECT 1 FROM kit_act a JOIN kit_act u ON u.undo_of=a.id WHERE a.ref='entry/'||e.id AND a.via='rule')`)
+	if err != nil || len(list) == 0 {
+		return 0, err
+	}
+	papers, err := b.openPapers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	found := 0
+	for i := len(list) - 1; i >= 0; i-- { // the oldest first
+		e := list[i]
+		act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Zahlung zugeordnet", "Matched a payment")})
+		hit, ok := match.Find(e.bank(), papers)
+		switch {
+		case ok && hit.Sure:
+			for i, p := range hit.Parts { // a transfer that took the discount
+				if hit.Why == "transfer" {
+					for _, o := range papers {
+						if o.ID == p.ID && o.Ref == "" && o.Rest > p.Sum && o.Early == p.Sum {
+							hit.Parts[i].Early = o.Rest - p.Sum
+						}
+					}
+				}
+			}
+			if err := b.DB.Do(act, func(ctx context.Context, _ *store.Tx) error { return b.pays(ctx, e, hit.Parts, hit.Why) }); err != nil {
+				return found, err
+			}
+			found++
+			if papers, err = b.openPapers(ctx); err != nil {
+				return found, err
+			}
+		case ok:
+			if err := b.askEntry(act, e, hit); err != nil {
+				return found, err
+			}
+		default:
+			purpose, why, err := b.purposeOf(ctx, e)
+			if err != nil {
+				return found, err
+			}
+			if purpose == "" {
+				continue
+			}
+			store.Note(act, ref("entry", e.ID), e.what(b.Lang()))
+			if err := b.DB.Update(act, "entry", e.ID, store.Set{"state": done, "purpose": purpose, "why": why}); err != nil {
+				return found, err
+			}
+			found++
+		}
+	}
+	return found, nil
+}
+
+// purposeOf explains a movement without a paper: by what a person said about the same sender before, or by its words.
+func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, err error) {
+	if e.IBAN != "" || e.Name != "" {
+		before, err := store.All[string](ctx, b.DB, `SELECT purpose FROM entry WHERE state='done' AND purpose<>'' AND why='hand' AND (sum>0)=? AND (iban<>'' AND iban=? OR iban='' AND name=? COLLATE NOCASE) ORDER BY day DESC LIMIT 1`, e.Sum > 0, e.IBAN, e.Name)
+		if err != nil {
+			return "", "", err
+		}
+		if len(before) > 0 {
+			return before[0], "before", nil
+		}
+	}
+	if own, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM account WHERE iban<>'' AND iban=?`, e.IBAN); err != nil {
+		return "", "", err
+	} else if own > 0 {
+		if e.Sum > 0 {
+			return "transfer-in", "words", nil
+		}
+		return "transfer", "words", nil
+	}
+	if p, ok := accounts.GuessPurpose(e.Sum > 0, e.Name, e.Text, e.Reason); ok {
+		return p, "words", nil
+	}
+	return "", "", nil
+}
+
+// askEntry asks a person whether a payment belongs to what it looks like.
+func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
+	if e.Hint == nil || fmt.Sprint(*e.Hint) != fmt.Sprint(hit) {
+		store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+		if err := b.DB.Update(ctx, "entry", e.ID, store.Set{"hint": hit}); err != nil {
+			return err
+		}
+	}
+	in := map[string]any{"entry": e.ID}
+	var parts []map[string]any
+	var names []string
+	for _, p := range hit.Parts {
+		parts = append(parts, map[string]any{"ref": p.ID, "sum": p.Sum})
+		names = append(names, b.paperName(ctx, p.ID))
+		if p.Early > 0 {
+			in["rest"] = "early"
+		}
+	}
+	in["papers"] = parts
+	what := strings.Join(names, ", ")
+	why := text("Der Betrag passt, aber der Name oder die Nummer nicht.", "The sum fits, but the name or the number does not.")
+	switch hit.Why {
+	case "part":
+		why = text("Der Name passt, aber der Betrag ist ein anderer.", "The name fits, but the sum is different.")
+	case "several":
+		why = text("Zusammen ergeben sie genau diesen Betrag.", "Together they come to exactly this sum.")
+	case "number":
+		why = text("Die Nummer passt, aber der Betrag ist ein anderer.", "The number fits, but the sum is different.")
+	}
+	return b.propose(ctx, desk.Proposal{Op: "assignEntry", Kind: "entry", Ref: ref("entry", e.ID), Rank: 40}, in,
+		text("Gehört die Zahlung von "+e.what("de")+" zu "+what+"?", "Does the payment of "+e.what("en")+" belong to "+what+"?"), why,
+		text("Die Rechnung bleibt offen, und irgendwann erinnere ich daran.", "The invoice stays open, and at some point I send a reminder."))
+}
+
+func (b *Books) paperName(ctx context.Context, r string) string {
+	if id, ok := refID(r, "document"); ok {
+		if d, err := b.document(ctx, id); err == nil {
+			return b.nameOf(d)
+		}
+	}
+	if id, ok := refID(r, "expense"); ok {
+		if e, err := b.expense(ctx, id); err == nil {
+			return b.billName(ctx, e)
+		}
+	}
+	return r
+}

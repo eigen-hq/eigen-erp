@@ -1,0 +1,85 @@
+// Package fault is how the apps say that something did not work: what
+// happened, why, and what helps, in words a person reads. Technical text
+// goes into Raw, one click deeper.
+package fault
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+type Fault struct {
+	Status int
+	// Code names the case for programs, such as "mailbox-refused".
+	Code string
+	// Says is "What happened | Why | What helps" in both languages.
+	Says words.T
+	// Op is the operation that takes the recommended step, if there is one.
+	Op  string
+	Raw error
+}
+
+// New makes a fault from its two texts, each "What | Why | What helps".
+func New(status int, code, de, en string) *Fault {
+	return &Fault{Status: status, Code: code, Says: words.T{De: de, En: en}}
+}
+
+func (f *Fault) Error() string {
+	if f.Raw != nil {
+		return f.Says.En + ": " + f.Raw.Error()
+	}
+	return f.Says.En
+}
+func (f *Fault) Unwrap() error { return f.Raw }
+
+// With keeps the technical cause for Details and logs.
+func (f *Fault) With(err error) *Fault { g := *f; g.Raw = err; return &g }
+
+// Then names the operation that takes the recommended step.
+func (f *Fault) Then(op string) *Fault { g := *f; g.Op = op; return &g }
+
+// Said is a fault as the API answers it.
+type Said struct {
+	Error  string `json:"error"`
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
+	Next   string `json:"next,omitempty"`
+	Op     string `json:"operation,omitempty"`
+	Raw    string `json:"raw,omitempty"`
+}
+
+func (f *Fault) Say(lang string) Said {
+	p := strings.SplitN(f.Says.In(lang), "|", 3)
+	for len(p) < 3 {
+		p = append(p, "")
+	}
+	s := Said{Error: strings.TrimSpace(p[0]), Code: f.Code, Detail: strings.TrimSpace(p[1]), Next: strings.TrimSpace(p[2]), Op: f.Op}
+	if f.Raw != nil {
+		s.Raw = f.Raw.Error()
+	}
+	return s
+}
+
+// Of turns any error into a fault. One nobody wrote words for is ours.
+func Of(err error) *Fault {
+	var f *Fault
+	if errors.As(err, &f) {
+		return f
+	}
+	return New(500, "ours",
+		"Das hat nicht geklappt. | Der Fehler liegt bei uns, nicht bei dir. Es ist nichts verloren. | Versuch es gleich noch einmal.",
+		"That did not work. | The mistake is ours, not yours. Nothing is lost. | Try again in a moment.").With(err)
+}
+
+// Missing: the thing is not there, or not for this person.
+func Missing(de, en string) *Fault {
+	return New(404, "gone",
+		fmt.Sprintf("%s gibt es hier nicht mehr. | Vielleicht wurde es gelöscht oder zusammengelegt. | Such danach oder nimm die letzte Änderung zurück.", de),
+		fmt.Sprintf("%s is no longer here. | It may have been deleted or merged. | Search for it, or undo the last change.", en))
+}
+
+// Bad: the input cannot be used; the caller learns which part.
+func Bad(de, en string) *Fault { return New(400, "input", de, en) }

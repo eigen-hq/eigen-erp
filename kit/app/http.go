@@ -1,0 +1,385 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/fault"
+
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+const csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// Handler is everything the app answers.
+func (k *Kit) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := store.One[int](r.Context(), k.DB, `SELECT one FROM kit_now`); err != nil {
+			http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	k.Auth.Handle(mux, k.failPage)
+	mux.HandleFunc("POST /api/{op}", k.signed(k.run))
+	mux.HandleFunc("GET /api/openapi.json", k.signed(func(w http.ResponseWriter, r *http.Request) error {
+		return answer(w, k.R.OpenAPI(k.App.Title, k.App.Version))
+	}))
+	mux.HandleFunc("GET /api/live", k.signed(func(w http.ResponseWriter, r *http.Request) error {
+		k.Hub.Serve(w, r, who.From(r.Context()).Sub)
+		return nil
+	}))
+	mux.HandleFunc("GET /api/log.csv", k.signed(k.exportLog))
+	mux.HandleFunc("POST /api/files", k.signed(k.upload))
+	mux.HandleFunc("GET /api/files/{id}", k.signed(k.download))
+	mux.HandleFunc("POST /api/hear", k.signed(k.hear))
+	mux.Handle("/mcp", k.mcp())
+	if k.Cell.KnowledgeKey != "" {
+		mux.HandleFunc("POST /knowledge/check", k.checkReaders)
+	}
+	if k.App.Public != nil {
+		k.App.Public(k, mux)
+	}
+	mux.HandleFunc("/", k.page)
+	// Browsers say where a request comes from; one another site made is refused.
+	guard := http.NewCrossOriginProtection()
+	guard.AddInsecureBypassPattern("POST /auth/ended")
+	guard.AddInsecureBypassPattern("/mcp")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Content-Security-Policy", csp)
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+		guard.Handler(mux).ServeHTTP(w, r)
+	})
+}
+
+func answer(w http.ResponseWriter, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(raw)
+	return nil
+}
+
+func langOf(r *http.Request) string {
+	if l := r.Header.Get("X-Lang"); l == "de" || l == "en" {
+		return l
+	}
+	return words.Pick(r.Header.Get("Accept-Language"))
+}
+
+// Fail answers an error as what happened, why, and what helps.
+func (k *Kit) Fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	f := fault.Of(err)
+	if f.Status >= 500 {
+		k.Log.Error("request", "path", r.URL.Path, "error", err)
+	}
+	raw, _ := json.Marshal(f.Say(langOf(r)))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(f.Status)
+	_, _ = w.Write(raw)
+}
+
+// failPage shows a fault on the page itself: during the sign-in there is no page yet that could.
+func (k *Kit) failPage(w http.ResponseWriter, r *http.Request, err error) {
+	f := fault.Of(err)
+	k.Log.Error("sign-in", "error", err)
+	raw, _ := json.Marshal(f.Say(langOf(r)))
+	http.SetCookie(w, &http.Cookie{Name: "fault", Value: strings.ReplaceAll(url64(raw), "=", ""), Path: "/", MaxAge: 60})
+	http.Redirect(w, r, "/?fault=1", http.StatusFound)
+}
+
+func (k *Kit) signed(f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := k.Auth.Person(r)
+		if err == nil {
+			err = f(w, r.WithContext(who.With(r.Context(), p)))
+		}
+		if err != nil {
+			k.Fail(w, r, err)
+		}
+	}
+}
+
+func (k *Kit) run(w http.ResponseWriter, r *http.Request) error {
+	if t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); t != "application/json" {
+		return fault.Bad("Das ist keine Anfrage an diese App. | | ", "This is no request to this app. | | ")
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		return fault.Bad("Das ist zu viel auf einmal. | | Schick es in kleineren Teilen.", "This is too much at once. | | Send it in smaller parts.").With(err)
+	}
+	ctx := r.Context()
+	var act *store.Act
+	if o := k.R.Get(r.PathValue("op")); o != nil && o.Kind != op.Read {
+		act = &store.Act{Op: o.Name, Title: o.Title, Lasting: o.Lasting, Counter: o.Counter}
+		ctx = store.Begin(ctx, act)
+	}
+	out, err := k.R.Run(ctx, r.PathValue("op"), raw)
+	if err != nil {
+		return err
+	}
+	if act != nil && act.ID() != 0 {
+		// What to undo, for the page.
+		w.Header().Set("X-Act", strconv.FormatInt(act.ID(), 10))
+	}
+	return answer(w, out)
+}
+
+func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
+	ctx, p := r.Context(), who.From(r.Context())
+	if !p.Admin {
+		return fault.New(403, "admins-only", "Den ganzen Verlauf lädt nur jemand aus der Verwaltung herunter. | | ", "Only an admin downloads the whole log. | | ")
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+k.App.Name+`-log.csv"`)
+	c := csv.NewWriter(w)
+	_ = c.Write([]string{"act", "time_utc", "operation", "title", "about", "ref", "person", "person_id", "via", "undoes", "changes"})
+	for before := int64(0); ; {
+		es, err := k.DB.Log(ctx, store.LogQuery{Before: before, Limit: 1000, Since: r.URL.Query().Get("since")}, p.Lang)
+		if err != nil || len(es) == 0 {
+			c.Flush()
+			return nil
+		}
+		for _, e := range es {
+			cs, _ := k.DB.Changes(ctx, e.ID)
+			raw, _ := json.Marshal(cs)
+			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, e.Note, e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(raw)})
+			before = e.ID
+		}
+	}
+}
+
+func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
+	f, h, err := r.FormFile("file")
+	if err != nil {
+		return fault.New(413, "file-too-big", "Diese Datei ist zu groß. | Mehr als 20 MB nehme ich nicht an. | Verkleinere sie, oder schick mir nur den Teil, um den es geht.", "This file is too big. | I take up to 20 MB. | Make it smaller, or send me only the part that matters.").With(err)
+	}
+	defer f.Close()
+	out, err := k.Files.Put(r.Context(), h.Filename, f)
+	if err != nil {
+		return err
+	}
+	return answer(w, out)
+}
+
+func (k *Kit) download(w http.ResponseWriter, r *http.Request) error {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if k.App.MayFile != nil {
+		f, err := k.Files.Get(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		if err := k.App.MayFile(r.Context(), f); err != nil {
+			return err
+		}
+	}
+	return k.Files.Serve(w, r, id)
+}
+
+// hear writes down what someone said into the line.
+func (k *Kit) hear(w http.ResponseWriter, r *http.Request) error {
+	if !k.AI.Ready() || k.AI.Speech == "" {
+		return ai.None()
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
+	f, h, err := r.FormFile("file")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	text, err := k.AI.Hear(r.Context(), h.Filename, f)
+	if err != nil {
+		return err
+	}
+	return answer(w, map[string]string{"text": text})
+}
+
+// checkReaders tells Knowledge which of these a person may read here.
+func (k *Kit) checkReaders(w http.ResponseWriter, r *http.Request) {
+	t, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(t), []byte(k.Cell.KnowledgeKey)) != 1 {
+		http.Error(w, "the key does not fit", http.StatusUnauthorized)
+		return
+	}
+	var in struct {
+		ID     string   `json:"id"`
+		User   string   `json:"user"`
+		Groups []string `json:"groups"`
+		IDs    []string `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		http.Error(w, "not a check", http.StatusBadRequest)
+		return
+	}
+	ids := in.IDs
+	if k.App.MayRead != nil {
+		p := who.Person{Sub: in.ID, Username: in.User, Groups: in.Groups, Via: who.Assistant}
+		p.Admin = p.In(k.Auth.AdminGroup)
+		ids = k.App.MayRead(who.With(r.Context(), p), p, in.IDs)
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	_ = answer(w, map[string]any{"ids": ids})
+}
+
+// mcp offers the operations to people's own assistants and to other apps.
+func (k *Kit) mcp() http.Handler {
+	type mine struct {
+		p     who.Person
+		token string
+	}
+	type key struct{}
+	server := func(r *http.Request) *mcp.Server {
+		m, _ := r.Context().Value(key{}).(mine)
+		s := mcp.NewServer(&mcp.Implementation{Name: k.App.Name, Title: k.App.Title, Version: k.App.Version}, &mcp.ServerOptions{Instructions: k.App.Title + " of " + k.Company(r.Context()) + ". A tool that says it waits for a yes prepares a card; the person decides on it here or in the app."})
+		for _, o := range k.R.Tools(m.p) {
+			yes := true
+			s.AddTool(&mcp.Tool{Name: o.Name, Title: o.Title.In(m.p.Lang), Description: o.ToolAbout(), InputSchema: o.ToolSchema(), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: o.Kind == op.Read, DestructiveHint: map[bool]*bool{true: &yes, false: new(bool)}[o.Kind == op.Final], OpenWorldHint: map[bool]*bool{true: &yes, false: new(bool)}[o.Kind == op.Reach]}},
+				func(ctx context.Context, c *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					ctx = who.With(ctx, m.p)
+					if m.token != "" {
+						ctx = cell.WithBearer(ctx, m.token)
+					}
+					out, err := k.R.Run(ctx, o.Name, c.Params.Arguments)
+					if err != nil {
+						raw, _ := json.Marshal(fault.Of(err).Say(m.p.Lang))
+						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
+					}
+					raw, err := json.Marshal(out)
+					if err != nil {
+						return nil, err
+					}
+					res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
+					if raw[0] == '{' { // the protocol keeps structured answers to objects
+						res.StructuredContent = json.RawMessage(raw)
+					}
+					return res, nil
+				})
+		}
+		return s
+	}
+	h := mcp.NewStreamableHTTPHandler(server, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: k.Demo})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, token, err := k.Auth.Bearer(r)
+		if err != nil {
+			if fault.Of(err).Status == http.StatusUnauthorized {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+			}
+			k.Fail(w, r, err)
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, mine{p, token})))
+	})
+}
+
+// page answers the built page: files as they are, anything else the page itself, which knows its own paths.
+func (k *Kit) page(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "nothing here takes this", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if k.App.UI == nil {
+		http.Error(w, "this build has no page", http.StatusNotFound)
+		return
+	}
+	if name != "" && name != "index.html" {
+		if raw, err := fs.ReadFile(k.App.UI, name); err == nil {
+			if strings.HasPrefix(name, "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=3600")
+			}
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(raw))
+			return
+		}
+		if path.Ext(name) != "" || strings.HasPrefix(name, "api/") {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if r.URL.Query().Get("fault") == "" {
+		if _, err := k.Auth.Person(r); err != nil && fault.Of(err).Status == http.StatusUnauthorized {
+			http.Redirect(w, r, "/auth/login?to="+queryEscape(r.URL.RequestURI()), http.StatusFound)
+			return
+		}
+	}
+	raw, err := fs.ReadFile(k.App.UI, "index.html")
+	if err != nil {
+		http.Error(w, "this build has no page", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(raw)
+}
+
+// Limit lets each sender call a public address this often a minute.
+func (k *Kit) Limit(perMinute int, f http.HandlerFunc) http.HandlerFunc {
+	var mu sync.Mutex
+	counts, minute := map[string]int{}, int64(0)
+	return func(w http.ResponseWriter, r *http.Request) {
+		from, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			from = r.RemoteAddr
+		}
+		// The cell's entry adds the caller as the last one; what stands before it anyone can write.
+		if x := r.Header.Get("X-Forwarded-For"); x != "" {
+			from = strings.TrimSpace(x[strings.LastIndex(x, ",")+1:])
+		}
+		mu.Lock()
+		if now := time.Now().Unix() / 60; now != minute {
+			counts, minute = map[string]int{}, now
+		}
+		counts[from]++
+		n := counts[from]
+		mu.Unlock()
+		if n > perMinute {
+			w.Header().Set("Retry-After", "60")
+			k.Fail(w, r, fault.New(429, "slow-down", "Das waren viele Anfragen auf einmal. | | Versuch es in einer Minute noch einmal.", "That was a lot at once. | | Try again in a minute.").With(fmt.Errorf("%d calls", n)))
+			return
+		}
+		f(w, r)
+	}
+}
+
+func url64(raw []byte) string { return base64.URLEncoding.EncodeToString(raw) }
+
+func queryEscape(s string) string { return url.QueryEscape(s) }

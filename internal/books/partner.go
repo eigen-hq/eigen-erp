@@ -1,0 +1,406 @@
+package books
+
+import (
+	"context"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/accounts"
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/pay"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+)
+
+// Partner is someone we write to or buy from, or a colleague who paid something for the company.
+type Partner struct {
+	ID        int64       `json:"id"`
+	Name      string      `json:"name"`
+	Party     sales.Party `json:"party" db:"party,json"`
+	Private   bool        `json:"private,omitempty" jsonschema:"a person, not a company"`
+	Staff     bool        `json:"staff,omitempty" jsonschema:"a colleague who gets money back"`
+	Lang      string      `json:"lang"`
+	Customer  int         `json:"customer,omitempty" jsonschema:"their number as a customer"`
+	Supplier  int         `json:"supplier,omitempty" jsonschema:"their number as a supplier"`
+	Terms     Terms       `json:"terms" db:"terms,json" jsonschema:"what differs from the usual terms"`
+	TaxNumber string      `json:"taxNumber,omitempty" db:"tax_number"`
+	IBANs     []string    `json:"ibans" db:"ibans,json" jsonschema:"their accounts, the latest first"`
+	Category  Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
+	Tax       expense.Tax `json:"tax,omitempty"`
+	CRM       string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
+	Note      string      `json:"note,omitempty"`
+	Gone      bool        `json:"gone,omitempty"`
+	At        string      `json:"at"`
+}
+
+// PartnerInfo is what people say about someone.
+type PartnerInfo struct {
+	Party     sales.Party `json:"party" jsonschema:"name and address as they stand on a letter"`
+	Private   bool        `json:"private,omitempty" jsonschema:"a person, not a company"`
+	Staff     bool        `json:"staff,omitempty" jsonschema:"a colleague who gets money back"`
+	Lang      string      `json:"lang,omitempty" jsonschema:"the language of papers for them: de or en"`
+	Terms     Terms       `json:"terms,omitzero" jsonschema:"only what differs from the company's usual terms"`
+	TaxNumber string      `json:"taxNumber,omitempty"`
+	IBANs     []string    `json:"ibans,omitempty" jsonschema:"their accounts, the one to pay to first"`
+	Category  Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
+	CRM       string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
+	Note      string      `json:"note,omitempty"`
+}
+
+func (p Partner) info() PartnerInfo {
+	return PartnerInfo{p.Party, p.Private, p.Staff, p.Lang, p.Terms, p.TaxNumber, p.IBANs, p.Category, p.CRM, p.Note}
+}
+
+const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, terms, tax_number, ibans, category, tax, crm, note, gone, at FROM partner `
+
+func (b *Books) partner(ctx context.Context, id int64) (Partner, error) {
+	p, err := store.One[Partner](ctx, b.DB, partners+`WHERE id=?`, id)
+	if err != nil {
+		return p, fault.Missing("Dieser Kontakt", "This contact").With(err)
+	}
+	return p, nil
+}
+
+// terms are the company's, with what is agreed with this one.
+func (c Company) terms(p Partner) Terms {
+	t := c.Terms
+	if p.Terms.Days != 0 {
+		t.Days = p.Terms.Days
+	}
+	if !p.Terms.Early.IsZero() {
+		t.Early = p.Terms.Early
+	}
+	if p.Terms.Rate != 0 {
+		t.Rate = p.Terms.Rate
+	}
+	if p.Terms.Format != "" {
+		t.Format = p.Terms.Format
+	}
+	return t
+}
+
+// Line of a list of people.
+type PartnerLine struct {
+	ID    int64        `json:"id"`
+	Name  string       `json:"name"`
+	City  string       `json:"city,omitempty"`
+	Email string       `json:"email,omitempty"`
+	Owes  amount.Cents `json:"owes" jsonschema:"what they still have to pay us"`
+	Late  amount.Cents `json:"late" jsonschema:"what of it is overdue"`
+	Owed  amount.Cents `json:"owed" jsonschema:"what we still have to pay them"`
+	Sold  amount.Cents `json:"sold" jsonschema:"net sales of the last twelve months"`
+	Spent amount.Cents `json:"spent" jsonschema:"what we spent there in the last twelve months, with tax"`
+	Staff bool         `json:"staff,omitempty"`
+	CRM   string       `json:"crm,omitempty"`
+}
+
+// PartnerView is one of them with everything open between us.
+type PartnerView struct {
+	Partner Partner     `json:"partner"`
+	Sum     PartnerLine `json:"sum"`
+	// Pays is how many days after the due day they usually pay; below zero: before.
+	Pays     int            `json:"pays" jsonschema:"days after the due day they usually pay, below zero: before it"`
+	Known    bool           `json:"known" jsonschema:"whether they paid often enough to know that"`
+	Papers   []DocumentLine `json:"papers" jsonschema:"quotes and invoices, newest first"`
+	Bills    []ExpenseLine  `json:"bills" jsonschema:"what we got from them, newest first"`
+	Projects []ProjectLine  `json:"projects"`
+}
+
+const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city, coalesce(p.party->>'email','') AS email, p.staff, p.crm,
+  coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind<>'quote' AND state='open'),0) AS owes,
+  coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind='invoice' AND state='open' AND due<?1),0) AS late,
+  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state='ok' AND how IN ('transfer','person')),0) AS owed,
+  coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND issued_at<>'' AND day>=?2),0) AS sold,
+  coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent
+  FROM partner p `
+
+func (b *Books) partnerOps() {
+	type list struct {
+		Partners []PartnerLine `json:"partners"`
+	}
+	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
+		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
+		func(ctx context.Context, in struct {
+			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address"`
+			Kind  string `json:"kind,omitempty" jsonschema:"customer, supplier or staff; left out: all"`
+			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
+		}) (list, error) {
+			if in.Limit <= 0 {
+				in.Limit = 100
+			}
+			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(in.Text) + "%"
+			today := b.Today()
+			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3)
+				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND EXISTS (SELECT 1 FROM expense WHERE partner=p.id)))
+				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit)
+			return list{l}, err
+		})
+	op.Add(b.R, op.Op{Name: "getPartner", Kind: op.Read, Title: text("Kontakt ansehen", "See a contact"),
+		About: "One customer, supplier or colleague with address, terms, everything open between us, their quotes, invoices, bills and projects, and how punctually they pay. By number, by the CRM's reference, or by name."},
+		func(ctx context.Context, in struct {
+			ID   int64  `json:"id,omitempty"`
+			CRM  string `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
+			Name string `json:"name,omitempty"`
+		}) (PartnerView, error) {
+			p, err := b.findPartner(ctx, in.ID, in.CRM, in.Name)
+			if err != nil {
+				return PartnerView{}, err
+			}
+			return b.partnerView(ctx, p)
+		})
+	type saved struct {
+		Partner Partner `json:"partner"`
+		New     bool    `json:"new"`
+	}
+	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
+		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Drafts for them follow; issued papers stay as they are."},
+		func(ctx context.Context, in struct {
+			ID     int64              `json:"id,omitempty"`
+			Change Patch[PartnerInfo] `json:"change"`
+		}) (saved, error) {
+			var out saved
+			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				var old Partner
+				if in.ID != 0 {
+					var err error
+					if old, err = b.partner(ctx, in.ID); err != nil {
+						return err
+					}
+				} else {
+					blank, err := in.Change.On(PartnerInfo{})
+					if err != nil {
+						return err
+					}
+					if old, out.New, err = b.sameOrNew(ctx, blank); err != nil {
+						return err
+					}
+				}
+				info, err := in.Change.On(old.info())
+				if err != nil {
+					return err
+				}
+				out.Partner, err = b.savePartner(ctx, old.ID, info)
+				return err
+			})
+			return out, err
+		})
+	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Write, Title: text("Kontakte zusammengelegt", "Merged contacts"),
+		About: "Two entries are the same company or person: everything of the second goes to the first."},
+		func(ctx context.Context, in struct {
+			Keep int64 `json:"keep"`
+			Gone int64 `json:"gone"`
+		}) (Partner, error) {
+			keep, err := b.partner(ctx, in.Keep)
+			if err != nil {
+				return keep, err
+			}
+			gone, err := b.partner(ctx, in.Gone)
+			if err != nil || keep.ID == gone.ID {
+				return keep, err
+			}
+			store.Note(ctx, ref("partner", keep.ID), keep.Name)
+			err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+				for _, t := range []string{"document", "expense", "project", "contract"} {
+					if _, err := tx.ExecContext(ctx, `UPDATE `+t+` SET partner=? WHERE partner=?`, keep.ID, gone.ID); err != nil {
+						return err
+					}
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE expense SET person=? WHERE person=?`, keep.ID, gone.ID); err != nil {
+					return err
+				}
+				if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "crm": "", "customer": nil, "supplier": nil}); err != nil {
+					return err
+				}
+				s := store.Set{"ibans": union(keep.IBANs, gone.IBANs)}
+				if keep.CRM == "" {
+					s["crm"] = gone.CRM
+				}
+				if keep.Customer == 0 && gone.Customer != 0 {
+					s["customer"] = gone.Customer
+				}
+				if keep.Supplier == 0 && gone.Supplier != 0 {
+					s["supplier"] = gone.Supplier
+				}
+				return b.DB.Update(ctx, "partner", keep.ID, s)
+			})
+			if err != nil {
+				return keep, err
+			}
+			return b.partner(ctx, keep.ID)
+		})
+	op.Add(b.R, op.Op{Name: "removePartner", Kind: op.Write, Title: text("Kontakt entfernt", "Removed a contact"),
+		About: "Takes a contact out of the lists. Papers about them stay."},
+		func(ctx context.Context, in struct {
+			ID int64 `json:"id"`
+		}) (struct{}, error) {
+			p, err := b.partner(ctx, in.ID)
+			if err != nil {
+				return struct{}{}, err
+			}
+			store.Note(ctx, ref("partner", p.ID), p.Name)
+			return struct{}{}, b.DB.Update(ctx, "partner", p.ID, store.Set{"gone": true, "crm": ""})
+		})
+}
+
+func (b *Books) partnerView(ctx context.Context, p Partner) (PartnerView, error) {
+	v := PartnerView{Partner: p}
+	today := b.Today()
+	var err error
+	if v.Sum, err = store.One[PartnerLine](ctx, b.DB, partnerLines+`WHERE p.id=?3`, today.String(), today.Plus(-365).String(), p.ID); err != nil {
+		return v, err
+	}
+	if v.Papers, err = b.documents(ctx, `d.partner=?`, p.ID); err != nil {
+		return v, err
+	}
+	if v.Bills, err = b.expenses(ctx, `(e.partner=? OR e.person=?) AND e.state<>'gone'`, p.ID, p.ID); err != nil {
+		return v, err
+	}
+	if v.Projects, err = b.projects(ctx, `p.partner=?`, p.ID); err != nil {
+		return v, err
+	}
+	late, err := b.habits(ctx)
+	v.Pays, v.Known = late[p.ID]
+	return v, err
+}
+
+// habits says how many days after the due day each customer usually pays.
+func (b *Books) habits(ctx context.Context) (map[int64]int, error) {
+	l, err := store.All[struct {
+		Partner int64   `json:"partner"`
+		Days    float64 `json:"days"`
+	}](ctx, b.DB, `SELECT partner, avg(julianday(last)-julianday(due)) AS days FROM (
+		SELECT d.partner, d.due, max(y.day) AS last FROM document d JOIN payment y ON y.document=d.id
+		WHERE d.kind='invoice' AND d.state='paid' AND d.due<>'' AND d.partner IS NOT NULL GROUP BY d.id ORDER BY d.id DESC) GROUP BY partner HAVING count(*)>=2`)
+	out := map[int64]int{}
+	for _, x := range l {
+		out[x.Partner] = int(x.Days)
+	}
+	return out, err
+}
+
+func (b *Books) findPartner(ctx context.Context, id int64, crm, name string) (Partner, error) {
+	if id != 0 {
+		return b.partner(ctx, id)
+	}
+	if crm != "" {
+		if p, err := store.One[Partner](ctx, b.DB, partners+`WHERE crm=? AND gone=0`, crm); err == nil {
+			return p, nil
+		}
+	}
+	if name != "" {
+		all, err := store.All[Partner](ctx, b.DB, partners+`WHERE gone=0`)
+		if err != nil {
+			return Partner{}, err
+		}
+		for _, p := range all {
+			if strings.EqualFold(p.Name, name) {
+				return p, nil
+			}
+		}
+		for _, p := range all {
+			if expense.Same(p.Name, name) {
+				return p, nil
+			}
+		}
+	}
+	return Partner{}, fault.New(404, "no-partner", "Den Kontakt kenne ich hier noch nicht. | Es gibt keinen Eintrag, der dazu passt. | Leg ihn an, der Name genügt für den Anfang.", "I do not know this contact here yet. | There is no entry that fits. | Add them, a name is enough to begin with.").Then("savePartner")
+}
+
+// sameOrNew finds the partner this is about, by what cannot be a coincidence, or makes room for a new one.
+func (b *Books) sameOrNew(ctx context.Context, in PartnerInfo) (Partner, bool, error) {
+	if strings.TrimSpace(in.Party.Name) == "" && in.CRM == "" {
+		return Partner{}, false, fault.Bad("Wie heißt der Kontakt? | Ein Name fehlt noch. | Schreib den Namen der Firma oder des Menschen dazu.", "What is the contact called? | A name is still missing. | Add the name of the company or person.")
+	}
+	all, err := store.All[Partner](ctx, b.DB, partners+`WHERE gone=0`)
+	if err != nil {
+		return Partner{}, false, err
+	}
+	id := clean(in.Party.VatID)
+	for _, p := range all {
+		if in.CRM != "" && p.CRM == in.CRM || id != "" && clean(p.Party.VatID) == id {
+			return p, false, nil
+		}
+	}
+	for _, p := range all {
+		if p.Staff == in.Staff && expense.Same(p.Name, in.Party.Name) && (id == "" || p.Party.VatID == "") {
+			return p, false, nil
+		}
+	}
+	return Partner{Lang: b.Lang(), Party: sales.Party{Country: "DE"}}, true, nil
+}
+
+func clean(id string) string { s, _ := vat.Shape(id); return s }
+
+func (b *Books) savePartner(ctx context.Context, id int64, in PartnerInfo) (Partner, error) {
+	in.Party.Name = strings.TrimSpace(in.Party.Name)
+	if in.Party.Name == "" {
+		return Partner{}, fault.Bad("Wie heißt der Kontakt? | Ein Name fehlt noch. | Schreib den Namen der Firma oder des Menschen dazu.", "What is the contact called? | A name is still missing. | Add the name of the company or person.")
+	}
+	if in.Party.VatID != "" {
+		id, ok := vat.Shape(in.Party.VatID)
+		if !ok {
+			return Partner{}, badVatID()
+		}
+		in.Party.VatID = id
+	}
+	for i, x := range in.IBANs {
+		clean, err := pay.IBAN(x)
+		if err != nil {
+			return Partner{}, badIBAN(err)
+		}
+		in.IBANs[i] = clean
+	}
+	if in.Category != "" && !accounts.Known(string(in.Category)) {
+		in.Category = ""
+	}
+	if in.Lang != "en" {
+		in.Lang = "de"
+	}
+	in.Party.Number = "" // the number is the row's own
+	if in.IBANs == nil {
+		in.IBANs = []string{}
+	}
+	s := store.Set{"name": in.Party.Name, "party": in.Party, "private": in.Private, "staff": in.Staff, "lang": in.Lang, "terms": in.Terms, "tax_number": in.TaxNumber, "ibans": in.IBANs, "category": string(in.Category), "crm": in.CRM, "note": in.Note}
+	if id == 0 {
+		s["at"] = store.Now()
+		var err error
+		if id, err = b.DB.Insert(ctx, "partner", s); err != nil {
+			return Partner{}, err
+		}
+	} else if err := b.DB.Update(ctx, "partner", id, s); err != nil {
+		return Partner{}, err
+	}
+	store.Note(ctx, ref("partner", id), in.Party.Name)
+	return b.partner(ctx, id)
+}
+
+// accountNumber gives a partner its number in the tax advisor's books, the first time it needs one.
+func (b *Books) accountNumber(ctx context.Context, p Partner, customer bool) (int, error) {
+	have, col, first := p.Supplier, "supplier", accounts.FirstSupplier
+	if customer {
+		have, col, first = p.Customer, "customer", accounts.FirstCustomer
+	}
+	if have != 0 {
+		return have, nil
+	}
+	n, err := store.One[int](ctx, b.DB, `SELECT coalesce(max(`+col+`)+1, ?) FROM partner`, first)
+	if err != nil {
+		return 0, err
+	}
+	return n, b.DB.Update(ctx, "partner", p.ID, store.Set{col: n})
+}
+
+func union(a, b []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, x := range append(append([]string{}, a...), b...) {
+		if x != "" && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}

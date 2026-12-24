@@ -1,0 +1,471 @@
+// Package ai speaks to the cell's models: Chat Completions, which every
+// provider answers behind the cell's gateway, and its speech to text.
+package ai
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/eigen-hq/eigen-kit/fault"
+)
+
+// Client reaches the models. The zero URL means there is none yet.
+type Client struct {
+	URL string // OpenAI-compatible, with /v1
+	Key string
+	// Default answers what needs thought, Fast what is short and simple.
+	Default, Fast string
+	// Speech is the model that writes down what was said; empty: none.
+	Speech string
+	HTTP   *http.Client
+	// Used hears what each call used, for what: the app counts it.
+	Used func(what, model string, in, out int)
+	// Slots bounds the calls at one time, so a burst of mail does not flood a small machine.
+	Slots chan struct{}
+}
+
+func (c *Client) Ready() bool { return c != nil && c.URL != "" }
+
+// None is the fault where no model answers.
+func None() *fault.Fault {
+	return fault.New(503, "no-model",
+		"Gerade denkt hier niemand mit. | Es ist kein KI-Modell verbunden. Alles andere geht weiter, und nichts bleibt liegen: Ich hole es nach. | Jemand aus der Verwaltung verbindet eines in der Console unter KI.",
+		"Nobody is thinking along right now. | No AI model is connected. Everything else keeps working, and nothing is lost: I will catch up. | An admin connects one in the console under AI.")
+}
+
+// Msg is one turn. Role is system, user, assistant or tool.
+type Msg struct {
+	Role   string `json:"role"`
+	Text   string `json:"text,omitempty"`
+	Calls  []Call `json:"calls,omitempty"`
+	CallID string `json:"callId,omitempty"`
+	// Reasoning goes back to the provider unchanged, some need it to go on.
+	Reasoning string `json:"reasoning,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	Files     []File `json:"files,omitempty"`
+}
+
+// Call is a tool the model wants run.
+type Call struct {
+	ID   string          `json:"id"`
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args"`
+}
+
+// File goes along with a user message: a picture, a PDF or text.
+type File struct {
+	ID   int64  `json:"id,omitempty"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+	Data []byte `json:"-"`
+}
+
+type Tool struct {
+	Name, About string
+	Schema      any
+}
+
+// Req is one question to a model.
+type Req struct {
+	// What names the work, for counting: "read-mail".
+	What   string
+	Model  string
+	Msgs   []Msg
+	Tools  []Tool
+	Must   string // the one tool it has to call
+	Effort string // low, medium or high; empty: the provider's own
+	Max    int    // output tokens, 8000 when 0
+	// On hears the answer's text as it comes.
+	On func(text string)
+}
+
+type wireCall struct {
+	Index    int    `json:"index,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Function struct {
+		Name      string `json:"name,omitempty"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+func content(m Msg) any {
+	if len(m.Files) == 0 {
+		return m.Text
+	}
+	parts := []map[string]any{}
+	if m.Text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": m.Text})
+	}
+	for _, f := range m.Files {
+		parts = append(parts, map[string]any{"type": "text", "text": "File " + f.Name + ":"})
+		switch {
+		case strings.HasPrefix(f.Mime, "image/"):
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + f.Mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data)}})
+		case f.Mime == "application/pdf":
+			parts = append(parts, map[string]any{"type": "file", "file": map[string]any{"filename": f.Name, "file_data": "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(f.Data)}})
+		default:
+			parts = append(parts, map[string]any{"type": "text", "text": string(f.Data)})
+		}
+	}
+	return parts
+}
+
+// Chat asks for the model's next turn.
+func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
+	if !c.Ready() {
+		return Msg{}, None()
+	}
+	if c.Slots != nil {
+		select {
+		case c.Slots <- struct{}{}:
+			defer func() { <-c.Slots }()
+		case <-ctx.Done():
+			return Msg{}, ctx.Err()
+		}
+	}
+	if r.Model == "" {
+		r.Model = c.Default
+	}
+	if r.Max == 0 {
+		r.Max = 8000
+	}
+	msgs := []map[string]any{}
+	for _, m := range r.Msgs {
+		w := map[string]any{"role": m.Role, "content": content(m)}
+		if m.CallID != "" {
+			w["tool_call_id"] = m.CallID
+		}
+		if m.Reasoning != "" {
+			w["reasoning_content"] = m.Reasoning
+		}
+		if m.Signature != "" {
+			w["reasoning_signature"] = m.Signature
+		}
+		var calls []wireCall
+		for _, k := range m.Calls {
+			x := wireCall{ID: k.ID, Type: "function"}
+			x.Function.Name, x.Function.Arguments = k.Name, string(k.Args)
+			calls = append(calls, x)
+		}
+		if calls != nil {
+			w["tool_calls"] = calls
+		}
+		msgs = append(msgs, w)
+	}
+	body := map[string]any{"model": r.Model, "messages": msgs, "max_completion_tokens": r.Max, "stream": true, "stream_options": map[string]any{"include_usage": true}}
+	if r.Effort != "" {
+		body["reasoning_effort"] = r.Effort
+	}
+	if len(r.Tools) > 0 {
+		var ts []map[string]any
+		for _, t := range r.Tools {
+			ts = append(ts, map[string]any{"type": "function", "function": map[string]any{"name": t.Name, "description": t.About, "parameters": t.Schema}})
+		}
+		body["tools"] = ts
+		if r.Must != "" {
+			body["tool_choice"] = map[string]any{"type": "function", "function": map[string]any{"name": r.Must}}
+		}
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return Msg{}, err
+	}
+	for try := 0; ; try++ {
+		m, again, err := c.ask(ctx, b, r)
+		if err == nil {
+			return m, nil
+		}
+		if again == 0 || try >= 3 {
+			return Msg{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return Msg{}, ctx.Err()
+		case <-time.After(again << try):
+		}
+	}
+}
+
+// away is the fault where the model does not answer.
+func away(err error) *fault.Fault {
+	return fault.New(502, "model-away",
+		"Ich komme gerade nicht zum Nachdenken. | Das KI-Modell antwortet nicht. Es ist nichts verloren. | Ich versuche es von selbst wieder, meist hilft eine Minute.",
+		"I cannot think right now. | The AI model does not answer. Nothing is lost. | I try again by myself; a minute usually helps.").With(err)
+}
+
+const quiet = 2 * time.Minute // the longest silence within an answer
+
+func (c *Client) ask(ctx context.Context, body []byte, r Req) (Msg, time.Duration, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	timer := time.AfterFunc(quiet, cancel)
+	defer timer.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return Msg{}, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	res, err := c.client().Do(req)
+	if err != nil {
+		return Msg{}, time.Second, away(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		text, _ := io.ReadAll(io.LimitReader(res.Body, 4000))
+		err := fmt.Errorf("the model gateway answered %d: %s", res.StatusCode, strings.TrimSpace(string(text)))
+		wait := time.Duration(0)
+		if res.StatusCode == 429 || res.StatusCode >= 500 {
+			wait = 2 * time.Second
+			if s, e := strconv.Atoi(res.Header.Get("Retry-After")); e == nil {
+				if wait = time.Duration(s) * time.Second; s > 60 {
+					wait = 0
+				}
+			}
+		}
+		if res.StatusCode == 429 && wait == 0 {
+			return Msg{}, 0, fault.New(429, "model-limit",
+				"Für diese Stunde ist die KI aufgebraucht. | Die Grenze, die für diese App gilt, ist erreicht. | Ich mache in der nächsten Stunde von selbst weiter.",
+				"The AI is used up for this hour. | The limit set for this app is reached. | I go on by myself in the next hour.").With(err)
+		}
+		return Msg{}, wait, away(err)
+	}
+	m, in, out, err := read(res, func(s string) {
+		if r.On != nil && s != "" {
+			r.On(s)
+		}
+	}, func() { timer.Reset(quiet) })
+	if err != nil {
+		if r.On != nil && m.Text != "" {
+			return Msg{}, 0, away(err) // part of it was shown: do not say it twice
+		}
+		return Msg{}, time.Second, away(err)
+	}
+	if c.Used != nil {
+		c.Used(r.What, r.Model, in, out)
+	}
+	return m, 0, nil
+}
+
+func (c *Client) client() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
+}
+
+type part struct {
+	Content            string     `json:"content"`
+	ReasoningContent   string     `json:"reasoning_content"`
+	ReasoningSignature string     `json:"reasoning_signature"`
+	ToolCalls          []wireCall `json:"tool_calls"`
+}
+
+type chunk struct {
+	Choices []struct {
+		Delta   part `json:"delta"`
+		Message part `json:"message"`
+	} `json:"choices"`
+	Usage *struct {
+		In  int `json:"prompt_tokens"`
+		Out int `json:"completion_tokens"`
+	} `json:"usage"`
+	Error json.RawMessage `json:"error"`
+}
+
+func read(res *http.Response, on func(string), alive func()) (m Msg, in, out int, err error) {
+	m.Role = "assistant"
+	var text, reasoning, signature strings.Builder
+	calls, at := []wireCall{}, map[int]int{}
+	take := func(p part, whole bool) {
+		text.WriteString(p.Content)
+		on(p.Content)
+		reasoning.WriteString(p.ReasoningContent)
+		signature.WriteString(p.ReasoningSignature)
+		for i, k := range p.ToolCalls {
+			if whole {
+				k.Index = i
+			}
+			j, ok := at[k.Index]
+			if !ok || (k.ID != "" && calls[j].ID != "" && k.ID != calls[j].ID) {
+				j = len(calls)
+				at[k.Index] = j
+				calls = append(calls, wireCall{})
+			}
+			if k.ID != "" {
+				calls[j].ID = k.ID
+			}
+			calls[j].Function.Name += k.Function.Name
+			calls[j].Function.Arguments += k.Function.Arguments
+		}
+	}
+	done := func(c chunk, whole bool) error {
+		if len(c.Error) > 0 && string(c.Error) != "null" {
+			return fmt.Errorf("the model broke off: %s", c.Error)
+		}
+		if c.Usage != nil {
+			in, out = c.Usage.In, c.Usage.Out
+		}
+		if len(c.Choices) > 0 {
+			if whole {
+				take(c.Choices[0].Message, true)
+			} else {
+				take(c.Choices[0].Delta, false)
+			}
+		}
+		return nil
+	}
+	if mt, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); mt != "text/event-stream" {
+		var c chunk
+		if err = json.NewDecoder(res.Body).Decode(&c); err == nil {
+			err = done(c, true)
+		}
+	} else {
+		lines := bufio.NewReaderSize(res.Body, 64<<10)
+		ended := false
+		for !ended {
+			line, e := lines.ReadString('\n')
+			alive()
+			if data, ok := strings.CutPrefix(strings.TrimSpace(line), "data:"); ok {
+				if data = strings.TrimSpace(data); data == "[DONE]" {
+					ended = true
+					break
+				}
+				var c chunk
+				if err = json.Unmarshal([]byte(data), &c); err != nil {
+					break
+				}
+				if err = done(c, false); err != nil {
+					break
+				}
+			}
+			if e != nil {
+				if !errors.Is(e, io.EOF) {
+					err = e
+				}
+				break
+			}
+		}
+	}
+	m.Text, m.Reasoning, m.Signature = text.String(), reasoning.String(), signature.String()
+	for i, k := range calls {
+		args := json.RawMessage(strings.TrimSpace(k.Function.Arguments))
+		if len(args) == 0 {
+			args = json.RawMessage(`{}`)
+		}
+		if k.ID == "" {
+			k.ID = fmt.Sprintf("call_%d", i)
+		}
+		m.Calls = append(m.Calls, Call{ID: k.ID, Name: k.Function.Name, Args: args})
+	}
+	if err == nil && m.Text == "" && len(m.Calls) == 0 {
+		err = errors.New("the model answered nothing")
+	}
+	return m, in, out, err
+}
+
+// Ask gets an answer in T's form: the model fills in one tool, its input is
+// checked against T, and one that does not fit goes back once with what is wrong.
+func Ask[T any](ctx context.Context, c *Client, r Req) (T, error) {
+	var out T
+	s, err := jsonschema.For[T](nil)
+	if err != nil {
+		return out, err
+	}
+	check, err := s.Resolve(nil)
+	if err != nil {
+		return out, err
+	}
+	const name = "answer"
+	r.Tools = []Tool{{Name: name, About: "Your whole answer goes in here, complete, in one call.", Schema: s}}
+	r.Must = name
+	var last error
+	for range 3 {
+		m, err := c.Chat(ctx, r)
+		if err != nil {
+			return out, err
+		}
+		raw := json.RawMessage(nil)
+		if len(m.Calls) > 0 {
+			raw = m.Calls[0].Args
+		} else if i, j := strings.IndexByte(m.Text, '{'), strings.LastIndexByte(m.Text, '}'); i >= 0 && j > i {
+			raw = json.RawMessage(m.Text[i : j+1]) // a provider that ignores the tool still answers in its form
+		}
+		var v any
+		if last = json.Unmarshal(raw, &v); last == nil {
+			if last = check.Validate(v); last == nil {
+				return out, json.Unmarshal(raw, &out)
+			}
+		}
+		say := "That does not fit the form: " + last.Error() + ". Answer once more, complete, with the tool."
+		r.Msgs = append(r.Msgs, m)
+		if len(m.Calls) > 0 {
+			for _, k := range m.Calls {
+				r.Msgs = append(r.Msgs, Msg{Role: "tool", CallID: k.ID, Text: say})
+			}
+		} else {
+			r.Msgs = append(r.Msgs, Msg{Role: "user", Text: say})
+		}
+	}
+	return out, away(fmt.Errorf("the answer never fit its form: %w", last))
+}
+
+// Hear writes down what was said in a recording.
+func (c *Client) Hear(ctx context.Context, name string, audio io.Reader) (string, error) {
+	if !c.Ready() || c.Speech == "" {
+		return "", fault.New(503, "no-speech",
+			"Ich kann hier noch nicht zuhören. | Die Zelle hat kein Modell für Sprache eingeschaltet. | Tipp es ein, oder bitte die Verwaltung, Sprache einzuschalten.",
+			"I cannot listen here yet. | The cell has no speech model switched on. | Type it, or ask an admin to switch speech on.")
+	}
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	f, err := w.CreateFormFile("file", name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(f, audio); err != nil {
+		return "", err
+	}
+	_ = w.WriteField("model", c.Speech)
+	_ = w.WriteField("response_format", "json")
+	_ = w.Close()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/audio/transcriptions", &b)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	res, err := c.client().Do(req)
+	if err != nil {
+		return "", away(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if res.StatusCode != 200 {
+		return "", away(fmt.Errorf("speech answered %d: %.500s", res.StatusCode, raw))
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", away(err)
+	}
+	return strings.TrimSpace(out.Text), nil
+}

@@ -1,0 +1,238 @@
+// Package books is the office itself: papers, people, money and months as the app keeps them, every
+// operation on them, and the work that goes on by itself. What the law or arithmetic decides lives
+// in the packages beside it, which know no database.
+package books
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"io/fs"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/eigen-hq/eigen-erp/internal/accounts"
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Migrations are the app's tables.
+func Migrations() fs.FS { f, _ := fs.Sub(migrations, "migrations"); return f }
+
+// Books works on one company's papers.
+type Books struct {
+	*app.Kit
+	// Now is the clock, for tests and the example.
+	Now func() time.Time
+	// Post sends a mail; the example only pretends to.
+	Post func(ctx context.Context, m mail.Out) error
+
+	types map[reflect.Type]*jsonschema.Schema
+}
+
+// New registers everything the office can do.
+func New(k *app.Kit) *Books {
+	b := &Books{Kit: k, Now: time.Now, Post: k.Cell.Mail}
+	b.shapes()
+	b.companyOps()
+	b.partnerOps()
+	b.documentOps()
+	b.contractOps()
+	b.expenseOps()
+	b.bankOps()
+	b.payOps()
+	b.dunningOps()
+	b.projectOps()
+	b.monthOps()
+	b.todayOps()
+	b.work()
+	return b
+}
+
+// shapes tells the API how our own types look in JSON.
+func (b *Books) shapes() {
+	b.types = map[reflect.Type]*jsonschema.Schema{}
+	number := func(about string) *jsonschema.Schema { return &jsonschema.Schema{Type: "number", Description: about} }
+	shape[amount.Cents](b, number("euros, such as 1200.50"))
+	shape[amount.Qty](b, number("a quantity, such as 1.5"))
+	shape[amount.Rate](b, number("per cent, such as 19"))
+	shape[sales.Day](b, &jsonschema.Schema{Type: "string", Description: "a day, such as 2026-03-31; empty: none"})
+	var units, vats, taxes, cats []any
+	for _, u := range sales.Units {
+		units = append(units, u.Key)
+	}
+	for _, t := range vat.All() {
+		vats = append(vats, string(t.Key))
+	}
+	for _, t := range expense.Taxes {
+		taxes = append(taxes, string(t))
+	}
+	for _, c := range accounts.Categories {
+		cats = append(cats, c.Key)
+	}
+	shape[vat.Key](b, &jsonschema.Schema{Type: "string", Enum: append(vats, ""), Description: "how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right"})
+	shape[expense.Tax](b, &jsonschema.Schema{Type: "string", Enum: append(taxes, "")})
+	shape[Unit](b, &jsonschema.Schema{Type: "string", Enum: units})
+	shape[Category](b, &jsonschema.Schema{Type: "string", Enum: append(cats, "")})
+	shapePatch[Company](b)
+	shapePatch[Draft](b)
+	shapePatch[PartnerInfo](b)
+	shapePatch[ExpenseInfo](b)
+	shapePatch[ProjectInfo](b)
+	shapePatch[ContractInfo](b)
+}
+
+// Unit is how a quantity is counted.
+type Unit string
+
+// Category is a kind of cost.
+type Category string
+
+// Today is the day in the company's time zone.
+func (b *Books) Today() sales.Day { return sales.DayOf(b.Now().In(b.Config.Zone)) }
+
+// Patch is a change to a T: only what it names changes, null empties it, a list is replaced whole.
+type Patch[T any] struct{ raw map[string]any }
+
+// UnmarshalJSON keeps what was sent.
+func (p *Patch[T]) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &p.raw) }
+
+// MarshalJSON writes it again.
+func (p Patch[T]) MarshalJSON() ([]byte, error) { return json.Marshal(p.raw) }
+
+// Change makes a patch of what is not empty in a T.
+func Change[T any](v T) Patch[T] {
+	var p Patch[T]
+	raw, _ := json.Marshal(v)
+	_ = json.Unmarshal(raw, &p.raw)
+	return p
+}
+
+// Has says whether the patch names a field.
+func (p Patch[T]) Has(name string) bool { _, ok := p.raw[name]; return ok }
+
+// On answers v with the change in it.
+func (p Patch[T]) On(v T) (T, error) {
+	var out T
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return out, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return out, err
+	}
+	merge(m, p.raw)
+	if raw, err = json.Marshal(m); err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(raw, &out)
+}
+
+func merge(into, from map[string]any) {
+	for k, v := range from {
+		if v == nil {
+			delete(into, k)
+			continue
+		}
+		if m, ok := v.(map[string]any); ok {
+			if old, ok := into[k].(map[string]any); ok {
+				merge(old, m)
+				continue
+			}
+		}
+		into[k] = v
+	}
+}
+
+// shapePatch gives a patch the shape of what it changes, with nothing required.
+func shapePatch[T any](b *Books) {
+	s, err := jsonschema.ForType(reflect.TypeFor[T](), &jsonschema.ForOptions{TypeSchemas: b.types})
+	if err != nil {
+		panic(err)
+	}
+	loosen(s)
+	shape[Patch[T]](b, s)
+}
+
+func shape[T any](b *Books, s *jsonschema.Schema) {
+	b.types[reflect.TypeFor[T]()] = s
+	op.Shape[T](b.R, s)
+}
+
+func loosen(s *jsonschema.Schema) {
+	s.Required = nil
+	if len(s.Types) == 2 { // a list or null
+		s.Type, s.Types = s.Types[1], nil
+	}
+	for _, p := range s.Properties {
+		if p.Type == "object" {
+			loosen(p)
+		}
+	}
+}
+
+func text(de, en string) words.T { return words.T{De: de, En: en} }
+
+// ref names a thing the way links and the log do: document/12.
+func ref(kind string, id int64) string { return kind + "/" + strconv.FormatInt(id, 10) }
+
+func refID(ref, kind string) (int64, bool) {
+	s, ok := strings.CutPrefix(ref, kind+"/")
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, ok && err == nil
+}
+
+// propose lays a step on the stack, in the company's language: whoever decides reads it there.
+func (b *Books) propose(ctx context.Context, p desk.Proposal, input any, title, why, without words.T) error {
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	l := b.Lang()
+	p.Input, p.Title, p.Why, p.Without = raw, title.In(l), why.In(l), without.In(l)
+	// The same question is not asked twice, and a no stays a no.
+	old, err := store.All[struct {
+		State string `json:"state"`
+		Input string `json:"input"`
+		Why   string `json:"why"`
+	}](ctx, b.DB, `SELECT state, input, why FROM proposal WHERE ref=? AND kind=? AND op=? AND state IN ('open','later','no') ORDER BY id DESC LIMIT 1`, p.Ref, p.Kind, p.Op)
+	if err != nil {
+		return err
+	}
+	if len(old) > 0 && old[0].Input == string(raw) && (old[0].State != "open" || old[0].Why == p.Why) {
+		return nil
+	}
+	_, err = b.Desk.Propose(ctx, p)
+	return err
+}
+
+func (b *Books) drop(ctx context.Context, ref string) error { return b.Desk.Drop(ctx, ref, "") }
+
+// marks makes "?,?,?" for so many values.
+func marks(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func anys[T any](l []T) []any {
+	out := make([]any, len(l))
+	for i, v := range l {
+		out[i] = v
+	}
+	return out
+}

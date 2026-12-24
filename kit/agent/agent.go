@@ -1,0 +1,496 @@
+// Package agent is the app's own agent: a model with every operation of the
+// app as a tool, talking with a person or working by itself.
+package agent
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
+	"github.com/eigen-hq/eigen-kit/live"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+//go:embed base.md
+var base string
+
+// Agent runs the talks of an app.
+type Agent struct {
+	R     *op.Registry
+	AI    *ai.Client
+	Hub   *live.Hub
+	Files *files.Files
+	// App is the product's name, Company the company's.
+	App     string
+	Company func() string
+	Zone    func() *time.Location
+	// Prompt adds what the app's agent has to know: what the app is about and what is true today.
+	Prompt func(ctx context.Context) string
+	// Base is the context talks run under, so they outlive the request that started them.
+	Base context.Context
+
+	mu      sync.Mutex
+	running map[int64]*run
+}
+
+type run struct{ stop context.CancelFunc }
+
+// Turn is one entry of a talk as a page shows it.
+type Turn struct {
+	ID    int64       `json:"id"`
+	Role  string      `json:"role" jsonschema:"user or agent"`
+	Text  string      `json:"text,omitempty"`
+	Steps []Step      `json:"steps,omitempty" jsonschema:"what the agent did for this answer"`
+	Cards []int64     `json:"cards,omitempty" jsonschema:"proposals that came up, by number"`
+	Files []ai.File   `json:"files,omitempty"`
+	Fault *fault.Said `json:"fault,omitempty"`
+	At    string      `json:"at"`
+}
+
+// Step is one thing the agent did.
+type Step struct {
+	Op    string `json:"op"`
+	Title string `json:"title"`
+	OK    bool   `json:"ok"`
+}
+
+// Talk is one conversation.
+type Talk struct {
+	ID     int64  `json:"id"`
+	Sub    string `json:"-" db:"sub"`
+	Title  string `json:"title"`
+	Ref    string `json:"ref,omitempty" jsonschema:"the page it was about, such as company/12"`
+	At     string `json:"at"`
+	LastAt string `json:"lastAt" db:"last_at"`
+}
+
+// body is a turn as it is kept: the message, and what the page needs beside it.
+type body struct {
+	ai.Msg
+	Steps []Step      `json:"steps,omitempty"`
+	Cards []int64     `json:"cards,omitempty"`
+	Fault *fault.Said `json:"fault,omitempty"`
+}
+
+type kept struct {
+	ID   int64  `json:"id"`
+	Role string `json:"role"`
+	Body body   `json:"body" db:"body,json"`
+	At   string `json:"at"`
+}
+
+// Register adds the talk's operations. They are the page's and the
+// assistant's way to the agent; the agent itself does not call them.
+func (a *Agent) Register(d *desk.Desk) {
+	a.running = map[int64]*run{}
+	d.Spoke = func(ctx context.Context, talk int64) time.Time {
+		at, err := store.One[string](ctx, a.R.DB, `SELECT at FROM kit_turn WHERE talk=? AND role='user' ORDER BY id DESC LIMIT 1`, talk)
+		if err != nil {
+			return time.Time{}
+		}
+		return store.Parse(at)
+	}
+	const own = "it is the conversation itself."
+	type sayIn struct {
+		Talk  int64   `json:"talk,omitempty" jsonschema:"the conversation to go on with; left out, a new one starts"`
+		Text  string  `json:"text"`
+		Files []int64 `json:"files,omitempty" jsonschema:"files uploaded before, by number"`
+		Ref   string  `json:"ref,omitempty" jsonschema:"what the person looks at, such as company/12"`
+	}
+	type talkOut struct {
+		Talk    Talk   `json:"talk"`
+		Turns   []Turn `json:"turns"`
+		Running bool   `json:"running"`
+	}
+	type idIn struct {
+		Talk int64 `json:"talk"`
+	}
+	op.Add(a.R, op.Op{Name: "say", Kind: op.Read, Title: words.T{De: "Dem Agenten schreiben", En: "Write to the agent"}, Closed: own,
+		About: "Says something to the app's agent. The answer comes live and is in getTalk."},
+		func(ctx context.Context, in sayIn) (talkOut, error) {
+			t, err := a.say(ctx, in.Talk, in.Text, in.Files, in.Ref)
+			return talkOut{Talk: t, Running: true}, err
+		})
+	op.Add(a.R, op.Op{Name: "getTalk", Kind: op.Read, Title: words.T{De: "Gespräch lesen", En: "Read a conversation"}, Closed: own,
+		About: "Reads one conversation with the agent."},
+		func(ctx context.Context, in idIn) (talkOut, error) {
+			t, err := a.talk(ctx, in.Talk)
+			if err != nil {
+				return talkOut{}, err
+			}
+			turns, err := a.turns(ctx, in.Talk)
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return talkOut{Talk: t, Turns: turns, Running: a.running[in.Talk] != nil}, err
+		})
+	op.Add(a.R, op.Op{Name: "stopTalk", Kind: op.Read, Title: words.T{De: "Agenten anhalten", En: "Stop the agent"}, Closed: own,
+		About: "Stops the answer that is on its way."},
+		func(ctx context.Context, in idIn) (struct{}, error) {
+			if _, err := a.talk(ctx, in.Talk); err != nil {
+				return struct{}{}, err
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if r := a.running[in.Talk]; r != nil {
+				r.stop()
+			}
+			return struct{}{}, nil
+		})
+	type talks struct {
+		Talks []Talk `json:"talks"`
+	}
+	op.Add(a.R, op.Op{Name: "listTalks", Kind: op.Read, Title: words.T{De: "Gespräche ansehen", En: "See conversations"}, Closed: own,
+		About: "Lists the person's own conversations with the agent, newest first."},
+		func(ctx context.Context, _ struct{}) (talks, error) {
+			l, err := store.All[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE sub=? ORDER BY last_at DESC LIMIT 50`, who.From(ctx).Sub)
+			return talks{l}, err
+		})
+}
+
+func (a *Agent) talk(ctx context.Context, id int64) (Talk, error) {
+	t, err := store.One[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE id=? AND sub=?`, id, who.From(ctx).Sub)
+	if err != nil {
+		return t, fault.Missing("Dieses Gespräch", "This conversation").With(err)
+	}
+	return t, nil
+}
+
+func (a *Agent) kept(ctx context.Context, talk int64) ([]kept, error) {
+	return store.All[kept](ctx, a.R.DB, `SELECT id, role, body, at FROM kit_turn WHERE talk=? ORDER BY id`, talk)
+}
+
+// turns joins what the agent did and said between two messages of the person into one answer.
+func (a *Agent) turns(ctx context.Context, talk int64) ([]Turn, error) {
+	all, err := a.kept(ctx, talk)
+	if err != nil {
+		return nil, err
+	}
+	out := []Turn{}
+	for _, k := range all {
+		if k.Role == "user" {
+			out = append(out, Turn{ID: k.ID, Role: "user", Text: k.Body.Text, Files: k.Body.Files, At: k.At})
+			continue
+		}
+		if len(out) == 0 || out[len(out)-1].Role == "user" {
+			out = append(out, Turn{ID: k.ID, Role: "agent", At: k.At})
+		}
+		t := &out[len(out)-1]
+		if k.Role == "assistant" && k.Body.Text != "" {
+			t.Text = strings.TrimSpace(t.Text + "\n\n" + k.Body.Text)
+		}
+		t.Steps = append(t.Steps, k.Body.Steps...)
+		t.Cards = append(t.Cards, k.Body.Cards...)
+		if k.Body.Fault != nil {
+			t.Fault = k.Body.Fault
+		}
+		t.At = k.At
+	}
+	return out, nil
+}
+
+func (a *Agent) keep(ctx context.Context, talk int64, b body) error {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	_, err = a.R.DB.Insert(ctx, "kit_turn", store.Set{"talk": talk, "role": b.Role, "body": string(raw), "at": store.Now()})
+	return err
+}
+
+func (a *Agent) say(ctx context.Context, id int64, text string, fileIDs []int64, ref string) (Talk, error) {
+	text = strings.TrimSpace(text)
+	if text == "" && len(fileIDs) == 0 {
+		return Talk{}, fault.Bad("Schreib mir kurz, worum es geht. | | ", "Tell me in a word what it is about. | | ")
+	}
+	if !a.AI.Ready() {
+		return Talk{}, ai.None()
+	}
+	me := who.From(ctx)
+	m := ai.Msg{Role: "user", Text: text}
+	for _, f := range fileIDs {
+		x, err := a.Files.Get(ctx, f)
+		if err != nil {
+			return Talk{}, err
+		}
+		m.Files = append(m.Files, ai.File{ID: x.ID, Name: x.Name, Mime: x.Mime})
+	}
+	var t Talk
+	err := a.R.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		if id == 0 {
+			title := text
+			if title == "" {
+				title = m.Files[0].Name
+			}
+			if r := []rune(title); len(r) > 80 {
+				title = strings.TrimSpace(string(r[:78])) + "…"
+			}
+			if id, err = a.R.DB.Insert(ctx, "kit_talk", store.Set{"sub": me.Sub, "title": title, "ref": ref, "at": store.Now(), "last_at": store.Now()}); err != nil {
+				return err
+			}
+		}
+		if t, err = a.talk(ctx, id); err != nil {
+			return err
+		}
+		if err := a.R.DB.Update(ctx, "kit_talk", id, store.Set{"last_at": store.Now()}); err != nil {
+			return err
+		}
+		return a.keep(ctx, id, body{Msg: m})
+	})
+	if err != nil {
+		return t, err
+	}
+	under, stop := context.WithCancel(desk.InTalk(who.With(a.Base, me), id))
+	mine := &run{stop}
+	a.mu.Lock()
+	busy := a.running[id]
+	a.running[id] = mine
+	a.mu.Unlock()
+	if busy != nil {
+		busy.stop() // a new message while it answers: it starts over with both
+	}
+	go func() {
+		defer stop()
+		a.answer(who.As(under, who.Chat), id, me, ref)
+		a.mu.Lock()
+		last := a.running[id] == mine
+		if last {
+			delete(a.running, id)
+		}
+		a.mu.Unlock()
+		if last {
+			a.tell(me, id, "done", nil)
+		}
+	}()
+	return t, nil
+}
+
+func (a *Agent) tell(me who.Person, talk int64, kind string, data map[string]any) {
+	if a.Hub == nil {
+		return
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["talk"], data["kind"] = talk, kind
+	a.Hub.Send(live.Event{Name: "talk", To: me.Sub, Data: data})
+}
+
+func (a *Agent) answer(ctx context.Context, talk int64, me who.Person, ref string) {
+	err := a.turn(ctx, talk, me, ref)
+	if err != nil && ctx.Err() == nil {
+		said := fault.Of(err).Say(me.Lang)
+		slog.Error("talk", "talk", talk, "error", err)
+		if e := a.keep(context.WithoutCancel(ctx), talk, body{Msg: ai.Msg{Role: "note"}, Fault: &said}); e != nil {
+			slog.Error("talk", "error", e)
+		}
+		a.tell(me, talk, "fault", map[string]any{"fault": said})
+	}
+}
+
+const rounds = 30 // model calls for one answer
+
+func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string) error {
+	past, err := a.kept(ctx, talk)
+	if err != nil {
+		return err
+	}
+	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me)}}
+	for i, k := range past {
+		m := k.Body.Msg
+		if k.Role == "note" {
+			continue
+		}
+		// What a tool answered long ago can be asked again; the words stay.
+		if m.Role == "tool" && i < len(past)-40 && len(m.Text) > 300 {
+			m.Text = "[left out: look again if you need it]"
+		}
+		for j, f := range m.Files {
+			if i < len(past)-20 {
+				m.Files[j].Mime, m.Files[j].Data = "text/plain", []byte("[sent earlier]")
+				continue
+			}
+			x, data, err := a.Files.Read(ctx, f.ID)
+			if err != nil {
+				return err
+			}
+			m.Files[j].Data = data
+			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" && len(data) > 200_000 {
+				m.Files[j].Data = append(data[:200_000:200_000], []byte("\n[the rest is left out]")...)
+			}
+		}
+		msgs = append(msgs, m)
+	}
+	msgs = whole(msgs)
+	if ref != "" {
+		last := &msgs[len(msgs)-1]
+		last.Text += "\n\n[They are looking at " + ref + " while they write this.]"
+	}
+	return a.loop(ctx, "talk", msgs, a.tools(me, nil), rounds,
+		func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
+		func(b body) error {
+			if len(b.Steps) > 0 {
+				a.tell(me, talk, "step", map[string]any{"steps": b.Steps, "cards": b.Cards})
+			}
+			return a.keep(ctx, talk, b)
+		})
+}
+
+// whole drops tool calls that never got their answer (the talk was stopped
+// there) and answers without a call: no provider takes half of a pair.
+func whole(msgs []ai.Msg) []ai.Msg {
+	answered := map[string]bool{}
+	for _, m := range msgs {
+		if m.Role == "tool" {
+			answered[m.CallID] = true
+		}
+	}
+	called := map[string]bool{}
+	out := msgs[:0:0]
+	for _, m := range msgs {
+		if m.Role == "assistant" && len(m.Calls) > 0 {
+			all := true
+			for _, c := range m.Calls {
+				all = all && answered[c.ID]
+			}
+			if !all {
+				if m.Text == "" {
+					continue
+				}
+				m.Calls = nil
+			}
+			for _, c := range m.Calls {
+				called[c.ID] = true
+			}
+		}
+		if m.Role == "tool" && !called[m.CallID] {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (a *Agent) system(ctx context.Context, me who.Person) string {
+	lang := map[string]string{"de": "German"}[me.Lang]
+	if lang == "" {
+		lang = "English"
+	}
+	name := me.Name
+	if name == "" {
+		name = "nobody right now: you work by yourself"
+	}
+	zone := time.UTC
+	if a.Zone != nil {
+		zone = a.Zone()
+	}
+	company := "a company"
+	if a.Company != nil && a.Company() != "" {
+		company = a.Company()
+	}
+	s := strings.NewReplacer("{{app}}", a.App, "{{company}}", company, "{{person}}", name, "{{now}}", time.Now().In(zone).Format("Monday, 2 January 2006, 15:04 MST"), "{{lang}}", lang).Replace(base)
+	if a.Prompt != nil {
+		s += "\n" + a.Prompt(ctx)
+	}
+	return s
+}
+
+func (a *Agent) tools(me who.Person, only []string) []ai.Tool {
+	want := map[string]bool{}
+	for _, n := range only {
+		want[n] = true
+	}
+	var out []ai.Tool
+	for _, o := range a.R.Tools(me) {
+		if only == nil || want[o.Name] {
+			out = append(out, ai.Tool{Name: o.Name, About: o.ToolAbout(), Schema: o.ToolSchema()})
+		}
+	}
+	return out
+}
+
+const most = 24_000 // characters of a tool's answer the model reads
+
+// loop lets the model work until it answers without calling a tool.
+func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai.Tool, rounds int, on func(string), keep func(body) error) error {
+	lang := who.From(ctx).Lang
+	for range rounds {
+		m, err := a.AI.Chat(ctx, ai.Req{What: what, Msgs: msgs, Tools: tools, On: on})
+		if err != nil {
+			return err
+		}
+		msgs = append(msgs, m)
+		if err := keep(body{Msg: m}); err != nil {
+			return err
+		}
+		if len(m.Calls) == 0 {
+			return nil
+		}
+		for _, c := range m.Calls {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			b := body{Msg: ai.Msg{Role: "tool", CallID: c.ID}}
+			// Each call is an act of its own in the log.
+			out, err := a.R.Run(ctx, c.Name, c.Args)
+			step := Step{Op: c.Name, Title: c.Name, OK: err == nil}
+			if o := a.R.Get(c.Name); o != nil {
+				step.Title = o.Title.In(lang)
+			}
+			var text []byte
+			if err != nil {
+				f := fault.Of(err)
+				if f.Status >= 500 {
+					slog.Error("tool", "op", c.Name, "error", err)
+				}
+				text, _ = json.Marshal(f.Say("en"))
+			} else {
+				if w, ok := out.(desk.Waiting); ok {
+					b.Cards = []int64{w.Proposal}
+				}
+				if text, err = json.Marshal(out); err != nil {
+					return err
+				}
+			}
+			if len(text) > most {
+				text = append(text[:most:most], []byte("… [cut here: ask for less or for the next part]")...)
+			}
+			b.Text, b.Steps = string(text), []Step{step}
+			msgs = append(msgs, b.Msg)
+			if err := keep(b); err != nil {
+				return err
+			}
+		}
+	}
+	return fault.New(409, "too-long",
+		"Damit bin ich nicht fertig geworden. | Es waren mehr Schritte, als ich am Stück mache. Was schon erledigt ist, bleibt. | Sag „weiter“, dann mache ich weiter.",
+		"I did not finish this. | It took more steps than I do in one go. What is done stays done. | Say \"go on\" and I continue.")
+}
+
+// Work lets the agent do a task by itself, without a talk, and answers its last words.
+func (a *Agent) Work(ctx context.Context, what, task string, tools []string, rounds int) (string, error) {
+	me := who.From(ctx)
+	last := ""
+	err := a.loop(ctx, what, []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}, a.tools(me, tools), rounds, nil, func(b body) error {
+		if b.Role == "assistant" && b.Text != "" {
+			last = b.Text
+		}
+		return nil
+	})
+	if err != nil {
+		return last, fmt.Errorf("%s: %w", what, err)
+	}
+	return last, nil
+}

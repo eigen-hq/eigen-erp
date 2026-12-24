@@ -1,0 +1,224 @@
+package books
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"strings"
+
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/pay"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+)
+
+// Transfer is a payment prepared for the bank.
+type Transfer struct {
+	ID       int64        `json:"id"`
+	Batch    int64        `json:"batch"`
+	Expense  int64        `json:"expense,omitempty"`
+	Document int64        `json:"document,omitempty"`
+	Ref      string       `json:"ref" jsonschema:"comes back on the statement, so we recognize it"`
+	Name     string       `json:"name"`
+	IBAN     string       `json:"iban"`
+	BIC      string       `json:"bic,omitempty"`
+	Text     string       `json:"text"`
+	Sum      amount.Cents `json:"sum"`
+	Day      string       `json:"day"`
+	State    string       `json:"state" jsonschema:"ready: prepared for the bank; seen: it left the account"`
+	At       string       `json:"at"`
+	// Code is what the QR code says that every banking app reads.
+	Code string `json:"code,omitempty" db:"-" jsonschema:"what the QR code for the banking app says"`
+}
+
+const transferCols = `SELECT id, batch, expense, document, ref, name, iban, bic, text, sum, day, state, at FROM transfer `
+
+// Payable is something we still have to pay.
+type Payable struct {
+	Ref     string       `json:"ref" jsonschema:"such as expense/3, or document/12 for money that goes back to a customer"`
+	Name    string       `json:"name" jsonschema:"who gets it"`
+	What    string       `json:"what,omitempty" jsonschema:"what for"`
+	Sum     amount.Cents `json:"sum" jsonschema:"what to transfer today; less than the bill when a discount still counts"`
+	Saves   amount.Cents `json:"saves,omitempty" jsonschema:"the discount in it for paying by early"`
+	Early   string       `json:"early,omitempty" jsonschema:"the last day for the discount"`
+	Due     string       `json:"due,omitempty"`
+	Late    int          `json:"late,omitempty" jsonschema:"days it is overdue"`
+	IBAN    string       `json:"iban,omitempty" jsonschema:"empty: we do not know their account yet"`
+	Text    string       `json:"text" jsonschema:"what stands on the transfer"`
+	Ready   string       `json:"ready,omitempty" jsonschema:"the day it was prepared for the bank; the statement will tell when it left"`
+	Page    int64        `json:"page,omitempty"`
+	Partner int64        `json:"partner,omitempty"`
+}
+
+// payables lists what we have to pay, the most urgent first; only one expense when given.
+func (b *Books) payables(ctx context.Context, expense int64) ([]Payable, error) {
+	type row struct {
+		Ref     string       `json:"ref"`
+		Name    string       `json:"name"`
+		What    string       `json:"what"`
+		Number  string       `json:"number"`
+		Rest    amount.Cents `json:"rest"`
+		Gross   amount.Cents `json:"gross"`
+		Day     string       `json:"day"`
+		Due     string       `json:"due"`
+		IBAN    string       `json:"iban"`
+		IBANs   []string     `json:"ibans" db:"ibans,json"`
+		Page    int64        `json:"page"`
+		Partner int64        `json:"partner"`
+		Ready   string       `json:"ready"`
+		Early   sales.Early  `json:"early" db:"early,json"`
+	}
+	l, err := store.All[row](ctx, b.DB, `SELECT * FROM (
+		SELECT 'expense/'||e.id AS ref, coalesce(w.name, p.name, e.doc->>'$.supplier.name', '') AS name, coalesce(e.doc->>'$.text','') AS what, e.number, e.gross-e.paid AS rest, e.gross, e.day, e.due,
+			CASE WHEN e.how='person' THEN '' ELSE coalesce(e.doc->>'$.iban','') END AS iban, coalesce(w.ibans, p.ibans) AS ibans, coalesce(e.pages->>'$[0]',0) AS page, coalesce(e.person, e.partner) AS partner,
+			(SELECT max(day) FROM transfer t WHERE t.expense=e.id AND t.state='ready') AS ready, e.doc->'$.early' AS early
+		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state='ok' AND e.how IN ('transfer','person') AND e.gross>e.paid AND (?1=0 OR e.id=?1)
+		UNION ALL SELECT 'document/'||d.id, coalesce(p.name,''), d.number, d.number, d.paid-d.gross, 0, d.day, d.due, '', p.ibans, 0, d.partner,
+			(SELECT max(day) FROM transfer t WHERE t.document=d.id AND t.state='ready'), NULL
+		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind='cancellation' AND d.state='open' AND d.paid>d.gross AND ?1=0) ORDER BY due, rest DESC`, expense)
+	today := b.Today()
+	out := []Payable{}
+	for _, r := range l {
+		p := Payable{Ref: r.Ref, Name: r.Name, What: r.What, Sum: r.Rest, Due: r.Due, IBAN: r.IBAN, Page: r.Page, Partner: r.Partner, Ready: r.Ready}
+		if p.IBAN == "" && len(r.IBANs) > 0 {
+			p.IBAN = r.IBANs[0]
+		}
+		if p.Text = r.Number; p.Text == "" {
+			p.Text = strings.TrimSpace(r.What + " " + r.Day)
+		}
+		if due, err := sales.ParseDay(r.Due); err == nil && !due.IsZero() {
+			p.Late = max(0, due.Until(today))
+		}
+		if day, err := sales.ParseDay(r.Day); err == nil && !r.Early.IsZero() && r.Rest == r.Gross {
+			if until := day.Plus(r.Early.Days); !until.Before(today.Time) {
+				p.Saves = r.Rest.Percent(r.Early.Rate)
+				p.Sum, p.Early = r.Rest-p.Saves, until.String()
+			}
+		}
+		if t, err := sales.ParseDay(p.Ready); err == nil && !t.IsZero() && t.Until(today) > 5 {
+			p.Ready = "" // it never left the account
+		}
+		out = append(out, p)
+	}
+	return out, err
+}
+
+// Batch is transfers on their way to the bank.
+type Batch struct {
+	Batch     int64      `json:"batch"`
+	File      int64      `json:"file,omitempty" jsonschema:"the file with all of them, to upload at the bank (SEPA)"`
+	Transfers []Transfer `json:"transfers"`
+}
+
+func (b *Books) payOps() {
+	type list struct {
+		Payables []Payable    `json:"payables"`
+		Sum      amount.Cents `json:"sum"`
+	}
+	op.Add(b.R, op.Op{Name: "listPayables", Kind: op.Read, Title: text("Offene Zahlungen ansehen", "See what we have to pay"),
+		About: "What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts."},
+		func(ctx context.Context, _ app.None) (list, error) {
+			l, err := b.payables(ctx, 0)
+			out := list{Payables: l}
+			for _, p := range l {
+				if p.Ready == "" {
+					out.Sum += p.Sum
+				}
+			}
+			return out, err
+		})
+	op.Add(b.R, op.Op{Name: "preparePayments", Kind: op.Write, Title: text("Überweisungen vorbereitet", "Prepared transfers"),
+		About: "Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left."},
+		func(ctx context.Context, in struct {
+			Refs []string  `json:"refs" jsonschema:"what to pay, such as expense/3"`
+			Day  sales.Day `json:"day,omitzero" jsonschema:"when the bank should carry it out; left out: at once"`
+		}) (Batch, error) {
+			return b.prepare(ctx, in.Refs, in.Day)
+		})
+	op.Add(b.R, op.Op{Name: "getPayments", Kind: op.Read, Title: text("Vorbereitete Überweisungen ansehen", "See prepared transfers"),
+		About: "Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes."},
+		func(ctx context.Context, _ app.None) (Batch, error) {
+			l, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state='ready' AND day>=? ORDER BY id DESC`, b.Today().Plus(-5).String())
+			for i := range l {
+				l[i].Code, _ = pay.GiroCode(l[i].Name, l[i].IBAN, l[i].BIC, l[i].Sum, l[i].Text)
+			}
+			return Batch{Transfers: l}, err
+		})
+}
+
+func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batch, error) {
+	var out Batch
+	c, err := b.company(ctx)
+	if err != nil {
+		return out, err
+	}
+	if day.IsZero() || day.Before(b.Today().Time) {
+		day = b.Today()
+	}
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		all, err := b.payables(ctx, 0)
+		if err != nil {
+			return err
+		}
+		if out.Batch, err = store.One[int64](ctx, b.DB, `SELECT coalesce(max(batch),0)+1 FROM transfer`); err != nil {
+			return err
+		}
+		o := pay.Order{ID: "S" + itoa(int(out.Batch)) + "-" + b.Now().UTC().Format("20060102150405"), Name: c.Seller.Name, IBAN: c.Seller.IBAN, BIC: c.Seller.BIC, Made: b.Now(), On: day.Time}
+		var names []string
+		for _, r := range refs {
+			var p *Payable
+			for i := range all {
+				if all[i].Ref == r {
+					p = &all[i]
+				}
+			}
+			if p == nil {
+				return notOpen()
+			}
+			if p.IBAN == "" {
+				return fault.New(409, "no-iban",
+					fmt.Sprintf("Wohin soll das Geld für %s? | Die Kontonummer kenne ich noch nicht. | Trag sie beim Kontakt ein.", p.Name),
+					fmt.Sprintf("Where should the money for %s go? | I do not know their account yet. | Enter it with the contact.", p.Name)).Then("savePartner")
+			}
+			t := Transfer{Batch: out.Batch, Ref: code(), Name: p.Name, IBAN: p.IBAN, Text: p.Text, Sum: p.Sum, Day: day.String(), State: "ready", At: store.Now()}
+			t.Expense, _ = refID(r, "expense")
+			t.Document, _ = refID(r, "document")
+			if _, err := tx.ExecContext(ctx, `DELETE FROM transfer WHERE state='ready' AND (expense=? OR document=?)`, null(t.Expense), null(t.Document)); err != nil {
+				return err
+			}
+			if t.ID, err = b.DB.Insert(ctx, "transfer", store.Set{"batch": t.Batch, "expense": null(t.Expense), "document": null(t.Document), "ref": t.Ref, "name": t.Name, "iban": t.IBAN, "text": t.Text, "sum": t.Sum, "day": t.Day, "at": t.At}); err != nil {
+				return err
+			}
+			if t.Code, err = pay.GiroCode(t.Name, t.IBAN, t.BIC, t.Sum, t.Text); err != nil {
+				return badIBAN(err)
+			}
+			out.Transfers = append(out.Transfers, t)
+			o.Transfers = append(o.Transfers, pay.Transfer{ID: t.Ref, Name: t.Name, IBAN: t.IBAN, Text: t.Text, Sum: t.Sum})
+			names = append(names, t.Name)
+		}
+		if len(out.Transfers) == 0 {
+			return fault.Bad("Was soll bezahlt werden? | Es ist nichts ausgewählt. | Wähl mindestens eine Zahlung.", "What should be paid? | Nothing is picked. | Pick at least one payment.")
+		}
+		store.Note(ctx, "payments", strings.Join(names, ", "))
+		if err := b.Desk.Drop(ctx, "payments", ""); err != nil {
+			return err
+		}
+		if o.IBAN == "" {
+			return nil // the codes work without our own account, the file does not
+		}
+		raw, err := pay.SEPA(o)
+		if err != nil {
+			return err
+		}
+		f, err := b.keep(ctx, fmt.Sprintf("%s %s.xml", text("Überweisungen", "Transfers").In(b.Lang()), day), raw)
+		out.File = f.ID
+		return err
+	})
+	return out, err
+}
+
+// code names a transfer so that nobody else's has the same.
+func code() string { return "EG" + rand.Text()[:14] }

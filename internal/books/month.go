@@ -1,0 +1,794 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/eigen-hq/eigen-erp/internal/accounts"
+	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/datev"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
+)
+
+// Month is a folder for the tax advisor: what was earned and spent, and whether a paper is missing.
+type Month struct {
+	Month string       `json:"month" jsonschema:"such as 2026-03"`
+	State string       `json:"state" jsonschema:"running: not over yet; gaps: something is missing; ready: complete; handed: the tax advisor has it"`
+	In    amount.Cents `json:"in" jsonschema:"earned, without tax"`
+	Out   amount.Cents `json:"out" jsonschema:"spent, without tax"`
+	// Tax is what the tax office gets, roughly: the tax advisor works it out for good.
+	Tax      amount.Cents `json:"tax" jsonschema:"about what goes to the tax office for this month; below zero: it comes back"`
+	Papers   int          `json:"papers" jsonschema:"invoices"`
+	Bills    int          `json:"bills"`
+	Entries  int          `json:"entries" jsonschema:"movements on the account"`
+	Missing  int          `json:"missing"`
+	Fresh    int          `json:"fresh" jsonschema:"what the tax advisor does not have yet"`
+	HandedAt string       `json:"handedAt,omitempty"`
+	SentTo   string       `json:"sentTo,omitempty"`
+}
+
+// MonthView is one with what is missing and what it is made of.
+type MonthView struct {
+	Month
+	Gaps  []MonthGap   `json:"gaps"`
+	Costs []MonthCost  `json:"costs" jsonschema:"where the money went, the largest first"`
+	Files []files.File `json:"files" jsonschema:"what was handed over"`
+	Mail  Mail         `json:"mail" jsonschema:"what the tax advisor gets to read"`
+}
+
+// MonthGap is something the tax advisor would ask about.
+type MonthGap struct {
+	Kind string       `json:"kind" jsonschema:"paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; draft: an invoice that never went out; statement: the bank statement is missing"`
+	Ref  string       `json:"ref,omitempty"`
+	Name string       `json:"name,omitempty"`
+	Day  string       `json:"day,omitempty"`
+	Sum  amount.Cents `json:"sum,omitempty"`
+	Says string       `json:"says"`
+}
+
+// MonthCost is what went into one kind of cost.
+type MonthCost struct {
+	Category string       `json:"category"`
+	Name     string       `json:"name"`
+	Group    string       `json:"group"`
+	Sum      amount.Cents `json:"sum"`
+}
+
+type monthRow struct {
+	ID       int64        `json:"id"`
+	Month    string       `json:"month"`
+	Files    []files.File `json:"files" db:"files,json"`
+	SentTo   string       `json:"sentTo" db:"sent_to"`
+	HandedAt string       `json:"handedAt" db:"handed_at"`
+	At       string       `json:"at"`
+}
+
+func parseMonth(s string) (from, to sales.Day, err error) {
+	t, err := time.Parse("2006-01", s)
+	if err != nil {
+		return from, to, fault.Bad("Welcher Monat ist gemeint? | | Schreib ihn wie 2026-03.", "Which month is that? | | Write it like 2026-03.").With(err)
+	}
+	return sales.On(t.Year(), t.Month(), 1), endOfMonth(t.Year(), t.Month()), nil
+}
+
+func monthName(m, lang string) string {
+	from, _, _ := parseMonth(m)
+	if lang == "de" {
+		return []string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}[from.Month()-1] + " " + itoa(from.Year())
+	}
+	return from.Format("January 2006")
+}
+
+// month works out how a month stands.
+func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
+	v := MonthView{Month: Month{Month: name}, Gaps: []MonthGap{}, Costs: []MonthCost{}, Files: []files.File{}}
+	from, to, err := parseMonth(name)
+	if err != nil {
+		return v, err
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return v, err
+	}
+	lang := b.lang(ctx)
+	row, err := store.All[monthRow](ctx, b.DB, `SELECT id, month, files, sent_to, handed_at, at FROM month WHERE month=?`, name)
+	if err != nil {
+		return v, err
+	}
+	if len(row) > 0 {
+		v.HandedAt, v.SentTo, v.Files = row[0].HandedAt, row[0].SentTo, row[0].Files
+	}
+
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ?`, from.String(), to.String())
+	if err != nil {
+		return v, err
+	}
+	for _, d := range docs {
+		v.In += d.Net
+		v.Papers++
+		if !c.Tax.Paid {
+			v.Tax += d.Gross - d.Net
+		}
+		if d.Handed == "" {
+			v.Fresh++
+		}
+	}
+	if c.Tax.Paid { // tax is owed once the money is there
+		t, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(CAST(round(1.0*(y.sum)*(d.gross-d.net)/nullif(d.gross,0)) AS INTEGER) * CASE WHEN d.gross<0 THEN -1 ELSE 1 END),0)
+			FROM payment y JOIN document d ON d.id=y.document WHERE y.day BETWEEN ? AND ?`, from.String(), to.String())
+		if err != nil {
+			return v, err
+		}
+		v.Tax += t
+	}
+	bills, err := store.All[Expense](ctx, b.DB, expenseCols+`WHERE state='ok' AND day BETWEEN ? AND ?`, from.String(), to.String())
+	if err != nil {
+		return v, err
+	}
+	costs := map[string]amount.Cents{}
+	for _, e := range bills {
+		sign := amount.Cents(1)
+		if e.Doc.Credit {
+			sign = -1
+		}
+		for _, s := range e.Doc.Splits {
+			costs[s.Category] += sign * s.Net
+			v.Out += sign * s.Net
+			if !c.Tax.Small {
+				v.Tax -= sign * s.Vat
+			} else {
+				costs[s.Category] += sign * s.Vat
+				v.Out += sign * s.Vat
+			}
+		}
+		v.Bills++
+		if e.Handed == "" {
+			v.Fresh++
+		}
+	}
+	for k, sum := range costs {
+		cat := accounts.Of(k)
+		v.Costs = append(v.Costs, MonthCost{k, cat.Name[lang], cat.Group, sum})
+	}
+	slices.SortFunc(v.Costs, func(a, b MonthCost) int {
+		if a.Sum != b.Sum {
+			return int(b.Sum - a.Sum)
+		}
+		return strings.Compare(a.Category, b.Category)
+	})
+	if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM entry WHERE day BETWEEN ? AND ?`, from.String(), to.String()); err != nil {
+		return v, err
+	} else {
+		v.Entries = n
+	}
+	if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM entry WHERE handed='' AND state='done' AND day BETWEEN ? AND ?`, from.String(), to.String()); err != nil {
+		return v, err
+	} else {
+		v.Fresh += n
+	}
+	if v.Gaps, err = b.monthGaps(ctx, name, from, to); err != nil {
+		return v, err
+	}
+	v.Missing = len(v.Gaps)
+	switch {
+	case v.HandedAt != "":
+		v.State = "handed"
+	case !to.Before(b.Today().Time):
+		v.State = "running"
+	case v.Missing > 0:
+		v.State = "gaps"
+	default:
+		v.State = "ready"
+	}
+	v.Mail = b.monthMail(c, v)
+	return v, nil
+}
+
+func (b *Books) monthGaps(ctx context.Context, name string, from, to sales.Day) ([]MonthGap, error) {
+	out := []MonthGap{}
+	lang := b.lang(ctx)
+	add := func(kind, ref, name, day string, sum amount.Cents, says words.T) {
+		out = append(out, MonthGap{kind, ref, name, day, sum, says.In(lang)})
+	}
+	if to.Before(b.Today().Time) {
+		l, err := b.accounts(ctx)
+		if err != nil {
+			return out, err
+		}
+		for _, a := range l {
+			if a.BalanceDay < to.String() {
+				add("statement", ref("account", a.ID), a.Name, a.BalanceDay, 0, text("Der Kontoauszug bis "+to.Text("de")+" fehlt noch.", "The bank statement up to "+to.Text("en")+" is still missing."))
+			}
+		}
+	}
+	entries, err := b.entries(ctx, `e.state='open' AND l.id IS NULL AND e.day BETWEEN ? AND ?`, from.String(), to.String())
+	if err != nil {
+		return out, err
+	}
+	for _, e := range entries {
+		if e.Sum < 0 {
+			add("paper", ref("entry", e.ID), e.what(lang), e.Day, e.Sum, text("Bezahlt, aber der Beleg fehlt.", "Paid, but there is no receipt."))
+		} else {
+			add("unclear", ref("entry", e.ID), e.what(lang), e.Day, e.Sum, text("Hier kam Geld, und ich weiß nicht wofür.", "Money came in here, and I do not know what for."))
+		}
+	}
+	bills, err := b.expenses(ctx, `e.state IN ('look','reading') AND (e.day BETWEEN ?1 AND ?2 OR e.day='' AND e.at LIKE ?3||'%')`, from.String(), to.String(), name)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range bills {
+		if e.State == "reading" {
+			add("look", ref("expense", e.ID), e.Name, e.Day, -e.Gross, text("Den lese ich gerade noch.", "I am still reading this one."))
+		} else {
+			add("look", ref("expense", e.ID), e.Name, e.Day, -e.Gross, text("Diesen Beleg müsstest du dir kurz ansehen.", "You would have to take a quick look at this one."))
+		}
+	}
+	drafts, err := b.documents(ctx, `d.kind<>'quote' AND d.state='draft' AND d.contract IS NOT NULL AND d.day BETWEEN ? AND ?`, from.String(), to.String())
+	for _, d := range drafts {
+		add("draft", ref("document", d.ID), d.Name, d.Day, d.Gross, text("Diese Rechnung ist noch nicht verschickt.", "This invoice has not gone out yet."))
+	}
+	return out, err
+}
+
+func (b *Books) monthMail(c Company, v MonthView) Mail {
+	name := monthName(v.Month.Month, "de")
+	hello := "Guten Tag,"
+	if c.Advisor.Name != "" {
+		hello = "Guten Tag " + c.Advisor.Name + ","
+	}
+	var t strings.Builder
+	fmt.Fprintf(&t, "%s\n\nanbei unser %s: %s, %s und das Bankkonto mit %s. Die Buchungen lassen sich in DATEV einlesen, die Belege hängen daran.\n", hello, name,
+		counted(v.Papers, "eine Rechnung", "%d Rechnungen"), counted(v.Bills, "ein Beleg", "%d Belege"), counted(v.Entries, "einer Bewegung", "%d Bewegungen"))
+	if v.HandedAt != "" {
+		t.Reset()
+		fmt.Fprintf(&t, "%s\n\nzu unserem %s ist noch etwas dazugekommen. Anbei nur das, was neu ist.\n", hello, name)
+	}
+	if v.Missing > 0 {
+		fmt.Fprintf(&t, "\n%s\n", counted(v.Missing, "Eine Sache fehlt noch, sie kommt nach:", "%d Sachen fehlen noch, sie kommen nach:"))
+		for i, g := range v.Gaps {
+			if i == 15 {
+				fmt.Fprintf(&t, "und %d weitere\n", v.Missing-i)
+				break
+			}
+			day, _ := sales.ParseDay(g.Day)
+			line := strings.TrimSpace(day.Text("de") + " " + g.Name)
+			if g.Kind == "statement" {
+				line = "Kontoauszug " + g.Name
+			}
+			if g.Sum != 0 {
+				line += ", " + g.Sum.Text("de", "EUR")
+			}
+			t.WriteString("- " + line + "\n")
+		}
+	}
+	t.WriteString("\n" + b.goodbye(c, "de"))
+	return Mail{To: c.Advisor.Email, Subject: name + ", " + c.Seller.Name, Text: t.String()}
+}
+
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return fmt.Sprintf(many, n)
+}
+
+type handIn struct {
+	Month   string `json:"month" jsonschema:"such as 2026-03"`
+	To      string `json:"to,omitempty" jsonschema:"left out: the tax advisor's address"`
+	Message string `json:"message,omitempty" jsonschema:"left out: a short letter that also says what is still missing"`
+	Self    bool   `json:"self,omitempty" jsonschema:"only make the files, to pass them on yourself"`
+}
+
+func (b *Books) monthOps() {
+	type list struct {
+		Months []Month `json:"months" jsonschema:"newest first"`
+	}
+	op.Add(b.R, op.Op{Name: "listMonths", Kind: op.Read, Title: text("Monate ansehen", "See months"),
+		About: "Each month with what was earned and spent, about how much tax it makes, whether a paper is missing and whether the tax advisor has it."},
+		func(ctx context.Context, _ app.None) (list, error) {
+			first, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
+			if err != nil {
+				return list{}, err
+			}
+			today := b.Today()
+			from := sales.On(today.Year(), today.Month(), 1)
+			start, _ := sales.ParseDay(first)
+			out := list{Months: []Month{}}
+			for i := 0; i < 36; i++ {
+				m := months(from, -i)
+				if i > 0 && (start.IsZero() || endOfMonth(m.Year(), m.Month()).Before(start.Time)) {
+					break
+				}
+				v, err := b.month(ctx, m.Format("2006-01"))
+				if err != nil {
+					return out, err
+				}
+				if i > 0 && v.Papers+v.Bills+v.Entries+v.Missing == 0 {
+					continue
+				}
+				out.Months = append(out.Months, v.Month)
+			}
+			return out, nil
+		})
+	op.Add(b.R, op.Op{Name: "getMonth", Kind: op.Read, Title: text("Einen Monat ansehen", "See a month"),
+		About: "One month: what was earned and spent and on what, everything that is still missing for the tax advisor, the files that were handed over, and the letter that goes with them."},
+		func(ctx context.Context, in struct {
+			Month string `json:"month"`
+		}) (MonthView, error) {
+			return b.month(ctx, in.Month)
+		})
+	op.Add(b.R, op.Op{Name: "handOverMonth", Kind: op.Reach, Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen.",
+		About: "Sends a month to the tax advisor: the bookings for DATEV, customers and suppliers, all papers. What came in late for earlier months goes along. Papers that were handed over do not change any more."},
+		func(ctx context.Context, in handIn) (MonthView, error) {
+			if err := b.handOver(ctx, in); err != nil {
+				return MonthView{}, err
+			}
+			return b.month(ctx, in.Month)
+		}, op.Card(func(ctx context.Context, in handIn) (string, string) {
+			return text("Unterlagen für "+monthName(in.Month, "de")+" übergeben", "Hand over the papers for "+monthName(in.Month, "en")).In(b.lang(ctx)), "month/" + in.Month
+		}))
+}
+
+// handOver makes the files of a month and sends them.
+func (b *Books) handOver(ctx context.Context, in handIn) error {
+	v, err := b.month(ctx, in.Month)
+	if err != nil {
+		return err
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return err
+	}
+	if v.State == "running" {
+		return fault.New(409, "month-running", "Der Monat läuft noch. | Es kommen noch Belege und Zahlungen dazu. | Ich melde mich, sobald er vorbei und vollständig ist.", "The month is still running. | Papers and payments are still to come. | I will tell you once it is over and complete.")
+	}
+	if in.To == "" {
+		in.To = c.Advisor.Email
+	}
+	if !in.Self {
+		if in.To == "" {
+			return fault.New(409, "no-advisor", "Wohin soll der Monat gehen? | Die Adresse der Steuerberatung fehlt noch. | Trag sie einmal ein, oder lade die Dateien selbst herunter.", "Where should the month go? | The tax advisor's address is still missing. | Enter it once, or download the files yourself.").Then("updateCompany")
+		}
+		if err := b.canMail(); err != nil {
+			return err
+		}
+	}
+	store.Note(ctx, "month/"+in.Month, monthName(in.Month, b.Lang()))
+	var made []files.File
+	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if made, err = b.bundle(ctx, c, in.Month); err != nil {
+			return err
+		}
+		if len(made) == 0 {
+			return fault.New(409, "nothing-new", "Es gibt nichts Neues zu übergeben. | Die Steuerberatung hat schon alles aus diesem Monat. | ", "There is nothing new to hand over. | The tax advisor has everything of this month. | ")
+		}
+		row, err := store.All[monthRow](ctx, b.DB, `SELECT id, month, files, sent_to, handed_at, at FROM month WHERE month=?`, in.Month)
+		if err != nil {
+			return err
+		}
+		s := store.Set{"month": in.Month, "handed_at": store.Now(), "sent_to": in.To, "files": made}
+		if in.Self {
+			s["sent_to"] = ""
+		}
+		if len(row) == 0 {
+			s["at"] = store.Now()
+			_, err = b.DB.Insert(ctx, "month", s)
+		} else {
+			s["files"] = append(slices.Clone(made), row[0].Files...)
+			err = b.DB.Update(ctx, "month", row[0].ID, s)
+		}
+		if err != nil {
+			return err
+		}
+		if err := b.drop(ctx, "month/"+in.Month); err != nil || in.Self {
+			return err
+		}
+		// Sent last and inside: when the mail does not go out, nothing counts as handed over.
+		m := v.Mail
+		if in.Message != "" {
+			m.Text = in.Message
+		}
+		return b.mailFiles(ctx, in.To, m, made)
+	})
+	return err
+}
+
+// mailLimit is what one mail carries: most mailboxes refuse more than 25 MB, and sending makes files a third larger.
+const mailLimit = 15 << 20
+
+func (b *Books) mailFiles(ctx context.Context, to string, m Mail, list []files.File) error {
+	var parts [][]int64
+	size := int64(mailLimit)
+	for _, f := range list {
+		if size+f.Size > mailLimit {
+			parts, size = append(parts, nil), 0
+		}
+		parts[len(parts)-1] = append(parts[len(parts)-1], f.ID)
+		size += f.Size
+	}
+	for i, ids := range parts {
+		x := m
+		if len(parts) > 1 {
+			x.Subject += fmt.Sprintf(" (%d von %d)", i+1, len(parts))
+		}
+		if err := b.mail(ctx, to, "", x, ids...); err != nil {
+			return unsent("Der Monat ist noch hier.", "The month is still here.", err)
+		}
+	}
+	return nil
+}
+
+// diverse stands in for whoever has no account of their own.
+const diverse = -1
+
+// bundle writes the files of everything up to the end of a month that the tax advisor does not
+// have yet, and marks it.
+func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.File, error) {
+	_, to, err := parseMonth(name)
+	if err != nil {
+		return nil, err
+	}
+	o := datev.Office{Chart: c.Advisor.Chart, Advisor: c.Advisor.Office, Client: c.Advisor.Client, Name: c.Seller.Name, Made: b.Now()}
+	by := map[string][]datev.Booking{}
+	add := func(k datev.Booking) { m := k.Day.Format("2006-01"); by[m] = append(by[m], k) }
+	contacts := map[int]datev.Contact{}
+	var papers []datev.Paper
+	sizes := map[string]int64{}
+	people := map[int64]Partner{}
+	account := func(id int64, customer bool) (int, error) {
+		first := accounts.FirstSupplier
+		if customer {
+			first = accounts.FirstCustomer
+		}
+		if id == 0 {
+			return first + diverse, nil
+		}
+		p, ok := people[id]
+		if !ok {
+			if p, err = b.partner(ctx, id); err != nil {
+				return 0, err
+			}
+		}
+		n, err := b.accountNumber(ctx, p, customer)
+		if err != nil {
+			return 0, err
+		}
+		if customer {
+			p.Customer = n
+		} else {
+			p.Supplier = n
+		}
+		people[id] = p
+		x := datev.Contact{Account: n, Party: p.Party}
+		if !customer && len(p.IBANs) > 0 {
+			x.IBAN = p.IBANs[0]
+		}
+		contacts[n] = x
+		return n, nil
+	}
+	paper := func(id int64) (string, error) {
+		if id == 0 {
+			return "", nil
+		}
+		f, err := b.Files.Get(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		g := datev.GUID(f.SHA256)
+		if _, have := sizes[g]; !have {
+			sizes[g] = f.Size
+			papers = append(papers, datev.Paper{GUID: g, Name: f.Name, Data: func() ([]byte, error) { _, data, err := b.Files.Read(ctx, id); return data, err }})
+		}
+		return g, nil
+	}
+
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND handed='' AND day<=? ORDER BY day, id`, to.String())
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		n, err := account(d.Partner, true)
+		if err != nil {
+			return nil, err
+		}
+		file := d.PDF
+		if file == 0 {
+			file = d.XML
+		}
+		g, err := paper(file)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range d.Doc.Totals().Groups {
+			k := datev.Booking{Sum: x.Net + x.Tax, Account: n, Contra: accounts.Income(o.Chart, x.Vat), Day: d.Doc.Date, Paper: d.Number, Due: d.Doc.Due, Text: d.Doc.Buyer.Name, File: g}
+			if x.Vat == vat.EUService || x.Vat == vat.EUGoods {
+				k.VatID = d.Doc.Buyer.VatID
+			}
+			add(k)
+		}
+		if err := b.DB.Update(ctx, "document", d.ID, store.Set{"handed": name}); err != nil {
+			return nil, err
+		}
+	}
+
+	bills, err := store.All[Expense](ctx, b.DB, expenseCols+`WHERE state='ok' AND handed='' AND day<=? ORDER BY day, id`, to.String())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range bills {
+		n, err := account(e.creditor(), false)
+		if err != nil {
+			return nil, err
+		}
+		g, err := paper(e.File)
+		if err != nil {
+			return nil, err
+		}
+		day, _ := sales.ParseDay(e.Day)
+		what := strings.TrimSpace(b.billName(ctx, e) + " " + e.Doc.Text)
+		for _, s := range e.Doc.Splits {
+			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
+				s.Net, s.Vat = s.Gross(), 0
+				if s.Tax == expense.Full || s.Tax == expense.Reduced {
+					s.Tax = expense.None
+				}
+			}
+			rest := s.Gross()
+			posts := accounts.Cost(o.Chart, s)
+			for i, p := range posts {
+				sum := rest
+				if i < len(posts)-1 {
+					sum = s.Gross().Percent(p.Share)
+				}
+				rest -= sum
+				add(datev.Booking{Sum: sum, Credit: e.Doc.Credit, Account: p.Account, Contra: n, Key: p.Key, Day: day, Paper: e.Number, Due: e.Doc.Due, Text: what, File: g})
+			}
+		}
+		if e.How == "cash" {
+			add(datev.Booking{Sum: e.Doc.Gross, Credit: !e.Doc.Credit, Account: accounts.Cash.In(o.Chart), Contra: n, Day: day, Paper: e.Number, Text: what, File: g})
+		}
+		if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"handed": name}); err != nil {
+			return nil, err
+		}
+	}
+
+	banks, err := b.accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bankAt := map[int64]int{}
+	for i, a := range banks {
+		bankAt[a.ID] = accounts.Bank.In(o.Chart) + 10*i
+	}
+	list, err := b.entries(ctx, `e.handed='' AND (e.state='done' OR l.id IS NOT NULL) AND e.day<=?`, to.String())
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(list)
+	pays, err := store.All[Payment](ctx, b.DB, paymentCols+`WHERE handed='' AND day<=? ORDER BY id`, to.String())
+	if err != nil {
+		return nil, err
+	}
+	ofEntry := map[int64][]Payment{}
+	for _, p := range pays {
+		ofEntry[p.Entry] = append(ofEntry[p.Entry], p)
+	}
+	settle := func(p Payment, money int, in bool, text string) (int, error) {
+		day, _ := sales.ParseDay(p.Day)
+		k := datev.Booking{Sum: p.Sum, Credit: !in, Account: money, Day: day, Text: text}
+		if p.Document != 0 {
+			d, err := b.document(ctx, p.Document)
+			if err != nil {
+				return 0, err
+			}
+			if k.Contra, err = account(d.Partner, true); err != nil {
+				return 0, err
+			}
+			k.Paper = d.Number
+			if p.Early > 0 {
+				b.shareEarly(p.Early, groupsOf(d), func(sum amount.Cents, key vat.Key) {
+					add(datev.Booking{Sum: sum, Account: accounts.EarlyGiven(o.Chart, key), Contra: k.Contra, Day: day, Paper: d.Number, Text: "Skonto " + text})
+				})
+			}
+		} else {
+			e, err := b.expense(ctx, p.Expense)
+			if err != nil {
+				return 0, err
+			}
+			if k.Contra, err = account(e.creditor(), false); err != nil {
+				return 0, err
+			}
+			k.Paper = e.Number
+			if p.Early > 0 && len(e.Doc.Splits) > 0 {
+				add(datev.Booking{Sum: p.Early, Account: k.Contra, Contra: accounts.EarlyTaken(o.Chart, e.Doc.Splits[0].Tax), Day: day, Paper: e.Number, Text: "Skonto " + text})
+			}
+		}
+		if money != 0 {
+			add(k)
+		}
+		return k.Contra, b.DB.Update(ctx, "payment", p.ID, store.Set{"handed": name})
+	}
+	for _, p := range ofEntry[0] { // without a movement: in cash, or on someone's word
+		money := 0
+		if p.How == "cash" {
+			money = accounts.Cash.In(o.Chart)
+		}
+		in := p.Document != 0
+		if _, err := settle(p, money, in, ""); err != nil {
+			return nil, err
+		}
+	}
+	for _, e := range list {
+		day, _ := sales.ParseDay(e.Day)
+		at := bankAt[e.Account]
+		rest, contra := e.Sum, 0
+		for _, p := range ofEntry[e.ID] {
+			if contra, err = settle(p, at, e.Sum > 0, e.Name); err != nil {
+				return nil, err
+			}
+			if e.Sum > 0 {
+				rest -= p.Sum
+			} else {
+				rest += p.Sum
+			}
+		}
+		if rest != 0 {
+			what := e.what("de")
+			if p, ok := accounts.PurposeOf(e.Purpose); ok {
+				contra = p.Pair.In(o.Chart)
+			} else if contra == 0 { // a payment whose paper is lost: a cost without tax
+				cat, _, _ := strings.Cut(e.Lost, " ")
+				contra = accounts.Of(cat).In(o.Chart)
+				what = "Beleg fehlt: " + what
+			}
+			add(datev.Booking{Sum: rest, Account: at, Contra: contra, Day: day, Text: what})
+		}
+		if err := b.DB.Update(ctx, "entry", e.ID, store.Set{"handed": name}); err != nil {
+			return nil, err
+		}
+	}
+	if len(by) == 0 {
+		return nil, nil
+	}
+
+	var out []files.File
+	put := func(name string, data []byte) error {
+		f, err := b.keep(ctx, name, data)
+		out = append(out, f)
+		return err
+	}
+	var all []string
+	for m := range by {
+		all = append(all, m)
+	}
+	slices.Sort(all)
+	for _, m := range all {
+		from, end, _ := parseMonth(m)
+		o.YearStart = sales.On(from.Year(), time.Month(max(1, c.Advisor.Start)), 1)
+		if o.YearStart.After(from.Time) {
+			o.YearStart = sales.On(from.Year()-1, o.YearStart.Month(), 1)
+		}
+		slices.SortStableFunc(by[m], func(a, b datev.Booking) int { return a.Day.Compare(b.Day.Time) })
+		title := monthName(m, "de")
+		file := "Buchungen"
+		if m != name {
+			title += " Nachtrag"
+			file = "Buchungen_Nachtrag"
+		}
+		if err := put(fmt.Sprintf("EXTF_%s_%s.csv", file, m), datev.Bookings(o, title, from, end, by[m])); err != nil {
+			return nil, err
+		}
+	}
+	var persons []datev.Contact
+	for _, x := range contacts {
+		persons = append(persons, x)
+	}
+	slices.SortFunc(persons, func(a, b datev.Contact) int { return a.Account - b.Account })
+	if len(persons) > 0 {
+		if err := put(fmt.Sprintf("EXTF_Stammdaten_%s.csv", name), datev.Contacts(o, persons)); err != nil {
+			return nil, err
+		}
+	}
+	for i := 0; len(papers) > 0; i++ {
+		n, size := 0, int64(0)
+		for n < len(papers) && (n == 0 || size+sizes[papers[n].GUID] < mailLimit*9/10) {
+			size += sizes[papers[n].GUID]
+			n++
+		}
+		var zip bytes.Buffer
+		if err := datev.Papers(&zip, o, "Belege "+monthName(name, "de"), papers[:n]); err != nil {
+			return nil, err
+		}
+		file := "Belege_" + name
+		if i > 0 || n < len(papers) {
+			file += "_" + itoa(i+1)
+		}
+		if err := put(file+".zip", zip.Bytes()); err != nil {
+			return nil, err
+		}
+		papers = papers[n:]
+	}
+	return out, nil
+}
+
+// creditor is who gets the money of a bill: the supplier, or whoever paid for us.
+func (e Expense) creditor() int64 {
+	if e.How == "person" && e.Person != 0 {
+		return e.Person
+	}
+	return e.Partner
+}
+
+func groupsOf(d Document) []sales.Group { return d.Doc.Totals().Groups }
+
+// shareEarly spreads a discount over the taxes of an invoice.
+func (b *Books) shareEarly(sum amount.Cents, groups []sales.Group, f func(amount.Cents, vat.Key)) {
+	var all amount.Cents
+	for _, g := range groups {
+		all += g.Net + g.Tax
+	}
+	rest := sum
+	for i, g := range groups {
+		part := rest
+		if i < len(groups)-1 && all != 0 {
+			part = amount.Cents(amount.MulDiv(int64(sum), int64(g.Net+g.Tax), int64(all)))
+		}
+		rest -= part
+		f(part, g.Vat)
+	}
+}
+
+// closeMonths looks after the last month once it is over: a complete one goes to the tax advisor,
+// and by the eighth also one with gaps, because the tax return is due on the tenth.
+func (b *Books) closeMonths(ctx context.Context) error {
+	c, err := b.company(ctx)
+	if err != nil {
+		return err
+	}
+	today := b.Today()
+	if today.Day() < 2 || c.Advisor.Email == "" {
+		return nil
+	}
+	name := months(sales.On(today.Year(), today.Month(), 1), -1).Format("2006-01")
+	v, err := b.month(ctx, name)
+	if err != nil || v.HandedAt != "" || v.Papers+v.Bills+v.Entries == 0 {
+		return err
+	}
+	in := handIn{Month: name}
+	if v.State == "ready" && c.Alone.Months {
+		ctx := store.Begin(ctx, &store.Act{Op: "handOverMonth", Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen."})
+		if err := b.handOver(ctx, in); err == nil {
+			return nil
+		}
+	}
+	who := c.Advisor.Name
+	if who == "" {
+		who = c.Advisor.Email
+	}
+	p := desk.Proposal{Op: "handOverMonth", Kind: "month", Ref: "month/" + name, Rank: 40}
+	de, en := monthName(name, "de"), monthName(name, "en")
+	switch {
+	case v.State == "ready":
+		return b.propose(ctx, p, in, text(de+" an "+who+" schicken", "Send "+en+" to "+who),
+			text(fmt.Sprintf("Der Monat ist vollständig: %d Rechnungen, %d Belege, jede Bewegung auf dem Konto ist erklärt.", v.Papers, v.Bills), fmt.Sprintf("The month is complete: %d invoices, %d bills, every movement on the account is explained.", v.Papers, v.Bills)),
+			text("Die Steuerberatung wartet. Die Meldung ans Finanzamt ist meist am 10. fällig.", "The tax advisor waits. The return to the tax office is usually due on the 10th."))
+	case today.Day() >= 8 && today.Day() < 25:
+		return b.propose(ctx, p, in, text(de+" an "+who+" schicken, auch wenn etwas fehlt", "Send "+en+" to "+who+", even with gaps"),
+			text(counted(v.Missing, "Eine Sache fehlt noch, ", "%d Sachen fehlen noch, ")+"die reiche ich nach. Die Meldung ans Finanzamt ist meist am 10. fällig.", counted(v.Missing, "One thing is missing, ", "%d things are missing, ")+"I will hand them in later. The return to the tax office is usually due on the 10th."),
+			text("Die Steuerberatung kann den Monat nicht melden.", "The tax advisor cannot report the month."))
+	}
+	return nil
+}

@@ -1,0 +1,293 @@
+// Package app puts an app together: its operations behind a page, an agent
+// and MCP, in one program that runs in a cell, or alone with example data.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata" // the image has none
+
+	"github.com/eigen-hq/eigen-kit/agent"
+	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/auth"
+	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/files"
+	"github.com/eigen-hq/eigen-kit/jobs"
+	"github.com/eigen-hq/eigen-kit/live"
+	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+// App is what makes a product out of the kit.
+type App struct {
+	// Name is the technical name (crm), Title what people read (CRM).
+	Name, Title, Version string
+	// Migrations is a folder of NNN_name.sql files, UI the built page.
+	Migrations, UI fs.FS
+	// Setup registers the operations, jobs and clocks.
+	Setup func(k *Kit) error
+	// Prompt tells the agent what the app is about.
+	Prompt func(ctx context.Context, k *Kit) string
+	// Features adds what the page has to know at its start to getMe.
+	Features func(ctx context.Context, k *Kit) map[string]any
+	// Public adds addresses that need no sign-in. Wrap them in k.Limit.
+	Public func(k *Kit, mux *http.ServeMux)
+	// MayRead answers which of these ids of Knowledge a person may read; nil: all.
+	MayRead func(ctx context.Context, p who.Person, ids []string) []string
+	// MayFile says whether the person in ctx may open a file; nil: whoever may open the app.
+	MayFile func(ctx context.Context, f files.File) error
+	// MayAct says whether the person in ctx may see this act of the log and take it back; nil: whoever may open the app.
+	MayAct func(ctx context.Context, e store.Entry) bool
+	// Demo fills an empty app with example data; DemoPeople are there then, the first one signed in.
+	Demo       func(ctx context.Context, k *Kit) error
+	DemoPeople []who.Person
+	// DemoModel answers the example's questions where no model is connected.
+	DemoModel func(k *Kit) http.RoundTripper
+}
+
+// Kit is everything the app's code works with.
+type Kit struct {
+	App    App
+	DB     *store.DB
+	R      *op.Registry
+	Desk   *desk.Desk
+	AI     *ai.Client
+	Agent  *agent.Agent
+	Hub    *live.Hub
+	Jobs   *jobs.Runner
+	Files  *files.Files
+	Auth   *auth.Auth
+	Cell   *cell.Cell
+	Config Config
+	Log    *slog.Logger
+	Demo   bool
+}
+
+// Config is the app's settings, from the environment.
+type Config struct {
+	URL, Dir, Port string
+	Secret         string
+	Company        string
+	Zone           *time.Location
+	Lang           string
+	Knowledge      string
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func number(key string, def int) int {
+	n, err := strconv.Atoi(os.Getenv(key))
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+// Main runs the program: serve (the default), demo, or openapi.
+func Main(a App) {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(log)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(ctx, a, log, false, env("DATA_DIR", "data"), env("PORT", "8080"))
+	case "demo":
+		f := flag.NewFlagSet("demo", flag.ExitOnError)
+		dir := f.String("dir", "", "where the example keeps its data; empty: a new folder that goes away")
+		port := f.String("port", env("PORT", "8080"), "port")
+		_ = f.Parse(os.Args[2:])
+		if *dir == "" {
+			if *dir, err = os.MkdirTemp("", a.Name); err != nil {
+				break
+			}
+			defer func() { _ = os.RemoveAll(*dir) }()
+		}
+		err = serve(ctx, a, log, true, *dir, *port)
+	case "openapi":
+		var dir string
+		if dir, err = os.MkdirTemp("", a.Name); err != nil {
+			break
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		var k *Kit
+		if k, err = New(ctx, a, log, true, dir); err == nil {
+			e := json.NewEncoder(os.Stdout)
+			e.SetIndent("", "  ")
+			err = e.Encode(k.R.OpenAPI(a.Title, a.Version))
+			_ = k.DB.Close()
+		}
+	case "healthy":
+		// For an image without a shell.
+		var res *http.Response
+		if res, err = http.Get("http://127.0.0.1:" + env("PORT", "8080") + "/healthz"); err == nil && res.StatusCode != 200 {
+			err = errors.New(res.Status)
+		}
+	default:
+		err = fmt.Errorf("no command %q: serve, demo or openapi", cmd)
+	}
+	if err != nil {
+		log.Error("stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+// New builds the app without starting its clocks, also for tests.
+func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*Kit, error) {
+	c := Config{URL: env("APP_URL", "http://localhost:"+env("PORT", "8080")), Dir: dir, Port: env("PORT", "8080"), Company: env("COMPANY_NAME", ""), Lang: env("COMPANY_LANG", "de"), Knowledge: env("CONTEXT_URL", "")}
+	var err error
+	if c.Zone, err = time.LoadLocation(env("TZ", "Europe/Berlin")); err != nil {
+		return nil, fmt.Errorf("TZ: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if c.Secret, err = secret(dir); err != nil {
+		return nil, err
+	}
+	db, err := store.Open(ctx, dir, store.Part{Name: a.Name, FS: a.Migrations})
+	if err != nil {
+		return nil, err
+	}
+	k := &Kit{App: a, DB: db, Config: c, Log: log, Demo: demo, Hub: live.New(), Jobs: jobs.New(db)}
+	if k.Files, err = files.New(db, filepath.Join(dir, "files")); err != nil {
+		return nil, err
+	}
+	k.R = op.New(db)
+	k.Desk = desk.New(k.R)
+	k.AI = &ai.Client{URL: env("MODEL_URL", ""), Key: env("MODEL_KEY", ""), Default: env("MODEL_DEFAULT", "default"), Fast: env("MODEL_FAST", env("MODEL_DEFAULT", "default")), Speech: env("SPEECH_MODEL", ""), Slots: make(chan struct{}, number("MODEL_SLOTS", 4))}
+	k.Jobs.Lang = func() string { return k.Lang() }
+	k.Jobs.Zone = func() *time.Location { return c.Zone }
+
+	ac := auth.Config{Issuer: env("OIDC_ISSUER", ""), ClientID: env("OIDC_CLIENT_ID", ""), ClientSecret: env("OIDC_CLIENT_SECRET", ""), URL: c.URL, AdminGroup: env("ADMIN_GROUP", "cell-admins"), Gateway: env("MCP_GATEWAY_CLIENT", ""), SCIM: env("SCIM_TOKEN", "")}
+	if demo {
+		ac = auth.Config{URL: c.URL, Demo: a.DemoPeople, SCIM: ac.SCIM}
+		if len(ac.Demo) == 0 {
+			ac.Demo = []who.Person{{Sub: "demo", Name: "Demo", Username: "demo", Email: "demo@example.com", Admin: true}}
+		}
+		if k.AI.URL == "" && a.DemoModel != nil {
+			k.AI.URL, k.AI.HTTP = "http://example.invalid/v1", &http.Client{Transport: a.DemoModel(k)}
+		}
+	} else if ac.Issuer == "" || ac.ClientID == "" {
+		return nil, errors.New("OIDC_ISSUER and OIDC_CLIENT_ID say who signs people in; for a look without a cell run: demo")
+	}
+	if k.Auth, err = auth.New(db, ac, c.Secret); err != nil {
+		return nil, err
+	}
+	k.Cell = &cell.Cell{
+		TokenURL: env("OIDC_TOKEN_URL", strings.TrimSuffix(ac.Issuer, "/")+"/protocol/openid-connect/token"), ClientID: ac.ClientID, ClientSecret: ac.ClientSecret,
+		API: env("PLATFORM_API_URL", ""), Audience: env("PLATFORM_API_AUDIENCE", ""), Scope: env("PLATFORM_API_SCOPE", ""),
+		Tools: env("APP_TOOLS_URL", ""), ToolsScope: env("APP_TOOLS_SCOPE", ""),
+		Knowledge: c.Knowledge, KnowledgeKey: env("CONTEXT_KEY", ""),
+		MailDomain: env("MAILBOX_DOMAIN", ""),
+		IMAP:       mail.Server{Host: env("MAILBOX_IMAP_HOST", ""), Port: number("MAILBOX_IMAP_PORT", 993), TLS: "tls"},
+		SMTP:       mail.Server{Host: env("MAILBOX_SMTP_HOST", ""), Port: number("MAILBOX_SMTP_PORT", 465), TLS: "tls"},
+	}
+	if !demo {
+		k.Cell.Token = k.Auth.Token
+	}
+	if h := env("SMTP_HOST", ""); h != "" {
+		k.Cell.Post = &mail.Box{SMTP: mail.Server{Host: h, Port: number("SMTP_PORT", 2525), TLS: env("SMTP_TLS", "none")}, User: env("SMTP_USER", ""), Password: env("SMTP_PASSWORD", ""), Address: env("MAIL_FROM", env("SMTP_USER", "")), Name: a.Title,
+			IMAP: mail.Server{Host: env("SHARED_IMAP_HOST", ""), Port: number("SHARED_IMAP_PORT", 993), TLS: "tls"}}
+	}
+	k.Agent = &agent.Agent{R: k.R, AI: k.AI, Hub: k.Hub, Files: k.Files, App: a.Title, Company: func() string { return k.Company(context.Background()) }, Zone: k.Jobs.Zone, Base: ctx,
+		Prompt: func(ctx context.Context) string {
+			if a.Prompt == nil {
+				return ""
+			}
+			return a.Prompt(ctx, k)
+		}}
+	k.Agent.Register(k.Desk)
+	k.operations()
+	if a.Setup != nil {
+		if err := a.Setup(k); err != nil {
+			return nil, err
+		}
+	}
+	db.OnChange(func(c store.Changed) { k.Hub.Send(live.Event{Name: "changed", Data: c}) })
+	k.Jobs.Every("wake", time.Minute, k.Desk.Wake)
+	return k, nil
+}
+
+// secret is what tokens and passwords are locked with: from the cell, or made once beside the data.
+func secret(dir string) (string, error) {
+	if s := os.Getenv("SECRET_KEY"); s != "" {
+		return s, nil
+	}
+	p := filepath.Join(dir, "secret.key")
+	raw, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		raw = []byte(random())
+		err = os.WriteFile(p, raw, 0o600)
+	}
+	return strings.TrimSpace(string(raw)), err
+}
+
+// Company is the company's name, as the cell or a person here gave it.
+func (k *Kit) Company(ctx context.Context) string {
+	return k.DB.Setting(ctx, "company", k.Config.Company)
+}
+
+// Lang is the language the app works in when nobody is there.
+func (k *Kit) Lang() string { return k.DB.Setting(context.Background(), "lang", k.Config.Lang) }
+
+func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port string) error {
+	if os.Getenv("PORT") == "" {
+		_ = os.Setenv("PORT", port)
+	}
+	k, err := New(ctx, a, log, demo, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = k.DB.Close() }()
+	if demo && a.Demo != nil && k.DB.Setting(ctx, "demo", "") == "" {
+		if err := a.Demo(who.With(ctx, who.App(who.Rule, k.Lang())), k); err != nil {
+			return err
+		}
+		if err := k.DB.SetSetting(ctx, "demo", "1"); err != nil {
+			return err
+		}
+	}
+	s := &http.Server{Addr: ":" + port, Handler: k.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
+	done := make(chan error, 2)
+	go func() { done <- s.ListenAndServe() }()
+	go func() { done <- k.Jobs.Run(ctx) }()
+	log.Info("ready", "url", k.Config.URL, "demo", demo)
+	select {
+	case <-ctx.Done():
+	case err = <-done:
+		if errors.Is(err, context.Canceled) {
+			err = nil
+		}
+	}
+	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer cancel()
+	_ = s.Shutdown(end)
+	return err
+}

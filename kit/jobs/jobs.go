@@ -1,0 +1,249 @@
+// Package jobs is the app's work in the background. A job is a row: it
+// survives a restart, waits for its time, and tries again when it fails.
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+// Runner runs the jobs of one app.
+type Runner struct {
+	db    *store.DB
+	kinds map[string]kind
+	clock []clocked
+	wake  chan struct{}
+	// Lang is the company's language, for what jobs write.
+	Lang func() string
+	// Zone is the company's time zone, for work at an hour of the day.
+	Zone func() *time.Location
+	busy sync.WaitGroup
+}
+
+type kind struct {
+	run   func(ctx context.Context, payload json.RawMessage) error
+	tries int
+	slots chan struct{}
+}
+
+type clocked struct {
+	name string
+	next func(last time.Time) time.Time
+	run  func(ctx context.Context) error
+}
+
+func New(db *store.DB) *Runner {
+	return &Runner{db: db, kinds: map[string]kind{}, wake: make(chan struct{}, 1), Lang: func() string { return "en" }, Zone: func() *time.Location { return time.UTC }}
+}
+
+// Handle says what runs a kind of job: at most slots at once, tries attempts.
+func Handle[T any](r *Runner, name string, slots, tries int, f func(ctx context.Context, in T) error) {
+	r.kinds[name] = kind{tries: tries, slots: make(chan struct{}, slots), run: func(ctx context.Context, raw json.RawMessage) error {
+		var in T
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return fmt.Errorf("the job's payload: %w", err)
+		}
+		return f(ctx, in)
+	}}
+}
+
+// Add lines a job up for at (the zero time: now). While one with the same
+// kind and key still waits, this one takes its place: the newest payload,
+// the earlier time.
+func (r *Runner) Add(ctx context.Context, name, key string, payload any, at time.Time) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	_, _, err = r.db.Exec(ctx, `INSERT INTO kit_job (kind,key,payload,run_at,at) VALUES (?,?,?,?,?)
+		ON CONFLICT(kind,key) WHERE state='waiting' DO UPDATE SET payload=excluded.payload, run_at=min(run_at, excluded.run_at)`, name, key, string(raw), store.Time(at), store.Now())
+	time.AfterFunc(30*time.Millisecond, r.Poke) // once the write it may be part of is through
+	return err
+}
+
+// Drop takes a waiting job back.
+func (r *Runner) Drop(ctx context.Context, name, key string) (bool, error) {
+	_, n, err := r.db.Exec(ctx, `DELETE FROM kit_job WHERE kind=? AND key=? AND state='waiting'`, name, key)
+	return n > 0, err
+}
+
+// Poke makes the runner look now.
+func (r *Runner) Poke() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Every runs f each time d has passed, also across restarts.
+func (r *Runner) Every(name string, d time.Duration, f func(ctx context.Context) error) {
+	r.clock = append(r.clock, clocked{name, func(last time.Time) time.Time { return last.Add(d) }, f})
+}
+
+// Daily runs f once a day from this hour on, in the company's time zone. day limits it to a weekday, -1: every day.
+func (r *Runner) Daily(name string, hour int, day time.Weekday, f func(ctx context.Context) error) {
+	r.clock = append(r.clock, clocked{name, func(last time.Time) time.Time {
+		l := last.In(r.Zone())
+		t := time.Date(l.Year(), l.Month(), l.Day(), hour, 0, 0, 0, r.Zone())
+		for !t.After(last) || (day >= 0 && t.Weekday() != day) {
+			t = t.AddDate(0, 0, 1)
+		}
+		return t
+	}, f})
+}
+
+type row struct {
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind"`
+	Key     string `json:"key"`
+	Payload string `json:"payload"`
+	Tries   int    `json:"tries"`
+}
+
+// Run works until the context ends, then waits for what is under way.
+func (r *Runner) Run(ctx context.Context) error {
+	// What a restart cut off starts again.
+	if _, _, err := r.db.Exec(ctx, `UPDATE OR REPLACE kit_job SET state='waiting' WHERE state='running'`); err != nil {
+		return err
+	}
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		r.due(ctx)
+		if err := r.start(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("jobs", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			r.busy.Wait()
+			return nil
+		case <-tick.C:
+		case <-r.wake:
+		}
+	}
+}
+
+func (r *Runner) ctx(ctx context.Context) context.Context {
+	return who.With(ctx, who.App(who.Rule, r.Lang()))
+}
+
+func (r *Runner) due(ctx context.Context) {
+	now := time.Now()
+	for _, c := range r.clock {
+		key := "clock." + c.name
+		last := store.Parse(r.db.Setting(ctx, key, ""))
+		if last.IsZero() {
+			// The first look starts the clock; what runs on an interval runs at once.
+			if c.next(now.Add(-time.Minute)).Sub(now) > 6*time.Hour {
+				_ = r.db.SetSetting(ctx, key, store.Now())
+				continue
+			}
+		} else if c.next(last).After(now) {
+			continue
+		}
+		if err := r.db.SetSetting(ctx, key, store.Now()); err != nil {
+			continue
+		}
+		r.busy.Add(1)
+		go func() {
+			defer r.busy.Done()
+			if err := safely(func() error { return c.run(r.ctx(ctx)) }); err != nil && ctx.Err() == nil {
+				slog.Error("clock", "name", c.name, "error", err)
+			}
+		}()
+	}
+}
+
+func (r *Runner) start(ctx context.Context) error {
+	jobs, err := store.All[row](ctx, r.db, `SELECT id, kind, key, payload, tries FROM kit_job WHERE state='waiting' AND run_at<=? ORDER BY run_at LIMIT 200`, store.Now())
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		k, ok := r.kinds[j.Kind]
+		if !ok {
+			continue // an older release's job; it waits for the one that knows it
+		}
+		select {
+		case k.slots <- struct{}{}:
+		default:
+			continue
+		}
+		if _, _, err := r.db.Exec(ctx, `UPDATE kit_job SET state='running', tries=tries+1 WHERE id=?`, j.ID); err != nil {
+			<-k.slots
+			return err
+		}
+		r.busy.Add(1)
+		go func() {
+			defer r.busy.Done()
+			defer r.Poke()
+			defer func() { <-k.slots }()
+			r.finish(ctx, j, k, safely(func() error { return k.run(r.ctx(ctx), json.RawMessage(j.Payload)) }))
+		}()
+	}
+	return nil
+}
+
+func safely(f func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("panic: %v", p)
+		}
+	}()
+	return f()
+}
+
+// Again ends a run that should come back later without counting as a failure.
+type Again struct{ At time.Time }
+
+func (a Again) Error() string { return "again at " + store.Time(a.At) }
+
+func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
+	keep := context.WithoutCancel(ctx)
+	var again Again
+	switch {
+	case err == nil:
+		_, _, err = r.db.Exec(keep, `DELETE FROM kit_job WHERE id=?`, j.ID)
+	case ctx.Err() != nil:
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE id=?`, j.ID)
+	case errors.As(err, &again):
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1, run_at=? WHERE id=?`, store.Time(again.At), j.ID)
+	case j.Tries+1 >= k.tries:
+		slog.Error("job given up", "kind", j.Kind, "key", j.Key, "error", err)
+		_, _, err = r.db.Exec(keep, `UPDATE kit_job SET state='failed', error=? WHERE id=?`, err.Error(), j.ID)
+	default:
+		slog.Warn("job tries again", "kind", j.Kind, "key", j.Key, "error", err)
+		wait := time.Duration(1<<min(j.Tries, 6)) * 30 * time.Second
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', error=?, run_at=? WHERE id=?`, err.Error(), store.Time(time.Now().Add(wait)), j.ID)
+	}
+	if err != nil {
+		slog.Error("job", "kind", j.Kind, "error", err)
+	}
+}
+
+// Idle waits until nothing is due or under way: for tests and the example mode.
+func (r *Runner) Idle(ctx context.Context) error {
+	for {
+		n, err := store.One[int](ctx, r.db, `SELECT count(*) FROM kit_job WHERE state='running' OR (state='waiting' AND run_at<=?)`, store.Now())
+		if err != nil || n == 0 {
+			return err
+		}
+		r.Poke()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}

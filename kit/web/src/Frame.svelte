@@ -1,0 +1,383 @@
+<script lang="ts" module>
+  import type { IconName } from "@cell/ui/icons";
+  export type Area = { href: string; label: string; icon: IconName; /** Something waits there: how many. */ count?: number };
+  export type Mood = "ok" | "warn" | "bad";
+</script>
+
+<script lang="ts">
+  // The frame of every page, the console's: the black sidebar, the sheet the
+  // page lies on with its light, the tabs of the open area, and the one line.
+  import Icon from "@cell/ui/Icon.svelte";
+  import Mark from "@cell/ui/Mark.svelte";
+  import type { Snippet } from "svelte";
+  import { alive } from "./alive.ts";
+  import Aurora from "./Aurora.svelte";
+  import Line, { type Hit } from "./Line.svelte";
+  import type { Me } from "./me.svelte.ts";
+  import { strip } from "./more.ts";
+  import { at, links } from "./router.svelte.ts";
+  import Toasts from "./Toasts.svelte";
+  import { initials, t } from "./words.ts";
+
+  let {
+    title,
+    areas,
+    tabs = [],
+    me,
+    mood = "ok",
+    ideas,
+    find,
+    on = (a) => (a.href === "/" ? at.path === "/" : at.path === a.href || at.path.startsWith(a.href + "/")),
+    children,
+  }: {
+    /** The app's name beside the mark: CRM. */
+    title: string;
+    areas: Area[];
+    /** The open area's own pages, when it has more than one. */
+    tabs?: { href: string; label: string }[];
+    me: Me;
+    mood?: Mood;
+    ideas: string[];
+    find?: (q: string) => Promise<Hit[]>;
+    on?: (a: Area) => boolean;
+    children: Snippet;
+  } = $props();
+  let menu = $state(false);
+  $effect(() => {
+    void at.path;
+    menu = false;
+  });
+</script>
+
+<svelte:window onkeydown={(e) => e.key === "Escape" && (menu = false)} />
+
+<div class="shell" class:menu use:links>
+  <a class="skip" href="#main" onclick={(e) => (e.preventDefault(), document.querySelector<HTMLElement>("main")?.focus())}>{t("Zum Inhalt", "To the content")}</a>
+  <nav class="side" aria-label={t("Bereiche", "Areas")}>
+    <div class="glow" aria-hidden="true"><i class="g1"></i><i class="g2"></i></div>
+    <a class="brand" href="/" aria-label="Eigen {title}"><Mark size={24} />Eigen <span class="sep">{title}</span></a>
+    {#each areas as a (a.href)}
+      <a href={a.href} class:on={on(a)} aria-current={on(a) ? "page" : undefined}><Icon name={a.icon} size={18} />{a.label}{#if a.count}<b class="n">{a.count > 99 ? "99+" : a.count}</b>{/if}</a>
+    {/each}
+    <span class="grow"></span>
+    {#if me.demo}<span class="demo">{t("Beispieldaten", "Example data")}</span>{/if}
+    <a href="/settings" class:on={at.path.startsWith("/settings")} aria-current={at.path.startsWith("/settings") ? "page" : undefined}><Icon name="set" size={18} />{t("Einstellungen", "Settings")}</a>
+  </nav>
+  <div class="sheet">
+    <Aurora {mood} />
+    <header class="top">
+      <button class="burger" aria-label={t("Menü", "Menu")} aria-expanded={menu} onclick={() => (menu = !menu)}><i></i></button>
+      <a class="who" href="/"><Mark size={22} />{title}</a>
+      {#if tabs.length > 1}
+        <nav class="tabs" aria-label={t("Seiten", "Pages")} use:strip={at.path}>
+          {#each tabs as x (x.href)}<a href={x.href} class:on={at.path === x.href} aria-current={at.path === x.href ? "page" : undefined}>{x.label}</a>{/each}
+        </nav>
+      {/if}
+      <span class="sp"></span>
+      <a class="av" href="/settings" aria-label={me.person.name} title={me.person.name} data-i={initials(me.person.name)}></a>
+    </header>
+    <main id="main" tabindex="-1" use:alive>{@render children()}</main>
+  </div>
+  <Line {ideas} {find} speech={me.speech} model={me.model} />
+</div>
+<Toasts />
+
+<style>
+  .shell {
+    display: grid;
+    grid-template-columns: var(--nav-w) minmax(0, 1fr);
+    min-height: 100vh;
+    background: var(--chrome);
+  }
+  .skip {
+    position: fixed;
+    top: -60px;
+    left: 12px;
+    z-index: 99;
+    padding: 10px 16px;
+    border-radius: var(--r-pill);
+    background: var(--white);
+    color: #000;
+  }
+  .skip:focus {
+    top: 12px;
+  }
+  .side {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s5) var(--s3) var(--s4);
+    color: var(--white);
+    z-index: 3;
+  }
+  .side :focus-visible {
+    outline-color: var(--white);
+    outline-offset: -2px;
+  }
+  .side .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 40px;
+    padding: 0 12px;
+    margin-bottom: var(--s5);
+    color: var(--white);
+    background: none;
+    font-size: var(--t-lead);
+    font-weight: 700;
+    letter-spacing: var(--tr-t);
+    flex: none;
+  }
+  .sep {
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.6);
+    padding-left: 12px;
+    border-left: 1px solid rgba(255, 255, 255, 0.3);
+    line-height: 1;
+  }
+  .side a:not(.brand) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 12px;
+    flex: none;
+    border-radius: var(--r-pill);
+    color: rgba(255, 255, 255, 0.6);
+    font-size: var(--t-body);
+    font-weight: 500;
+    line-height: 1.25;
+    transition: background var(--d1) var(--ease), color var(--d1) var(--ease);
+  }
+  .side a:not(.brand):hover {
+    color: var(--white);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .side a:not(.brand).on {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--white);
+  }
+  .n {
+    margin-left: auto;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-pill);
+    background: var(--white);
+    color: #000;
+    font-size: var(--t-cap);
+    font-variant-numeric: tabular-nums;
+  }
+  .grow {
+    flex: 1;
+  }
+  .demo {
+    padding: 0 12px 10px;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: var(--t-cap);
+  }
+  .glow {
+    display: none;
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: 380px;
+    overflow: hidden;
+    pointer-events: none;
+    mask-image: linear-gradient(#000, transparent);
+  }
+  :global(:root[data-lv]) .glow {
+    display: block;
+  }
+  .glow .g1 {
+    --c: var(--g1);
+    --x: -70%;
+    --t: 29s;
+  }
+  .glow .g2 {
+    --c: var(--g2);
+    --x: 10%;
+    --t: 37s;
+    --o: 0.9;
+  }
+  .glow i {
+    position: absolute;
+    left: var(--x);
+    top: -210px;
+    width: 150%;
+    height: 420px;
+    border-radius: 50%;
+    opacity: var(--o, 1);
+    background: radial-gradient(closest-side, color-mix(in oklch, var(--c) var(--aurn), transparent), color-mix(in oklch, var(--c) calc(var(--aurn) * 0.5), transparent) 48%, transparent);
+    animation: drift var(--t) ease-in-out infinite alternate;
+    animation-play-state: var(--gplay, running);
+  }
+  .sheet {
+    position: relative;
+    isolation: isolate;
+    min-width: 0;
+    min-height: 100vh;
+    background: var(--bg-page);
+    border-radius: var(--r-screen) 0 0 var(--r-screen);
+  }
+  main {
+    container: sheet / inline-size;
+    min-width: 0;
+    outline: 0;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 60px;
+    padding: var(--s5) var(--pad) 0;
+  }
+  .sp {
+    flex: 1;
+  }
+  .burger,
+  .who {
+    display: none;
+  }
+  .tabs {
+    display: flex;
+    padding: 4px;
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  :global(:root[data-lv]) .tabs {
+    background: var(--shade);
+  }
+  .tabs a {
+    height: 32px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-pill);
+    font-size: var(--t-sm);
+    font-weight: 500;
+    color: var(--t2);
+    white-space: nowrap;
+  }
+  .tabs a:hover {
+    color: var(--ink);
+  }
+  .tabs a.on {
+    background: var(--ink);
+    color: var(--bg-page);
+  }
+  .av {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--ink);
+    color: var(--bg-page);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    flex: none;
+  }
+  @media (max-width: 720px) {
+    .shell {
+      display: block;
+    }
+    .sheet::before {
+      content: "";
+      position: fixed;
+      inset: 0 0 auto;
+      height: 56px;
+      background: var(--chrome);
+      z-index: 44;
+    }
+    .side {
+      position: fixed;
+      inset: 56px 0 0;
+      height: auto;
+      background: var(--chrome);
+      transform: translateX(-105%);
+      opacity: 0;
+      visibility: hidden;
+      transition: transform var(--d2) var(--ease), opacity var(--d2) var(--ease), visibility var(--d2);
+      z-index: 50;
+      padding-top: var(--s4);
+    }
+    .side a:not(.brand) {
+      min-height: 48px;
+      font-size: var(--t-lead);
+    }
+    .menu .side {
+      transform: none;
+      opacity: 1;
+      visibility: visible;
+    }
+    .side .brand {
+      display: none;
+    }
+    .sheet {
+      margin-top: 56px;
+      border-radius: var(--r-screen) var(--r-screen) 0 0;
+      min-height: calc(100vh - 56px);
+    }
+    .top {
+      min-height: 0;
+      padding: 0 var(--s4);
+    }
+    .top:has(.tabs) {
+      padding-top: var(--s4);
+    }
+    .burger {
+      display: grid;
+      place-items: center;
+      position: fixed;
+      left: 8px;
+      top: 8px;
+      z-index: 60;
+      width: 40px;
+      height: 40px;
+      border: 0;
+      background: transparent;
+    }
+    .burger i {
+      width: 16px;
+      height: 2px;
+      border-radius: var(--r-2);
+      background: var(--white);
+      box-shadow: 0 -5px 0 var(--white), 0 5px 0 var(--white);
+    }
+    .who {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: fixed;
+      left: 52px;
+      top: 0;
+      height: 56px;
+      color: var(--white);
+      font-weight: 700;
+      font-size: var(--t-lead);
+      letter-spacing: var(--tr-t);
+      z-index: 45;
+    }
+    .av {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 45;
+      background: var(--white);
+      color: #000;
+    }
+    .sp {
+      display: none;
+    }
+  }
+</style>
