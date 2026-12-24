@@ -14,6 +14,8 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,8 +44,11 @@ type Client struct {
 
 	mu  sync.Mutex
 	bad *fault.Fault
-	// since is when it first did not answer.
+	// since is when it first did not answer, times how often in a row.
 	since time.Time
+	times int
+	// plain are the models that take no effort.
+	plain map[string]bool
 }
 
 // Still is why nobody thinks along right now; nil while the model answers. A
@@ -54,25 +59,30 @@ func (c *Client) Still() *fault.Fault {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.bad != nil && (c.bad.Code != "model-away" || time.Since(c.since) > 2*time.Minute) {
-		return c.bad
+	switch {
+	case c.bad == nil, c.bad.Code == "model-away" && time.Since(c.since) < 2*time.Minute, c.bad.Code == "model-refuses" && c.times < 3:
+		return nil
 	}
-	return nil
+	return c.bad
 }
 
 func (c *Client) heard(err error) {
 	var bad *fault.Fault
-	if errors.As(err, &bad) && bad.Code != "no-model" && bad.Code != "model-limit" && bad.Code != "model-away" || err != nil && bad == nil {
-		return // stopped by the person, or a request of ours that was wrong
+	if errors.As(err, &bad) && bad.Code != "no-model" && !strings.HasPrefix(bad.Code, "model-") || err != nil && bad == nil {
+		return // stopped by the person
 	}
 	c.mu.Lock()
 	turned := (c.bad == nil) != (bad == nil) || bad != nil && c.bad.Code != bad.Code
+	if c.times++; turned {
+		c.times = 1
+	}
 	if turned && bad != nil && c.bad == nil {
 		c.since = time.Now()
 	}
 	c.bad = bad
+	told := turned || bad != nil && bad.Code == "model-refuses" && c.times == 3
 	c.mu.Unlock()
-	if turned && c.Turned != nil {
+	if told && c.Turned != nil {
 		c.Turned()
 	}
 }
@@ -83,7 +93,7 @@ func (c *Client) Ready() bool { return c != nil && c.URL != "" }
 func None() *fault.Fault {
 	return fault.New(503, "no-model",
 		"Gerade denkt hier niemand mit. | Es ist kein KI-Modell verbunden. Alles andere geht weiter, und nichts bleibt liegen: Ich hole es nach. | Jemand aus der Verwaltung verbindet eines in der Console unter KI.",
-		"Nobody is thinking along right now. | No AI model is connected. Everything else keeps working, and nothing is lost: I will catch up. | An admin connects one in the console under AI.")
+		"Nobody is thinking along right now. | No AI model is connected. Everything else keeps working, and nothing is lost: I will catch up. | An admin connects one in the console under AI.").After(20 * time.Minute)
 }
 
 // Msg is one turn. Role is system, user, assistant or tool.
@@ -125,7 +135,6 @@ type Req struct {
 	Model  string
 	Msgs   []Msg
 	Tools  []Tool
-	Must   string // the one tool it has to call
 	Effort string // low, medium or high; empty: the provider's own
 	Max    int    // output tokens, 8000 when 0
 	// On hears the answer's text as it comes.
@@ -207,18 +216,17 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 		msgs = append(msgs, w)
 	}
 	body := map[string]any{"model": r.Model, "messages": msgs, "max_completion_tokens": r.Max, "stream": true, "stream_options": map[string]any{"include_usage": true}}
-	if r.Effort != "" {
+	c.mu.Lock()
+	if r.Effort != "" && !c.plain[r.Model] {
 		body["reasoning_effort"] = r.Effort
 	}
+	c.mu.Unlock()
 	if len(r.Tools) > 0 {
 		var ts []map[string]any
 		for _, t := range r.Tools {
 			ts = append(ts, map[string]any{"type": "function", "function": map[string]any{"name": t.Name, "description": t.About, "parameters": t.Schema}})
 		}
-		body["tools"] = ts
-		if r.Must != "" {
-			body["tool_choice"] = map[string]any{"type": "function", "function": map[string]any{"name": r.Must}}
-		}
+		body["tools"] = ts // the model chooses: many refuse to be made to call one
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -227,8 +235,25 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 	for try := 0; ; try++ {
 		m, again, err := c.ask(ctx, b, r)
 		if err == nil {
+			if _, sent := body["reasoning_effort"]; !sent && r.Effort != "" {
+				c.mu.Lock()
+				if c.plain == nil {
+					c.plain = map[string]bool{}
+				}
+				c.plain[r.Model] = true
+				c.mu.Unlock()
+			}
 			c.heard(nil)
 			return m, nil
+		}
+		// Not every model takes an effort, and those that do not refuse the whole request.
+		var f *fault.Fault
+		if _, sent := body["reasoning_effort"]; sent && errors.As(err, &f) && f.Code == "model-refuses" {
+			delete(body, "reasoning_effort")
+			if b, err = json.Marshal(body); err != nil {
+				return Msg{}, err
+			}
+			continue
 		}
 		if again == 0 || try >= 3 {
 			if ctx.Err() == nil {
@@ -248,7 +273,33 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 func away(err error) *fault.Fault {
 	return fault.New(502, "model-away",
 		"Ich komme gerade nicht zum Nachdenken. | Das KI-Modell antwortet nicht. Es ist nichts verloren. | Ich versuche es von selbst wieder, meist hilft eine Minute.",
-		"I cannot think right now. | The AI model does not answer. Nothing is lost. | I try again by myself; a minute usually helps.").With(err)
+		"I cannot think right now. | The AI model does not answer. Nothing is lost. | I try again by myself; a minute usually helps.").With(err).After(3 * time.Minute)
+}
+
+var unpaid = regexp.MustCompile(`(?i)insufficient_quota|credit balance`)
+
+// refused is the fault where the model says no and would say so again: only a person can change that.
+func refused(status int, err error) *fault.Fault {
+	switch {
+	case status == http.StatusPaymentRequired || unpaid.MatchString(err.Error()):
+		return fault.New(502, "model-unpaid",
+			"Das Guthaben für das KI-Modell ist aufgebraucht. | Bis es wieder aufgeladen ist, denkt hier niemand mit. Alles andere geht weiter, und nichts bleibt liegen. | Jemand aus der Verwaltung lädt es beim Anbieter auf oder nimmt in der Console unter KI ein anderes Modell.",
+			"The credit for the AI model is used up. | Until it is topped up, nobody thinks along here. Everything else keeps working, and nothing is lost. | An admin tops it up with the provider, or picks another model in the console under AI.").With(err).After(time.Hour)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return fault.New(502, "model-locked",
+			"Das KI-Modell lässt mich nicht hinein. | Der Zugang, den wir dafür haben, gilt dort nicht. Alles andere geht weiter, und nichts bleibt liegen. | Jemand aus der Verwaltung prüft ihn in der Console unter KI.",
+			"The AI model does not let me in. | The access we have for it is not accepted there. Everything else keeps working, and nothing is lost. | An admin checks it in the console under AI.").With(err).After(time.Hour)
+	}
+	return fault.New(502, "model-refuses",
+		"Das KI-Modell nimmt nicht an, worum ich es bitte. | Gleich noch einmal zu fragen ändert daran nichts. Es ist nichts verändert und nichts verloren. | Meist hilft ein anderes Modell: Jemand aus der Verwaltung stellt es in der Console unter KI ein.",
+		"The AI model does not accept what I ask of it. | Asking again right away does not change that. Nothing was changed and nothing is lost. | Another model usually helps: an admin picks it in the console under AI.").With(err).After(time.Hour)
+}
+
+// unfit is the fault where the model answers, and never in a form the app can use.
+func unfit(err error) *fault.Fault {
+	return fault.New(502, "model-unfit",
+		"Damit kommt das KI-Modell nicht zurecht. | Es hat mehrmals geantwortet, aber nie so, dass ich es verwenden kann. Es ist nichts verändert. | Versuch es noch einmal. Bleibt es so, hilft ein stärkeres Modell: Jemand aus der Verwaltung stellt es in der Console unter KI ein.",
+		"The AI model cannot cope with this. | It answered several times, but never in a way I can use. Nothing was changed. | Try once more. If it stays like this, a stronger model helps: an admin picks it in the console under AI.").With(err)
 }
 
 const quiet = 2 * time.Minute // the longest silence within an answer
@@ -281,13 +332,19 @@ func (c *Client) ask(ctx context.Context, body []byte, r Req) (Msg, time.Duratio
 				}
 			}
 		}
+		if res.StatusCode == 429 && unpaid.Match(text) {
+			return Msg{}, 0, refused(res.StatusCode, err)
+		}
 		if res.StatusCode == 429 && wait == 0 {
 			return Msg{}, 0, fault.New(429, "model-limit",
 				"Für diese Stunde ist die KI aufgebraucht. | Die Grenze, die für diese App gilt, ist erreicht. | Ich mache in der nächsten Stunde von selbst weiter.",
-				"The AI is used up for this hour. | The limit set for this app is reached. | I go on by myself in the next hour.").With(err)
+				"The AI is used up for this hour. | The limit set for this app is reached. | I go on by myself in the next hour.").With(err).After(20 * time.Minute)
 		}
 		if res.StatusCode == 404 { // the gateway knows no model by this name: nobody connected one
 			return Msg{}, 0, None().With(err)
+		}
+		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusRequestTimeout && res.StatusCode != http.StatusConflict && res.StatusCode != 429 {
+			return Msg{}, 0, refused(res.StatusCode, err)
 		}
 		return Msg{}, wait, away(err)
 	}
@@ -425,8 +482,13 @@ func read(res *http.Response, on func(string), alive func()) (m Msg, in, out int
 	return m, in, out, err
 }
 
+// Answer is the tool Ask has the model fill in. A stand-in for a model knows by it that an answer in
+// a form is wanted.
+const Answer = "answer"
+
 // Ask gets an answer in T's form: the model fills in one tool, its input is
-// checked against T, and one that does not fit goes back once with what is wrong.
+// checked against T, and one that does not fit goes back twice with what is wrong.
+// The tool is asked for in words: Claude's models refuse a request that forces one.
 func Ask[T any](ctx context.Context, c *Client, r Req) (T, error) {
 	var out T
 	s, err := jsonschema.For[T](nil)
@@ -437,9 +499,13 @@ func Ask[T any](ctx context.Context, c *Client, r Req) (T, error) {
 	if err != nil {
 		return out, err
 	}
-	const name = "answer"
-	r.Tools = []Tool{{Name: name, About: "Your whole answer goes in here, complete, in one call.", Schema: s}}
-	r.Must = name
+	r.Tools = []Tool{{Name: Answer, About: "Your whole answer goes in here, complete, in one call.", Schema: s}}
+	const how = "Give your answer by calling the tool " + Answer + ", once, with everything in it. Nobody reads what you write beside it."
+	if r.Msgs = slices.Clone(r.Msgs); len(r.Msgs) > 0 && r.Msgs[0].Role == "system" {
+		r.Msgs[0].Text += "\n\n" + how
+	} else {
+		r.Msgs = slices.Insert(r.Msgs, 0, Msg{Role: "system", Text: how})
+	}
 	var last error
 	for range 3 {
 		m, err := c.Chat(ctx, r)
@@ -453,7 +519,9 @@ func Ask[T any](ctx context.Context, c *Client, r Req) (T, error) {
 			raw = json.RawMessage(m.Text[i : j+1]) // a provider that ignores the tool still answers in its form
 		}
 		var v any
-		if last = json.Unmarshal(raw, &v); last == nil {
+		if raw == nil {
+			last = errors.New("the tool was not called")
+		} else if last = json.Unmarshal(raw, &v); last == nil {
 			if last = check.Validate(v); last == nil {
 				return out, json.Unmarshal(raw, &out)
 			}
@@ -468,7 +536,7 @@ func Ask[T any](ctx context.Context, c *Client, r Req) (T, error) {
 			r.Msgs = append(r.Msgs, Msg{Role: "user", Text: say})
 		}
 	}
-	return out, away(fmt.Errorf("the answer never fit its form: %w", last))
+	return out, unfit(fmt.Errorf("the answer never fit its form: %w", last))
 }
 
 // Hear writes down what was said in a recording.

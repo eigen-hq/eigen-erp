@@ -137,7 +137,7 @@ func TestParts(t *testing.T) {
 		}
 	}
 	fwd, err := Parse([]byte("From: a@b.de\r\nTo: c@d.de\r\nSubject: WG: Anfrage\r\n\r\nKannst du das machen?\r\n\r\nVon: Kunde <k@kunde.de>\r\nGesendet: Montag\r\nAn: a@b.de\r\n\r\nWir brauchen 20 Kilo.\r\n"))
-	if err != nil || !strings.Contains(fwd.Text, "20 Kilo") {
+	if err != nil || !strings.Contains(fwd.Text, "20 Kilo") || strings.Contains(fwd.Text, "\r") {
 		t.Errorf("a forwarded mail lost what it brings: %+v %v", fwd, err)
 	}
 	html := Plain("<html><head><style>x{}</style></head><body><p>Hallo&nbsp;Anna,</p><p>siehe <b>unten</b>.</p><ul><li>eins</li><li>zwei</li></ul><blockquote>alt</blockquote></body></html>")

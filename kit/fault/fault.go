@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-kit/words"
 )
@@ -20,6 +21,9 @@ type Fault struct {
 	// Op is the operation that takes the recommended step, if there is one.
 	Op  string
 	Raw error
+	// Wait is after what time it is worth another try, where only time or somebody else helps. A job
+	// comes back then by itself and does not count it as a failure.
+	Wait time.Duration
 }
 
 // New makes a fault from its two texts, each "What | Why | What helps".
@@ -37,6 +41,9 @@ func (f *Fault) Unwrap() error { return f.Raw }
 
 // With keeps the technical cause for Details and logs.
 func (f *Fault) With(err error) *Fault { g := *f; g.Raw = err; return &g }
+
+// After says when it is worth another try.
+func (f *Fault) After(d time.Duration) *Fault { g := *f; g.Wait = d; return &g }
 
 // Then names the operation that takes the recommended step.
 func (f *Fault) Then(op string) *Fault { g := *f; g.Op = op; return &g }
