@@ -85,6 +85,9 @@ type cellBoxes struct {
 	Shared []struct {
 		Name    string `json:"name"`
 		Address string `json:"address"`
+		Apps    []struct {
+			Name string `json:"name"`
+		} `json:"apps"`
 	} `json:"shared"`
 }
 
@@ -108,6 +111,14 @@ func (b *Books) inbox(ctx context.Context) (Inbox, error) {
 		return out, nil //nolint:nilerr // no mail server in this cell: then there is nothing to set up
 	}
 	out.Can, out.Domain = true, c.Domain
+	// The platform knows it first, right after someone let the app in.
+	for _, x := range c.Shared {
+		for _, a := range x.Apps {
+			if a.Name == b.inCell() && !slices.Contains(out.Addresses, x.Address) {
+				out.Addresses = append(out.Addresses, x.Address)
+			}
+		}
+	}
 	for _, x := range c.Shared {
 		if billName.MatchString(x.Name) && !slices.Contains(out.Addresses, x.Address) {
 			out.Name = x.Name
