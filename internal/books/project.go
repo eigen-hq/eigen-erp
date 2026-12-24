@@ -496,7 +496,7 @@ func (b *Books) use(ctx context.Context, name string, in, out any) (string, erro
 		err = b.Cell.Use(ctx, t, in, out)
 	}
 	if err != nil {
-		if !errors.Is(err, cell.ErrOff) {
+		if !errors.Is(err, cell.ErrOff) && !errors.Is(err, errAway) {
 			slog.Warn("other app", "tool", name, "error", err)
 		}
 		return "", err
@@ -545,7 +545,7 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	}
 	from := b.Today().AddDate(-1, 0, 0).Format(time.DateOnly)
 	source, err := b.use(ctx, "listProjectTime", map[string]any{"source": ourName, "externalId": itoa(int(id)), "from": from, "to": b.Today().Plus(1).String(), "state": "all"}, &out)
-	if errors.Is(err, cell.ErrOff) {
+	if errors.Is(err, cell.ErrOff) || errors.Is(err, errAway) {
 		return false
 	}
 	if err != nil { // most likely it does not know the project yet, such as when that app came later

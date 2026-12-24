@@ -2,6 +2,8 @@ package books
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -80,5 +82,32 @@ func TestCustomersFromTheCRM(t *testing.T) {
 	}
 	if x := draft("Bäckerei Nord"); x.Document.Doc.Buyer.Street != "Hafen 1" {
 		t.Fatalf("%+v", x.Document.Doc.Buyer)
+	}
+}
+
+// Before a CRM is there, or while the gateway is away, the office works as if it had never heard of
+// one, and does not ask at every letter somebody types.
+func TestOtherAppsAway(t *testing.T) {
+	o := newOffice(t)
+	o.others(mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil))
+	asked := 0
+	away := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(away.Close)
+	o.Cell.TokenURL = away.URL
+	for _, q := range []string{"w", "we", "web"} {
+		l := do[struct {
+			Others []Other `json:"others"`
+		}](o, "listPartners", `{"text":"`+q+`","crm":true}`)
+		if len(l.Others) != 0 {
+			t.Fatalf("%+v", l)
+		}
+	}
+	first := asked
+	d := do[DocumentView](o, "createDocument", `{"customer":{"name":"Weber"},"lines":[{"title":"Regal","qty":1,"unit":"piece","price":500}]}`)
+	if first == 0 || first > 3 || asked != first || len(d.Gaps) == 0 {
+		t.Fatalf("asked %d, then %d; %+v", first, asked, d.Gaps)
 	}
 }
