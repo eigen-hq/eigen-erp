@@ -6,6 +6,7 @@
   import Icon from "@cell/ui/Icon.svelte";
   import { api, exact, signed, type Entry, type Out } from "../lib.ts";
   import Drop from "./Drop.svelte";
+  import Kinds from "./Kinds.svelte";
   let { e, kinds }: { e: Entry; kinds?: Out<"listCategories"> } = $props();
   const read = data(() => api.getEntry({ id: e.id }), ["entry", "payment", "document", "expense"]);
   const all = $derived(read.value?.candidates ?? []);
@@ -51,10 +52,10 @@
           <div class="pick">{#each more ? all : rest as c (c.ref)}<button disabled={doing.now} onclick={() => to([c.ref])}><span class="cut">{c.name}</span><small>{what(c.ref)} {c.text}</small><b>{exact(c.rest)}</b></button>{/each}</div>
           <div class="acts"><button class="b q" onclick={() => (more = "purpose")}>{t("Es gehört zu keinem Papier", "It belongs to no paper")}</button></div>
         {:else if more === "lost"}
-          <div class="chips">{#each kinds?.categories ?? [] as c (c.key)}<button class="b sm" disabled={doing.now} onclick={() => lost(c.key)}>{c.name}</button>{/each}</div>
+          <Kinds all={kinds?.categories ?? []} off={doing.now} pick={lost} />
         {:else}
           <div class="chips">{#each purposes as p (p.key)}<button class="b sm" disabled={doing.now} onclick={() => mean(p.key)}>{p.name}</button>{/each}</div>
-          {#if e.sum < 0}<details><summary>{t("Kosten, für die es einen Vertrag gibt, wie Miete", "A cost with a contract, such as rent")}</summary><div class="chips">{#each kinds?.categories ?? [] as c (c.key)}<button class="b sm" disabled={doing.now} onclick={() => mean(c.key)}>{c.name}</button>{/each}</div></details>{/if}
+          {#if e.sum < 0}<details><summary>{t("Kosten, für die es einen Vertrag gibt, wie Miete", "A cost with a contract, such as rent")}</summary><Kinds all={kinds?.categories ?? []} off={doing.now} pick={mean} /></details>{/if}
         {/if}
         {#if more}<button class="lk" onclick={() => (more = "")}>{t("Zurück", "Back")}</button>{/if}
       {/if}
@@ -145,8 +146,8 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  details .chips {
-    margin-top: 10px;
+  details[open] summary {
+    margin-bottom: 10px;
   }
   summary {
     color: var(--t2);

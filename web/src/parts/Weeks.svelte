@@ -1,18 +1,20 @@
 <script lang="ts">
-  // Who worked when: a row for each person, a column for each week. Billed
-  // hours lie quiet, the rest is bright.
+  // Who worked when: a row for each person, a column for each week, or for
+  // several once a project runs long. Billed hours lie quiet, the rest is
+  // bright.
   import { shortDay, t } from "@cell/app";
   import { hours, plus, type Out, today } from "../lib.ts";
   let { worked }: { worked: Out<"getProject">["worked"] } = $props();
   const monday = (d: string) => plus(d, -((new Date(d + "T12:00:00").getDay() + 6) % 7));
   const weeks = $derived.by(() => {
-    const first = worked.reduce((a, w) => (w.day < a ? w.day : a), today()), end = monday(today()), out: string[] = [];
-    for (let w = end; out.length < 14 && (w >= monday(first) || out.length < 6); w = plus(w, -7)) out.unshift(w);
-    return out;
+    const first = monday(worked.reduce((a, w) => (w.day < a ? w.day : a), today())), out: string[] = [];
+    for (let w = monday(today()); w >= first || out.length < 6; w = plus(w, -7)) out.unshift(w);
+    const wide = Math.ceil(out.length / 14);
+    return out.reverse().filter((_, i) => i % wide === wide - 1 || i === out.length - 1).reverse();
   });
   const people = $derived(
     [...Map.groupBy(worked, (w) => w.person)]
-      .map(([name, ws]) => ({ name, sum: ws.reduce((s, w) => s + w.minutes, 0), by: weeks.map((k) => ws.filter((w) => monday(w.day) === k)).map((l) => ({ all: l.reduce((s, w) => s + w.minutes, 0), billed: l.filter((w) => w.document || !w.billable).reduce((s, w) => s + w.minutes, 0) })) }))
+      .map(([name, ws]) => ({ name, sum: ws.reduce((s, w) => s + w.minutes, 0), by: weeks.map((k, i) => ws.filter((w) => w.day >= k && (!weeks[i + 1] || w.day < weeks[i + 1]!))).map((l) => ({ all: l.reduce((s, w) => s + w.minutes, 0), billed: l.filter((w) => w.document || !w.billable).reduce((s, w) => s + w.minutes, 0) })) }))
       .sort((a, b) => b.sum - a.sum),
   );
   const top = $derived(Math.max(1, ...people.flatMap((p) => p.by.map((x) => x.all))));
@@ -21,9 +23,9 @@
 
 <div class="weeks play" style:--n={weeks.length}>
   {#each people as p (p.name)}
-    <b class="cut">{p.name}</b>
+    <b class="cut">{p.name} <span>{hours(p.sum)}</span></b>
     {#each p.by as x, i (i)}
-      <span class="cell" class:on={at === i} role="img" aria-label="{p.name}, {t('Woche ab', 'week of')} {shortDay(weeks[i]!)}: {hours(x.all)}" onpointerenter={() => (at = i)} onpointerleave={() => (at = -1)}>
+      <span class="cell" class:on={at === i} role="img" aria-label="{p.name}, {t('ab', 'from')} {shortDay(weeks[i]!)}: {hours(x.all)}" onpointerenter={() => (at = i)} onpointerleave={() => (at = -1)}>
         {#if x.all}<i style:--v={x.all / top}><u style:--b={x.billed / x.all}></u></i>{/if}
         {#if at === i && x.all}<em>{hours(x.all)}</em>{/if}
       </span>
@@ -31,7 +33,7 @@
     <span class="sum">{hours(p.sum)}</span>
   {/each}
   <span></span>
-  {#each weeks as w, i (w)}<small class:on={at === i}>{i % 2 === (weeks.length - 1) % 2 || at === i ? shortDay(w) : ""}</small>{/each}
+  {#each weeks as w, i (w)}<small class:on={at === i}>{(weeks.length - 1 - i) % (weeks.length > 8 ? 3 : 2) === 0 || at === i ? shortDay(w) : ""}</small>{/each}
   <span></span>
 </div>
 
@@ -41,6 +43,11 @@
     grid-template-columns: minmax(72px, 140px) repeat(var(--n), minmax(0, 1fr)) auto;
     align-items: end;
     row-gap: 6px;
+  }
+  b span {
+    display: none;
+    color: var(--t2);
+    font-weight: 400;
   }
   b {
     align-self: center;
@@ -103,12 +110,25 @@
     color: var(--ink);
   }
   @container (max-width: 560px) {
-    small {
-      font-size: 9px;
+    .weeks {
+      grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     }
-    .sum {
-      padding-left: 8px;
-      font-size: var(--t-sm);
+    b {
+      grid-column: 1 / -1;
+      padding-top: 8px;
+    }
+    b span {
+      display: inline;
+      margin-left: 8px;
+    }
+    .weeks > span:not(.cell) {
+      display: none;
+    }
+    small {
+      justify-self: end;
+      width: 0;
+      display: flex;
+      justify-content: flex-end;
     }
   }
 </style>

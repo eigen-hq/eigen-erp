@@ -30,10 +30,11 @@ export const cents = (n: number) => Math.round(n * 100);
 export const eur = (n: number) => money(cents(n));
 /** Always with cents, for columns and papers. */
 const two = new Intl.NumberFormat(t("de-DE", "en-GB"), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const exact = (n: number) => two.format(n) + " €";
+const euros = (n: string) => (t("de", "en") === "de" ? n + " €" : n.replace(/^-?/, "$&€"));
+export const exact = (n: number) => euros(two.format(n));
 /** Whole euros, where a glance is enough. */
 const whole = new Intl.NumberFormat(t("de-DE", "en-GB"), { maximumFractionDigits: 0 });
-export const about = (n: number) => whole.format(Math.round(n)) + " €";
+export const about = (n: number) => euros(whole.format(Math.round(n)));
 export const signed = (n: number) => (n > 0 ? "+" : "") + exact(n);
 
 export const hours = (min: number) => `${num(Math.round(min / 6) / 10)} ${t("Std.", "h")}`;

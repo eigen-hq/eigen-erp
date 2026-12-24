@@ -307,8 +307,16 @@ func (b *Books) expenseOps() {
 		func(ctx context.Context, _ struct{}) (Kinds, error) {
 			var k Kinds
 			l := b.lang(ctx)
+			uses, err := store.All[Kind](ctx, b.DB, `SELECT coalesce(s.value->>'$.category','') AS key, count(*) AS used FROM expense e, json_each(e.doc->'$.splits') s WHERE e.state='ok' GROUP BY 1`)
+			if err != nil {
+				return k, err
+			}
+			used := map[string]int{}
+			for _, u := range uses {
+				used[u.Key] = u.Used
+			}
 			for _, c := range accounts.Categories {
-				k.Categories = append(k.Categories, Kind{Key: c.Key, Name: c.Name[l], Group: c.Group})
+				k.Categories = append(k.Categories, Kind{Key: c.Key, Name: c.Name[l], Group: c.Group, Used: used[c.Key]})
 			}
 			for _, p := range accounts.Purposes {
 				k.Purposes = append(k.Purposes, Kind{Key: p.Key, Name: p.Name[l], In: p.In})
@@ -323,6 +331,7 @@ type Kind struct {
 	Name  string `json:"name"`
 	Group string `json:"group,omitempty"`
 	In    bool   `json:"in,omitempty" jsonschema:"money that comes in"`
+	Used  int    `json:"used,omitempty" jsonschema:"how often it occurred here"`
 }
 
 // Kinds are all of them.

@@ -144,6 +144,9 @@ func about(items []expense.Item) string {
 	for _, i := range best {
 		out = append(out, i.Title)
 	}
+	if all := strings.Join(out, ""); strings.Contains(all, ",") {
+		return strings.Join(out, "; ")
+	}
 	return strings.Join(out, ", ")
 }
 
@@ -184,6 +187,9 @@ func partyOf(p lib.Party) sales.Party {
 	if len(p.DefinedTradeContact) > 0 {
 		c := p.DefinedTradeContact[0]
 		out.Contact, out.Phone = c.PersonName, c.PhoneNumber
+		if strings.EqualFold(strings.TrimSpace(out.Contact), out.Name) {
+			out.Contact = ""
+		}
 		if c.EMail != "" {
 			out.Email = c.EMail
 		}

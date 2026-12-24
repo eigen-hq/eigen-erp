@@ -314,7 +314,13 @@ func (v Today) words() words.T {
 		}
 		out.De, out.En = out.De+t.De, out.En+t.En
 	}
-	round := func(c amount.Cents, l string) string { return amount.Group(itoa(int((c+50)/100)), l) + " €" }
+	round := func(c amount.Cents, l string) string {
+		if n := amount.Group(itoa(int((c+50)/100)), l); l == "de" {
+			return n + " €"
+		} else {
+			return "€" + n
+		}
+	}
 	low := v.Outlook.Low
 	if v.Known {
 		switch {
@@ -338,6 +344,9 @@ func (v Today) words() words.T {
 		say(text(fmt.Sprintf("%d Rechnungen sind überfällig, zusammen %s.", v.Late.Count, round(v.Late.Sum, "de")), fmt.Sprintf("%d invoices are overdue, %s together.", v.Late.Count, round(v.Late.Sum, "en"))))
 	case v.Owed.Count > 0:
 		say(text("Niemand ist mit einer Zahlung zu spät.", "Nobody is late with a payment."))
+	}
+	if out.De == "" {
+		return text("Hier ist alles erledigt. Gib mir einen Kontoauszug, dann sage ich dir auch, ob das Geld reicht.", "Everything is done here. Give me a bank statement, and I can tell you whether the money lasts, too.")
 	}
 	return out
 }

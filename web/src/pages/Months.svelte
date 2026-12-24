@@ -18,7 +18,7 @@
       {#if !read.value}&nbsp;
       {:else if ready.length}{t(ready.length === 1 ? `${name(ready[0]!)} ist fertig für die Steuerberatung.` : `${ready.length} Monate sind fertig für die Steuerberatung.`, ready.length === 1 ? `${name(ready[0]!)} is ready for the tax advisor.` : `${ready.length} months are ready for the tax advisor.`)}
       {:else if gaps.length}{t(`In ${name(gaps[0]!)} fehlt noch etwas.`, `Something is missing in ${name(gaps[0]!)}.`)}
-      {:else if all.length}{t("Alles ist übergeben.", "Everything is handed over.")}
+      {:else if all.some((m) => m.state === "handed")}{t("Alles ist übergeben.", "Everything is handed over.")}
       {:else}{t("Hier sammle ich eure Monate.", "This is where I collect your months.")}{/if}
     </h1>
   </header>

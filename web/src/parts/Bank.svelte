@@ -1,19 +1,20 @@
 <script lang="ts">
-  // Prepared transfers: the last step belongs to the person, at their bank.
-  // One file for the whole lot, or one code after the other for the phone.
-  import { data, fileURL, t } from "@cell/app";
+  // Transfers that were prepared together: the last step belongs to the
+  // person, at their bank. One file for the whole lot, or one code after the
+  // other for the phone.
+  import { fileURL, t } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, plural } from "../lib.ts";
+  import { exact, plural, type Out } from "../lib.ts";
   import Qr from "./Qr.svelte";
-  const read = data(() => api.getPayments(), ["transfer", "payment"]);
-  const ready = $derived((read.value?.transfers ?? []).filter((x) => x.state === "ready"));
+  let { batch }: { batch: Out<"getPayments">["batches"][number] } = $props();
+  const ready = $derived(batch.transfers);
   let at = $state(0), codes = $state(false);
   const x = $derived(ready[Math.min(at, ready.length - 1)]);
   const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
 </script>
 
 {#if ready.length && x}
-  <section class="card need" id="pay">
+  <section class="card need">
     <div class="head">
       <div>
         <h2 class="t-title">{t(`${plural(ready.length, ["Überweisung", "Überweisungen"], ["", ""])} über ${exact(sum)}`, `${plural(ready.length, ["", ""], ["transfer", "transfers"])}, ${exact(sum)}`)} {t("bereit für die Bank", "ready for the bank")}</h2>
@@ -21,11 +22,11 @@
       </div>
     </div>
     <div class="ways">
-      <div class="way">
-        <b>{t("Alle auf einmal", "All at once")}</b>
+      {#if batch.file}<div class="way">
+        <b>{ready.length > 1 ? t("Alle auf einmal", "All at once") : t("Als Datei", "As a file")}</b>
         <p>{t("Lade die Datei in dein Online-Banking, meist unter „Sammelüberweisung“ oder „Datei senden“.", "Upload the file to your online banking, usually under “bulk transfer” or “send file”.")}</p>
-        {#if read.value?.file}<a class="b p l" href={fileURL(read.value.file)} download><Icon name="files" size={14} />{t("Datei laden", "Get the file")}</a>{/if}
-      </div>
+        <a class="b p l" href={fileURL(batch.file)} download><Icon name="files" size={14} />{t("Datei laden", "Get the file")}</a>
+      </div>{/if}
       <div class="way">
         <b>{t("Mit dem Handy", "With your phone")}</b>
         {#if codes && x.code}

@@ -4,6 +4,7 @@
   import { api, exact } from "../lib.ts";
   import Facts from "../parts/Facts.svelte";
   import Slip from "../parts/Slip.svelte";
+  import Told from "../parts/Told.svelte";
   import Side from "./Side.svelte";
   let { input }: CardProps = $props();
   const d = data(() => api.getExpense({ id: input.id }), ["expense"]);
@@ -12,7 +13,7 @@
 
 {#if e}
   <Side href="/expenses/{e.id}" label={t("Ganz ansehen und ändern", "See it all and change it")}>
-    {#snippet picture()}<Slip pages={e.pages} small name={e.name} />{/snippet}
+    {#snippet picture()}{#if !e.pages.length && e.doc.gross}<Told {e} />{:else}<Slip pages={e.pages} small name={e.name} />{/if}{/snippet}
     <p class="t-num">{exact(e.gross)}</p>
     <Facts rows={[!!e.name && [t("Von", "From"), e.name], !!e.doc.text && [t("Für", "For"), e.doc.text], !!e.day && [t("Vom", "Dated"), day(e.day)], !!e.due && [t("Fällig", "Due"), day(e.due)], !!e.number && [t("Nummer", "Number"), e.number]]} />
   </Side>

@@ -47,7 +47,7 @@
     background: linear-gradient(var(--warn), var(--vz2) 46%, var(--vz3));
   }
   .billed {
-    background: color-mix(in oklch, var(--vz3) 38%, #1b2127);
+    background: light-dark(color-mix(in oklch, var(--vz3) 34%, #fff), color-mix(in oklch, var(--vz3) 38%, #1b2127));
     border-top: 1px solid #ffffff40;
   }
   .plan {

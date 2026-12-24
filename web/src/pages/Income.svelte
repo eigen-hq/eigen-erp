@@ -57,7 +57,7 @@
     <h1 class="headline">
       {#if !read.value}&nbsp;
       {:else if open.length}{t(`${about(sum(open))} sind unterwegs zu euch.`, `${about(sum(open))} are on their way to you.`)}
-      {:else if all.length}{t("Alle Rechnungen sind bezahlt.", "Every invoice is paid.")}
+      {:else if all.some((p) => p.kind === "invoice" && p.state !== "draft")}{t("Alle Rechnungen sind bezahlt.", "Every invoice is paid.")}
       {:else}{t("Hier kommt das Geld herein.", "This is where money comes in.")}{/if}
     </h1>
     {#if late.length}<p class="lead">{t(`Davon sind ${about(sum(late))} überfällig. Ich erinnere daran, sobald du Ja sagst.`, `${about(sum(late))} of it is overdue. I will send reminders as soon as you say yes.`)}</p>

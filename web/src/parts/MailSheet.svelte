@@ -22,8 +22,8 @@
 <Sheet {title} wide {onclose}>
   <form id="mail" onsubmit={(e) => (e.preventDefault(), void go())}>
     {@render children?.()}
-    <label class="l"><span>{t("An", "To")}</span><input type="email" bind:value={to} placeholder="name@firma.de" required /></label>
-    <label class="l"><span>{t("Betreff", "Subject")}</span><input bind:value={subject} required /></label>
+    <label class="mf"><span>{t("An", "To")}</span><input type="email" bind:value={to} placeholder="name@firma.de" required /></label>
+    <label class="mf"><span>{t("Betreff", "Subject")}</span><input bind:value={subject} required /></label>
     <textarea aria-label={t("Text der Mail", "The mail's text")} bind:value={text}></textarea>
     <div class="files">{#each files as f (f)}<span class="tag"><Icon name="clip" size={12} />{f}</span>{/each}</div>
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}
@@ -40,22 +40,22 @@
     display: grid;
     gap: 2px;
   }
-  .l {
+  .mf {
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr);
     align-items: center;
     border-bottom: 1px solid var(--hl);
   }
-  .l span {
+  .mf span {
     color: var(--mute);
   }
-  .l input {
+  .mf input {
     height: 44px;
     border: 0;
     background: none;
     outline: 0;
   }
-  .l:focus-within {
+  .mf:focus-within {
     border-color: var(--ink);
   }
   textarea {

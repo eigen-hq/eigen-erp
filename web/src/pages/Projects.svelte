@@ -11,7 +11,8 @@
   const read = data(() => api.listProjects({}), ["project", "worked", "document"]);
   const all = $derived(read.value?.projects ?? []);
   const open = $derived(all.filter((p) => p.state === "open")), done = $derived(all.filter((p) => p.state !== "open"));
-  const sum = $derived(open.reduce((s, p) => s + p.openSum, 0));
+  // Of a fixed price the rest is due when it is done, not with every hour.
+  const sum = $derived(open.filter((p) => p.billing === "hours" || (p.minutes && p.worked >= p.minutes)).reduce((s, p) => s + p.openSum, 0));
   let make = $state(false);
   const stands = (p: Project) => {
     const plan = p.minutes ?? 0;
@@ -42,13 +43,13 @@
             <h2 class="t-title">{p.name}</h2>
             <p class="t2 small">{p.who ?? t("Für uns selbst", "For ourselves")}</p>
             <p class="hrs"><b>{hours(p.worked)}</b>{#if p.minutes}{" "}{t("von", "of")} {hours(p.minutes)}{/if}</p>
-            {#if p.openSum > 0}<p class="money">{t(`${about(p.openSum)} noch nicht abgerechnet`, `${about(p.openSum)} not billed yet`)}</p>{/if}
+            {#if p.openSum > 0}<p class="money">{p.billing === "fixed" ? t(`${about(p.openSum)} vom Festpreis noch offen`, `${about(p.openSum)} of the fixed price left`) : t(`${about(p.openSum)} noch nicht abgerechnet`, `${about(p.openSum)} not billed yet`)}</p>{/if}
             <Dot tone={s.tone} text={s.text} />
           </div>
         </a>
       {/each}
     </div>
-    <p class="key small mute"><i class="a"></i>{t("noch nicht abgerechnet", "not billed yet")}<i class="b"></i>{t("abgerechnet", "billed")}<i class="c"></i>{t("geplant", "planned")}</p>
+    <p class="key small mute"><i class="a"></i>{t("noch nicht abgerechnet", "not billed yet")}<i class="bl"></i>{t("abgerechnet", "billed")}<i class="c"></i>{t("geplant", "planned")}</p>
     {#if done.length}
       <details class="card"><summary>{t("Fertige Projekte", "Finished projects")} <span class="mute">{done.length}</span></summary>
         <div class="rows">{#each done as p (p.id)}<a class="row" href="/projects/{p.id}"><Icon name="todo" size={16} /><span class="mid">{p.name}<small>{p.who ?? ""}</small></span><span class="mute">{hours(p.worked)}</span><b>{about(p.billed)}</b></a>{/each}</div>
@@ -61,6 +62,9 @@
 <style>
   .top {
     margin-top: 12px;
+  }
+  .key {
+    --billed: light-dark(color-mix(in oklch, var(--vz3) 34%, #fff), color-mix(in oklch, var(--vz3) 38%, #1b2127));
   }
   .glasses {
     display: grid;
@@ -110,13 +114,8 @@
   .a {
     background: linear-gradient(var(--vz1), var(--vz3));
   }
-  .key .b {
-    all: unset;
-    width: 12px;
-    height: 12px;
-    margin-left: 14px;
-    border-radius: 3px;
-    background: color-mix(in oklch, var(--vz3) 38%, #1b2127);
+  .key .bl {
+    background: var(--billed);
   }
   .key .c {
     height: 0;

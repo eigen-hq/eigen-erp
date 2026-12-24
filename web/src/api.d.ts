@@ -475,7 +475,7 @@ export interface paths {
         put?: never;
         /**
          * See prepared transfers
-         * @description Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes.
+         * @description Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes and the file for the bank.
          */
         post: operations["getPayments"];
         delete?: never;
@@ -5182,28 +5182,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        batch: number;
-                        /** @description the file with all of them, to upload at the bank (SEPA) */
-                        file?: number;
-                        transfers: {
-                            id: number;
+                        /** @description what was prepared together, the newest first */
+                        batches: {
                             batch: number;
-                            expense?: number;
-                            document?: number;
-                            /** @description comes back on the statement, so we recognize it */
-                            ref: string;
-                            name: string;
-                            iban: string;
-                            bic?: string;
-                            text: string;
-                            /** @description euros, such as 1200.50 */
-                            sum: number;
-                            day: string;
-                            /** @description ready: prepared for the bank; seen: it left the account */
-                            state: string;
-                            at: string;
-                            /** @description what the QR code for the banking app says */
-                            code?: string;
+                            /** @description the file with all of them, to upload at the bank (SEPA) */
+                            file?: number;
+                            transfers: {
+                                id: number;
+                                batch: number;
+                                expense?: number;
+                                document?: number;
+                                /** @description comes back on the statement, so we recognize it */
+                                ref: string;
+                                name: string;
+                                iban: string;
+                                bic?: string;
+                                text: string;
+                                /** @description euros, such as 1200.50 */
+                                sum: number;
+                                day: string;
+                                /** @description ready: prepared for the bank; seen: it left the account */
+                                state: string;
+                                at: string;
+                                /** @description what the QR code for the banking app says */
+                                code?: string;
+                            }[];
                         }[];
                     };
                 };
@@ -6416,6 +6419,8 @@ export interface operations {
                             group?: string;
                             /** @description money that comes in */
                             in?: boolean;
+                            /** @description how often it occurred here */
+                            used?: number;
                         }[];
                         purposes: {
                             key: string;
@@ -6423,6 +6428,8 @@ export interface operations {
                             group?: string;
                             /** @description money that comes in */
                             in?: boolean;
+                            /** @description how often it occurred here */
+                            used?: number;
                         }[];
                     };
                 };

@@ -269,6 +269,10 @@
     --ink: #17181c;
     --mute: #6b6e76;
     --field: #17181c0d;
+    --surface: #fff;
+    --bg: #fff;
+    --t2: #4a4d55;
+    --hl: #17181c1f;
     color-scheme: light;
     display: flex;
     flex-direction: column;
@@ -508,8 +512,11 @@
     display: flex;
     gap: 8px;
   }
-  .zip {
-    flex: 0 0 5.4em;
+  .town .zip {
+    flex: none;
+    field-sizing: content;
+    width: auto !important;
+    min-width: 2.8em;
   }
   .facts .e {
     max-width: 100%;
@@ -678,6 +685,13 @@
     }
     .edits .sum {
       padding-right: 28px !important;
+      white-space: nowrap;
+    }
+    .edits .qty :global(input) {
+      width: 2.6em;
+    }
+    .edits .price :global(input) {
+      width: 5em;
     }
     .tools {
       top: -2px;

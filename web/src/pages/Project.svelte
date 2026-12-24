@@ -183,10 +183,24 @@
   }
   @container (max-width: 620px) {
     .hero {
-      gap: 20px;
+      position: relative;
+      display: block;
       padding: 22px;
-      align-items: start;
-      grid-template-columns: minmax(0, 1fr);
+    }
+    .hero :global(.glass) {
+      --h: 118px !important;
+      position: absolute;
+      top: 22px;
+      right: 22px;
+    }
+    .acts > :global(.b.l:not(.round) svg) {
+      display: none;
+    }
+    .hero .stack > :is(div:first-child, .big) {
+      padding-right: 92px;
+    }
+    h1 {
+      font-size: 24px;
     }
     .day {
       grid-template-columns: minmax(0, 1fr);

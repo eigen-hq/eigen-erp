@@ -14,6 +14,7 @@
 
   const read = data(() => api.listExpenses({}), ["expense", "payment", "partner"]);
   const pay = data(() => api.listPayables(), ["expense", "payment", "transfer", "document"]);
+  const bank = data(() => api.getPayments(), ["transfer", "payment"]);
   const months = data(() => api.listMonths(), ["expense", "entry", "payment"]);
   const kinds = data(() => api.listCategories());
   const names = $derived(Object.fromEntries((kinds.value?.categories ?? []).map((c) => [c.key, c.name])));
@@ -66,12 +67,12 @@
 <div class="page">
   <header class="head">
     <h1 class="headline">
-      {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(due.reduce((s, p) => s + p.sum, 0))} sind zu zahlen.`, `${about(due.reduce((s, p) => s + p.sum, 0))} to pay.`)}{:else}{t("Alles ist bezahlt.", "Everything is paid.")}{/if}
+      {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(due.reduce((s, p) => s + p.sum, 0))} sind zu zahlen.`, `${about(due.reduce((s, p) => s + p.sum, 0))} to pay.`)}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
     <Drop title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
-    <Bank />
+    {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
     {#if lanes.length}
       <section class="card">
         <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span><button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{t("Alle überweisen", "Pay them all")}</button></div>

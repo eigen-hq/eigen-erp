@@ -22,7 +22,7 @@
     picked = next?.id ?? 0;
     await read.again();
     // Transfers are prepared: the last step is the person's, at their bank.
-    if (done.op === "preparePayments" && (await api.getPayments()).transfers.some((x) => x.state === "ready" && Date.now() - Date.parse(x.at) < 60_000)) await go("/expenses?pay");
+    if (done.op === "preparePayments" && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) await go("/expenses?pay");
   }
   const icon = (p: P) => iconOf[(p.kind === "alone" ? "alone" : (p.ref ?? "").split("/")[0]) ?? ""] ?? "todo";
   const hour = new Date().getHours();
@@ -88,7 +88,7 @@
   }
   .pile .card {
     background: var(--surface) !important;
-    overflow: hidden;
+    overflow: clip;
   }
   nav {
     display: flex;

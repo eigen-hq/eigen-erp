@@ -52,7 +52,7 @@
         <p class="ct">{m.state === "running" ? t("Das ist noch offen", "This is still open") : t("Das fehlt noch", "This is still missing")}</p>
         <div class="rows">
           {#each m.gaps as g, i (i)}
-            <a class="row" href={g.ref ? pageOf(g.ref) : undefined}><Icon name={iconOf[(g.ref ?? "").split("/")[0]!] ?? "info"} size={16} /><span class="mid">{g.name || g.says}{#if g.name}<small>{g.says}</small>{/if}</span>{#if g.day}<span class="mute small">{shortDay(g.day)}</span>{/if}{#if g.sum}<b>{signed(g.sum)}</b>{/if}<Icon name="arrow" size={14} /></a>
+            <a class="row" href={g.ref ? pageOf(g.ref) : undefined}><Icon name={iconOf[(g.ref ?? "").split("/")[0]!] ?? "info"} size={16} /><span class="mid">{g.name || g.says}{#if g.name}<small>{g.says}</small>{/if}</span>{#if g.day}<span class="mute small when">{shortDay(g.day)}</span>{/if}{#if g.sum}<b>{signed(g.sum)}</b>{/if}<Icon name="arrow" size={14} /></a>
           {/each}
         </div>
         <Drop slim title={t("Fehlende Belege hierher ziehen", "Drop missing bills here")} />
@@ -156,6 +156,10 @@
     color: var(--mute);
   }
   @container (max-width: 760px) {
+    .when,
+    .need .row > :global(svg:last-child) {
+      display: none;
+    }
     .top > :global(.f) {
       width: 220px;
     }

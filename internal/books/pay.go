@@ -20,6 +20,7 @@ import (
 type Transfer struct {
 	ID       int64        `json:"id"`
 	Batch    int64        `json:"batch"`
+	File     int64        `json:"-" db:"file"`
 	Expense  int64        `json:"expense,omitempty"`
 	Document int64        `json:"document,omitempty"`
 	Ref      string       `json:"ref" jsonschema:"comes back on the statement, so we recognize it"`
@@ -35,7 +36,7 @@ type Transfer struct {
 	Code string `json:"code,omitempty" db:"-" jsonschema:"what the QR code for the banking app says"`
 }
 
-const transferCols = `SELECT id, batch, expense, document, ref, name, iban, bic, text, sum, day, state, at FROM transfer `
+const transferCols = `SELECT id, batch, coalesce(file, 0) AS file, expense, document, ref, name, iban, bic, text, sum, day, state, at FROM transfer `
 
 // Payable is something we still have to pay.
 type Payable struct {
@@ -139,14 +140,23 @@ func (b *Books) payOps() {
 		}) (Batch, error) {
 			return b.prepare(ctx, in.Refs, in.Day)
 		})
+	type batches struct {
+		Batches []Batch `json:"batches" jsonschema:"what was prepared together, the newest first"`
+	}
 	op.Add(b.R, op.Op{Name: "getPayments", Kind: op.Read, Title: text("Vorbereitete Überweisungen ansehen", "See prepared transfers"),
-		About: "Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes."},
-		func(ctx context.Context, _ app.None) (Batch, error) {
-			l, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state='ready' AND day>=? ORDER BY id DESC`, b.Today().Plus(-5).String())
-			for i := range l {
-				l[i].Code, _ = pay.GiroCode(l[i].Name, l[i].IBAN, l[i].BIC, l[i].Sum, l[i].Text)
+		About: "Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes and the file for the bank."},
+		func(ctx context.Context, _ app.None) (batches, error) {
+			out := batches{Batches: []Batch{}}
+			l, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state='ready' AND day>=? ORDER BY batch DESC, id`, b.Today().Plus(-5).String())
+			for _, t := range l {
+				t.Code, _ = pay.GiroCode(t.Name, t.IBAN, t.BIC, t.Sum, t.Text)
+				if n := len(out.Batches); n == 0 || out.Batches[n-1].Batch != t.Batch {
+					out.Batches = append(out.Batches, Batch{Batch: t.Batch, File: t.File})
+				}
+				x := &out.Batches[len(out.Batches)-1]
+				x.Transfers = append(x.Transfers, t)
 			}
-			return Batch{Transfers: l}, err
+			return out, err
 		})
 }
 
@@ -187,6 +197,10 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 			t := Transfer{Batch: out.Batch, Ref: code(), Name: p.Name, IBAN: p.IBAN, Text: p.Text, Sum: p.Sum, Day: day.String(), State: "ready", At: b.stamp()}
 			t.Expense, _ = refID(r, "expense")
 			t.Document, _ = refID(r, "document")
+			// Prepared before: that file would pay it a second time, so it goes.
+			if _, err := tx.ExecContext(ctx, `UPDATE transfer SET file=NULL WHERE batch IN (SELECT batch FROM transfer WHERE state='ready' AND (expense=? OR document=?))`, null(t.Expense), null(t.Document)); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM transfer WHERE state='ready' AND (expense=? OR document=?)`, null(t.Expense), null(t.Document)); err != nil {
 				return err
 			}
@@ -215,7 +229,11 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 			return err
 		}
 		f, err := b.keep(ctx, fmt.Sprintf("%s %s.xml", text("Überweisungen", "Transfers").In(b.Lang()), day), raw)
+		if err != nil {
+			return err
+		}
 		out.File = f.ID
+		_, err = tx.ExecContext(ctx, `UPDATE transfer SET file=? WHERE batch=?`, f.ID, out.Batch)
 		return err
 	})
 	return out, err

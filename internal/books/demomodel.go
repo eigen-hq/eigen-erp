@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-kit/app"
 )
 
@@ -107,7 +106,7 @@ func demoAnswer(l []demoMsg) (text, tool string, args any) {
 		return "", "billProject", map[string]any{"project": 3}
 	case who != "" && h != nil:
 		n, _ := strconv.ParseFloat(strings.Replace(h[1], ",", ".", 1), 64)
-		return "", "createDocument", map[string]any{"customer": map[string]any{"name": who}, "title": say("Arbeiten nach Aufwand", "Work by the hour"), "from": nil,
+		return "", "createDocument", map[string]any{"customer": map[string]any{"name": who}, "title": say("Arbeiten nach Aufwand", "Work by the hour"),
 			"lines": []any{map[string]any{"title": say("Arbeit in Werkstatt und vor Ort", "Work in the shop and on site"), "qty": n, "unit": "hour", "price": 68}}}
 	case demoOwed.MatchString(asked):
 		return "", "listDocuments", map[string]any{"state": "overdue"}
@@ -128,27 +127,25 @@ func demoResult(tool, raw string, say func(de, en string) string) string {
 		return v.Says
 	case "listDocuments":
 		var v struct {
-			Documents []DocumentLine `json:"documents"`
+			Papers []DocumentLine `json:"papers"`
 		}
 		_ = json.Unmarshal([]byte(raw), &v)
-		if len(v.Documents) == 0 {
+		if len(v.Papers) == 0 {
 			return say("Niemand ist zu spät. Alles, was fällig war, ist bezahlt.", "Nobody is late. Everything that was due is paid.")
 		}
 		out := say("Diese Rechnungen sind überfällig:", "These invoices are overdue:") + "\n"
-		for _, d := range v.Documents {
+		for _, d := range v.Papers {
 			rest := d.Gross - d.Paid
 			out += fmt.Sprintf("\n- [%s](#document/%d): %s, %s", d.Name, d.ID, rest.Text(say("de", "en"), "EUR"), say(fmt.Sprintf("seit %d Tagen", d.Late), fmt.Sprintf("for %d days", d.Late)))
 		}
 		return out + "\n\n" + say("Die Erinnerungen liegen auf der Startseite bereit.", "The reminders are ready on the home page.")
 	case "createDocument", "billProject":
-		var v struct {
-			Document Document `json:"document"`
-		}
-		if json.Unmarshal([]byte(raw), &v) != nil || v.Document.ID == 0 {
+		var v DocumentView
+		if json.Unmarshal([]byte(raw), &v) != nil || v.ID == 0 {
 			break
 		}
-		return say(fmt.Sprintf("Der Entwurf für [%s](#document/%d) ist fertig: %s ohne Steuer. Schau kurz drüber, dann geht er raus.", v.Document.Doc.Buyer.Name, v.Document.ID, amount.Cents(v.Document.Net).Text("de", "EUR")),
-			fmt.Sprintf("The draft for [%s](#document/%d) is ready: %s without tax. Take a quick look, then it goes out.", v.Document.Doc.Buyer.Name, v.Document.ID, amount.Cents(v.Document.Net).Text("en", "EUR")))
+		return say(fmt.Sprintf("Der Entwurf für [%s](#document/%d) ist fertig: %s ohne Steuer. Schau kurz drüber, dann geht er raus.", v.Doc.Buyer.Name, v.ID, v.Net.Text("de", "EUR")),
+			fmt.Sprintf("The draft for [%s](#document/%d) is ready: %s without tax. Take a quick look, then it goes out.", v.Doc.Buyer.Name, v.ID, v.Net.Text("en", "EUR")))
 	}
 	return say("Das hat gerade nicht geklappt. Im Beispiel verstehe ich nur wenig.", "That did not work just now. I only understand little in the example.")
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/mail"
+	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -440,7 +441,24 @@ func TestOperations(t *testing.T) {
 	}
 }
 
-// TestDemo plays the example, as the page shows it.
+// TestReads asks everything that can be asked without saying more, in an empty office: nothing there
+// may be answered with an error of ours.
+func TestReads(t *testing.T) {
+	o := newOffice(t)
+	for _, x := range o.R.All() {
+		if x.Kind != op.Read || len(x.In.Required) > 0 {
+			continue
+		}
+		if _, err := o.R.Run(o.ctx, x.Name, json.RawMessage(`{}`)); err != nil {
+			if f := fault.Of(err); f.Status >= 500 {
+				t.Errorf("%s: %v", x.Name, err)
+			}
+		}
+	}
+}
+
+// TestDemo plays the example company: what the page then shows, and the sentences its little model
+// understands.
 func TestDemo(t *testing.T) {
 	o := &office{t: t}
 	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
@@ -454,16 +472,42 @@ func TestDemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := do[Today](o, "getToday", `{}`)
-	t.Log(v.Says, "balance", v.Balance, "low", v.Outlook.Low, "owed", v.Owed, "late", v.Late, "pay", v.ToPay, "unbilled", v.Unbilled, "look", v.Look, "unclear", v.Unclear, "drafts", v.Drafts)
+	if v.Empty || !v.Known || v.Balance <= 0 || v.Late.Count == 0 || v.ToPay.Count == 0 || v.Look != 1 || v.Unclear != 2 || len(v.Outlook.Items) == 0 {
+		t.Fatalf("%+v", v)
+	}
+	kinds := map[string]bool{}
 	for _, p := range o.cards() {
-		t.Log(p.Rank, p.Kind, p.Op, p.Title, "|", p.Why, "|", p.Without)
+		kinds[p.Kind] = true
+	}
+	for _, k := range []string{"expense", "payments", "reminder", "month", "entry", "document", "alone"} {
+		if !kinds[k] {
+			t.Errorf("no card of the kind %s: %v", k, kinds)
+		}
 	}
 	for _, m := range do[struct {
 		Months []Month `json:"months"`
-	}](o, "listMonths", `{}`).Months {
-		t.Logf("%+v", m)
+	}](o, "listMonths", `{}`).Months[1:] {
+		if m.Missing > 0 {
+			t.Errorf("%+v", m)
+		}
 	}
-	for _, x := range v.Outlook.Items {
-		t.Log(x)
+	for ask, want := range map[string]string{
+		"Schreib Weber eine Rechnung über 12 Stunden": "816,00", "Wer schuldet uns noch Geld?": "Hotel am Markt",
+		"Rechne das Hotel ab": "Der Entwurf für", "Wie steht es ums Konto?": "€", "Who still owes us money?": "overdue",
+	} {
+		l := []demoMsg{{Role: "user", Content: json.RawMessage(`"` + ask + `"`)}}
+		_, tool, args := demoAnswer(l)
+		in, _ := json.Marshal(args)
+		out, err := o.R.Run(o.ctx, tool, in)
+		if err != nil {
+			t.Fatalf("%s: %s %s: %v", ask, tool, in, err)
+		}
+		raw, _ := json.Marshal(out)
+		said, _ := json.Marshal(string(raw))
+		call := demoMsg{Role: "assistant"}
+		_ = json.Unmarshal([]byte(`[{"function":{"name":"`+tool+`"}}]`), &call.Calls)
+		if text, _, _ := demoAnswer(append(l, call, demoMsg{Role: "tool", Content: said})); !strings.Contains(text, want) {
+			t.Errorf("%s: %s", ask, text)
+		}
 	}
 }

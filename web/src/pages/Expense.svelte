@@ -11,6 +11,7 @@
   import Num from "../parts/Num.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
   import Slip from "../parts/Slip.svelte";
+  import Told from "../parts/Told.svelte";
   import Who from "../parts/Who.svelte";
 
   let { id }: { id: number } = $props();
@@ -89,7 +90,7 @@
   {:else if !e}<div class="desk"><div class="wait tall"></div><div class="wait"></div></div>
   {:else}
     <div class="desk">
-      <Slip pages={e.pages} name={e.name} />
+      {#if !e.pages.length && e.doc.gross}<Told {e} />{:else}<Slip pages={e.pages} name={e.name} />{/if}
       <aside>
         <div class="card now">
           <div class="sum">

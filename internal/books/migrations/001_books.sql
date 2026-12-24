@@ -216,7 +216,8 @@ CREATE INDEX payment_expense ON payment (expense) WHERE expense IS NOT NULL;
 -- Transfers prepared for the bank. The money moves there, and the statement tells us when it did.
 CREATE TABLE transfer (
   id INTEGER PRIMARY KEY,
-  batch INTEGER NOT NULL DEFAULT 0,            -- the file they went into
+  batch INTEGER NOT NULL DEFAULT 0,            -- prepared together
+  file INTEGER,                                -- all of the batch, for the bank
   expense INTEGER REFERENCES expense(id),
   document INTEGER REFERENCES document(id),    -- a cancelled invoice whose money goes back
   ref TEXT NOT NULL UNIQUE,                    -- comes back on the statement
