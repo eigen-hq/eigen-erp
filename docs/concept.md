@@ -1,0 +1,94 @@
+# The office that runs itself
+
+What this app is for, how it feels, and what it decides alone. Read this before you build anything.
+
+## Who it is for
+
+A company of 1 to 100 people in Germany without a bookkeeper of its own. The person who opens it
+runs the company, leads projects, or looks after the office. They know their customers and their
+prices. They do not know, and should never have to learn, what a debtor account, a reverse charge or
+an XRechnung is.
+
+Today they write invoices in Word, chase payments by looking at the bank statement, collect receipts in
+a box and hand the box to the tax advisor. What hurts is not the typing. It is that something is
+always forgotten: an hour not billed, an invoice not paid, a receipt that is missing in March.
+
+## The idea
+
+**The AI does the office work. People see the result as it is and say yes, or what should change.**
+
+Not a form to fill in, but the finished invoice, lying there as the paper the customer will get. Not
+a list of transactions to assign, but a sentence: "All 14 payments of this week have their invoice.
+One I am not sure about." Like a good office manager: they do not ask how to do their work, they put the
+folder on the desk.
+
+- **A stack, not an inbox.** What needs a yes lies on one stack, one paper at a time, with the reason
+  and one recommended step. When the stack is empty, there is nothing to do, and the app says so.
+- **The real thing, editable where it stands.** What a person sees is what goes out. They change a
+  price by clicking the price.
+- **Say it.** One line, always in the same place: "Write to Weber: two days of photography, 1,200 a
+  day." Dropping a file or a photo anywhere is the same as saying "take care of this".
+- **Pictures before tables.** The money on the account as a curve that goes on into the next weeks.
+  Invoices on their way as papers on a time line. A project as a glass that fills. A month as a folder
+  that is complete, or shows the gap.
+- **It says what it did, and everything can be taken back**, except what the law forbids to take back: an
+  issued invoice is cancelled with a second paper, never changed.
+
+## Who decides what
+
+| Alone, at once, with undo | Prepared, one yes | Never |
+|---|---|---|
+| Read a paper that came in, sort it, check it | Send a quote, an invoice, a reminder to a customer | Move money: a person does that at their bank |
+| Assign a payment that is certain | Pay: which bills, on which day, as one code or file | Change or delete an issued invoice |
+| Bill hours into a draft at the end of the month | Hand a month over to the tax advisor | Invent a number: every sum is computed |
+| Notice what is missing and ask for it | Write off what will not be paid | Send something to someone new without a person |
+
+A person who asks for it has said yes: "send Weber the invoice" sends it. When someone has agreed
+to the same thing several times without changing it, the agent offers to do it alone from then on
+(reminders of the first level, the monthly invoice of a contract). The offer is made once.
+
+**Rules before AI.** Totals, tax, matching of payments, reminders, DATEV and every check are code
+(`internal/`). The model reads photos and scans, writes sentences, understands what a person says, and
+suggests a category when no rule knows. What it reads is checked by the same rules, and a sum it read
+that does not add up is shown as such.
+
+## What it does
+
+1. **Quotes and invoices.** From a sentence, a won deal in the CRM, a project's hours or a contract that
+   comes back every month. PDF with the e-invoice inside (ZUGFeRD, EN 16931), XRechnung for authorities.
+2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
+   three tones, knows what the law allows.
+3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
+   the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
+   out to someone else. Prepares the payments. Expenses of staff are paid back to them.
+4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
+   is there, otherwise here.
+5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
+   and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
+
+## What it is not
+
+No ledger, no balance sheet, no tax return: the tax advisor does that, and hands-on bookkeeping
+programs do it better. No warehouse, no production. No payroll (HR hands over to it). No customer
+history (the CRM has it). Each of these is reached through its app, not rebuilt.
+
+## The screens
+
+| Screen | The question it answers | The picture |
+|---|---|---|
+| Today | Is everything all right, and what needs me? | The account as a curve through today, and the stack |
+| Money in | Who owes us, and will they pay? | Papers on a time line: offered, under way, overdue, paid |
+| Money out | What do we spend, and what do we have to pay? | Where the money goes, and the next payments |
+| Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
+| Account | What happened on the bank account? | Each movement next to its paper |
+| Months | Is the tax advisor served? | A folder per month |
+
+## Rules of the law that shape it
+
+- An invoice number is given once, without a gap, at the moment an invoice is issued. A draft has none.
+- What was issued or received stays as it is (GoBD). The log only grows. Papers are kept by their
+  content (SHA-256) for 8 years, books for 10.
+- E-invoices: every company must be able to receive them since 2025. Sending is a duty from 2027 above
+  800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
+- Expenses above 250 € give back tax only with number, tax number and our name on them.
+- Tax offices may ask for the data: one export holds everything, readable without this app.

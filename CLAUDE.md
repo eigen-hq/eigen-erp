@@ -1,0 +1,38 @@
+# CLAUDE.md
+
+Instructions for coding agents in this repo. Codex reads the same file as `AGENTS.md`.
+
+Quotes, invoices, expenses, payments and projects for small companies in Germany. An app of its own that runs
+in a cell of the [platform](https://github.com/eigen-hq/eigen-platform); the product, its principles
+and its guardrails there hold here too. **Read [`docs/concept.md`](docs/concept.md) first**: who this is for, how
+it should feel, what the AI decides alone.
+
+## Rules
+
+- **The AI does it, people review the result.** Every action a person has is an operation, and every operation is open to
+  the agent and to people's own assistants. A new feature starts from "it does this by itself".
+- **Numbers are computed, never written by a model.** Sums, tax, due days, matches, bookings: `internal/`, with tests. What a
+  model reads goes through the same checks.
+- **An issued invoice never changes.** It is cancelled with a second paper. The log only grows, papers are kept
+  by their SHA-256.
+- **Words a teacher understands.** No debtor account, no format name, no code on a screen. A message says what
+  happened, why, and what to do. German and English, every word in one place per language.
+- **Use the platform, rebuild nothing.** Sign-in, mail, models, backups, company knowledge come from the cell; customers from the
+  CRM, hours from HR, through their tools, as the person. It also runs without them.
+- **Generic.** Nothing for one customer. The product's name is in one file per side.
+- **Open source only.** License and version of each block in [`docs/licenses.md`](docs/licenses.md).
+- `kit/` is a copy of the shared kit. Never change it here.
+
+## Where things are
+
+`internal/amount` money without rounding surprises · `internal/vat` German VAT · `internal/sales` documents and their totals ·
+`internal/einvoice` EN 16931 both ways · `internal/paper` the letters · `internal/expense` papers that come in and what is wrong with them ·
+`internal/scan` PDFs · `internal/bank` statements · `internal/match` which payment pays what · `internal/dunning` reminders ·
+`internal/accounts` SKR03/04 · `internal/datev` the hand-over · `internal/outlook` the account in the next weeks · `internal/pay` IBAN, GiroCode, SEPA
+
+## Before you hand over
+
+`make check`, then look at what you changed: German and English, light and dark, on a desk and at 390 px, with the keyboard, and
+standing still with reduced motion. Changed an invoice or its XML: `make validate` runs the official rules.
+
+Language of code, docs and commits: English. Commits: Conventional Commits, small and on one topic.
