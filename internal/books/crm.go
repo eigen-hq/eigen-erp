@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -104,12 +105,16 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 	return partner
 }
 
-// tools remembers for a few minutes which tools of other apps someone may use: asking takes a moment,
-// and people type.
+// toolList remembers for a few minutes which tools of other apps someone may use: asking takes a
+// moment, and people type. What went wrong is remembered for a shorter while.
 type toolList struct {
 	names []string
+	err   error
 	until time.Time
 }
+
+// errAway: the other apps cannot be asked right now.
+var errAway = errors.New("the tools of the other apps are away")
 
 // tool finds another app's tool by what it is called there.
 func (b *Books) tool(ctx context.Context, name string) (string, error) {
@@ -122,10 +127,11 @@ func (b *Books) tool(ctx context.Context, name string) (string, error) {
 	b.toolsMu.Unlock()
 	if time.Now().After(l.until) {
 		all, err := b.Cell.OtherTools(ctx)
-		if err != nil && !errors.Is(err, cell.ErrOff) {
-			return "", err
-		}
 		l = toolList{until: time.Now().Add(3 * time.Minute)}
+		if err != nil && !errors.Is(err, cell.ErrOff) {
+			l.err, l.until = fmt.Errorf("%w: %w", errAway, err), time.Now().Add(20*time.Second)
+			slog.Warn("other apps", "error", err)
+		}
 		for _, t := range all {
 			l.names = append(l.names, t.Name)
 		}
@@ -135,6 +141,9 @@ func (b *Books) tool(ctx context.Context, name string) (string, error) {
 		}
 		b.tools[sub] = l
 		b.toolsMu.Unlock()
+	}
+	if l.err != nil {
+		return "", l.err
 	}
 	for _, t := range l.names {
 		if a, n, ok := strings.Cut(t, "_"); ok && a != ourName && n == name {
