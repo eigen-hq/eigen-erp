@@ -409,7 +409,7 @@ func (b *Books) create(ctx context.Context, in Draft, more store.Set) (id int64,
 			}
 			in.Partner = p.Partner
 		}
-		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "at": store.Now()}); err != nil {
+		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "at": b.stamp()}); err != nil {
 			return err
 		}
 		return b.save(ctx, id, in, more)
@@ -770,7 +770,7 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	if err := b.mail(ctx, to, d.Doc.Buyer.Contact, m, d.PDF, d.XML); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
 	}
-	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": store.Now(), "sent_to": to}); err != nil {
+	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
 		return DocumentView{}, err
 	}
 	return b.view(ctx, d.ID)
@@ -844,7 +844,7 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 	}
 	t := d.Doc.Totals()
 	err = b.DB.Update(ctx, "document", id, store.Set{"number": d.Number, "doc": d.Doc, "day": d.Doc.Date.String(), "due": d.Doc.Due.String(), "net": t.Net, "gross": t.Gross,
-		"pdf": d.PDF, "xml": d.XML, "issued_at": store.Now(), "state": st})
+		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st})
 	if err != nil {
 		return err
 	}
@@ -944,7 +944,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 			st = open // the money that came in goes back
 		}
 		if x.ID, err = b.DB.Insert(ctx, "document", store.Set{"kind": x.Kind, "number": x.Number, "state": st, "partner": null(d.Partner), "project": null(d.Project), "refers": d.ID, "title": d.Title,
-			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": t.Net, "gross": t.Gross, "paid": t.Gross + d.Paid, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": store.Now(), "at": store.Now()}); err != nil {
+			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": t.Net, "gross": t.Gross, "paid": t.Gross + d.Paid, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": b.stamp(), "at": b.stamp()}); err != nil {
 			return err
 		}
 		if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": cancelled}); err != nil {
@@ -977,7 +977,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		if err := b.mail(ctx, d.SentTo, x.Doc.Buyer.Contact, b.letter(c, p, x), x.PDF, x.XML); err != nil {
 			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), err)
 		}
-		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": store.Now(), "sent_to": d.SentTo}); err != nil {
+		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {
 			return out, err
 		}
 	}

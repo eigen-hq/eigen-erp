@@ -1,0 +1,42 @@
+// The program: the office of a small company, with its page inside.
+package main
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"log/slog"
+	"os"
+
+	"github.com/eigen-hq/eigen-erp/internal/books"
+	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/scan"
+)
+
+//go:embed all:dist
+var dist embed.FS
+
+// name is what people read; the technical name stays erp.
+const name = "ERP"
+
+var version = "0.1.0"
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == scan.Command { // reads one PDF in a process of its own
+		if err := scan.Main(os.Stdin, os.Stdout); err != nil {
+			slog.Error("read", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	ui, _ := fs.Sub(dist, "dist")
+	var b *books.Books
+	app.Main(app.App{
+		Name: "erp", Title: name, Version: version, Migrations: books.Migrations(), UI: ui,
+		Setup:      func(k *app.Kit) error { b = books.New(k); return nil },
+		Prompt:     func(context.Context, *app.Kit) string { return books.Prompt },
+		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
+		Demo:       func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
+		DemoPeople: books.DemoPeople, DemoModel: books.DemoModel,
+	})
+}

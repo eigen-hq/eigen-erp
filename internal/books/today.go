@@ -250,7 +250,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 		e := entries[i]
 		list = append(list, e.bank())
 		// What customers pay comes with their invoices, what we owe with its bill, tax is worked out below.
-		if e.Sum > 0 && len(e.Papers) > 0 || e.IBAN != "" && paying[e.IBAN] || e.Purpose == "vat" && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
+		if len(e.Papers) > 0 && (e.Sum > 0 || paying[e.IBAN]) || e.Purpose == "vat" && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
 			known[e.Key] = true
 		}
 	}

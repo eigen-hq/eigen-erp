@@ -10,6 +10,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/app"
+	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -183,7 +184,7 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 					fmt.Sprintf("Wohin soll das Geld für %s? | Die Kontonummer kenne ich noch nicht. | Trag sie beim Kontakt ein.", p.Name),
 					fmt.Sprintf("Where should the money for %s go? | I do not know their account yet. | Enter it with the contact.", p.Name)).Then("savePartner")
 			}
-			t := Transfer{Batch: out.Batch, Ref: code(), Name: p.Name, IBAN: p.IBAN, Text: p.Text, Sum: p.Sum, Day: day.String(), State: "ready", At: store.Now()}
+			t := Transfer{Batch: out.Batch, Ref: code(), Name: p.Name, IBAN: p.IBAN, Text: p.Text, Sum: p.Sum, Day: day.String(), State: "ready", At: b.stamp()}
 			t.Expense, _ = refID(r, "expense")
 			t.Document, _ = refID(r, "document")
 			if _, err := tx.ExecContext(ctx, `DELETE FROM transfer WHERE state='ready' AND (expense=? OR document=?)`, null(t.Expense), null(t.Document)); err != nil {
@@ -222,3 +223,36 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 
 // code names a transfer so that nobody else's has the same.
 func code() string { return "EG" + rand.Text()[:14] }
+
+// payDue lays the transfers of the next days on the stack, before one is late or a discount is gone.
+func (b *Books) payDue(ctx context.Context) error {
+	l, err := b.payables(ctx, 0)
+	if err != nil {
+		return err
+	}
+	soon := b.Today().Plus(4).String()
+	var refs, names []string
+	var sum, saves amount.Cents
+	for _, p := range l {
+		if p.Ready != "" || p.IBAN == "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
+			continue
+		}
+		refs, names = append(refs, p.Ref), append(names, p.Name)
+		sum, saves = sum+p.Sum, saves+p.Saves
+	}
+	if len(refs) == 0 {
+		return b.drop(ctx, "payments")
+	}
+	list := strings.Join(names, ", ")
+	de, en := fmt.Sprintf("%d Rechnungen bezahlen, zusammen %s", len(refs), sum.Text("de", "EUR")), fmt.Sprintf("Pay %d bills, %s together", len(refs), sum.Text("en", "EUR"))
+	if len(refs) == 1 {
+		de, en = fmt.Sprintf("%s bezahlen: %s", list, sum.Text("de", "EUR")), fmt.Sprintf("Pay %s: %s", list, sum.Text("en", "EUR"))
+	}
+	why := text("In den nächsten Tagen fällig: "+list+".", "Due in the next days: "+list+".")
+	if saves > 0 {
+		why.De += " Das Skonto spart " + saves.Text("de", "EUR") + "."
+		why.En += " Paying now saves " + saves.Text("en", "EUR") + "."
+	}
+	return b.propose(ctx, desk.Proposal{Op: "preparePayments", Kind: "payments", Ref: "payments", Rank: 55}, map[string]any{"refs": refs}, text(de, en), why,
+		text("Dann kommen bald die ersten Mahnungen.", "Then the first reminders will come soon."))
+}

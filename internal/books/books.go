@@ -42,12 +42,17 @@ type Books struct {
 	// Post sends a mail; the example only pretends to.
 	Post func(ctx context.Context, m mail.Out) error
 
-	types map[reflect.Type]*jsonschema.Schema
+	// reader stands in for the model that reads papers, for the example.
+	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
+	types  map[reflect.Type]*jsonschema.Schema
 }
 
 // New registers everything the office can do.
 func New(k *app.Kit) *Books {
 	b := &Books{Kit: k, Now: time.Now, Post: k.Cell.Mail}
+	if k.Demo { // nobody gets mail from the example
+		b.Post = func(context.Context, mail.Out) error { return nil }
+	}
 	b.shapes()
 	b.companyOps()
 	b.partnerOps()
@@ -107,6 +112,8 @@ type Category string
 
 // Today is the day in the company's time zone.
 func (b *Books) Today() sales.Day { return sales.DayOf(b.Now().In(b.Config.Zone)) }
+
+func (b *Books) stamp() string { return store.Time(b.Now()) }
 
 // Patch is a change to a T: only what it names changes, null empties it, a list is replaced whole.
 type Patch[T any] struct{ raw map[string]any }

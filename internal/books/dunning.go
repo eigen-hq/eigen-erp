@@ -185,7 +185,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 			if err != nil {
 				return err
 			}
-			if _, err := b.DB.Insert(ctx, "reminder", store.Set{"document": d.ID, "level": n, "day": v.Letter.Date.String(), "until": v.Letter.Until.String(), "extra": v.Letter.Interest + v.Letter.Lump + v.Letter.Fee, "file": f.ID, "at": store.Now()}); err != nil {
+			if _, err := b.DB.Insert(ctx, "reminder", store.Set{"document": d.ID, "level": n, "day": v.Letter.Date.String(), "until": v.Letter.Until.String(), "extra": v.Letter.Interest + v.Letter.Lump + v.Letter.Fee, "file": f.ID, "at": b.stamp()}); err != nil {
 				return err
 			}
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
@@ -218,7 +218,14 @@ func (b *Books) chase(ctx context.Context) error {
 	}
 	var groups []*group
 	by := map[int64]*group{}
+	maybe, err := b.maybePaid(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range l {
+		if maybe[ref("document", d.ID)] {
+			continue // money came in that could be theirs: that question comes first
+		}
 		days, err := store.All[string](ctx, b.DB, `SELECT day FROM reminder WHERE document=? ORDER BY day`, d.ID)
 		if err != nil {
 			return err
@@ -289,6 +296,16 @@ func (b *Books) chase(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// maybePaid are the papers a movement could belong to that nobody has decided on.
+func (b *Books) maybePaid(ctx context.Context) (map[string]bool, error) {
+	l, err := store.All[string](ctx, b.DB, `SELECT p.value->>'$.id' FROM entry e, json_each(e.hint,'$.parts') p WHERE e.state='open' AND e.hint<>''`)
+	out := map[string]bool{}
+	for _, r := range l {
+		out[r] = true
+	}
+	return out, err
 }
 
 // stuck: all letters are out and nothing came. A person decides what is next.

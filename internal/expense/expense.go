@@ -242,7 +242,7 @@ func has(list []string, s string) bool {
 
 var forms = map[string]bool{"gmbh": true, "mbh": true, "ug": true, "haftungsbeschrankt": true, "ag": true, "kg": true, "ohg": true, "gbr": true, "ek": true, "ev": true, "eg": true, "se": true,
 	"co": true, "inc": true, "ltd": true, "llc": true, "limited": true, "sarl": true, "bv": true, "sa": true, "srl": true, "spa": true, "kgaa": true, "partg": true, "partgmbb": true,
-	"und": true, "and": true, "the": true, "der": true, "die": true, "das": true, "gesellschaft": true, "deutschland": true, "germany": true, "herr": true, "frau": true, "firma": true}
+	"und": true, "and": true, "the": true, "der": true, "die": true, "das": true, "gesellschaft": true, "deutschland": true, "germany": true, "herr": true, "frau": true, "firma": true, "familie": true, "eheleute": true, "dr": true, "prof": true}
 
 // words is a name without its legal form, spelled the same way whoever wrote it.
 func words(name string) []string {

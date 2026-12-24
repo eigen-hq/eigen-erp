@@ -32,6 +32,7 @@ func (b *Books) work() {
 	r.Daily("contracts", 6, -1, b.billContracts)
 	r.Daily("unbilled", 7, -1, b.billMonth)
 	r.Daily("reminders", 8, -1, b.chase)
+	r.Daily("payments", 8, -1, b.payDue)
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Every("mailboxes", 5*time.Minute, b.collect)
 	b.Desk.Decided = b.learn
@@ -219,7 +220,7 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 			slog.Warn("mail", "file", a.Name, "error", err)
 		}
 	}
-	_, _, err = b.DB.Exec(ctx, `INSERT OR IGNORE INTO x_mail (id, at) VALUES (?,?)`, m.ID, store.Now())
+	_, _, err = b.DB.Exec(ctx, `INSERT OR IGNORE INTO x_mail (id, at) VALUES (?,?)`, m.ID, b.stamp())
 	return err
 }
 

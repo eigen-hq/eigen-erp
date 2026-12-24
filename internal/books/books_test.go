@@ -343,7 +343,7 @@ func TestMonth(t *testing.T) {
 	o.refused("handOverMonth", `{"month":"2026-03"}`, "month-running")
 	o.day(2026, 4, 3)
 	v := do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
-	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16000 || v.Tax != 19000-3040 {
+	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-3040 {
 		t.Fatalf("%+v", v)
 	}
 	id, _ := refID(v.Gaps[0].Ref, "entry")
@@ -437,5 +437,33 @@ func TestOperations(t *testing.T) {
 		if x.About == "" || x.Title.De == "" || x.Title.En == "" {
 			t.Errorf("%s says too little", x.Name)
 		}
+	}
+}
+
+// TestDemo plays the example, as the page shows it.
+func TestDemo(t *testing.T) {
+	o := &office{t: t}
+	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
+		Setup: func(k *app.Kit) error { o.Books = New(k); return nil }}, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = o.DB.Close() })
+	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
+	if err := o.Play(who.With(t.Context(), who.App(who.Rule, "de"))); err != nil {
+		t.Fatal(err)
+	}
+	v := do[Today](o, "getToday", `{}`)
+	t.Log(v.Says, "balance", v.Balance, "low", v.Outlook.Low, "owed", v.Owed, "late", v.Late, "pay", v.ToPay, "unbilled", v.Unbilled, "look", v.Look, "unclear", v.Unclear, "drafts", v.Drafts)
+	for _, p := range o.cards() {
+		t.Log(p.Rank, p.Kind, p.Op, p.Title, "|", p.Why, "|", p.Without)
+	}
+	for _, m := range do[struct {
+		Months []Month `json:"months"`
+	}](o, "listMonths", `{}`).Months {
+		t.Logf("%+v", m)
+	}
+	for _, x := range v.Outlook.Items {
+		t.Log(x)
 	}
 }

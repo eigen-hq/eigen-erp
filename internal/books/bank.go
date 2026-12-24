@@ -82,7 +82,7 @@ func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry
 	lang := b.lang(ctx)
 	for i := range l {
 		at[l[i].ID], ids[i] = i, l[i].ID
-		if p, ok := accounts.PurposeOf(l[i].Purpose); ok {
+		if p, ok := accounts.Without(l[i].Purpose, l[i].Sum > 0); ok {
 			l[i].Says = p.Name[lang]
 		}
 	}
@@ -213,7 +213,7 @@ func (b *Books) bankOps() {
 			return b.entry(ctx, e.ID)
 		})
 	op.Add(b.R, op.Op{Name: "setPurpose", Kind: op.Write, Title: text("Bewegung erklärt", "Explained a movement"),
-		About: "Says what a movement without a paper is for, such as wages, tax, private or between own accounts (keys from listCategories, purposes). The next one from the same sender is recognized."},
+		About: "Says what a movement without a paper is for, such as wages, tax, private or between own accounts, or a cost with a contract behind it instead of a bill, such as rent or insurance (keys from listCategories). The next one from the same sender is recognized."},
 		func(ctx context.Context, in struct {
 			Entry   int64  `json:"entry"`
 			Purpose string `json:"purpose"`
@@ -222,8 +222,8 @@ func (b *Books) bankOps() {
 			if err != nil {
 				return e, err
 			}
-			p, ok := accounts.PurposeOf(in.Purpose)
-			if !ok || p.In != (e.Sum > 0) {
+			p, ok := accounts.Without(in.Purpose, e.Sum > 0)
+			if !ok {
 				return e, fault.Bad("Das passt nicht zu dieser Bewegung. | | Such etwas anderes aus.", "That does not fit this movement. | | Pick something else.").Then("listCategories")
 			}
 			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
@@ -275,7 +275,7 @@ func (b *Books) bankOps() {
 				return e, err
 			}
 			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
-			if _, _, err := b.DB.Exec(ctx, `INSERT INTO lost_paper (entry, reason, at) VALUES (?,?,?) ON CONFLICT(entry) DO UPDATE SET reason=excluded.reason`, e.ID, strings.TrimSpace(string(in.Category)+" "+in.Reason), store.Now()); err != nil {
+			if _, _, err := b.DB.Exec(ctx, `INSERT INTO lost_paper (entry, reason, at) VALUES (?,?,?) ON CONFLICT(entry) DO UPDATE SET reason=excluded.reason`, e.ID, strings.TrimSpace(string(in.Category)+" "+in.Reason), b.stamp()); err != nil {
 				return e, err
 			}
 			return b.entry(ctx, e.ID)
@@ -323,7 +323,7 @@ func (b *Books) bankOps() {
 			}
 			var err error
 			if in.ID == 0 {
-				s["at"] = store.Now()
+				s["at"] = b.stamp()
 				in.ID, err = b.DB.Insert(ctx, "account", s)
 			} else {
 				err = b.DB.Update(ctx, "account", in.ID, s)
@@ -388,7 +388,7 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 				if len(all) > 0 {
 					a.Name = fmt.Sprintf("%s %d", text("Konto", "Account").In(b.Lang()), len(all)+1)
 				}
-				if a.ID, err = b.DB.Insert(ctx, "account", store.Set{"name": a.Name, "iban": a.IBAN, "at": store.Now()}); err != nil {
+				if a.ID, err = b.DB.Insert(ctx, "account", store.Set{"name": a.Name, "iban": a.IBAN, "at": b.stamp()}); err != nil {
 					return err
 				}
 			}
@@ -397,7 +397,7 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 			for _, e := range st.Entries {
 				seen++
 				r, err := tx.ExecContext(ctx, `INSERT INTO entry (account, key, day, sum, name, iban, text, ref, reason, at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account, key) DO NOTHING`,
-					a.ID, e.ID, e.Day.String(), int64(e.Sum), e.Name, e.IBAN, e.Text, e.Ref, e.Reason, store.Now())
+					a.ID, e.ID, e.Day.String(), int64(e.Sum), e.Name, e.IBAN, e.Text, e.Ref, e.Reason, b.stamp())
 				if err != nil {
 					return err
 				}
@@ -523,7 +523,7 @@ func (b *Books) candidates(ctx context.Context, e Entry) ([]Candidate, error) {
 
 // addPayment settles a paper with money.
 func (b *Books) addPayment(ctx context.Context, paper string, entry int64, day string, sum, early amount.Cents, how string) error {
-	s := store.Set{"entry": null(entry), "day": day, "sum": sum, "early": early, "how": how, "at": store.Now()}
+	s := store.Set{"entry": null(entry), "day": day, "sum": sum, "early": early, "how": how, "at": b.stamp()}
 	id, document := refID(paper, "document")
 	if document {
 		s["document"] = id

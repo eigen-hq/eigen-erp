@@ -365,7 +365,7 @@ func (b *Books) savePartner(ctx context.Context, id int64, in PartnerInfo) (Part
 	}
 	s := store.Set{"name": in.Party.Name, "party": in.Party, "private": in.Private, "staff": in.Staff, "lang": in.Lang, "terms": in.Terms, "tax_number": in.TaxNumber, "ibans": in.IBANs, "category": string(in.Category), "crm": in.CRM, "note": in.Note}
 	if id == 0 {
-		s["at"] = store.Now()
+		s["at"] = b.stamp()
 		var err error
 		if id, err = b.DB.Insert(ctx, "partner", s); err != nil {
 			return Partner{}, err

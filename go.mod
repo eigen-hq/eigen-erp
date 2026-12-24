@@ -9,6 +9,7 @@ require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/shopspring/decimal v1.6.0
 	github.com/speedata/einvoice v0.1.3
+	golang.org/x/image v0.49.0
 )
 
 require (

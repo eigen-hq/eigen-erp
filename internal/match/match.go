@@ -100,6 +100,10 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 			return Hit{p, false, "several"}, true
 		}
 	}
+	// Someone who owes us pays less than they owe: most likely a part of the oldest.
+	if len(theirs) > 0 && in && sum < theirs[0].Rest {
+		return Hit{[]Part{{ID: theirs[0].ID, Sum: sum}}, false, "part"}, true
+	}
 	if one, n := single(all, sum, e.Day); n == 1 && len(theirs) == 0 {
 		return Hit{[]Part{one}, false, "sum"}, true
 	}

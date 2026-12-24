@@ -267,7 +267,7 @@ func (b *Books) projectOps() {
 					if s["number"], err = b.number(ctx, c, "project", b.Today()); err != nil {
 						return err
 					}
-					s["at"] = store.Now()
+					s["at"] = b.stamp()
 					in.ID, err = b.DB.Insert(ctx, "project", s)
 					if err != nil {
 						return err
@@ -321,7 +321,7 @@ func (b *Books) projectOps() {
 					return w, err
 				}
 			} else {
-				s["person"], s["sub"], s["at"] = me.Name, me.Sub, store.Now()
+				s["person"], s["sub"], s["at"] = me.Name, me.Sub, b.stamp()
 				if in.Person != "" && !strings.EqualFold(in.Person, me.Name) {
 					s["person"], s["sub"] = in.Person, ""
 				}
@@ -559,7 +559,7 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 			seen[ext] = true
 			if _, err := tx.ExecContext(ctx, `INSERT INTO worked (project, sub, person, day, minutes, activity, note, billable, source, external, approved, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 				ON CONFLICT(source, external) WHERE external<>'' DO UPDATE SET person=excluded.person, day=excluded.day, minutes=excluded.minutes, activity=excluded.activity, note=excluded.note, billable=excluded.billable, approved=excluded.approved
-				WHERE document IS NULL`, id, "", t.Person.Name, t.Date, t.Minutes, t.Activity, t.Note, t.Billable, source, ext, t.State == "approved", store.Now()); err != nil {
+				WHERE document IS NULL`, id, "", t.Person.Name, t.Date, t.Minutes, t.Activity, t.Note, t.Billable, source, ext, t.State == "approved", b.stamp()); err != nil {
 				return err
 			}
 		}

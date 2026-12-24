@@ -70,6 +70,7 @@ func TestSame(t *testing.T) {
 		{"Amazon EU S.a.r.l.", "AMAZON EU SARL", true},
 		{"Sabine Müller", "Müller, Sabine", true},
 		{"Studio Nord GmbH", "Studio Süd GmbH", false},
+		{"E. Kaya", "Familie Kaya", true},
 	} {
 		if got := Same(c.a, c.b); got != c.want {
 			t.Errorf("%q and %q: %v", c.a, c.b, got)

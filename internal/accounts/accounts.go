@@ -225,6 +225,33 @@ func PurposeOf(key string) (Purpose, bool) {
 	return Purpose{}, false
 }
 
+// Without explains money that moves without a paper of its own: a purpose, or for money that goes out
+// also a kind of cost that a contract stands behind, such as rent.
+func Without(key string, in bool) (Purpose, bool) {
+	if p, ok := PurposeOf(key); ok {
+		return p, p.In == in
+	}
+	if c := Of(key); !in && key != "" && Known(key) {
+		return Purpose{Key: c.Key, Name: c.Name, Pair: c.Pair}, true
+	}
+	return Purpose{}, false
+}
+
+// CostOf says which kind of cost such money is; none when it is no cost, such as a repaid loan.
+func CostOf(purpose string) (string, bool) {
+	switch purpose {
+	case "wages", "social", "wage-tax":
+		return "wages", true
+	}
+	if purpose == "" || !Known(purpose) {
+		return "", false
+	}
+	return purpose, true
+}
+
+// Wages is what the people here cost, which no bill says.
+var Wages = Category{Key: "wages", Name: both("Löhne und Abgaben", "Wages and duties"), Group: "wages"}
+
 // GuessPurpose finds it by the words on the statement.
 func GuessPurpose(in bool, texts ...string) (string, bool) {
 	text := strings.ToLower(strings.Join(texts, " "))

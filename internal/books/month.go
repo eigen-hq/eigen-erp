@@ -159,8 +159,30 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 			v.Fresh++
 		}
 	}
+	plain, err := store.All[struct {
+		Purpose string       `json:"purpose"`
+		Lost    string       `json:"lost"`
+		Sum     amount.Cents `json:"sum"`
+	}](ctx, b.DB, `SELECT e.purpose, l.reason AS lost, sum(-e.sum) AS sum FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id WHERE e.sum<0 AND (e.purpose<>'' OR l.id IS NOT NULL) AND e.day BETWEEN ? AND ? GROUP BY e.purpose, l.reason`, from.String(), to.String())
+	if err != nil {
+		return v, err
+	}
+	for _, x := range plain {
+		cost, ok := accounts.CostOf(x.Purpose)
+		if x.Purpose == "" {
+			first, _, _ := strings.Cut(x.Lost, " ")
+			cost, ok = accounts.Of(first).Key, true
+		}
+		if ok {
+			costs[cost] += x.Sum
+			v.Out += x.Sum
+		}
+	}
 	for k, sum := range costs {
 		cat := accounts.Of(k)
+		if k == accounts.Wages.Key {
+			cat = accounts.Wages
+		}
 		v.Costs = append(v.Costs, MonthCost{k, cat.Name[lang], cat.Group, sum})
 	}
 	slices.SortFunc(v.Costs, func(a, b MonthCost) int {
@@ -188,6 +210,8 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		v.State = "handed"
 	case !to.Before(b.Today().Time):
 		v.State = "running"
+	case v.Fresh == 0 && v.Papers+v.Bills+v.Entries > 0 && v.Missing == 0: // it went along with a later one
+		v.State = "handed"
 	case v.Missing > 0:
 		v.State = "gaps"
 	default:
@@ -219,10 +243,14 @@ func (b *Books) monthGaps(ctx context.Context, name string, from, to sales.Day) 
 		return out, err
 	}
 	for _, e := range entries {
+		name := e.Name
+		if name == "" {
+			name = e.Text
+		}
 		if e.Sum < 0 {
-			add("paper", ref("entry", e.ID), e.what(lang), e.Day, e.Sum, text("Bezahlt, aber der Beleg fehlt.", "Paid, but there is no receipt."))
+			add("paper", ref("entry", e.ID), name, e.Day, e.Sum, text("Bezahlt, aber der Beleg fehlt.", "Paid, but there is no receipt."))
 		} else {
-			add("unclear", ref("entry", e.ID), e.what(lang), e.Day, e.Sum, text("Hier kam Geld, und ich weiß nicht wofür.", "Money came in here, and I do not know what for."))
+			add("unclear", ref("entry", e.ID), name, e.Day, e.Sum, text("Hier kam Geld, und ich weiß nicht wofür.", "Money came in here, and I do not know what for."))
 		}
 	}
 	bills, err := b.expenses(ctx, `e.state IN ('look','reading') AND (e.day BETWEEN ?1 AND ?2 OR e.day='' AND e.at LIKE ?3||'%')`, from.String(), to.String(), name)
@@ -379,12 +407,12 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 		if err != nil {
 			return err
 		}
-		s := store.Set{"month": in.Month, "handed_at": store.Now(), "sent_to": in.To, "files": made}
+		s := store.Set{"month": in.Month, "handed_at": b.stamp(), "sent_to": in.To, "files": made}
 		if in.Self {
 			s["sent_to"] = ""
 		}
 		if len(row) == 0 {
-			s["at"] = store.Now()
+			s["at"] = b.stamp()
 			_, err = b.DB.Insert(ctx, "month", s)
 		} else {
 			s["files"] = append(slices.Clone(made), row[0].Files...)
@@ -647,7 +675,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		}
 		if rest != 0 {
 			what := e.what("de")
-			if p, ok := accounts.PurposeOf(e.Purpose); ok {
+			if p, ok := accounts.Without(e.Purpose, e.Sum > 0); ok {
 				contra = p.Pair.In(o.Chart)
 			} else if contra == 0 { // a payment whose paper is lost: a cost without tax
 				cat, _, _ := strings.Cut(e.Lost, " ")

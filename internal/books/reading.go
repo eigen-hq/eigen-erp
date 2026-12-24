@@ -70,11 +70,14 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	}
 	guess := ""
 	if e.ReadBy = "data"; !found {
-		if !b.AI.Ready() {
+		ask := b.ask
+		if b.reader != nil {
+			ask = b.reader
+		} else if !b.AI.Ready() || strings.Contains(b.AI.URL, ".invalid") {
 			return b.unread(ctx, e, text("Es ist kein KI-Modell verbunden, das Belege lesen kann.", "No AI model is connected that can read papers."))
 		}
 		e.ReadBy = "model"
-		if doc, guess, err = b.ask(ctx, printed, pictures); err != nil {
+		if doc, guess, err = ask(ctx, printed, pictures); err != nil {
 			return err // the job tries again
 		}
 	}

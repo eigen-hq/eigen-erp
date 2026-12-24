@@ -188,7 +188,7 @@ func (b *Books) expenseOps() {
 			id := int64(0)
 			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				var err error
-				if id, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "hand", "read_by": "person", "at": store.Now()}); err != nil {
+				if id, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "hand", "read_by": "person", "at": b.stamp()}); err != nil {
 					return err
 				}
 				if in.How == "" && in.Person != 0 {
@@ -416,7 +416,7 @@ func (b *Books) takeIn(ctx context.Context, file int64, source, sender string, m
 		out.Kind, out.Expense = "twin", old[0]
 		return out, nil
 	}
-	s := store.Set{"state": reading, "doc": "{}", "file": file, "sha": f.SHA256, "source": source, "sender": sender, "at": store.Now()}
+	s := store.Set{"state": reading, "doc": "{}", "file": file, "sha": f.SHA256, "source": source, "sender": sender, "at": b.stamp()}
 	for k, v := range more {
 		s[k] = v
 	}

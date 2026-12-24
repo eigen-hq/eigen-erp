@@ -119,7 +119,7 @@ func (b *Books) contractOps() {
 				}
 				s := store.Set{"partner": c.Partner, "project": null(c.Project), "name": c.Name, "lines": c.Lines, "months": c.Months, "ahead": c.Ahead, "next": c.Next.String(), "until": c.Until.String(), "state": c.State}
 				if in.ID == 0 {
-					s["at"] = store.Now()
+					s["at"] = b.stamp()
 					in.ID, err = b.DB.Insert(ctx, "contract", s)
 				} else {
 					err = b.DB.Update(ctx, "contract", in.ID, s)

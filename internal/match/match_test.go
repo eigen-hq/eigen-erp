@@ -34,6 +34,7 @@ func TestFind(t *testing.T) {
 		"no number, same person":        {50000, "Bäckerei Müller", "Danke", "", "", "b", true, "person"},
 		"no number, same account":       {50000, "Weber, Hans", "Behandlung", "DE89370400440532013000", "", "c", true, "person"},
 		"no number, several":            {254208, "Bäckerei Müller", "Dezember", "", "", "ab", true, "several"},
+		"less than they owe, no number": {30000, "Bäckerei Müller", "Rate", "", "", "a", false, "part"},
 		"a number in pieces":            {77700, "Seeblick Betriebs GmbH", "RG.2026-00 45 vom 3.", "", "", "d", true, "number"},
 		"only the sum, someone else":    {77700, "Schmidt", "Danke", "", "", "d", false, "sum"},
 		"the sum fits two":              {50000, "Schmidt", "Danke", "", "", "", false, ""},

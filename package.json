@@ -1,0 +1,28 @@
+{
+  "name": "erp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "gen": "go run . openapi > web/api.json && openapi-typescript web/api.json -o web/src/api.d.ts",
+    "check": "svelte-check --fail-on-warnings",
+    "build": "vite build",
+    "dev": "vite",
+    "e2e": "playwright test --trace off"
+  },
+  "dependencies": {
+    "@cell/app": "file:kit/web",
+    "@cell/ui": "https://github.com/eigen-hq/eigen-ui/releases/download/v0.3.1/cell-ui-0.3.1.tgz",
+    "svelte": "5.59.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@tsconfig/svelte": "5.0.9",
+    "openapi-typescript": "7.13.0",
+    "svelte-check": "4.7.8",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}
