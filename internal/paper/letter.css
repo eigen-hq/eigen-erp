@@ -1,0 +1,49 @@
+@page {
+  size: a4;
+  margin: 25mm 20mm 32mm 25mm;
+  @bottom-center { content: element(foot); vertical-align: bottom; padding-bottom: 8mm; }
+  @top-right { content: "$name   $page " counter(page); font-family: paper; font-size: 8pt; color: #6b6e76; }
+}
+@page :first {
+  margin-top: 98mm;
+  @top-right { content: none; }
+}
+table { border-collapse: collapse; }
+body { font-family: paper; font-size: 9.5pt; line-height: 1.45; color: #17181c; }
+p { margin: 0 0 2.6mm 0; }
+.brand { position: absolute; left: 25mm; top: 18mm; width: 160mm; font-size: 17pt; font-weight: 700; color: $accent; }
+.logo { height: 16mm; }
+.sender { position: absolute; left: 25mm; top: 50mm; width: 80mm; font-size: 6.5pt; color: #6b6e76; }
+.to { position: absolute; left: 25mm; top: 56mm; width: 80mm; font-size: 10pt; line-height: 1.35; }
+.facts { position: absolute; left: 122mm; top: 55mm; width: 68mm; font-size: 8.5pt; }
+.facts td { padding: 0 0 1.2mm 0; vertical-align: top; }
+.facts .l { color: #6b6e76; width: 27mm; }
+.facts .v { text-align: right; white-space: nowrap; }
+h1 { font-size: 17pt; font-weight: 700; line-height: 1.2; margin: 0 0 1mm 0; color: $accent; }
+.title { font-size: 11pt; margin: 0 0 4mm 0; color: #6b6e76; }
+.salute { margin-top: 4mm; }
+.lines { width: 100%; margin-top: 4mm; }
+.lines th { font-size: 7.5pt; font-weight: 500; color: #6b6e76; padding: 0 2mm 1.6mm 0; border-bottom: 0.6pt solid $accent; vertical-align: bottom; }
+.lines td { padding: 2.2mm 2mm 2.2mm 0; border-bottom: 0.3pt solid #dcdde1; vertical-align: top; }
+.lines b { font-weight: 600; }
+.lines .no { width: 9mm; color: #6b6e76; text-align: left; }
+.lines .what { text-align: left; }
+.lines .n { text-align: right; white-space: nowrap; }
+.lines .sum { padding-right: 0; }
+.more { font-size: 8.5pt; color: #6b6e76; }
+.facts table { width: 100%; }
+.sums { page-break-inside: avoid; width: 86mm; margin: 3mm 0 0 79mm; }
+.sums td { padding: 1mm 0; }
+.sums .l { color: #6b6e76; }
+.sums .v { text-align: right; white-space: nowrap; }
+.sums .total td { font-size: 12.5pt; font-weight: 700; color: $accent; padding-top: 2mm; border-top: 0.6pt solid $accent; }
+.note { margin-top: 4mm; }
+.pay { page-break-inside: avoid; width: 100%; margin-top: 5mm; }
+.pay td { vertical-align: middle; }
+.pay .code { width: 30mm; }
+.pay .hint { font-size: 8pt; color: #6b6e76; }
+.outro { margin-top: 5mm; }
+.close { margin-top: 5mm; page-break-inside: avoid; }
+.foot { position: running(foot); font-family: paper; font-size: 7pt; line-height: 1.4; color: #6b6e76; }
+.foot table { width: 100%; border-top: 0.3pt solid #dcdde1; }
+.foot td { vertical-align: top; padding: 2.4mm 4mm 0 0; }
