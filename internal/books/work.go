@@ -87,13 +87,13 @@ func (b *Books) billMonth(ctx context.Context) error {
 }
 
 // learn hears every decision. After three times the same yes, unchanged, it offers to do it alone.
-func (b *Books) learn(ctx context.Context, p desk.Proposal) {
+func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 	if p.State != "done" {
-		return
+		return nil
 	}
 	c, err := b.company(ctx)
 	if err != nil {
-		return
+		return err
 	}
 	var alone Alone
 	var title, why, without = text("", ""), text("", ""), text("Ich frage weiter jedes Mal.", "I keep asking each time.")
@@ -101,7 +101,7 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) {
 	case p.Kind == "document" && !c.Alone.Contracts:
 		id, _ := refID(p.Ref, "document")
 		if d, err := b.document(ctx, id); err != nil || d.Contract == 0 {
-			return
+			return err
 		}
 		alone.Contracts = true
 		title, why = text("Rechnungen aus Verträgen künftig gleich verschicken?", "Send invoices of contracts right away from now on?"), text("Du hast sie jetzt dreimal unverändert freigegeben.", "You have approved them three times now without a change.")
@@ -112,16 +112,14 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) {
 		alone.Months = true
 		title, why = text("Vollständige Monate künftig selbst an die Steuerberatung schicken?", "Hand complete months to the tax advisor by myself from now on?"), text("Du hast das jetzt dreimal unverändert freigegeben.", "You have approved it three times now without a change.")
 	default:
-		return
+		return nil
 	}
 	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM proposal WHERE kind=? AND state='done'`, p.Kind)
 	if err != nil || n < 3 {
-		return
+		return err
 	}
 	in := map[string]any{"change": map[string]any{"alone": alone}}
-	if err := b.propose(ctx, desk.Proposal{Op: "updateCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without); err != nil {
-		slog.Error("learn", "error", err)
-	}
+	return b.propose(ctx, desk.Proposal{Op: "updateCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without)
 }
 
 // collect takes bills out of the shared mailboxes an admin let us into, such as invoices@.

@@ -5,19 +5,27 @@
   import { dialog } from "./dialog.ts";
   import { more } from "./more.ts";
   import { t } from "./words.ts";
+  /** A sheet lies over everything, the line and the bar on a phone too, wherever in the page it was opened. */
+  function over(box: HTMLElement) {
+    document.body.append(box);
+    const open = dialog(box.querySelector<HTMLElement>('[role="dialog"]')!);
+    return { destroy: () => (open.destroy(), box.remove()) };
+  }
   let { title, wide = false, onclose, children, foot, lead }: { title: string; wide?: boolean; onclose: () => void; children: Snippet; foot?: Snippet; lead?: Snippet } = $props();
 </script>
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && !e.defaultPrevented && onclose()} />
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" onclick={onclose}></div>
-<div class="sheet" class:wide role="dialog" aria-label={title} tabindex="-1" use:dialog>
-  <header>
-    <span class="t">{@render lead?.()}<span>{title}</span></span>
-    <button class="x" aria-label={t("Schließen", "Close")} onclick={onclose}><Icon name="x" size={14} /></button>
-  </header>
-  <div class="body" use:more={"y"}>{@render children()}</div>
-  {#if foot}<footer class="acts">{@render foot()}</footer>{/if}
+<div use:over>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="back" onclick={onclose}></div>
+  <div class="sheet" class:wide role="dialog" aria-label={title} tabindex="-1">
+    <header>
+      <span class="t">{@render lead?.()}<span>{title}</span></span>
+      <button class="x" aria-label={t("Schließen", "Close")} onclick={onclose}><Icon name="x" size={14} /></button>
+    </header>
+    <div class="body" use:more={"y"}>{@render children()}</div>
+    {#if foot}<footer class="acts">{@render foot()}</footer>{/if}
+  </div>
 </div>
 
 <style>

@@ -1,1 +1,248 @@
-<script lang="ts">let _: Record<string, unknown> = $props();</script><div class="page"><h1 class="headline">Expense</h1></div>
+<script lang="ts">
+  // One bill: the paper on the left as it came, on the right what I read
+  // from it. Everything there can be put right.
+  import { data, day, Doing, go, t, talk, tell, wrong } from "@cell/app";
+  import Fault from "@cell/app/Fault.svelte";
+  import Log from "@cell/app/Log.svelte";
+  import Menu, { type Item } from "@cell/app/Menu.svelte";
+  import Icon from "@cell/ui/Icon.svelte";
+  import { api, days, exact, type In, type Tone } from "../lib.ts";
+  import Dot from "../parts/Dot.svelte";
+  import Num from "../parts/Num.svelte";
+  import PaidSheet from "../parts/PaidSheet.svelte";
+  import Slip from "../parts/Slip.svelte";
+  import Who from "../parts/Who.svelte";
+
+  let { id }: { id: number } = $props();
+  const read = data(() => api.getExpense({ id }), ["expense", "payment", "transfer", "partner"]);
+  const e = $derived(read.value?.id === id ? read.value : undefined);
+  const kinds = data(() => api.listCategories());
+  const projects = data(() => api.listProjects({ state: "open" }), ["project"]);
+  $effect(() => {
+    talk.ref = `expense/${id}`;
+    return () => (talk.ref = "");
+  });
+  type Change = In<"updateExpense">["change"];
+  let pending: Change = {}, timer: ReturnType<typeof setTimeout> | undefined, saving = $state(false), paid = $state(false);
+  function change(c: Change, soon = false) {
+    pending = { ...pending, ...c };
+    saving = true;
+    clearTimeout(timer);
+    timer = setTimeout(save, soon ? 700 : 0);
+  }
+  async function save() {
+    clearTimeout(timer);
+    const c = pending;
+    if (!Object.keys(c).length) return;
+    pending = {};
+    try {
+      read.set(await api.updateExpense({ id, change: c }));
+    } catch (x) {
+      wrong(x);
+      await read.again();
+    } finally {
+      saving = false;
+    }
+  }
+  $effect(() => () => void save());
+
+  const one = $derived(e && e.doc.splits.length <= 1 ? e.doc.splits[0] : undefined);
+  const off = $derived((e?.findings ?? []).filter((f) => !f.fine));
+  const rest = $derived(e ? Math.round((e.gross - e.paid) * 100) / 100 : 0);
+  const done = $derived(!!e && (rest <= 0 || e.how === "cash"));
+  const st = $derived.by((): { text: string; tone: Tone } => {
+    if (!e) return { text: "", tone: "" };
+    if (saving) return { text: t("Wird gespeichert …", "Saving …"), tone: "mute" };
+    if (e.state === "reading") return { text: t("Ich lese ihn gerade", "I am reading it"), tone: "mute" };
+    if (e.state === "look") return { text: t("Bitte einmal ansehen", "Please have a look"), tone: "warn" };
+    if (e.state === "gone") return { text: t("Aussortiert", "Set aside"), tone: "mute" };
+    if (done) return { text: e.payments.at(-1) ? t(`Bezahlt ${day(e.payments.at(-1)!.day)}`, `Paid ${day(e.payments.at(-1)!.day)}`) : t("Bezahlt", "Paid"), tone: "ok" };
+    if (e.pay?.ready) return { text: t("Überweisung ist vorbereitet", "The transfer is prepared"), tone: "" };
+    if (e.pay?.late) return { text: t(`${days(e.pay.late)} überfällig`, `${days(e.pay.late)} overdue`), tone: "warn" };
+    if (e.how === "card") return { text: t("Geht von selbst vom Konto ab", "Leaves the account by itself"), tone: "mute" };
+    return { text: e.due ? t(`Fällig ${day(e.due)}`, `Due ${day(e.due)}`) : t("Zu zahlen", "To pay"), tone: "" };
+  });
+  const ways: [string, string][] = [
+    ["transfer", t("Überweisen", "Transfer")],
+    ["card", t("Karte, Lastschrift", "Card, debit")],
+    ["cash", t("Bar", "Cash")],
+    ["person", t("Ausgelegt", "Advanced")],
+  ];
+  const taxes: [string, string][] = [
+    ["19", "19 %"],
+    ["7", "7 %"],
+    ["none", t("ohne", "none")],
+    ["reverse", t("schulden wir (§ 13b)", "owed by us (reverse charge)")],
+    ["eu-goods", t("Ware aus der EU", "goods from the EU")],
+  ];
+  const doing = new Doing();
+  const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await save(), await f(), said && tell(said, { undo: true })));
+  const more = $derived<Item[]>([
+    ...(e && !done && e.state === "ok" ? [{ label: t("Ist schon bezahlt", "It is already paid"), press: () => void (paid = true) }] : []),
+    { label: t("Gehört nicht hierher", "Does not belong here"), hint: t("Doppelt, privat oder kein Beleg.", "Twice, private or not a bill."), press: () => act(async () => (await api.discardExpense({ id }), await go("/expenses")), t("Aussortiert.", "Set aside.")), bad: true },
+  ]);
+</script>
+
+<div class="page">
+  <a class="lk back" href="/expenses"><Icon name="back" size={14} />{t("Ausgaben", "Expenses")}</a>
+  {#if read.fault && !e}<Fault fault={read.fault} again={read.again} />
+  {:else if !e}<div class="desk"><div class="wait tall"></div><div class="wait"></div></div>
+  {:else}
+    <div class="desk">
+      <Slip pages={e.pages} name={e.name} />
+      <aside>
+        <div class="card now">
+          <div class="sum">
+            <h1>{e.name || t("Neuer Beleg", "New bill")}</h1>
+            <p class="t-num">{e.state === "reading" ? "…" : exact(e.gross)}</p>
+            <Dot tone={st.tone} text={st.text} />
+          </div>
+          {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
+          <div class="acts">
+            {#if e.state === "look"}<button class="b p l" disabled={doing.now} onclick={() => act(() => api.acceptExpense({ id }), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
+            {:else if e.state === "ok" && e.pay && !e.pay.ready}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
+            {:else if e.pay?.ready}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
+            {#if e.state !== "gone" && !e.handed}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
+          </div>
+          {#if e.handed}<p class="mute small">{t("Der Beleg liegt schon bei der Steuerberatung. Änderungen schicke ich mit dem nächsten Monat nach.", "The tax advisor has this one already. Changes go with the next month.")}</p>{/if}
+        </div>
+        {#if e.state !== "reading"}
+          <div class="card form">
+            <p class="ct">{t("Das habe ich gelesen", "This is what I read")}</p>
+            <div class="field"><span>{t("Von wem", "From whom")}</span><Who class="in" kind="supplier" label={t("Lieferant", "Supplier")} placeholder={t("Name", "Name")} value={e.name} picked={e.partner} pick={async (c) => change({ supplier: { name: c.customer?.name ?? (await api.getPartner({ id: c.partner })).partner.name } })} /></div>
+            <label class="field"><span>{t("Wofür", "What for")}</span><input value={e.doc.text ?? ""} onchange={(x) => change({ text: x.currentTarget.value })} /></label>
+            <div class="two">
+              <div class="field"><span>{t("Betrag", "Amount")}</span><Num money value={e.gross} change={(v) => v && v !== e.gross && change({ gross: v }, true)} label={t("Betrag", "Amount")} /></div>
+              <label class="field"><span>{t("Nummer", "Number")}</span><input value={e.number ?? ""} onchange={(x) => change({ number: x.currentTarget.value })} /></label>
+              <label class="field"><span>{t("Vom", "Dated")}</span><input type="date" value={e.day ?? ""} onchange={(x) => change({ date: x.currentTarget.value })} /></label>
+              {#if e.how === "transfer"}<label class="field"><span>{t("Fällig", "Due")}</span><input type="date" value={e.due ?? ""} onchange={(x) => change({ due: x.currentTarget.value })} /></label>{/if}
+              {#if one}
+                <label class="field"><span>{t("Art", "Kind")}</span><select value={one.category || "other"} onchange={(x) => change({ category: x.currentTarget.value as Change["category"] })}>{#each kinds.value?.categories ?? [] as c (c.key)}<option value={c.key}>{c.name}</option>{/each}</select></label>
+                <label class="field"><span>{t("Steuer darin", "Tax in it")}</span><select value={one.tax || "none"} onchange={(x) => change({ tax: x.currentTarget.value as Change["tax"] })}>{#each taxes as x (x[0])}<option value={x[0]}>{x[1]}</option>{/each}</select></label>
+              {/if}
+            </div>
+            {#if !one}
+              <table>
+                <tbody>
+                  {#each e.doc.splits as s, i (i)}
+                    <tr><td><select aria-label={t("Art", "Kind")} value={s.category || "other"} onchange={(x) => change({ splits: e.doc.splits.map((y, n) => (n === i ? { ...y, category: x.currentTarget.value } : y)) })}>{#each kinds.value?.categories ?? [] as c (c.key)}<option value={c.key}>{c.name}</option>{/each}</select></td><td>{taxes.find((x) => x[0] === s.tax)?.[1]}</td><td>{exact(s.net + (s.vat ?? 0))}</td></tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+            <div class="field"><span>{t("Bezahlt wird er", "How it is paid")}</span><div class="seg" role="radiogroup" aria-label={t("Bezahlt wird er", "How it is paid")}>{#each ways as w (w[0])}<button type="button" role="radio" aria-checked={e.how === w[0]} onclick={() => change({ how: w[0] })}>{w[1]}</button>{/each}</div></div>
+            {#if e.how === "transfer"}<label class="field"><span>IBAN</span><input value={(e.doc.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ")} onchange={(x) => change({ iban: x.currentTarget.value })} /></label>{/if}
+            {#if e.how === "person"}<div class="field"><span>{t("Wer hat ausgelegt?", "Who advanced it?")}</span><Who class="in" kind="staff" label={t("Wer hat ausgelegt?", "Who advanced it?")} placeholder={t("Name", "Name")} value={e.payer ?? ""} picked={e.person} pick={async (c) => change({ person: c.partner || (await api.savePartner({ change: { party: { name: c.customer!.name }, staff: true } })).partner.id })} /></div>{/if}
+            {#if projects.value?.projects.length}<label class="field"><span>{t("Für ein Projekt", "For a project")}</span><select value={e.project ?? 0} onchange={(x) => change({ project: +x.currentTarget.value })}><option value={0}>{t("Keins", "None")}</option>{#each projects.value.projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>{/if}
+          </div>
+          {#if e.payments.length}
+            <div class="card with">{#each e.payments as p (p.id)}<a class="row" href={p.entry ? `/account?entry=${p.entry}` : undefined}><Icon name="card" size={16} /><span class="mid">{p.how === "cash" ? t("Bar bezahlt", "Paid in cash") : t("Vom Konto", "From the account")}<small>{day(p.day)}{p.early ? t(`, ${exact(p.early)} Skonto`, `, ${exact(p.early)} discount`) : ""}</small></span><b>{exact(p.sum)}</b></a>{/each}</div>
+          {/if}
+          <details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="expense/{id}" tables={["expense", "payment"]} limit={20} /></details>
+        {/if}
+      </aside>
+    </div>
+    {#if paid}<PaidSheet ref="expense/{id}" open={rest} out onclose={() => (paid = false)} />{/if}
+  {/if}
+</div>
+
+<style>
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-self: start;
+    margin-bottom: 4px;
+  }
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .wait {
+    height: 220px;
+  }
+  .wait.tall {
+    height: 800px;
+  }
+  aside {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  .now {
+    display: grid;
+    gap: 16px;
+  }
+  .sum {
+    display: grid;
+    gap: 4px;
+  }
+  h1 {
+    color: var(--t2);
+    font-size: var(--t-body);
+    font-weight: 500;
+  }
+  .off {
+    display: flex;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: var(--r-md);
+    background: var(--field);
+    line-height: 1.5;
+  }
+  .off :global(svg) {
+    margin-top: 2px;
+  }
+  .form {
+    display: grid;
+    gap: 14px;
+  }
+  .form .ct {
+    margin-bottom: 0;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--t-sm);
+  }
+  td {
+    padding: 6px 8px 6px 0;
+    border-top: 1px solid var(--hl);
+  }
+  td:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  td select {
+    border: 0;
+    background: none;
+    max-width: 180px;
+  }
+  .with {
+    padding: 8px;
+  }
+  .with small {
+    display: block;
+    color: var(--mute);
+  }
+  summary {
+    cursor: pointer;
+    color: var(--t2);
+    font-weight: 500;
+  }
+  @container (max-width: 860px) {
+    .desk {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    aside {
+      order: -1;
+    }
+  }
+</style>

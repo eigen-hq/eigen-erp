@@ -624,6 +624,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learnCompany": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read an old invoice
+         * @description Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays.
+         */
+        post: operations["learnCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listCategories": {
         parameters: {
             query?: never;
@@ -1622,7 +1642,9 @@ export interface operations {
                             /** @description the operation a yes runs; empty when the step is the person's own, such as a call */
                             op?: string;
                             /** @description what it runs with */
-                            input: unknown;
+                            input: {
+                                [key: string]: unknown;
+                            };
                             /** @description what sort of step it is, for its card */
                             kind: string;
                             title: string;
@@ -1637,8 +1659,11 @@ export interface operations {
                             talk?: number;
                             /** @description higher comes first */
                             rank: number;
-                            /** @description open, later, done, no, gone (no longer needed) or failed */
-                            state: string;
+                            /**
+                             * @description open, later, done, no, gone (no longer needed) or failed
+                             * @enum {string}
+                             */
+                            state: "open" | "later" | "done" | "no" | "gone" | "failed";
                             /** @description when it comes back, for later */
                             until?: string;
                             /** @description what the person said to it */
@@ -1650,7 +1675,9 @@ export interface operations {
                             decidedAt?: string;
                         };
                         /** @description what the operation answered */
-                        result?: unknown;
+                        result?: {
+                            [key: string]: unknown;
+                        };
                     };
                 };
             };
@@ -3736,7 +3763,9 @@ export interface operations {
                         /** @description the operation a yes runs; empty when the step is the person's own, such as a call */
                         op?: string;
                         /** @description what it runs with */
-                        input: unknown;
+                        input: {
+                            [key: string]: unknown;
+                        };
                         /** @description what sort of step it is, for its card */
                         kind: string;
                         title: string;
@@ -3751,8 +3780,11 @@ export interface operations {
                         talk?: number;
                         /** @description higher comes first */
                         rank: number;
-                        /** @description open, later, done, no, gone (no longer needed) or failed */
-                        state: string;
+                        /**
+                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @enum {string}
+                         */
+                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
                         /** @description when it comes back, for later */
                         until?: string;
                         /** @description what the person said to it */
@@ -3946,8 +3978,12 @@ export interface operations {
                             row: number;
                             /** @description i: added, u: changed, d: removed */
                             kind: string;
-                            before?: unknown;
-                            after?: unknown;
+                            before?: {
+                                [key: string]: unknown;
+                            };
+                            after?: {
+                                [key: string]: unknown;
+                            };
                         }[];
                     };
                 };
@@ -5313,7 +5349,9 @@ export interface operations {
                         /** @description the operation a yes runs; empty when the step is the person's own, such as a call */
                         op?: string;
                         /** @description what it runs with */
-                        input: unknown;
+                        input: {
+                            [key: string]: unknown;
+                        };
                         /** @description what sort of step it is, for its card */
                         kind: string;
                         title: string;
@@ -5328,8 +5366,11 @@ export interface operations {
                         talk?: number;
                         /** @description higher comes first */
                         rank: number;
-                        /** @description open, later, done, no, gone (no longer needed) or failed */
-                        state: string;
+                        /**
+                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @enum {string}
+                         */
+                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
                         /** @description when it comes back, for later */
                         until?: string;
                         /** @description what the person said to it */
@@ -6058,6 +6099,168 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    learnCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the uploaded invoice */
+                    file: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        company: {
+                            /** @description the company itself, as it stands on its letters */
+                            seller: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                                taxNumber?: string;
+                                /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                                register?: string;
+                                directors?: string;
+                                website?: string;
+                                bank?: string;
+                                iban?: string;
+                                bic?: string;
+                            };
+                            look: {
+                                /** @description the colour of headlines, as #rrggbb */
+                                color?: string;
+                                /** @description the logo, an uploaded PNG or SVG by its number */
+                                logo?: number;
+                            };
+                            tax: {
+                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                small?: boolean;
+                                /**
+                                 * @description the tax most sales have
+                                 * @enum {string}
+                                 */
+                                usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                every?: string;
+                                /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
+                                paid?: boolean;
+                                /** @description one month more time for it (Dauerfristverlängerung) */
+                                later?: boolean;
+                            };
+                            /** @description what customers get when nothing else is agreed */
+                            terms: {
+                                /** @description days to pay */
+                                days?: number;
+                                /** @description a discount for paying soon (Skonto): rate and days */
+                                early?: {
+                                    /** @description per cent, such as 19 */
+                                    rate?: number;
+                                    days?: number;
+                                };
+                                /** @description for one hour of work */
+                                rate?: number;
+                                /** @description zugferd: a PDF that software can read too, right for nearly everyone; xrechnung: data only, for authorities */
+                                format?: string;
+                            };
+                            /** @description days a quote is good for */
+                            quoteDays: number;
+                            numbers: {
+                                /** @description such as {YYYY}-{000} */
+                                invoice: string;
+                                quote: string;
+                                project: string;
+                            };
+                            /** @description the letters to someone who does not pay, the friendly one first */
+                            reminders: {
+                                /** @description days after the day it was due, or after the letter before */
+                                after: number;
+                                /** @description days the customer gets now */
+                                days: number;
+                                /** @description ask for interest and the flat 40 euros the law allows */
+                                interest?: boolean;
+                                /** @description euros, such as 1200.50 */
+                                fee?: number;
+                            }[];
+                            advisor: {
+                                name?: string;
+                                /** @description where a finished month goes */
+                                email?: string;
+                                /** @description the chart of accounts they use: 03 or 04 */
+                                chart?: string;
+                                /** @description their DATEV number (Beraternummer) */
+                                office?: number;
+                                /** @description our number there (Mandantennummer) */
+                                client?: number;
+                                /** @description the month the business year starts, 1 for January */
+                                start?: number;
+                            };
+                            alone: {
+                                /** @description invoices of contracts go out by themselves */
+                                contracts?: boolean;
+                                /** @description the first, friendly reminder goes out by itself */
+                                reminders?: boolean;
+                                /** @description a complete month goes to the tax advisor by itself */
+                                months?: boolean;
+                            };
+                            /** @description how the company ends its mails, such as Viele Grüße, Mia Sommer */
+                            greeting: string;
+                        };
+                        /** @description what is missing before an invoice may go out */
+                        gaps: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                        /** @description the numbers the next papers get */
+                        next: {
+                            /** @description such as {YYYY}-{000} */
+                            invoice: string;
+                            quote: string;
+                            project: string;
+                        };
+                        /** @description mail can be sent from here */
+                        mail: boolean;
                     };
                 };
             };
@@ -6811,7 +7014,9 @@ export interface operations {
                             /** @description the operation a yes runs; empty when the step is the person's own, such as a call */
                             op?: string;
                             /** @description what it runs with */
-                            input: unknown;
+                            input: {
+                                [key: string]: unknown;
+                            };
                             /** @description what sort of step it is, for its card */
                             kind: string;
                             title: string;
@@ -6826,8 +7031,11 @@ export interface operations {
                             talk?: number;
                             /** @description higher comes first */
                             rank: number;
-                            /** @description open, later, done, no, gone (no longer needed) or failed */
-                            state: string;
+                            /**
+                             * @description open, later, done, no, gone (no longer needed) or failed
+                             * @enum {string}
+                             */
+                            state: "open" | "later" | "done" | "no" | "gone" | "failed";
                             /** @description when it comes back, for later */
                             until?: string;
                             /** @description what the person said to it */
@@ -7140,7 +7348,9 @@ export interface operations {
                         /** @description the operation a yes runs; empty when the step is the person's own, such as a call */
                         op?: string;
                         /** @description what it runs with */
-                        input: unknown;
+                        input: {
+                            [key: string]: unknown;
+                        };
                         /** @description what sort of step it is, for its card */
                         kind: string;
                         title: string;
@@ -7155,8 +7365,11 @@ export interface operations {
                         talk?: number;
                         /** @description higher comes first */
                         rank: number;
-                        /** @description open, later, done, no, gone (no longer needed) or failed */
-                        state: string;
+                        /**
+                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @enum {string}
+                         */
+                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
                         /** @description when it comes back, for later */
                         until?: string;
                         /** @description what the person said to it */

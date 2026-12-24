@@ -152,6 +152,11 @@ func (n nullable) Scan(src any) error {
 			n.to.SetInt(int64(i))
 			return nil
 		}
+	case reflect.Uint, reflect.Uint64, reflect.Uint32:
+		if i, ok := src.(int64); ok && i >= 0 {
+			n.to.SetUint(uint64(i))
+			return nil
+		}
 	case reflect.Float64:
 		switch f := src.(type) {
 		case float64:

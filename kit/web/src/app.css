@@ -52,7 +52,7 @@ svg {
   font-size: var(--t-lead);
 }
 .headline {
-  max-width: 22ch;
+  max-width: 28ch;
   font-size: clamp(28px, 4.6cqi, var(--t-hero));
   font-weight: var(--fw-h);
   line-height: 1.08;
@@ -61,11 +61,11 @@ svg {
   overflow-wrap: anywhere;
 }
 .headline.long {
-  max-width: 30ch;
+  max-width: 38ch;
   font-size: clamp(24px, 3.6cqi, 36px);
 }
 .lead {
-  max-width: 62ch;
+  max-width: 76ch;
   color: var(--t2);
   font-size: var(--t-lead);
   line-height: 1.5;

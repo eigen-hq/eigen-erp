@@ -1,0 +1,91 @@
+<script lang="ts">
+  // Prepared transfers: the last step belongs to the person, at their bank.
+  // One file for the whole lot, or one code after the other for the phone.
+  import { data, fileURL, t } from "@cell/app";
+  import Icon from "@cell/ui/Icon.svelte";
+  import { api, exact, plural } from "../lib.ts";
+  import Qr from "./Qr.svelte";
+  const read = data(() => api.getPayments(), ["transfer", "payment"]);
+  const ready = $derived((read.value?.transfers ?? []).filter((x) => x.state === "ready"));
+  let at = $state(0), codes = $state(false);
+  const x = $derived(ready[Math.min(at, ready.length - 1)]);
+  const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
+</script>
+
+{#if ready.length && x}
+  <section class="card need" id="pay">
+    <div class="head">
+      <div>
+        <h2 class="t-title">{t(`${plural(ready.length, ["Überweisung", "Überweisungen"], ["", ""])} über ${exact(sum)}`, `${plural(ready.length, ["", ""], ["transfer", "transfers"])}, ${exact(sum)}`)} {t("bereit für die Bank", "ready for the bank")}</h2>
+        <p class="t2">{t("Den letzten Schritt machst du bei deiner Bank. Sobald das Geld auf dem Kontoauszug steht, hake ich alles selbst ab.", "The last step is yours, at your bank. Once the money shows on the statement, I tick it all off myself.")}</p>
+      </div>
+    </div>
+    <div class="ways">
+      <div class="way">
+        <b>{t("Alle auf einmal", "All at once")}</b>
+        <p>{t("Lade die Datei in dein Online-Banking, meist unter „Sammelüberweisung“ oder „Datei senden“.", "Upload the file to your online banking, usually under “bulk transfer” or “send file”.")}</p>
+        {#if read.value?.file}<a class="b p l" href={fileURL(read.value.file)} download><Icon name="files" size={14} />{t("Datei laden", "Get the file")}</a>{/if}
+      </div>
+      <div class="way">
+        <b>{t("Mit dem Handy", "With your phone")}</b>
+        {#if codes && x.code}
+          <div class="code"><div class="q"><Qr text={x.code} label={t(`Code für ${x.name}`, `Code for ${x.name}`)} /></div><div><b>{x.name}</b><p class="t-num">{exact(x.sum)}</p><p>{x.text}</p></div></div>
+          {#if ready.length > 1}<div class="acts"><button class="b round" aria-label={t("Vorige", "Previous")} disabled={at <= 0} onclick={() => at--}><Icon name="back" size={14} /></button><span>{t(`${Math.min(at, ready.length - 1) + 1} von ${ready.length}`, `${Math.min(at, ready.length - 1) + 1} of ${ready.length}`)}</span><button class="b round" aria-label={t("Nächste", "Next")} disabled={at >= ready.length - 1} onclick={() => at++}><Icon name="arrow" size={14} /></button></div>{/if}
+        {:else}
+          <p>{t("Öffne deine Banking-App, wähl „Foto-Überweisung“ oder „Scan2Pay“ und halt sie auf den Code.", "Open your banking app, choose the photo or scan transfer and point it at the code.")}</p>
+          <button class="b l" onclick={() => (codes = true)}>{t("Codes zeigen", "Show the codes")}</button>
+        {/if}
+      </div>
+    </div>
+  </section>
+{/if}
+
+<style>
+  .head {
+    display: block;
+    padding: 0 0 18px;
+  }
+  .head p {
+    max-width: 64ch;
+    margin-top: 4px;
+  }
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 12px;
+  }
+  .way {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    justify-items: start;
+    padding: 18px 20px;
+    border-radius: var(--r-md);
+    background: var(--field);
+  }
+  .way > p,
+  .code p {
+    color: var(--t2);
+    font-size: var(--t-sm);
+  }
+  .way .b.l {
+    margin-top: 4px;
+  }
+  .code {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+  }
+  .code .t-num {
+    color: var(--ink);
+    font-size: 24px;
+  }
+  .q {
+    flex: none;
+    width: 168px;
+  }
+  .acts span {
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
+</style>

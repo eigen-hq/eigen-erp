@@ -358,6 +358,7 @@ type Out struct {
 	ID         string // made when empty; without the angle brackets
 	To, Cc     []Who
 	Bcc        []Who
+	ReplyTo    []Who // where answers go, when not to the sender
 	Subject    string
 	Text       string
 	InReplyTo  string
@@ -395,6 +396,13 @@ func (m *Out) Build(b *Box) (raw []byte, to []string, err error) {
 	h.SetAddressList("To", list(m.To))
 	if len(m.Cc) > 0 {
 		h.SetAddressList("Cc", list(m.Cc))
+	}
+	if len(m.ReplyTo) > 0 {
+		var out []*gomail.Address
+		for _, w := range m.ReplyTo {
+			out = append(out, &gomail.Address{Name: w.Name, Address: w.Address})
+		}
+		h.SetAddressList("Reply-To", out)
 	}
 	list(m.Bcc)
 	h.SetMessageID(m.ID)

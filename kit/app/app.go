@@ -104,7 +104,7 @@ func number(key string, def int) int {
 	return n
 }
 
-// Main runs the program: serve (the default), demo, or openapi.
+// Main runs the program: serve (the default), demo, backup, or openapi.
 func Main(a App) {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	slog.SetDefault(log)
@@ -122,7 +122,11 @@ func Main(a App) {
 		f := flag.NewFlagSet("demo", flag.ExitOnError)
 		dir := f.String("dir", "", "where the example keeps its data; empty: a new folder that goes away")
 		port := f.String("port", env("PORT", "8080"), "port")
+		empty := f.Bool("empty", false, "without example data, to see the first day")
 		_ = f.Parse(os.Args[2:])
+		if *empty {
+			a.Demo = nil
+		}
 		if *dir == "" {
 			if *dir, err = os.MkdirTemp("", a.Name); err != nil {
 				break
@@ -130,6 +134,9 @@ func Main(a App) {
 			defer func() { _ = os.RemoveAll(*dir) }()
 		}
 		err = serve(ctx, a, log, true, *dir, *port)
+	case "backup":
+		// Before the platform copies the volume (backup.hooks): a copy of the database at rest.
+		err = store.Backup(ctx, env("DATA_DIR", "data"))
 	case "openapi":
 		var dir string
 		if dir, err = os.MkdirTemp("", a.Name); err != nil {
@@ -150,7 +157,7 @@ func Main(a App) {
 			err = errors.New(res.Status)
 		}
 	default:
-		err = fmt.Errorf("no command %q: serve, demo or openapi", cmd)
+		err = fmt.Errorf("no command %q: serve, demo, backup or openapi", cmd)
 	}
 	if err != nil {
 		log.Error("stopped", "error", err)

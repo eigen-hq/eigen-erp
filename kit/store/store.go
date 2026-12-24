@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -79,10 +80,18 @@ func Open(ctx context.Context, dir string, parts ...Part) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.SetMaxOpenConns(1)
-	if err := w.PingContext(ctx); err != nil {
-		return nil, fmt.Errorf("opening %s: %w", path, err)
+	if err := whole(ctx, w); err != nil {
+		// Files copied while they were written may not fit together. Then the copy made for it does.
+		_ = w.Close()
+		if back := bringBack(path); back != nil {
+			return nil, fmt.Errorf("opening %s: %w", path, errors.Join(err, back))
+		}
+		slog.Error("the database was damaged and is back from its copy", "path", path, "error", err)
+		if w, err = open("&_pragma=journal_mode(WAL)&_txlock=immediate"); err != nil {
+			return nil, err
+		}
 	}
+	w.SetMaxOpenConns(1)
 	d := &DB{Path: path, write: w, logged: map[string]table{}}
 	if err := d.migrate(ctx, append([]Part{{Name: "kit", FS: own}}, parts...)); err != nil {
 		return nil, err
@@ -164,7 +173,9 @@ type Act struct {
 	// Lasting says why it has no undo; Counter names the operation that takes it back instead.
 	Lasting string
 	Counter string
-	undoOf  int64
+	// At is when it was, for example data; now when left out.
+	At     time.Time
+	undoOf int64
 
 	mu   sync.Mutex
 	id   int64
@@ -249,9 +260,12 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 	a.mu.Unlock()
 	fresh := a.id == 0 && (len(tables) > 0 || note != "")
 	if fresh {
-		p := who.From(ctx)
+		p, at := who.From(ctx), Now()
+		if !a.At.IsZero() {
+			at = Time(a.At)
+		}
 		if _, err := sqltx.ExecContext(ctx, `INSERT INTO kit_act (id,at,op,title_de,title_en,note,ref,by_sub,by_name,via,undo_of,lasting,counter) VALUES (?,?,?,?,?,?,?,?,?,?,nullif(?,0),?,?)`,
-			id, Now(), a.Op, a.Title.De, a.Title.En, note, ref, p.Sub, p.Name, string(p.Via), a.undoOf, a.Lasting, a.Counter); err != nil {
+			id, at, a.Op, a.Title.De, a.Title.En, note, ref, p.Sub, p.Name, string(p.Via), a.undoOf, a.Lasting, a.Counter); err != nil {
 			return err
 		}
 	}

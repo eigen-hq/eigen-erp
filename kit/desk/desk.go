@@ -15,6 +15,9 @@ import (
 	"github.com/eigen-hq/eigen-kit/words"
 )
 
+// State is where a prepared step stands: gone is no longer needed.
+type State string
+
 // Proposal is one prepared step.
 type Proposal struct {
 	ID    int64           `json:"id"`
@@ -29,7 +32,7 @@ type Proposal struct {
 	For       string `json:"for,omitempty" db:"for_sub" jsonschema:"whose decision it is; empty: anyone's"`
 	Talk      int64  `json:"talk,omitempty"`
 	Rank      int    `json:"rank" jsonschema:"higher comes first"`
-	State     string `json:"state" jsonschema:"open, later, done, no, gone (no longer needed) or failed"`
+	State     State  `json:"state" jsonschema:"open, later, done, no, gone (no longer needed) or failed"`
 	Until     string `json:"until,omitempty" jsonschema:"when it comes back, for later"`
 	Answer    string `json:"answer,omitempty" jsonschema:"what the person said to it"`
 	Result    string `json:"result,omitempty"`
@@ -44,8 +47,9 @@ const cols = `SELECT id, op, input, kind, title, why, without, ref, for_sub, tal
 // Desk is the pile of prepared work.
 type Desk struct {
 	r *op.Registry
-	// Decided hears every decision, so the app learns from it. kind is done, no or later.
-	Decided func(ctx context.Context, p Proposal)
+	// Decided hears every decision, so the app learns from it and does what
+	// follows. It belongs to the same act: undone together.
+	Decided func(ctx context.Context, p Proposal) error
 	// Spoke says when the person last wrote in a talk: a typed yes counts only after they saw the card.
 	Spoke func(ctx context.Context, talk int64) time.Time
 }
@@ -67,6 +71,7 @@ type Waiting struct {
 
 // New adds the desk's operations to the registry and takes its open questions.
 func New(r *op.Registry) *Desk {
+	op.Enum[State](r, "open", "later", "done", "no", "gone", "failed")
 	d := &Desk{r: r}
 	r.Ask = func(ctx context.Context, o *op.Op, in json.RawMessage, title, ref, why string) (any, error) {
 		by := who.From(ctx) // who asked for it decides; what the agent came up with by itself is everyone's
@@ -151,6 +156,11 @@ func (d *Desk) Get(ctx context.Context, id int64) (Proposal, error) {
 	return p, nil
 }
 
+// Open lists what waits for this person's decision, most important first.
+func (d *Desk) Open(ctx context.Context, sub string) ([]Proposal, error) {
+	return store.All[Proposal](ctx, d.r.DB, cols+`WHERE state IN ('open','failed') AND (for_sub='' OR for_sub=?) ORDER BY rank DESC, id LIMIT 100`, sub)
+}
+
 func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 	p, err := d.Get(ctx, in.ID)
 	if err != nil {
@@ -210,7 +220,7 @@ func (d *Desk) settle(ctx context.Context, id int64, s store.Set) (Proposal, err
 		return p, err
 	}
 	if p, err = d.Get(ctx, id); err == nil && d.Decided != nil {
-		d.Decided(ctx, p)
+		err = d.Decided(ctx, p)
 	}
 	return p, err
 }

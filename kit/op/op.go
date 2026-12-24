@@ -69,7 +69,7 @@ type Registry struct {
 }
 
 func New(db *store.DB) *Registry {
-	return &Registry{DB: db, ops: map[string]*Op{}, types: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[json.RawMessage](): {}}}
+	return &Registry{DB: db, ops: map[string]*Op{}, types: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[json.RawMessage](): {Type: "object", AdditionalProperties: &jsonschema.Schema{}}}}
 }
 
 // Enum names the values a string type may take. Before the operations that use it.

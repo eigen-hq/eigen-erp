@@ -159,7 +159,7 @@
       </button>
       <div class="box">
         {#if !text}
-          {#key idea}<span class="ph" class:still={focused || ear || writing || talk.about} aria-hidden="true">{ear ? t("Ich höre zu …", "I am listening …") : writing ? t("Ich schreibe mit …", "Writing it down …") : talk.about ? t("Was soll anders sein?", "What should be different?") : talk.open && talk.turns.length ? t("Antworten …", "Answer …") : ideas[idea]}</span>{/key}
+          {#key idea}<span class="ph" class:still={focused || ear || writing || talk.about} aria-hidden="true">{ear ? t("Ich höre zu …", "I am listening …") : writing ? t("Ich schreibe mit …", "Writing it down …") : talk.about ? (talk.about.ask ?? t("Was soll anders sein?", "What should be different?")) : talk.open && talk.turns.length ? t("Antworten …", "Answer …") : ideas[idea]}</span>{/key}
         {/if}
         <textarea bind:this={field} bind:value={text} rows="1" autocomplete="off" enterkeyhint="send" aria-label={t("Frag, erzähl oder such etwas", "Ask, tell or find something")} onkeydown={keys} onfocus={() => (focused = true)} onblur={() => (focused = false)} onpaste={(e) => e.clipboardData?.files.length && (e.preventDefault(), void talk.take(e.clipboardData.files))}></textarea>
       </div>
@@ -171,7 +171,7 @@
       {#if talk.busy && !text.trim()}
         <button type="button" class="go" aria-label={t("Anhalten", "Stop")} onclick={() => talk.stop()}><Icon name="stop" size={14} /></button>
       {:else}
-        <button class="go" aria-label={t("Senden", "Send")} disabled={!can}><Icon name="up" size={18} /></button>
+        <button class="go" aria-label={t("Losschicken", "Go")} disabled={!can}><Icon name="up" size={18} /></button>
       {/if}
     </div>
   </form>
@@ -226,7 +226,8 @@
     min-width: 0;
     padding: 11px 6px;
   }
-  textarea {
+  textarea,
+  textarea:focus-visible {
     display: block;
     width: 100%;
     max-height: 200px;

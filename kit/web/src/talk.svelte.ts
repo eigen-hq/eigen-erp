@@ -8,6 +8,9 @@ export type Head = { id: number; title: string; ref?: string; at: string; lastAt
 type Whole = { talk: Head; turns: Turn[]; running: boolean };
 
 const KEY = "app.talk";
+/** ask: what the line then asks for, in place of what should be different. */
+export type About = { ref: string; label: string; ask?: string };
+
 class Talk {
   /** The panel is open. */
   open = $state(false);
@@ -19,7 +22,7 @@ class Talk {
   /** What the page shows, such as company/12: the agent knows what "this" is. */
   ref = $state("");
   /** What the next message is about, when it is not the page: a card someone wants changed. */
-  about = $state<{ ref: string; label: string }>();
+  about = $state<About>();
   /** Files that go along. */
   files = $state.raw<(Uploaded | { name: string; wait: true })[]>([]);
   /** Asks the line to take the keyboard. */
@@ -116,7 +119,7 @@ class Talk {
     );
   }
   /** Begins a sentence for the person, about something they pressed. */
-  begin(about: { ref: string; label: string } | undefined, draft = "") {
+  begin(about: About | undefined, draft = "") {
     this.about = about;
     if (draft) this.draft = draft;
     this.focus++;

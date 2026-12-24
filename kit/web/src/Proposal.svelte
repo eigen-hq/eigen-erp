@@ -63,7 +63,12 @@
     </div>
     {#if over}<span class="tag"><Icon name={p.state === "done" ? "check" : p.state === "later" ? "clock" : "x"} size={12} />{settled}</span>{/if}
   </header>
-  {#if p.why}<div class="why"><Prose text={p.why} /></div>{/if}
+  {#if p.why || p.without}
+    <div class="why">
+      {#if p.why}<Prose text={p.why} />{/if}
+      {#if p.without && !over}<p class="without">{t("Wenn nicht: ", "If not: ")}{p.without}</p>{/if}
+    </div>
+  {/if}
   {#if look.card}
     <look.card {p} {input} change={(x) => (patch = { ...patch, ...x })} done={over} />
   {:else if plain.length}
@@ -78,7 +83,7 @@
         <button class="b" disabled={doing.now}>{t("Weg damit", "Drop it")}</button>
       </form>
     {:else}
-      <div class="acts">
+      <div class="acts bar">
         <button class="b p l" disabled={doing.now} onclick={yes}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>
         <button class="b l" onclick={() => talk.begin({ ref: `proposal/${p.id}`, label: p.title })}><Icon name="ai" size={14} />{t("Ändern lassen", "Have it changed")}</button>
         <Menu
@@ -92,7 +97,6 @@
             { label: t("Brauche ich nicht", "I do not need this"), press: () => (no = true) },
           ]}>{t("Nicht jetzt", "Not now")}</Menu
         >
-        {#if p.without}<span class="without">{p.without}</span>{/if}
       </div>
     {/if}
   {/if}
@@ -128,6 +132,11 @@
     color: var(--t2);
     line-height: 1.5;
   }
+  .without {
+    margin-top: 4px;
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
   .over {
     opacity: 0.72;
   }
@@ -138,12 +147,15 @@
   .no .b {
     height: 40px;
   }
-  .without {
-    margin-left: auto;
-    max-width: 34ch;
-    color: var(--mute);
-    font-size: var(--t-cap);
-    text-wrap: balance;
+  /* The yes stays in reach while one reads: above the line, as long as the card is in sight. */
+  .bar {
+    position: sticky;
+    z-index: 2;
+    bottom: 92px;
+    margin: 0 -10px -10px;
+    padding: 10px;
+    border-radius: 30px;
+    background: linear-gradient(var(--shade, var(--surface)), var(--shade, var(--surface))), var(--bg-page);
   }
   dl {
     display: grid;
@@ -162,9 +174,15 @@
     white-space: pre-line;
   }
   @media (max-width: 720px) {
-    .without {
-      margin: 0;
-      flex-basis: 100%;
+    .bar {
+      gap: 6px;
+    }
+    .bar :global(.b) {
+      padding: 0 13px;
+      font-size: var(--t-sm);
+    }
+    .bar :global(.b.p) {
+      padding: 0 20px;
     }
   }
 </style>

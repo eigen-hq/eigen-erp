@@ -176,10 +176,13 @@ func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 		for _, e := range es {
+			before = e.ID
+			if k.App.MayAct != nil && !k.App.MayAct(ctx, e) {
+				continue
+			}
 			cs, _ := k.DB.Changes(ctx, e.ID)
 			raw, _ := json.Marshal(cs)
 			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, e.Note, e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(raw)})
-			before = e.ID
 		}
 	}
 }

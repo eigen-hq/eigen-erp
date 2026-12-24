@@ -11,7 +11,7 @@
   import { day, daysTo, t, time } from "./words.ts";
 
   type Entry = { id: number; at: string; op: string; title: string; note?: string; ref?: string; byName?: string; via: string; undoOf?: number; undone?: number; lasting?: string; counter?: string };
-  let { ref = "", via = "", limit = 50, tables = [] }: { ref?: string; via?: string; limit?: number; /** Whose changes make it look again. */ tables?: string[] } = $props();
+  let { ref = "", via = "", limit = 50, tables = [], brief = false }: { ref?: string; via?: string; limit?: number; /** Whose changes make it look again. */ tables?: string[]; /** Only the last ones, without the way to earlier. */ brief?: boolean } = $props();
   let older = $state.raw<Entry[]>([]);
   // svelte-ignore state_referenced_locally
   const log = data(() => call<{ acts: Entry[] }>("listLog", { ref: ref || undefined, via: via || undefined, limit }), ["proposal", ...tables]);
@@ -19,7 +19,7 @@
   const days = $derived(Map.groupBy(all, (e) => daysTo(e.at)));
   const own = (e: Entry) => e.via === "auto" || e.via === "chat" || e.via === "rule";
   const by = (e: Entry) =>
-    e.via === "auto" ? t("Von mir aus", "By myself") : e.via === "rule" ? t("Nach fester Regel", "By a fixed rule") : e.via === "chat" ? t(`Für ${e.byName}`, `For ${e.byName}`) : e.via === "assistant" ? t(`${e.byName}, über eine andere App`, `${e.byName}, through another app`) : (e.byName ?? "");
+    e.via === "auto" ? t("von mir aus", "by myself") : e.via === "rule" ? t("nach fester Regel", "by a fixed rule") : e.via === "chat" ? t(`für ${e.byName}`, `for ${e.byName}`) : e.via === "assistant" ? t(`${e.byName}, über eine andere App`, `${e.byName}, through another app`) : (e.byName ?? "");
   const more = async () => (older = [...older, ...(await call<{ acts: Entry[] }>("listLog", { ref: ref || undefined, via: via || undefined, limit, before: all.at(-1)!.id })).acts]);
 </script>
 
@@ -42,7 +42,7 @@
         {/each}
       </ul>
     {:else}<p class="mute">{t("Noch ist hier nichts passiert.", "Nothing has happened here yet.")}</p>{/each}
-    {#if (log.value.acts.length === limit && !older.length) || (older.length && older.length % limit === 0)}<button class="b" onclick={more}>{t("Frühere zeigen", "Show earlier")}</button>{/if}
+    {#if !brief && ((log.value.acts.length === limit && !older.length) || (older.length && older.length % limit === 0))}<button class="b" onclick={more}>{t("Frühere zeigen", "Show earlier")}</button>{/if}
   </div>
 {/if}
 
