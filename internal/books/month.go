@@ -401,7 +401,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 			return err
 		}
 		if len(made) == 0 {
-			return fault.New(409, "nothing-new", "Es gibt nichts Neues zu übergeben. | Die Steuerberatung hat schon alles aus diesem Monat. | ", "There is nothing new to hand over. | The tax advisor has everything of this month. | ")
+			return fault.New(409, "nothing-new", "Es gibt nichts Neues zu übergeben. | Die Steuerberatung hat schon alles aus diesem Monat. | Kommt noch ein Beleg dazu, kannst du ihn nachreichen.", "There is nothing new to hand over. | The tax advisor has everything of this month. | When another bill comes in, you can send it on.")
 		}
 		row, err := store.All[monthRow](ctx, b.DB, `SELECT id, month, files, sent_to, handed_at, at FROM month WHERE month=?`, in.Month)
 		if err != nil {

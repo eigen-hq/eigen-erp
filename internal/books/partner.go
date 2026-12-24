@@ -97,6 +97,12 @@ type PartnerLine struct {
 	CRM   string       `json:"crm,omitempty"`
 }
 
+// Other is a company we have no paper with yet.
+type Other struct {
+	Name string `json:"name"`
+	City string `json:"city,omitempty"`
+}
+
 // PartnerView is one of them with everything open between us.
 type PartnerView struct {
 	Partner Partner     `json:"partner"`
@@ -120,6 +126,7 @@ const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city
 func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
+		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
 	}
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
 		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
@@ -127,6 +134,7 @@ func (b *Books) partnerOps() {
 			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address"`
 			Kind  string `json:"kind,omitempty" jsonschema:"customer, supplier or staff; left out: all"`
 			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
+			CRM   bool   `json:"crm,omitempty" jsonschema:"also look in the cell's CRM"`
 		}) (list, error) {
 			if in.Limit <= 0 {
 				in.Limit = 100
@@ -136,7 +144,20 @@ func (b *Books) partnerOps() {
 			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3)
 				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND EXISTS (SELECT 1 FROM expense WHERE partner=p.id)))
 				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit)
-			return list{l}, err
+			out := list{Partners: l}
+			if err != nil || !in.CRM {
+				return out, err
+			}
+			known := map[string]bool{}
+			for _, p := range l {
+				known[p.CRM], known[strings.ToLower(p.Name)] = true, true
+			}
+			for _, c := range b.inCRM(ctx, in.Text, 8) {
+				if !known["company/"+itoa(int(c.ID))] && !known[strings.ToLower(c.Name)] {
+					out.Others = append(out.Others, Other{c.Name, c.City})
+				}
+			}
+			return out, nil
 		})
 	op.Add(b.R, op.Op{Name: "getPartner", Kind: op.Read, Title: text("Kontakt ansehen", "See a contact"),
 		About: "One customer, supplier or colleague with address, terms, everything open between us, their quotes, invoices, bills and projects, and how punctually they pay. By number, by the CRM's reference, or by name."},

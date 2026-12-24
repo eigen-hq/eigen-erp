@@ -39,12 +39,7 @@ func (b *Books) work() {
 }
 
 func (b *Books) markBilled(ctx context.Context, in markJob) error {
-	args := map[string]any{"ids": in.IDs}
-	if in.Back {
-		args["release"] = true
-	} else {
-		args["invoice"] = map[string]any{"number": in.Number, "url": in.URL}
-	}
+	args := map[string]any{"ids": in.IDs, "invoice": map[string]any{"number": in.Number, "url": in.URL}, "release": in.Back}
 	ctx = who.With(ctx, who.Person{Sub: in.Sub})
 	t, err := b.tool(ctx, "markTimeBilled")
 	if errors.Is(err, cell.ErrOff) {

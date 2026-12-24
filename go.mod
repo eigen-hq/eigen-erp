@@ -7,6 +7,7 @@ require (
 	github.com/boxesandglue/htmlbag v0.0.118
 	github.com/eigen-hq/eigen-kit v0.0.0
 	github.com/google/jsonschema-go v0.4.4
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/speedata/einvoice v0.1.3
 	golang.org/x/image v0.49.0
@@ -34,7 +35,6 @@ require (
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/klippa-app/go-pdfium v1.22.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/segmentio/asm v1.1.3 // indirect

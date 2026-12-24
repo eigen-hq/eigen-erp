@@ -20,6 +20,7 @@ The name is a working title. In the code it is only `erp`.
   it thinks and why. What is due gets paid with one yes: a file for the bank or a code for its app.
 - **Looks ahead.** What the account will hold over the next weeks, from what is open, what repeats and how late
   each customer usually pays.
+- **Knows the customers.** Type a name: whom the CRM knows comes with address and VAT ID.
 - **Bills the work.** Hours come from the app people book them in, per project, and turn into the
   invoice at the end of the month.
 - **Closes the month.** It says what is missing, asks for that, and sends the tax advisor bookings for
