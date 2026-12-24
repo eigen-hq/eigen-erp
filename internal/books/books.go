@@ -55,6 +55,7 @@ func New(k *app.Kit) *Books {
 	}
 	b.shapes()
 	b.companyOps()
+	b.learnOps()
 	b.partnerOps()
 	b.documentOps()
 	b.contractOps()

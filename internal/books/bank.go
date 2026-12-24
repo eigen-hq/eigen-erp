@@ -681,7 +681,7 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 				return found, err
 			}
 		case ok:
-			if err := b.askEntry(act, e, hit); err != nil {
+			if err := b.askEntry(store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Nach einer Zahlung gefragt", "Asked about a payment")}), e, hit); err != nil {
 				return found, err
 			}
 		default:
@@ -692,6 +692,7 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 			if purpose == "" {
 				continue
 			}
+			act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Bewegung erklärt", "Explained a movement")})
 			store.Note(act, ref("entry", e.ID), e.what(b.Lang()))
 			if err := b.DB.Update(act, "entry", e.ID, store.Set{"state": done, "purpose": purpose, "why": why}); err != nil {
 				return found, err

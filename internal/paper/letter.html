@@ -21,5 +21,5 @@
 {{range .Notes}}<p class="note">{{.}}</p>{{end}}
 {{if .Pay}}<table class="pay"><tr>{{if .Code}}<td class="code"><barcode type="qr" value="{{.Code}}" width="24mm"></barcode></td>{{end}}<td class="how">{{range .Pay}}<p>{{.}}</p>{{end}}{{if .CodeHint}}<p class="hint">{{.CodeHint}}</p>{{end}}</td></tr></table>{{end}}
 {{if .Outro}}<p class="outro">{{.Outro}}</p>{{end}}
-<p class="close">{{.Close}}<br>{{if .Seller.Contact}}{{.Seller.Contact}}{{else}}{{.Seller.Name}}{{end}}</p>
+<p class="close">{{.Close}}<br>{{.Signed}}</p>
 </body></html>

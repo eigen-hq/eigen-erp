@@ -338,3 +338,10 @@ func (b *Books) look(ctx context.Context, c Company) paper.Look {
 	}
 	return l
 }
+
+// page is a letter as the app shows it.
+func (b *Books) page(c Company, read func(paper.Look) paper.Page) paper.Page {
+	p := read(paper.Look{Color: c.Look.Color})
+	p.LogoFile = c.Look.Logo
+	return p
+}

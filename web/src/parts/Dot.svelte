@@ -1,0 +1,25 @@
+<script lang="ts">
+  // How something stands: a dot that only gets a color when it says something.
+  import type { Tone } from "../lib.ts";
+  let { tone, text }: { tone: Tone; text: string } = $props();
+</script>
+
+<span class="s"><i class="dot {tone || 'plain'}"></i>{text}</span>
+
+<style>
+  .s {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--t2);
+    font-size: var(--t-sm);
+    white-space: nowrap;
+  }
+  .plain {
+    background: var(--ink);
+  }
+  .mute {
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--mute);
+  }
+</style>

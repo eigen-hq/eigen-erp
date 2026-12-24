@@ -63,16 +63,16 @@ func (r Reminder) words() reminderWords {
 	return all[min(max(r.Level, 1), len(all))-1]
 }
 
-// Letter writes the reminder as a PDF.
-func (r Reminder) Letter(look Look) ([]byte, error) {
+// Read is the reminder as it reads on paper.
+func (r Reminder) Read(look Look) Page {
 	w := wordsFor(r.Lang)
 	money := func(c amount.Cents) string { return c.Text(r.Lang, "EUR") }
 	d := sales.Doc{Lang: r.Lang, Seller: r.Seller, Buyer: r.Buyer, Date: r.Date}
 	v := view(d, look)
-	v.Name, v.Intro, v.Sums, v.Lines, v.Total = r.Name(), r.Text(), nil, nil, field{w.All, money(r.Total())}
+	v.Name, v.Intro, v.Sums, v.Lines, v.Total = r.Name(), r.Text(), nil, nil, Field{w.All, money(r.Total())}
 	var numbers []string
 	for _, o := range r.Owed {
-		v.Owed = append(v.Owed, owed{o.Number, o.Date.Text(r.Lang), o.Due.Text(r.Lang), money(o.Rest)})
+		v.Owed = append(v.Owed, OwedLine{o.Number, o.Date.Text(r.Lang), o.Due.Text(r.Lang), money(o.Rest)})
 		numbers = append(numbers, o.Number)
 	}
 	for _, f := range []struct {
@@ -80,13 +80,20 @@ func (r Reminder) Letter(look Look) ([]byte, error) {
 		sum   amount.Cents
 	}{{fmt.Sprintf(w.Interest, r.Date.Text(r.Lang)), r.Interest}, {w.Lump, r.Lump}, {w.Fee, r.Fee}} {
 		if f.sum > 0 {
-			v.Sums = append(v.Sums, field{f.label, money(f.sum)})
+			v.Sums = append(v.Sums, Field{f.label, money(f.sum)})
 		}
 	}
 	v.Pay = []string{fmt.Sprintf(r.words().End, r.Until.Text(r.Lang))}
 	if code, err := pay.GiroCode(r.Seller.Name, r.Seller.IBAN, r.Seller.BIC, r.Total(), strings.Join(numbers, ", ")); err == nil {
 		v.Code, v.CodeHint = code, w.Scan
 	}
+	v.Heads = []string{w.Paper, w.Of, w.WasDue, w.Open}
+	return v
+}
+
+// Letter writes the reminder as a PDF.
+func (r Reminder) Letter(look Look) ([]byte, error) {
+	v := r.Read(look)
 	var html bytes.Buffer
 	if err := letter.Execute(&html, v); err != nil {
 		return nil, err

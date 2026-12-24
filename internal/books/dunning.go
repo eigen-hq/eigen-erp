@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -20,11 +21,14 @@ type remindIn struct {
 	Level     int     `json:"level,omitempty" jsonschema:"1 a friendly word, 2 a reminder, 3 the last one; left out: whichever is due"`
 	Text      string  `json:"text,omitempty" jsonschema:"another first sentence"`
 	To        string  `json:"to,omitempty" jsonschema:"another address than the customer's"`
+	Subject   string  `json:"subject,omitempty" jsonschema:"another subject of the mail"`
+	Mail      string  `json:"mail,omitempty" jsonschema:"another text of the mail; the letter goes with it either way"`
 }
 
 // ReminderView is a reminder as it would go out.
 type ReminderView struct {
-	Letter paper.Reminder `json:"letter"`
+	Letter paper.Reminder `json:"-"`
+	Page   paper.Page     `json:"page" jsonschema:"word for word what stands on the letter"`
 	Name   string         `json:"name" jsonschema:"what it is called"`
 	Text   string         `json:"text" jsonschema:"its first sentence"`
 	Total  amount.Cents   `json:"total"`
@@ -127,7 +131,7 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 	if step.Interest && !p.Private {
 		r.Lump = dunning.LumpSum
 	}
-	v = ReminderView{Letter: r, Name: r.Name(), Text: r.Text(), Total: r.Total()}
+	v = ReminderView{Letter: r, Page: b.page(c, r.Read), Name: r.Name(), Text: r.Text(), Total: r.Total()}
 	who := ""
 	if r.Buyer.Contact != "" {
 		who = " " + r.Buyer.Contact
@@ -148,6 +152,7 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 	v.Mail.Text = text("Guten Tag", "Hello").In(l) + who + ",\n\n" + v.Text + "\n\n" + list + "\n" +
 		text(fmt.Sprintf("Offen sind %s. Bitte überweisen Sie den Betrag bis zum %s, die Einzelheiten stehen im Anhang.", v.Total.Text("de", "EUR"), r.Until.Text("de")),
 			fmt.Sprintf("%s is open. Please transfer it by %s, the attached letter has the details.", v.Total.Text("en", "EUR"), r.Until.Text("en"))).In(l) + "\n\n" + b.goodbye(c, l)
+	v.Mail.Subject, v.Mail.Text = cmp.Or(strings.TrimSpace(in.Subject), v.Mail.Subject), cmp.Or(strings.TrimSpace(in.Mail), v.Mail.Text)
 	return v, docs, nil
 }
 

@@ -10,5 +10,5 @@ export default defineConfig({
   // The page's own policy allows fonts and pictures only from itself: no data: addresses.
   build: { outDir: "../dist", emptyOutDir: false, assetsInlineLimit: 0 },
   resolve: { preserveSymlinks: false },
-  server: { port: 5230, strictPort: true, proxy: { "/api": app, "/auth": app } },
+  server: { fs: { allow: [".."] }, port: 5230, strictPort: true, proxy: { "/api": app, "/auth": app } },
 });

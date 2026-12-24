@@ -1,0 +1,141 @@
+<script lang="ts">
+  // The pile on the desk: everything that needs a yes, one at a time. What is
+  // done goes off the pile and the next one lies on top.
+  import { first, go, moves, t, type Data, type Proposal as P } from "@cell/app";
+  import Mascot from "@cell/ui/Mascot.svelte";
+  import Icon from "@cell/ui/Icon.svelte";
+  import Proposal from "@cell/app/Proposal.svelte";
+  import { fly } from "svelte/transition";
+  import { api, iconOf } from "../lib.ts";
+  let { read, name }: { read: Data<{ proposals: P[] }>; name: string } = $props();
+  const all = $derived(read.value?.proposals ?? []);
+  let picked = $state(0), from = $state(1);
+  const i = $derived(Math.max(0, all.findIndex((p) => p.id === picked)));
+  const p = $derived(all[i]);
+  const show = (n: number) => {
+    from = n > i ? 1 : -1;
+    picked = all[(n + all.length) % all.length]?.id ?? 0;
+  };
+  async function again(done: P) {
+    from = 1;
+    const next = all[i + 1] ?? all[i - 1];
+    picked = next?.id ?? 0;
+    await read.again();
+    // Transfers are prepared: the last step is the person's, at their bank.
+    if (done.op === "preparePayments" && (await api.getPayments()).transfers.some((x) => x.state === "ready" && Date.now() - Date.parse(x.at) < 60_000)) await go("/expenses?pay");
+  }
+  const icon = (p: P) => iconOf[(p.kind === "alone" ? "alone" : (p.ref ?? "").split("/")[0]) ?? ""] ?? "todo";
+  const hour = new Date().getHours();
+</script>
+
+{#if !read.value}<div class="wait" style:height="340px"></div>
+{:else if !p}
+  <section class="card free">
+    <Mascot mood="happy" size={64} look />
+    <div>
+      <h2>{t("Der Tisch ist leer.", "The desk is clear.")}</h2>
+      <p>{hour >= 16 || hour < 4 ? t(`Alles erledigt. Schönen Feierabend, ${first(name)}.`, `All done. Have a good evening, ${first(name)}.`) : t("Ich melde mich, sobald etwas ein Ja von dir braucht.", "I will let you know as soon as something needs your yes.")}</p>
+    </div>
+  </section>
+{:else}
+  <div class="pile" class:two={all.length > 1} class:three={all.length > 2}>
+    <section class="card ready" aria-label={t("Braucht dein Ja", "Needs your yes")}>
+      {#if all.length > 1}
+        <nav aria-label={t("Der Stapel", "The pile")}>
+          <span>{t(`${i + 1} von ${all.length}`, `${i + 1} of ${all.length}`)}</span>
+          <span class="dots">{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
+          <button class="b round" aria-label={t("Voriges", "Previous")} onclick={() => show(i - 1)}><Icon name="back" size={14} /></button>
+          <button class="b round" aria-label={t("Nächstes", "Next")} onclick={() => show(i + 1)}><Icon name="arrow" size={14} /></button>
+        </nav>
+      {/if}
+      {#key p.id}
+        <div class="one" in:fly={{ x: moves() ? 40 * from : 0, duration: moves() ? 280 : 0 }}><Proposal {p} again={() => again(p)} /></div>
+      {/key}
+    </section>
+  </div>
+{/if}
+
+<style>
+  .pile {
+    position: relative;
+    isolation: isolate;
+  }
+  /* The sheets beneath. */
+  .pile::before,
+  .pile::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: auto 12px -8px;
+    height: 60px;
+    border-radius: var(--r-card);
+    background: color-mix(in oklch, var(--surface) 82%, var(--ink) 4%);
+    box-shadow: 0 0 0 1px var(--hl);
+    opacity: 0;
+  }
+  .pile::after {
+    z-index: -2;
+    inset: auto 24px -15px;
+  }
+  .two::before {
+    opacity: 1;
+  }
+  .three::after {
+    opacity: 0.7;
+  }
+  .two {
+    margin-bottom: 10px;
+  }
+  .pile .card {
+    background: var(--surface) !important;
+    overflow: hidden;
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
+  .dots {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    margin-left: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dots button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--mute);
+  }
+  .dots button:hover {
+    background: var(--field);
+    color: var(--ink);
+  }
+  .dots .on {
+    background: var(--ink) !important;
+    color: var(--bg-page) !important;
+  }
+  .free {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 28px;
+  }
+  h2 {
+    font-size: var(--t-title);
+    letter-spacing: var(--tr-t);
+  }
+  .free p {
+    color: var(--t2);
+  }
+</style>

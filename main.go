@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -16,8 +17,10 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// name is what people read; the technical name stays erp.
-const name = "ERP"
+// brand.json holds the product's name, for the program and its page. The technical name stays erp.
+//
+//go:embed brand.json
+var brand []byte
 
 var version = "0.1.0"
 
@@ -30,9 +33,13 @@ func main() {
 		return
 	}
 	ui, _ := fs.Sub(dist, "dist")
+	var about struct{ Name string }
+	if err := json.Unmarshal(brand, &about); err != nil {
+		panic(err)
+	}
 	var b *books.Books
 	app.Main(app.App{
-		Name: "erp", Title: name, Version: version, Migrations: books.Migrations(), UI: ui,
+		Name: "erp", Title: about.Name, Version: version, Migrations: books.Migrations(), UI: ui,
 		Setup:      func(k *app.Kit) error { b = books.New(k); return nil },
 		Prompt:     func(context.Context, *app.Kit) string { return books.Prompt },
 		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },

@@ -15,6 +15,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/words"
@@ -32,69 +33,91 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		return err
 	}
 	ctx = store.Begin(ctx, &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")})
-	var printed string
-	var pictures [][]byte
-	var doc expense.Doc
-	found := false
-	switch {
-	case strings.HasPrefix(f.Mime, "image/"):
-		pictures, e.Pages = [][]byte{raw}, []int64{e.File}
-	case f.Mime == "application/pdf":
-		p, err := scan.Read(ctx, raw, true)
-		if errors.Is(err, scan.ErrLocked) {
-			return b.unread(ctx, e, text("Die Datei ist mit einem Passwort geschützt.", "The file is locked with a password."))
-		}
+	r, err := b.understand(ctx, f, raw)
+	for i, pic := range r.pages {
+		x, err := b.keep(ctx, fmt.Sprintf("%s, %d.jpg", strings.TrimSuffix(f.Name, ".pdf"), i+1), pic)
 		if err != nil {
-			return b.unread(ctx, e, text("Die Datei ist beschädigt oder kein richtiges PDF.", "The file is damaged or not a real PDF."))
+			return err
 		}
-		printed, pictures = p.Text, p.Pictures
-		for i, pic := range p.Pictures {
-			x, err := b.keep(ctx, fmt.Sprintf("%s, %d.jpg", strings.TrimSuffix(f.Name, ".pdf"), i+1), pic)
-			if err != nil {
-				return err
-			}
-			e.Pages = append(e.Pages, x.ID)
-		}
-		for _, in := range p.Files {
-			if d, _, err := einvoice.Read(in.Data); err == nil {
-				doc, found = d, true
-				break
-			}
-		}
-	default:
-		d, _, err := einvoice.Read(raw)
-		if err != nil {
-			return b.unread(ctx, e, text("Das ist keine E-Rechnung, die ich kenne.", "This is not an e-invoice I know."))
-		}
-		doc, found = d, true
+		e.Pages = append(e.Pages, x.ID)
 	}
-	guess := ""
-	if e.ReadBy = "data"; !found {
-		ask := b.ask
-		if b.reader != nil {
-			ask = b.reader
-		} else if !b.AI.Ready() || strings.Contains(b.AI.URL, ".invalid") {
-			return b.unread(ctx, e, text("Es ist kein KI-Modell verbunden, das Belege lesen kann.", "No AI model is connected that can read papers."))
-		}
-		e.ReadBy = "model"
-		if doc, guess, err = ask(ctx, printed, pictures); err != nil {
-			return err // the job tries again
-		}
+	if strings.HasPrefix(f.Mime, "image/") {
+		e.Pages = []int64{e.File}
 	}
-	if e.How == "transfer" {
-		if doc.Paid || doc.Debit {
+	if no := (illegible{}); errors.As(err, &no) {
+		return b.unread(ctx, e, no.why)
+	} else if err != nil {
+		return err // the job tries again
+	}
+	if e.ReadBy = r.by; e.How == "transfer" {
+		if r.doc.Paid || r.doc.Debit {
 			e.How = "card"
 		}
 	}
-	e.Doc = doc
-	if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.judge(ctx, e, guess, false) }); err != nil {
+	e.Doc = r.doc
+	if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.judge(ctx, e, r.guess, false) }); err != nil {
 		return err
 	}
 	b.matchSoon(ctx)
 	return nil
 }
 
-// unread leaves a paper to a person, with the reason.
+// understood is what a file says.
+type understood struct {
+	doc expense.Doc
+	// guess is the kind of cost the model thinks of, by data or model.
+	guess, by string
+	pages     [][]byte // of a PDF, as pictures
+}
+
+// illegible says why nobody could read a file; trying again does not help.
+type illegible struct{ why words.T }
+
+func (e illegible) Error() string { return e.why.En }
+
+// understand reads a bill from its data where it has some, else with the model.
+func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (understood, error) {
+	r := understood{by: "data"}
+	var printed string
+	var pictures [][]byte
+	switch {
+	case strings.HasPrefix(f.Mime, "image/"):
+		pictures = [][]byte{raw}
+	case f.Mime == "application/pdf":
+		p, err := scan.Read(ctx, raw, true)
+		if errors.Is(err, scan.ErrLocked) {
+			return r, illegible{text("Die Datei ist mit einem Passwort geschützt.", "The file is locked with a password.")}
+		}
+		if err != nil {
+			return r, illegible{text("Die Datei ist beschädigt oder kein richtiges PDF.", "The file is damaged or not a real PDF.")}
+		}
+		printed, pictures, r.pages = p.Text, p.Pictures, p.Pictures
+		for _, in := range p.Files {
+			if d, _, err := einvoice.Read(in.Data); err == nil {
+				r.doc = d
+				return r, nil
+			}
+		}
+	default:
+		d, _, err := einvoice.Read(raw)
+		if err != nil {
+			return r, illegible{text("Das ist keine E-Rechnung, die ich kenne.", "This is not an e-invoice I know.")}
+		}
+		r.doc = d
+		return r, nil
+	}
+	ask := b.ask
+	if b.reader != nil {
+		ask = b.reader
+	} else if !b.AI.Ready() || strings.Contains(b.AI.URL, ".invalid") {
+		return r, illegible{text("Es ist kein KI-Modell verbunden, das Belege lesen kann.", "No AI model is connected that can read papers.")}
+	}
+	r.by = "model"
+	var err error
+	r.doc, r.guess, err = ask(ctx, printed, pictures)
+	return r, err
+}
+
 func (b *Books) unread(ctx context.Context, e Expense, why words.T) error {
 	says := why.In(b.Lang())
 	if e.Pages == nil {

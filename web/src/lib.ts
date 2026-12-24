@@ -1,0 +1,141 @@
+// What every page here needs: the operations with their types, and the words
+// for money, papers and states.
+import { at, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
+import type { IconName } from "@cell/ui/icons";
+import type { paths } from "./api";
+
+export const api = ops<paths>();
+type Api = typeof api;
+export type Out<K extends keyof Api> = Awaited<ReturnType<Api[K]>>;
+export type In<K extends keyof Api> = NonNullable<Parameters<Api[K]>[0]>;
+
+export type Doc = Out<"getDocument">;
+export type Sheet = Doc["doc"];
+export type Line = Sheet["lines"][number];
+export type Row = Out<"listDocuments">["papers"][number];
+export type Expense = Out<"getExpense">;
+export type Bill = Out<"listExpenses">["expenses"][number];
+export type Entry = Out<"listEntries">["entries"][number];
+export type Project = Out<"listProjects">["projects"][number];
+export type Payable = Out<"listPayables">["payables"][number];
+export type Partner = Out<"listPartners">["partners"][number];
+export type Month = Out<"listMonths">["months"][number];
+export type Today = Out<"getToday">;
+export type Company = Out<"getCompany">["company"];
+export type Contract = Out<"listContracts">["contracts"][number];
+export type Reminder = Out<"getReminder">;
+
+/** The API speaks in euros, the kit's money() in cents. */
+export const cents = (n: number) => Math.round(n * 100);
+export const eur = (n: number) => money(cents(n));
+/** Always with cents, for columns and papers. */
+const two = new Intl.NumberFormat(t("de-DE", "en-GB"), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const exact = (n: number) => two.format(n) + " €";
+/** Whole euros, where a glance is enough. */
+const whole = new Intl.NumberFormat(t("de-DE", "en-GB"), { maximumFractionDigits: 0 });
+export const about = (n: number) => whole.format(Math.round(n)) + " €";
+export const signed = (n: number) => (n > 0 ? "+" : "") + exact(n);
+
+export const hours = (min: number) => `${num(Math.round(min / 6) / 10)} ${t("Std.", "h")}`;
+/** "7:30", "7,5" or "7.5" as minutes. */
+export function minutes(s: string): number {
+  const x = s.trim();
+  const clock = /^(\d{1,3}):([0-5]\d)$/.exec(x);
+  if (clock) return +clock[1]! * 60 + +clock[2]!;
+  const n = Number(x.replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 60) : 0;
+}
+
+const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const today = () => local(new Date());
+export const plus = (day: string, n: number) => {
+  const d = new Date(day + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return local(d);
+};
+/** 24.12.2026 or 24/12/2026, as papers write it. */
+export const onPaper = (day: string | undefined, lang: string) => (day ? new Date(day + "T12:00:00").toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+
+export const plural = (n: number, de: [string, string], en: [string, string]) => `${num(n)} ${n === 1 ? t(de[0], en[0]) : t(de[1], en[1])}`;
+
+export const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
+/** What a paper is called: "Rechnung 2026-053". */
+export const called = (d: { kind: string; number?: string }) => (d.number ? `${kinds[d.kind]} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t("Entwurf für eine Rechnung", "Draft of an invoice"));
+
+export type Tone = "ok" | "warn" | "bad" | "" | "mute";
+/** How a paper stands, in words and with the tone its dot gets. */
+export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded">): { text: string; tone: Tone } {
+  switch (d.state) {
+    case "draft":
+      return { text: t("Entwurf", "Draft"), tone: "mute" };
+    case "sent":
+      return d.due && daysTo(d.due) < 0 ? { text: t("Abgelaufen", "Expired"), tone: "warn" } : { text: t("Wartet auf Antwort", "Waiting for an answer"), tone: "" };
+    case "accepted":
+      return { text: t("Angenommen", "Accepted"), tone: "ok" };
+    case "declined":
+      return { text: t("Abgelehnt", "Declined"), tone: "mute" };
+    case "paid":
+      return { text: d.paidOn ? t(`Bezahlt am ${shortDay(d.paidOn)}`, `Paid ${shortDay(d.paidOn)}`) : t("Bezahlt", "Paid"), tone: "ok" };
+    case "cancelled":
+      return { text: t("Storniert", "Cancelled"), tone: "mute" };
+    case "lost":
+      return { text: t("Aufgegeben", "Given up"), tone: "mute" };
+  }
+  if (d.kind === "cancellation") return { text: t("Verschickt", "Sent"), tone: "mute" };
+  if (d.late) return { text: d.reminded ? t(`${days(d.late)} überfällig, ${d.reminded}× erinnert`, `${days(d.late)} overdue, reminded ${d.reminded}×`) : t(`${days(d.late)} überfällig`, `${days(d.late)} overdue`), tone: "warn" };
+  if (d.paid > 0) return { text: t(`Noch ${eur(d.gross - d.paid)} offen`, `${eur(d.gross - d.paid)} still open`), tone: "" };
+  return { text: d.due ? t(`Fällig ${shortDay(d.due)}`, `Due ${shortDay(d.due)}`) : t("Unterwegs", "Under way"), tone: "" };
+}
+export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
+
+/** Units as they stand on a paper. The keys are the ones the law's code list knows. */
+
+/** Where something is shown. */
+export const pageOf = (ref: string): string | undefined => {
+  const [kind, id] = ref.split("/");
+  switch (kind) {
+    case "document":
+      return "/income/" + id;
+    case "expense":
+      return "/expenses/" + id;
+    case "partner":
+      return "/people/" + id;
+    case "project":
+      return "/projects/" + id;
+    case "entry":
+      return "/account?entry=" + id;
+    case "month":
+      return "/months/" + id;
+    case "contract":
+      return "/regular";
+    case "payments":
+      return "/expenses";
+    case "company":
+    case "alone":
+      return "/settings";
+  }
+};
+things(pageOf);
+
+export const iconOf: Record<string, IconName> = { document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", alone: "ai" };
+
+/** The number at the end of the open page: /income/12. */
+export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);
+
+/** Units people can choose, as they stand on a German and an English paper. */
+export const units: [string, string, string][] = [
+  ["piece", "Stück", "pieces"],
+  ["hour", "Stunden", "hours"],
+  ["day", "Tage", "days"],
+  ["month", "Monate", "months"],
+  ["year", "Jahre", "years"],
+  ["flat", "pauschal", "flat rate"],
+  ["km", "km", "km"],
+  ["m", "m", "m"],
+  ["m2", "m²", "m²"],
+  ["m3", "m³", "m³"],
+  ["kg", "kg", "kg"],
+  ["l", "Liter", "litres"],
+  ["kwh", "kWh", "kWh"],
+  ["person", "Personen", "people"],
+];

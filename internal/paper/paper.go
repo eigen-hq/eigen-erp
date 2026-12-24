@@ -5,6 +5,7 @@ package paper
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -109,46 +110,79 @@ func carry(doc *document.PDFDocument, xml []byte) {
 	})
 }
 
-type field struct{ Label, Value string }
-
-type position struct {
-	No, Title, Text, Qty, Unit, Price, Discount, Vat, Net string
-	Optional                                              bool
+// Field is a label with what it says.
+type Field struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
 }
 
-type owed struct{ Number, Date, Due, Rest string }
-
-type letterView struct {
-	Name                 string // "Rechnung 2026-0042"
-	Sender               string
-	Seller               sales.Seller
-	To                   []string
-	Facts                []field
-	Title, Salute, Intro string
-	Lines                []position
-	Owed                 []owed
-	ManyVats             bool
-	Sums                 []field
-	Total                field
-	Notes                []string
-	Pay                  []string
-	Code                 string // what the QR code says
-	CodeHint             string
-	Outro, Close         string
-	Foot                 [][]string
-	Logo                 string
-	W                    words
+// Position is one line as it stands on the paper.
+type Position struct {
+	No       string `json:"no"`
+	Title    string `json:"title"`
+	Text     string `json:"text,omitempty"`
+	Qty      string `json:"qty,omitempty"`
+	Unit     string `json:"unit,omitempty"`
+	Price    string `json:"price,omitempty"`
+	Discount string `json:"discount,omitempty"`
+	Vat      string `json:"vat"`
+	Net      string `json:"net"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
-func view(d sales.Doc, look Look) letterView {
+// OwedLine is an unpaid invoice as it stands on a reminder.
+type OwedLine struct {
+	Number string `json:"number"`
+	Date   string `json:"date"`
+	Due    string `json:"due"`
+	Rest   string `json:"rest"`
+}
+
+// Page is a letter as it reads, before it is drawn: the PDF and the app's page
+// show the same words, because both take them from here.
+type Page struct {
+	Name     string       `json:"name" jsonschema:"what it is, such as Rechnung 2026-0042"`
+	Sender   string       `json:"sender"`
+	Seller   sales.Seller `json:"-"`
+	Brand    string       `json:"brand" jsonschema:"the company's name at the top"`
+	Color    string       `json:"color,omitempty"`
+	To       []string     `json:"to"`
+	Facts    []Field      `json:"facts"`
+	Title    string       `json:"title,omitempty"`
+	Salute   string       `json:"salute"`
+	Intro    string       `json:"intro,omitempty"`
+	Heads    []string     `json:"heads" jsonschema:"the heads of the columns"`
+	Lines    []Position   `json:"lines,omitempty"`
+	Owed     []OwedLine   `json:"owed,omitempty"`
+	ManyVats bool         `json:"manyVats,omitempty"`
+	Sums     []Field      `json:"sums"`
+	Total    Field        `json:"total"`
+	Notes    []string     `json:"notes,omitempty"`
+	Pay      []string     `json:"pay,omitempty"`
+	Code     string       `json:"code,omitempty" jsonschema:"what the QR code for a banking app says"`
+	CodeHint string       `json:"codeHint,omitempty"`
+	Outro    string       `json:"outro,omitempty"`
+	Close    string       `json:"close"`
+	Signed   string       `json:"signed"`
+	Foot     [][]string   `json:"foot"`
+	Logo     string       `json:"-"`
+	LogoFile int64        `json:"logo,omitempty" jsonschema:"the logo's file, shown in place of the name"`
+	W        words        `json:"-"`
+}
+
+// Read is a document as it reads on paper.
+func Read(d sales.Doc, look Look) Page { return view(d, look) }
+
+func view(d sales.Doc, look Look) Page {
 	w := wordsFor(d.Lang)
 	money := func(c amount.Cents) string { return c.Text(d.Lang, "EUR") }
 	t := d.Totals()
 	s := d.Seller
-	v := letterView{
+	v := Page{
 		Name:   strings.TrimSpace(w.Kind[d.Kind] + " " + d.Number),
 		Sender: strings.Join(filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)), " · "),
-		Seller: s, Title: d.Title, Intro: d.Intro, Outro: d.Outro, Logo: look.Logo, W: w,
+		Seller: s, Brand: s.Name, Color: look.Color, Title: d.Title, Intro: d.Intro, Outro: d.Outro, Logo: look.Logo, W: w,
+		Heads: []string{w.No, w.What, w.Amount, w.Price, w.VatHead, w.Sum},
 	}
 	country := ""
 	if c := strings.ToUpper(d.Buyer.Country); c != "" && c != "DE" {
@@ -156,21 +190,21 @@ func view(d sales.Doc, look Look) letterView {
 	}
 	v.To = filled(d.Buyer.Name, d.Buyer.Extra, d.Buyer.Contact, d.Buyer.Street, strings.TrimSpace(d.Buyer.Zip+" "+d.Buyer.City), country)
 
-	v.Facts = append(v.Facts, field{w.Date, d.Date.Text(d.Lang)})
+	v.Facts = append(v.Facts, Field{w.Date, d.Date.Text(d.Lang)})
 	switch {
 	case d.From.IsZero():
 	case d.To.IsZero() || d.To == d.From:
-		v.Facts = append(v.Facts, field{w.DoneOn, d.From.Text(d.Lang)})
+		v.Facts = append(v.Facts, Field{w.DoneOn, d.From.Text(d.Lang)})
 	default:
-		v.Facts = append(v.Facts, field{w.Done, d.From.TextTo(d.To, d.Lang)})
+		v.Facts = append(v.Facts, Field{w.Done, d.From.TextTo(d.To, d.Lang)})
 	}
-	for _, f := range []field{{w.Customer, d.Buyer.Number}, {w.Reference, d.Buyer.Reference}, {w.Order, d.Order}, {w.TheirVat, d.Buyer.VatID}} {
+	for _, f := range []Field{{w.Customer, d.Buyer.Number}, {w.Reference, d.Buyer.Reference}, {w.Order, d.Order}, {w.TheirVat, d.Buyer.VatID}} {
 		if f.Value != "" {
 			v.Facts = append(v.Facts, f)
 		}
 	}
 	if d.Kind == sales.Quote && !d.Due.IsZero() {
-		v.Facts = append(v.Facts, field{w.GoodUntil, d.Due.Text(d.Lang)})
+		v.Facts = append(v.Facts, Field{w.GoodUntil, d.Due.Text(d.Lang)})
 	}
 
 	v.Salute = w.salute(d)
@@ -180,7 +214,7 @@ func view(d sales.Doc, look Look) letterView {
 	rates := map[vat.Key]bool{}
 	for i, l := range d.Lines {
 		u := sales.UnitOf(l.Unit)
-		p := position{No: fmt.Sprint(i + 1), Title: l.Title, Text: l.Text, Price: money(l.Price), Net: money(l.Net()), Optional: l.Optional}
+		p := Position{No: fmt.Sprint(i + 1), Title: l.Title, Text: l.Text, Price: money(l.Price), Net: money(l.Net()), Optional: l.Optional}
 		tr, _ := vat.Of(l.Vat)
 		p.Vat = amount.Group(tr.Rate.Decimal(), d.Lang) + "\u00a0%"
 		rates[l.Vat] = true
@@ -203,7 +237,7 @@ func view(d sales.Doc, look Look) letterView {
 	}
 	v.ManyVats = len(rates) > 1
 	if t.Tax != 0 || len(t.Groups) > 1 {
-		v.Sums = append(v.Sums, field{w.Net, money(t.Net)})
+		v.Sums = append(v.Sums, Field{w.Net, money(t.Net)})
 	}
 	for _, g := range t.Groups {
 		tr, _ := vat.Of(g.Vat)
@@ -212,30 +246,31 @@ func view(d sales.Doc, look Look) letterView {
 			if len(t.Groups) > 1 {
 				label += " " + fmt.Sprintf(w.On, money(g.Net))
 			}
-			v.Sums = append(v.Sums, field{label, money(g.Tax)})
+			v.Sums = append(v.Sums, Field{label, money(g.Tax)})
 		}
 		if n := vat.Text(tr.Note, d.Lang); n != "" {
 			v.Notes = append(v.Notes, n)
 		}
 	}
 	if d.Paid != 0 {
-		v.Sums = append(v.Sums, field{w.Gross, money(t.Gross)}, field{w.AlreadyPaid, money(-d.Paid)})
+		v.Sums = append(v.Sums, Field{w.Gross, money(t.Gross)}, Field{w.AlreadyPaid, money(-d.Paid)})
 	}
-	v.Total = field{w.Total[d.Kind], money(t.Due)}
+	v.Total = Field{w.Total[d.Kind], money(t.Due)}
 
 	if d.Kind == sales.Invoice && t.Due > 0 {
 		if !d.Due.IsZero() {
-			v.Pay = append(v.Pay, fmt.Sprintf(w.PayBy, money(t.Due), d.Due.Text(d.Lang), d.Number))
+			v.Pay = append(v.Pay, fmt.Sprintf(w.PayBy, money(t.Due), d.Due.Text(d.Lang), cmp.Or(d.Number, w.ItsNumber)))
 		}
 		if !d.Early.IsZero() {
 			off := t.Due.Percent(d.Early.Rate)
 			v.Pay = append(v.Pay, fmt.Sprintf(w.PayEarly, d.Date.Plus(d.Early.Days).Text(d.Lang), amount.Group(d.Early.Rate.Decimal(), d.Lang)+"\u00a0%", money(t.Due-off)))
 		}
-		if code, err := pay.GiroCode(s.Name, s.IBAN, s.BIC, t.Due, d.Number); err == nil {
+		// A draft has no number yet, so there is nothing to pay by phone.
+		if code, err := pay.GiroCode(s.Name, s.IBAN, s.BIC, t.Due, d.Number); err == nil && d.Number != "" {
 			v.Code, v.CodeHint = code, w.Scan
 		}
 	}
-	v.Close = w.Close
+	v.Close, v.Signed = w.Close, cmp.Or(s.Contact, s.Name)
 	v.Foot = [][]string{
 		filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)),
 		filled(s.Phone, s.Email, s.Website),

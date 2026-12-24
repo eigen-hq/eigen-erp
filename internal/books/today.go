@@ -319,16 +319,16 @@ func (v Today) words() words.T {
 	if v.Known {
 		switch {
 		case low.Sum < 0 && v.Owed.Sum > 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto: Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Text("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
-				fmt.Sprintf("It gets tight on %s: about %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Text("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
 		case low.Sum < 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto: Dann fehlen etwa %s.", low.Day.Text("de"), round(-low.Sum, "de")),
-				fmt.Sprintf("It gets tight on %s: about %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Text("de"), round(-low.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
 		case low.Sum < v.Balance*9/10:
-			say(text(fmt.Sprintf("Das Geld reicht: Weniger als etwa %s werden es in den nächsten zwei Monaten nicht.", round(low.Sum, "de")),
-				fmt.Sprintf("The money lasts: it will not drop below about %s in the next two months.", round(low.Sum, "en"))))
+			say(text(fmt.Sprintf("Das Geld reicht. In den nächsten zwei Monaten werden es nie weniger als etwa %s.", round(low.Sum, "de")),
+				fmt.Sprintf("The money lasts. It will not drop below about %s in the next two months.", round(low.Sum, "en"))))
 		default:
-			say(text("Auf dem Konto sieht es gut aus, es wird in den nächsten zwei Monaten eher mehr.", "The account looks good, it is more likely to grow over the next two months."))
+			say(text("Auf dem Konto sieht es gut aus. In den nächsten zwei Monaten wird es eher mehr.", "The account looks good. It is more likely to grow over the next two months."))
 		}
 	}
 	switch {

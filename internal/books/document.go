@@ -151,8 +151,8 @@ type DocumentView struct {
 	Reminders []Reminder     `json:"reminders"`
 	Related   []DocumentLine `json:"related" jsonschema:"the quote, the invoices or the cancellation that belong to it"`
 	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
-	// Auto are the taxes the rule chose, line by line, so a page knows which ones a person did.
-	Hours int `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
+	Hours     int            `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
+	Page      *paper.Page    `json:"page,omitempty" jsonschema:"word for word what stands on it, when asked for"`
 }
 
 // Draft is what a person or an AI says about a paper; the rest follows from the company, the customer and arithmetic.
@@ -215,6 +215,7 @@ func (b *Books) documentOps() {
 		func(ctx context.Context, in struct {
 			ID     int64  `json:"id,omitempty"`
 			Number string `json:"number,omitempty" jsonschema:"such as 2026-017"`
+			Page   bool   `json:"page,omitempty" jsonschema:"also word for word what stands on the paper; only for showing it"`
 		}) (DocumentView, error) {
 			if in.ID == 0 {
 				id, err := store.One[int64](ctx, b.DB, `SELECT id FROM document WHERE number=? COLLATE NOCASE`, strings.TrimSpace(in.Number))
@@ -223,7 +224,17 @@ func (b *Books) documentOps() {
 				}
 				in.ID = id
 			}
-			return b.view(ctx, in.ID)
+			v, err := b.view(ctx, in.ID)
+			if err != nil || !in.Page {
+				return v, err
+			}
+			c, err := b.company(ctx)
+			if err != nil {
+				return v, err
+			}
+			page := b.page(c, func(l paper.Look) paper.Page { return paper.Read(v.Doc, l) })
+			v.Page = &page
+			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"),
 		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer, what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing."},

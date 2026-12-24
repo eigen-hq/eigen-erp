@@ -1,0 +1,119 @@
+<script lang="ts">
+  // Who a paper goes to: a name is typed, known customers come by themselves,
+  // and an unknown one is simply taken in.
+  import { t } from "@cell/app";
+  import Avatar from "@cell/app/Avatar.svelte";
+  import { api, type Partner } from "../lib.ts";
+  import type { Change } from "./Paper.svelte";
+
+  let { value, picked, pick, kind = "customer", label = t("Kunde", "Customer"), placeholder = t("Für wen?", "Who is it for?"), class: cls = "e" }: { value: string; picked?: number; pick: (c: Pick<Change, "partner" | "customer">) => void; kind?: string; label?: string; placeholder?: string; class?: string } = $props();
+  let text = $state(""), on = $state(false), all = $state.raw<Partner[]>([]), at = $state(0);
+  $effect(() => {
+    if (!on) text = value;
+  });
+  let n = 0;
+  async function look() {
+    const mine = ++n, q = text.trim();
+    try {
+      const r = await api.listPartners({ text: q || undefined, kind: q ? undefined : kind, limit: 6 });
+      if (mine === n) (all = r.partners), (at = 0);
+    } catch {
+      // Typing goes on without suggestions.
+    }
+  }
+  const exact = $derived(all.some((p) => p.name.toLowerCase() === text.trim().toLowerCase()));
+  const rows = $derived<(Partner | "new")[]>([...all, ...(text.trim() && !exact ? ["new" as const] : [])]);
+  function take(r: Partner | "new" | undefined) {
+    on = false;
+    if (!r) return;
+    if (r === "new") pick({ partner: 0, customer: { name: text.trim() } });
+    else if (r.id !== picked) (text = r.name), pick({ partner: r.id });
+  }
+  function keys(e: KeyboardEvent) {
+    if (!on) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") (e.preventDefault(), (at = (at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % Math.max(1, rows.length)));
+    else if (e.key === "Enter") (e.preventDefault(), take(rows[at]), (e.currentTarget as HTMLElement).blur());
+    else if (e.key === "Escape") (e.stopPropagation(), (on = false), (text = value));
+  }
+  const id = $props.id();
+</script>
+
+<div class="who">
+  <input
+    class={cls}
+    role="combobox"
+    aria-label={label}
+    aria-expanded={on && rows.length > 0}
+    aria-controls={id}
+    aria-autocomplete="list"
+    autocomplete="off"
+    {placeholder}
+    bind:value={text}
+    onfocus={(e) => ((on = true), e.currentTarget.select(), void look())}
+    oninput={() => ((on = true), void look())}
+    onkeydown={keys}
+    onblur={() => (on = false)}
+  />
+  {#if on && rows.length}
+    <div class="list" {id} role="listbox">
+      {#each rows as r, i (r === "new" ? 0 : r.id)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div role="option" tabindex="-1" aria-selected={i === at} class:on={i === at} onpointerdown={(e) => (e.preventDefault(), take(r))}>
+          {#if r === "new"}<span class="new">+</span><span>{t(`„${text.trim()}“ neu aufnehmen`, `Add “${text.trim()}”`)}</span>
+          {:else}<Avatar name={r.name} company size={24} /><span class="cut">{r.name}</span>{#if r.city}<small>{r.city}</small>{/if}{/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .who {
+    position: relative;
+  }
+  input {
+    width: 100%;
+  }
+  .list {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 6px);
+    left: -8px;
+    width: max(100%, 280px);
+    max-width: 78vw;
+    padding: 6px;
+    border-radius: var(--r-md);
+    background: light-dark(#fff, var(--raised));
+    box-shadow: var(--shadow-lg);
+    font: 400 var(--t-sm) / 1.4 var(--font);
+    animation: popin 0.16s var(--ease);
+  }
+  .list > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    cursor: pointer;
+  }
+  .list > div.on {
+    background: var(--field);
+  }
+  .list > div:hover {
+    background: var(--field);
+  }
+  small {
+    margin-left: auto;
+    color: var(--mute);
+  }
+  .new {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    background: var(--field);
+    font-weight: 600;
+  }
+</style>
