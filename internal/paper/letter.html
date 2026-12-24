@@ -9,11 +9,15 @@
 {{if .Title}}<p class="title">{{.Title}}</p>{{end}}
 <p class="salute">{{.Salute}}</p>
 {{if .Intro}}<p class="intro">{{.Intro}}</p>{{end}}
-<table class="lines">
+{{if .Owed}}<table class="lines">
+<thead><tr><th class="what">{{.W.Paper}}</th><th class="n">{{.W.Of}}</th><th class="n">{{.W.WasDue}}</th><th class="n sum">{{.W.Open}}</th></tr></thead>
+<tbody>{{range .Owed}}<tr><td class="what"><b>{{.Number}}</b></td><td class="n">{{.Date}}</td><td class="n">{{.Due}}</td><td class="n sum">{{.Rest}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<table class="lines">
 <thead><tr><th class="no">{{.W.No}}</th><th class="what">{{.W.What}}</th><th class="n">{{.W.Amount}}</th><th class="n">{{.W.Price}}</th>{{if .ManyVats}}<th class="n">{{.W.VatHead}}</th>{{end}}<th class="n sum">{{.W.Sum}}</th></tr></thead>
 <tbody>{{$many := .ManyVats}}{{range .Lines}}<tr><td class="no">{{.No}}</td><td class="what"><b>{{.Title}}</b>{{if .Text}}<br><span class="more">{{.Text}}</span>{{end}}{{if .Discount}}<br><span class="more">{{.Discount}}</span>{{end}}</td><td class="n">{{if .Qty}}{{.Qty}}&nbsp;{{end}}{{.Unit}}</td><td class="n">{{.Price}}</td>{{if $many}}<td class="n">{{.Vat}}</td>{{end}}<td class="n sum">{{.Net}}</td></tr>{{end}}</tbody>
 </table>
-<table class="sums">{{range .Sums}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}<tr class="total"><td class="l">{{.Total.Label}}</td><td class="v">{{.Total.Value}}</td></tr></table>
+{{end}}<table class="sums">{{range .Sums}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}<tr class="total"><td class="l">{{.Total.Label}}</td><td class="v">{{.Total.Value}}</td></tr></table>
 {{range .Notes}}<p class="note">{{.}}</p>{{end}}
 {{if .Pay}}<table class="pay"><tr>{{if .Code}}<td class="code"><barcode type="qr" value="{{.Code}}" width="24mm"></barcode></td>{{end}}<td class="how">{{range .Pay}}<p>{{.}}</p>{{end}}{{if .CodeHint}}<p class="hint">{{.CodeHint}}</p>{{end}}</td></tr></table>{{end}}
 {{if .Outro}}<p class="outro">{{.Outro}}</p>{{end}}

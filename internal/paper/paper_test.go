@@ -42,3 +42,29 @@ func keep(t *testing.T, name string, pdf []byte) {
 		}
 	}
 }
+
+func TestReminder(t *testing.T) {
+	d := salestest.Plain()
+	r := Reminder{Level: 1, Lang: "de", Seller: d.Seller, Buyer: d.Buyer, Date: d.Due.Plus(5), Until: d.Due.Plus(12), Owed: []Owed{{d.Number, d.Date, d.Due, d.Totals().Due}}}
+	for level, name := range map[int]string{1: "Zahlungserinnerung", 2: "Mahnung", 3: "Letzte Mahnung", 9: "Letzte Mahnung"} {
+		r.Level = level
+		if r.Name() != name {
+			t.Errorf("%d: %s", level, r.Name())
+		}
+	}
+	r.Level, r.Interest, r.Lump = 3, 893, 4000
+	r.Owed = append(r.Owed, Owed{"2026-0031", d.Date.Plus(-40), d.Date.Plus(-26), 50000})
+	if r.Total() != d.Totals().Due+50000+4893 {
+		t.Error(r.Total())
+	}
+	pdf, err := r.Letter(Look{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "reminder", pdf)
+	r.Level, r.Interest, r.Lump, r.Owed = 1, 0, 0, r.Owed[:1]
+	if pdf, err = r.Letter(Look{Color: "#3b4fd8"}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "friendly", pdf)
+}

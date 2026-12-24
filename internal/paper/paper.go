@@ -116,6 +116,8 @@ type position struct {
 	Optional                                              bool
 }
 
+type owed struct{ Number, Date, Due, Rest string }
+
 type letterView struct {
 	Name                 string // "Rechnung 2026-0042"
 	Sender               string
@@ -124,6 +126,7 @@ type letterView struct {
 	Facts                []field
 	Title, Salute, Intro string
 	Lines                []position
+	Owed                 []owed
 	ManyVats             bool
 	Sums                 []field
 	Total                field
