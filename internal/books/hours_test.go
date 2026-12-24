@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/eigen-hq/eigen-kit/store"
@@ -131,7 +132,7 @@ func TestHoursFromElsewhere(t *testing.T) {
 	}
 	d = do[DocumentView](o, "sendDocument", `{"id":`+num(d.Document.ID)+`}`)
 	tell()
-	if len(marks) != 1 || !slices.Equal(marks[0].IDs, []string{"t7f3"}) || marks[0].Invoice.Number != d.Document.Number || marks[0].Release {
+	if len(marks) != 1 || !slices.Equal(marks[0].IDs, []string{"t7f3"}) || marks[0].Invoice.Number != d.Document.Number || !strings.HasSuffix(marks[0].Invoice.URL, "/income/"+num(d.Document.ID)) || marks[0].Release {
 		t.Fatalf("%+v", marks)
 	}
 	do[Cancelled](o, "cancelInvoice", `{"id":`+num(d.Document.ID)+`}`)

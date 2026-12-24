@@ -122,12 +122,23 @@ func TestParts(t *testing.T) {
 		{"Gern.\n\nViele Grüße\nBen Müller\nGeschäftsführer\n+49 30 123\n\nVon: Anna\nGesendet: Montag\nAn: Ben\nBetreff: x\n\nalt", "Gern.", "Viele Grüße\nBen Müller\nGeschäftsführer\n+49 30 123"},
 		{"Kurz und gut\n-- \nBen", "Kurz und gut", "Ben"},
 		{"Danke für das Gespräch, das war gut.\nWir melden uns.", "Danke für das Gespräch, das war gut.\nWir melden uns.", ""},
+		{"Hi Ida,\n\ndanke für die Muster!\nWir nehmen 20 Kilo im Monat.\n\nBen", "Hi Ida,\n\ndanke für die Muster!\nWir nehmen 20 Kilo im Monat.\n\nBen", ""},
+		{"Danke Ida!\nWir nehmen 20 Kilo.", "Danke Ida!\nWir nehmen 20 Kilo.", ""},
+		{"Best price you can do?\nBen", "Best price you can do?\nBen", ""},
+		{"Passt.\n\nDanke und Gruß\nBen", "Passt.", "Danke und Gruß\nBen"},
+		{"Passt.\nDanke, Ben", "Passt.", "Danke, Ben"},
+		{"Works.\n\nThanks\nBen Miller\nCEO", "Works.", "Thanks\nBen Miller\nCEO"},
+		{"Passt.\n\nViele Grüße\nBen\n\nPS: Bitte vor Montag.", "Passt.\n\nViele Grüße\nBen\n\nPS: Bitte vor Montag.", ""},
 	} {
 		own, _ := SplitQuote(c.in)
 		own, sig := SplitSignature(own)
 		if own != c.own || sig != c.sig {
 			t.Errorf("%q\n own %q\n sig %q", c.in, own, sig)
 		}
+	}
+	fwd, err := Parse([]byte("From: a@b.de\r\nTo: c@d.de\r\nSubject: WG: Anfrage\r\n\r\nKannst du das machen?\r\n\r\nVon: Kunde <k@kunde.de>\r\nGesendet: Montag\r\nAn: a@b.de\r\n\r\nWir brauchen 20 Kilo.\r\n"))
+	if err != nil || !strings.Contains(fwd.Text, "20 Kilo") {
+		t.Errorf("a forwarded mail lost what it brings: %+v %v", fwd, err)
 	}
 	html := Plain("<html><head><style>x{}</style></head><body><p>Hallo&nbsp;Anna,</p><p>siehe <b>unten</b>.</p><ul><li>eins</li><li>zwei</li></ul><blockquote>alt</blockquote></body></html>")
 	if html != "Hallo Anna,\n\nsiehe unten.\n\n- eins\n- zwei\n> alt" {

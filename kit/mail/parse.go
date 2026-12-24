@@ -163,7 +163,11 @@ func Parse(raw []byte) (Mail, error) {
 	if strings.TrimSpace(text) == "" {
 		text = Plain(rich.String())
 	}
-	m.Text, m.Quote = SplitQuote(text)
+	if forward.MatchString(m.Subject) {
+		m.Text = strings.TrimSpace(text) // what it brings along is new to who reads it
+	} else {
+		m.Text, m.Quote = SplitQuote(text)
+	}
 	m.Text, m.Signature = SplitSignature(m.Text)
 	m.Bulk = m.bulk()
 	return m, nil
@@ -189,6 +193,8 @@ func (m Mail) bulk() string {
 	}
 	return ""
 }
+
+var forward = regexp.MustCompile(`(?i)^\s*(wg|fw|fwd|weitergeleitet|tr)\s*:`)
 
 var quoteHeads = []*regexp.Regexp{
 	regexp.MustCompile(`(?im)^[ \t>]*(am|on|le|el|il|op|den|dne)\b[^\n]{4,200}(\n[^\n]{0,160})?\b(schrieb|wrote|a écrit|escribió|ha scritto|schreef|skrev|napsal)\b[^\n]*:\s*$`),
@@ -222,19 +228,44 @@ func SplitQuote(text string) (own, quote string) {
 	return strings.TrimSpace(text[:cut]), strings.TrimSpace(text[cut:])
 }
 
-var closing = regexp.MustCompile(`(?i)^(mit (freundlichen|besten|herzlichen|lieben|vielen) grüßen|(viele|beste|liebe|herzliche|schöne|freundliche|sonnige) grüße|(best|kind|warm|many) regards|regards|cheers|best( wishes)?|sincerely|thanks|thank you|many thanks|danke( dir| ihnen)?|vielen dank|lg|vg|mfg|bg|gruß|grüße|ciao|tschüss)\b.{0,30}$`)
+var (
+	closing = regexp.MustCompile(`(?i)^(mit (freundlichen|besten|herzlichen|lieben|vielen) grüßen|(viele|beste|liebe|herzliche|schöne|freundliche|sonnige) grüße|(best|kind|warm|many) regards|regards|best wishes|(yours )?sincerely|lg|vg|mfg|bg|gruß|grüße|ciao|tschüss)\b.{0,30}$`)
+	// Thanks may end a mail, and as well begin what matters. They end it only alone or with a name.
+	thanks = regexp.MustCompile(`^(?i:best|cheers|(many )?thanks( a lot| again)?|thank you( very much)?|danke( dir| euch| ihnen| schön| vorab)?|(vielen|besten|herzlichen|lieben) dank( vorab)?|merci)([, ]+(?i:und|and) .{0,30}|[, ]+\p{Lu}[\p{L}.-]*( \p{Lu}[\p{L}.-]*)?)?$`)
+	aName  = regexp.MustCompile(`^\p{Lu}[\p{L}.-]*([ -]\p{L}[\p{L}.-]*){0,3}$`)
+	after  = regexp.MustCompile(`(?im)^\s*p\.?\s?s\.?\s*[:.]?\s+\S`)
+)
 
 // SplitSignature parts a mail's words from the signature that ends it. In doubt it cuts nothing.
 func SplitSignature(text string) (own, signature string) {
 	lines := strings.Split(text, "\n")
+	cut := func(end, from int) (string, string) {
+		own, sig := strings.TrimSpace(strings.Join(lines[:end], "\n")), strings.TrimSpace(strings.Join(lines[from:], "\n"))
+		if own == "" || after.MatchString(sig) { // what somebody adds below their name still counts
+			return strings.TrimSpace(text), ""
+		}
+		return own, sig
+	}
 	for i, l := range lines {
 		if t := strings.TrimRight(l, " \t"); (t == "--" || t == "__") && i > 0 && len(lines)-i < 40 {
-			return strings.TrimSpace(strings.Join(lines[:i], "\n")), strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
+			return cut(i, i+1)
 		}
 	}
 	for i := len(lines) - 1; i > 0 && len(lines)-i < 15; i-- {
-		if closing.MatchString(strings.Trim(strings.TrimSpace(lines[i]), ",.! ")) {
-			return strings.TrimSpace(strings.Join(lines[:i], "\n")), strings.TrimSpace(strings.Join(lines[i:], "\n"))
+		l := strings.Trim(strings.TrimSpace(lines[i]), ",.! ")
+		if closing.MatchString(l) {
+			return cut(i, i)
+		}
+		if thanks.MatchString(l) {
+			next := ""
+			for _, n := range lines[i+1:] {
+				if next = strings.TrimSpace(n); next != "" {
+					break
+				}
+			}
+			if next == "" || aName.MatchString(next) {
+				return cut(i, i)
+			}
 		}
 	}
 	return strings.TrimSpace(text), ""

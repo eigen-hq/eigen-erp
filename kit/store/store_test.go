@@ -34,7 +34,7 @@ func open(t *testing.T) *DB {
 
 func act(ctx context.Context, op string) (context.Context, *Act) {
 	a := &Act{Op: op}
-	return Begin(who.With(ctx, who.Person{Sub: "m", Name: "Marcel", Via: who.Page}), a), a
+	return Begin(who.With(ctx, who.Person{Sub: "m", Name: "Mara", Via: who.Page}), a), a
 }
 
 func TestUndoTakesBackWhatNobodyChangedSince(t *testing.T) {
@@ -67,7 +67,7 @@ func TestUndoTakesBackWhatNobodyChangedSince(t *testing.T) {
 		}
 	}
 	log, err := d.Log(t.Context(), LogQuery{}, "de")
-	if err != nil || len(log) != 4 || log[2].Undone == 0 || log[0].ByName != "Marcel" {
+	if err != nil || len(log) != 4 || log[2].Undone == 0 || log[0].ByName != "Mara" {
 		t.Fatalf("%+v %v", log, err)
 	}
 	// Something hangs on the firm: its adding is not undone alone, and nothing is half done.
@@ -152,7 +152,7 @@ func TestForgetLeavesTheEntryWithoutItsContent(t *testing.T) {
 	if n, _ := One[int](t.Context(), d, `SELECT (SELECT count(*) FROM kit_change WHERE before LIKE '%Ben%' OR after LIKE '%Ben%') + (SELECT count(*) FROM kit_act WHERE note LIKE '%Ben%') + (SELECT count(*) FROM firm)`); n != 0 {
 		t.Fatal("something of them is left")
 	}
-	if es, _ := d.Log(t.Context(), LogQuery{}, "en"); len(es) != 3 || es[1].ByName != "Marcel" {
+	if es, _ := d.Log(t.Context(), LogQuery{}, "en"); len(es) != 3 || es[1].ByName != "Mara" {
 		t.Fatalf("the entries: %+v", es)
 	}
 	ctx, _ = act(t.Context(), "undo")

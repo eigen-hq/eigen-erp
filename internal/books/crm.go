@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ type crmCompany struct {
 	VAT         string `json:"vat"`
 	BillingMail string `json:"billingMail"`
 	Sole        bool   `json:"sole"`
+
+	people []Contact
 }
 
 func (c crmCompany) info() PartnerInfo {
@@ -61,6 +64,56 @@ func (b *Books) inCRM(ctx context.Context, name string, limit int) []crmCompany 
 		return nil
 	}
 	return out.Companies
+}
+
+// Contact is someone the CRM knows at a customer.
+type Contact struct {
+	Name  string `json:"name"`
+	Role  string `json:"role,omitempty" jsonschema:"what they do there"`
+	Email string `json:"email"`
+}
+
+// contacts are the people with a mail address the CRM knows at a customer, for a paper that has
+// nowhere to go yet.
+func (b *Books) contacts(ctx context.Context, p Partner) []Contact {
+	id, linked := strings.CutPrefix(p.CRM, "company/")
+	if !linked || p.Party.Email != "" {
+		return nil
+	}
+	if b.Demo && b.Cell.Tools == "" {
+		for _, c := range demoCRM {
+			if itoa(int(c.ID)) == id {
+				return c.people
+			}
+		}
+		return nil
+	}
+	ctx, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	// The company is asked for where it was found: other apps have a getCompany too.
+	t, err := b.tool(ctx, "findCompanies")
+	n, bad := strconv.ParseInt(id, 10, 64)
+	if err != nil || bad != nil {
+		return nil
+	}
+	var out struct {
+		People []struct {
+			Name  string   `json:"name"`
+			Role  string   `json:"role"`
+			Mails []string `json:"mails"`
+		} `json:"people"`
+	}
+	if err := b.Cell.Use(ctx, strings.TrimSuffix(t, "findCompanies")+"getCompany", map[string]any{"id": n}, &out); err != nil {
+		slog.Warn("the people at a customer", "error", err)
+		return nil
+	}
+	var l []Contact
+	for _, x := range out.People {
+		if len(x.Mails) > 0 {
+			l = append(l, Contact{x.Name, x.Role, x.Mails[0]})
+		}
+	}
+	return l
 }
 
 // introduce makes sure we know a customer as well as the CRM does, before a paper is written for them.

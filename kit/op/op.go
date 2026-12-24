@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -215,8 +216,19 @@ func (r *Registry) Run(ctx context.Context, name string, raw json.RawMessage) (a
 	}
 	raw, why := takeWhy(o, raw)
 	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	err := json.Unmarshal(raw, &v)
+	if err != nil {
 		return nil, badInput(name, err)
+	}
+	// Models write null for what they leave out.
+	if m, ok := v.(map[string]any); ok {
+		had := len(m)
+		maps.DeleteFunc(m, func(k string, x any) bool { return x == nil && !slices.Contains(o.In.Required, k) })
+		if len(m) < had {
+			if raw, err = json.Marshal(m); err != nil {
+				return nil, badInput(name, err)
+			}
+		}
 	}
 	if err := o.check.Validate(v); err != nil {
 		return nil, badInput(name, err)

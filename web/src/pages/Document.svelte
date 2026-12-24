@@ -171,6 +171,7 @@
       <MailSheet
         title={draft ? t(`${called(d).replace("Entwurf für ein ", "").replace("Entwurf für eine ", "")} senden`, "Send it") : t("Noch einmal senden", "Send again")}
         mail={d.mail}
+        partner={d.partner}
         files={[d.kind === "quote" ? t("Angebot.pdf", "Quote.pdf") : t("Rechnung.pdf, mit E-Rechnung darin", "Invoice.pdf, with the e-invoice inside")]}
         yes={t("Senden", "Send")}
         hint={draft ? t("Statt … setze ich beim Senden die Nummer ein. Danach ändert sich nichts mehr.", "I fill in the number for … when it goes out. After that nothing changes any more.") : ""}
