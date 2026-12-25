@@ -10,6 +10,7 @@
   let { p, input, done }: CardProps = $props();
   const d = data(() => api.getExpense({ id: input.id }), ["expense"]);
   const e = $derived(d.value);
+  const twin = $derived(e?.findings.find((f) => f.code === "twin" && !f.fine)?.seen);
   const moved = $derived(e?.findings.find((f) => f.code === "new-iban" && !f.fine));
 </script>
 
@@ -24,5 +25,6 @@
     <Facts rows={[!!e.name && !e.trip && [t("Von", "From"), e.name], !!e.doc.text && [t("Für", "For"), e.doc.text], !!e.day && [t("Vom", "Dated"), day(e.day)], !!e.from && [t("Abgegeben von", "Handed in by"), e.from], !!e.due && [t("Fällig", "Due"), day(e.due)], !!e.number && [t("Nummer", "Number"), e.number], !moved && !!e.doc.iban && [t("Konto", "Account"), iban(e.doc.iban)]]} />
     <!-- Whoever laid the card down: what was noticed stands on it, in our words. -->
     {#each e.findings.filter((f) => f.stop && !f.fine && !p.why?.startsWith(f.says)) as f (f.code)}<p>{f.says}</p>{/each}
+    {#if twin}<p><a class="lk" href="/{twin.replace("expense/", "expenses/")}">{t("Den anderen ansehen", "See the other one")}</a></p>{/if}
   </Side>
 {:else if !d.fault}<div class="wait" style:height="220px"></div>{/if}

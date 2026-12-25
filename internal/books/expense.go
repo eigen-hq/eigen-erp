@@ -684,6 +684,17 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
 		}
 	}
+	alike := func(id int64, sure bool) error {
+		k.Twin = ref("expense", id)
+		if sure {
+			return nil
+		}
+		x, err := b.expense(ctx, id)
+		if err == nil {
+			k.Alike = b.billName(ctx, x)
+		}
+		return err
+	}
 	// What somebody has to look at first: who sent it, and what a colleague typed in for themselves.
 	var first []expense.Finding
 	if e.Forged {
@@ -783,7 +794,9 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 			return err
 		}
 		if len(twin) > 0 {
-			k.Twin = ref("expense", twin[0])
+			if err := alike(twin[0], d.Number != ""); err != nil {
+				return err
+			}
 		}
 	}
 	if e.Giver != "" && k.Twin == "" && d.Trip == nil {
@@ -793,7 +806,9 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 			return err
 		}
 		if len(twin) > 0 {
-			k.Twin = ref("expense", twin[0])
+			if err := alike(twin[0], false); err != nil {
+				return err
+			}
 		}
 	}
 	if d.Before > 0 && p.ID != 0 {
@@ -948,6 +963,9 @@ func findingWords(f expense.Finding) words.T {
 	case expense.Ours:
 		return say("Die haben wir selbst geschrieben, da ist nichts zu bezahlen. Vermutlich ist sie aus Versehen hier.", "We wrote this one ourselves, there is nothing to pay. It is probably here by mistake.")
 	case expense.Twin:
+		if f.Expected != "" {
+			return say("Den gleichen Betrag gibt es für diesen Tag schon einmal: "+words.Read(f.Expected, "de")+". Vielleicht ist es dasselbe.", "The same sum is here for this day already: "+words.Read(f.Expected, "en")+". Maybe it is the same thing.")
+		}
 		return say("Diese Rechnung haben wir schon einmal bekommen.", "We already got this bill once.")
 	case expense.NewIBAN:
 		return say(fmt.Sprintf("Das Geld soll auf ein anderes Konto als bisher: %s statt %s. So arbeiten auch Betrüger. Ruf dort lieber kurz an, aber nicht unter der Nummer von dieser Rechnung.", spaced(f.Seen), spaced(f.Expected)),

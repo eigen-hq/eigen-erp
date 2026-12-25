@@ -128,7 +128,7 @@
           </div>
           {#if e.call}<p class="off"><Icon name="info" size={16} /><span>{t("Die Nummer, die ich schon vorher kannte: ", "The number I knew before: ")}<a class="lk" href="tel:{e.call.replace(/[^+\d]/g, "")}">{e.call}</a></span></p>{/if}
           {#if e.asked}<p class="off"><Icon name="info" size={16} /><span>{t(`${e.from} hat ihn abgegeben und wird zuerst gefragt, was fehlt. Bis ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())} warte ich darauf, dann frage ich dich.`, `${e.from} handed it in and is asked first for what is missing. I wait for that until ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())}, then I ask you.`)}</span></p>{/if}
-          {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
+          {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}{#if f.code === "twin" && f.seen}{" "}<a class="lk" href="/{f.seen.replace("expense/", "expenses/")}">{t("Den anderen ansehen", "See the other one")}</a>{/if}</span></p>{/each}
           {#if e.pay?.accounts}
             <Which accounts={e.pay.accounts} value={to ?? e.pay.accounts.best} pick={(x) => (to = x)} />
           {:else if e.how === "transfer" && !done && e.pay?.iban && e.doc.iban && iban(e.pay.iban) !== iban(e.doc.iban)}<p class="off"><Icon name="info" size={16} /><span>{t(`Das Geld geht an ${iban(e.pay.iban)}, nicht an das Konto auf der Rechnung. So ist es entschieden.`, `The money goes to ${iban(e.pay.iban)}, not to the account on the bill. That was decided.`)}</span></p>{/if}
