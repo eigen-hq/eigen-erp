@@ -205,18 +205,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		return v, err
 	}
 	v.Missing = len(v.Gaps)
-	switch {
-	case v.HandedAt != "":
-		v.State = "handed"
-	case !to.Before(b.Today().Time):
-		v.State = "running"
-	case v.Fresh == 0 && v.Papers+v.Bills+v.Entries > 0 && v.Missing == 0: // it went along with a later one
-		v.State = "handed"
-	case v.Missing > 0:
-		v.State = "gaps"
-	default:
-		v.State = "ready"
-	}
+	v.State = v.stands(to.Before(b.Today().Time))
 	v.Mail = b.monthMail(c, v)
 	return v, nil
 }
@@ -327,29 +316,8 @@ func (b *Books) monthOps() {
 	op.Add(b.R, op.Op{Name: "listMonths", Kind: op.Read, Title: text("Monate ansehen", "See months"),
 		About: "Each month with what was earned and spent, about how much tax it makes, whether a paper is missing and whether the tax advisor has it."},
 		func(ctx context.Context, _ app.None) (list, error) {
-			first, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
-			if err != nil {
-				return list{}, err
-			}
-			today := b.Today()
-			from := sales.On(today.Year(), today.Month(), 1)
-			start, _ := sales.ParseDay(first)
-			out := list{Months: []Month{}}
-			for i := 0; i < 36; i++ {
-				m := months(from, -i)
-				if i > 0 && (start.IsZero() || endOfMonth(m.Year(), m.Month()).Before(start.Time)) {
-					break
-				}
-				v, err := b.month(ctx, m.Format("2006-01"))
-				if err != nil {
-					return out, err
-				}
-				if i > 0 && v.Papers+v.Bills+v.Entries+v.Missing == 0 {
-					continue
-				}
-				out.Months = append(out.Months, v.Month)
-			}
-			return out, nil
+			l, err := b.monthList(ctx)
+			return list{l}, err
 		})
 	op.Add(b.R, op.Op{Name: "getMonth", Kind: op.Read, Title: text("Einen Monat ansehen", "See a month"),
 		About: "One month: what was earned and spent and on what, everything that is still missing for the tax advisor, the files that were handed over, and the letter that goes with them."},

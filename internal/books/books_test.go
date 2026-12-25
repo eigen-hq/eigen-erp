@@ -517,8 +517,8 @@ func TestDemo(t *testing.T) {
 	for _, m := range do[struct {
 		Months []Month `json:"months"`
 	}](o, "listMonths", `{}`).Months[1:] {
-		if m.Missing > 0 {
-			t.Errorf("%+v", m)
+		if one := do[MonthView](o, "getMonth", `{"month":"`+m.Month+`"}`); m.Missing > 0 || one.Month != m {
+			t.Errorf("%+v, the month itself %+v", m, one.Month)
 		}
 	}
 	for ask, want := range map[string]string{
