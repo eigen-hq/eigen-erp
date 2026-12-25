@@ -132,6 +132,9 @@ enters them.
    day the work was done that decides about the tax on a paper, and an invoice that went out without it is written
    again (`internal/books/small.go`). The limits count the whole year, so who starts here within one is asked what came
    in before.
+   How often it is reported holds for a year and follows from the year before (§ 18 Abs. 2 UStG): every month above
+   9,000 euros, otherwise every quarter. In January the office looks at what last year came to and prepares the change,
+   if there is one (`internal/books/rhythm.go`).
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.

@@ -39,6 +39,7 @@ cards({
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
   fileVat: { card: Vat, yes: { de: "Ist gemeldet", en: "It is reported" }, did: { de: "Notiert. Kommt noch etwas dazu, sage ich Bescheid.", en: "Noted. If something else comes in, I tell you." } },
   leaveSmallBusiness: { card: Small, yes: { de: "Ja, umstellen", en: "Yes, change it" }, did: { de: "Gut, ab dann rechne ich die Steuer dazu.", en: "Good, I add the tax from then on." } },
+  rhythm: { card: Company, yes: { de: "Ja, umstellen", en: "Yes, change it" }, did: { de: "Gut, so melden wir ab jetzt.", en: "Good, that is how we report from now on." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." }, later: true },
   alone: { card: Company, yes: { de: "Ja, mach das", en: "Yes, do that" }, did: { de: "Gut, das nehme ich dir ab.", en: "Good, I will take care of that." } },
   accepted: seen,

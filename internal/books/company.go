@@ -54,7 +54,7 @@ type Tax struct {
 	Until string  `json:"until,omitempty" jsonschema:"the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness"`
 	Usual vat.Key `json:"usual,omitempty" jsonschema:"the tax most sales have"`
 	// Every says how often the advance return goes out: month, quarter, never.
-	Every string `json:"every,omitempty" jsonschema:"how often VAT is paid to the tax office: month, quarter or never"`
+	Every string `json:"every,omitempty" jsonschema:"how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros"`
 	// Paid is right for small companies the tax office allowed it (Ist-Versteuerung).
 	Paid  bool `json:"paid,omitempty" jsonschema:"VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung)"`
 	Later bool `json:"later,omitempty" jsonschema:"one month more time for it (Dauerfristverlängerung)"`
