@@ -54,6 +54,8 @@ func (t Table) Read(cols Columns, lang string) List {
 	sheets := append([]Table{t}, t.More...)
 	heads, best := make([]Head, len(sheets)), 0
 	for i, s := range sheets {
+		s = s.Flat(cols)
+		sheets[i] = s
 		if heads[i] = s.Head(cols); len(heads[i].Of) > len(heads[best].Of) {
 			best = i
 		}

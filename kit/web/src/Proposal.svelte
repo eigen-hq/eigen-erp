@@ -20,7 +20,7 @@
   import { Doing, tell } from "./say.svelte.ts";
   import { begin, shown } from "./shown.ts";
   import { talk } from "./talk.svelte.ts";
-  import { ahead, day, first, onDay, say, t, time, utc, when } from "./words.ts";
+  import { ahead, day, daysTo, first, onDay, say, t, time, utc, when } from "./words.ts";
 
   let { p, lead, again }: { p: Proposal; lead?: Snippet; again?: () => void } = $props();
   const look = $derived(lookOf(p));
@@ -140,7 +140,7 @@
       {@render lead?.()}
       <div>
         <h2>{p.title}</h2>
-        {#if report && input.when}<p class="from"><a href="/settings#routines">{input.when.replace(/^./, (c: string) => c.toUpperCase())}</a>{t(`, Stand ${day(p.at)}`, `, as of ${day(p.at)}`)}</p>{/if}
+        {#if report && input.when}<p class="from"><a href="/settings#routines">{input.when.replace(/^./, (c: string) => c.toUpperCase())}</a>{t(`, Stand ${day(p.at)}`, `, as of ${day(p.at)}`)}</p>{:else if p.state === "open" && daysTo(p.at) < 0}<p class="from">{t(`Vorbereitet ${onDay(p.at)}`, `Prepared ${onDay(p.at)}`)}</p>{/if}
       </div>
     </div>
     {#if over}<span class="tag"><Icon name={p.state === "done" ? "check" : p.state === "later" || p.state === "timed" ? "clock" : "x"} size={12} />{settled}</span>

@@ -302,3 +302,29 @@ func TestCards(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// Cells joined over two rows, bookkeeping's second line of a name, and a title that is no name of a column.
+func TestTwoRowsOfNames(t *testing.T) {
+	cols := Columns{{Field: "firm", Names: []string{"Firma"}}, {Field: "name", Names: []string{"Ansprechpartner", "Name"}}, {Field: "phone", Names: []string{"Telefon", "Ansprechpartner Telefon"}, Kind: Phone}, {Field: "town", Names: []string{"Ort"}}}
+	for name, x := range map[string]struct{ data, names, first string }{
+		"joined": {"Firma;Ansprechpartner;;Ort\n;Name;Telefon;\nHolz GmbH;Eva Rot;0561 11;Kassel\nVoss;Tim Blau;0561 12;Kassel\n", "Firma|Name|Ansprechpartner Telefon|Ort", "Holz GmbH"},
+		"title":  {"Kundenliste 2026;;;\nFirma;Name;Telefon;Ort\nHolz GmbH;Eva Rot;0561 11;Kassel\nVoss;Tim Blau;0561 12;Kassel\n", "Firma|Name|Telefon|Ort", "Holz GmbH"},
+		"plain":  {"Firma;Name;Telefon;Ort\nHolz GmbH;Eva Rot;0561 11;Kassel\nVoss;Tim Blau;0561 12;\n", "Firma|Name|Telefon|Ort", "Holz GmbH"},
+	} {
+		tab, _, err := Open(name+".csv", []byte(x.data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab = tab.Flat(cols)
+		if got := strings.Join(tab.Rows[tab.Head(cols).Row], "|"); got != x.names {
+			t.Errorf("%s: %s", name, got)
+		}
+		if l := read(t, name+".csv", x.data, cols); len(l.Rows) != 2 || l.Rows[0].Text("firm") != x.first {
+			t.Errorf("%s: %+v", name, l.Rows)
+		}
+	}
+	h := read(t, "names.csv", "Name 2;Name 1;Ort\nEinkauf;Holz GmbH;Kassel\nEinkauf;Voss;Kassel\n", Columns{{Field: "name", Names: []string{"Name"}}, {Field: "town", Names: []string{"Ort"}}})
+	if got := h.Rows[0].All("name"); len(got) != 2 || got[0] != "Holz GmbH" {
+		t.Errorf("the second line of a name comes first: %q", got)
+	}
+}

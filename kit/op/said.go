@@ -34,6 +34,8 @@ type (
 	Mate string
 	// Whose is whose things one means: a colleague, also one who left, or Nobody. Empty: everybody's.
 	Whose string
+	// Cents is an amount of money in whole cents. It may be written as people do too, with its currency: 800 €.
+	Cents int64
 )
 
 // Begins is when it is, or when the day begins where the company is, as the database keeps it; "" for none.
@@ -62,6 +64,7 @@ func said() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[When]():  text("a day, 2026-12-29, or a time, 2026-12-29 10:00, local"),
 		reflect.TypeFor[Mate]():  text("a colleague: name, me or nobody"),
 		reflect.TypeFor[Whose](): text("whose: a colleague's name, me, or nobody for those without anyone"),
+		reflect.TypeFor[Cents](): {Types: []string{"integer", "string"}, Description: "whole cents, 80000, or with the currency, 800 €"},
 	}
 }
 
@@ -115,6 +118,21 @@ func (r *Registry) reads(t reflect.Type, s *jsonschema.Schema) reading {
 		return text(func(ctx context.Context, said string) (string, error) { return r.mate(ctx, said, false) })
 	case reflect.TypeFor[Whose]():
 		return text(func(ctx context.Context, said string) (string, error) { return r.mate(ctx, said, true) })
+	case reflect.TypeFor[Cents]():
+		return func(ctx context.Context, v any) (any, error) {
+			said, ok := v.(string)
+			if n, is := v.(float64); is && n != 0 {
+				hear(ctx, int64(n), false)
+			}
+			if !ok {
+				return v, nil
+			}
+			n, err := money(said)
+			if err == nil {
+				hear(ctx, n, true)
+			}
+			return float64(n), err
+		}
 	}
 	if x, ok := reflect.Zero(t).Interface().(Inner); ok && t.Kind() != reflect.Pointer {
 		return r.reads(x.Inner(), s)
@@ -279,6 +297,40 @@ func (r *Registry) unclear(said, de, en string) error {
 	return fault.Bad(
 		fmt.Sprintf("Wann genau ist „%s“? | Ich lese nur einen genauen Zeitpunkt, damit nichts am falschen Tag landet. Heute ist der %s. | Schreib ihn %s.", short(said), now.Format("02.01.2006"), de),
 		fmt.Sprintf("When exactly is “%s”? | I only take an exact date, so that nothing lands on the wrong day. Today is %s. | Write it %s.", short(said), now.Format(time.DateOnly), en))
+}
+
+// coin is how people write the currency of an amount.
+var coin = regexp.MustCompile(`(?i)€|\b(?:eur|euros?)\b`)
+
+// money reads an amount somebody wrote out. A bare 800 may be euros or cents, so it is asked for.
+func money(said string) (int64, error) {
+	bare := strings.TrimSpace(coin.ReplaceAllString(said, ""))
+	if n, ok := (table.Writing{}).Cents(bare); ok && bare != "" && (len(bare) < len(strings.TrimSpace(said)) || regexp.MustCompile(`[.,]\d\d$`).MatchString(bare)) {
+		return n, nil
+	}
+	return 0, fault.Bad(
+		fmt.Sprintf("Wie viel ist „%s“? | Ich lese einen Betrag in Euro oder in ganzen Cent, damit aus 800 € keine 8 werden. | Schreib ihn als 800 € oder als Zahl 80000.", short(said)),
+		fmt.Sprintf("How much is “%s”? | I take an amount in euros or in whole cents, so that 800 € does not become 8. | Write it as 800 €, or as the number 80000.", short(said)))
+}
+
+type heardKey struct{}
+
+// hear keeps how an amount was understood, for the answer to say it in words: whoever meant euros and wrote
+// 800 sees 8.00 € there, and not only the number they gave.
+func hear(ctx context.Context, cents int64, sure bool) {
+	to, ok := ctx.Value(heardKey{}).(*[]string)
+	if !ok {
+		return
+	}
+	sign, n := "", cents
+	if n < 0 {
+		sign, n = "-", -n
+	}
+	s := fmt.Sprintf("%s%d.%02d €", sign, n/100, n%100)
+	if !sure && n < 10000 {
+		s += " (the number counts as cents: is that what was meant?)"
+	}
+	*to = append(*to, s)
 }
 
 func short(s string) string {

@@ -11,7 +11,7 @@
   import { Doing, undo } from "./say.svelte.ts";
   import { day, daysTo, t, time } from "./words.ts";
 
-  type Entry = { id: number; at: string; op: string; title: string; note?: string; ref?: string; byName?: string; via: string; undoOf?: number; undone?: number; lasting?: string; counter?: string };
+  type Entry = { id: number; at: string; op: string; title: string; note?: string; ref?: string; byName?: string; via: string; undoOf?: number; undone?: number; left?: boolean; lasting?: string; counter?: string };
   let { ref = "", via = "", limit = 50, tables = [], brief = false }: { ref?: string; via?: string; limit?: number; /** Whose changes make it look again. */ tables?: string[]; /** Only the last ones, without the way to earlier. */ brief?: boolean } = $props();
   type Page = { acts: Entry[]; more?: boolean };
   let older = $state.raw<Page>({ acts: [] });
@@ -53,13 +53,13 @@
 
 {#snippet face(e: Entry)}{#if own(e)}<Mascot mood="neutral" size={28} />{:else if e.via === "visitor"}<span class="out"><Icon name="globe" size={16} /></span>{:else}<Avatar name={e.byName ?? "?"} size={28} />{/if}{/snippet}
 {#snippet one(e: Entry)}
-  <li class:gone={e.undone}>
+  <li class:gone={e.undone && !e.left}>
     {@render face(e)}
     <div class="mid">
       <p><b>{twice(e) ? t("Doch wieder hergeholt", "Brought back after all") : e.title}</b>{#if e.note}{" "}{#if e.ref && pathOf(e.ref)}<a class="lk" href={pathOf(e.ref)}>{e.note}</a>{:else}<span class="t2">{e.note}</span>{/if}{/if}</p>
-      <small>{time(e.at)}, {by(e)}{#if e.undone}{t(", zurückgenommen", ", taken back")}{/if}</small>
+      <small>{time(e.at)}, {by(e)}{#if e.left}{t(", zum Teil zurückgenommen", ", taken back in part")}{:else if e.undone}{t(", zurückgenommen", ", taken back")}{/if}</small>
     </div>
-    {#if !e.undone && !e.lasting && !e.counter && !twice(e)}<button class="b sm" onclick={() => undo(e.id, e.op === "undo").then((ok) => void (ok && log.again()))}>{e.op === "undo" ? t("Doch wieder her", "Bring it back") : t("Rückgängig", "Undo")}</button>{/if}
+    {#if (!e.undone || e.left) && !e.lasting && !e.counter && !twice(e)}<button class="b sm" onclick={() => undo(e.id, e.op === "undo").then((ok) => void (ok && log.again()))}>{e.op === "undo" ? t("Doch wieder her", "Bring it back") : e.left ? t("Rest zurücknehmen", "Take back the rest") : t("Rückgängig", "Undo")}</button>{/if}
   </li>
 {/snippet}
 

@@ -71,6 +71,36 @@ operation marked `Rare` stands as one line in a single tool (`useMore`); the
 agent asks there what it takes, then calls it. Mark what takes long to describe
 and is not asked for every day. Assistants and other apps see all as before.
 
+**An AI gets the short form of an answer.** It reads all of it again with every
+step, so it hears nothing twice and nothing only a page draws. By itself every
+answer leaves out what is empty, and times stand as the company's clocks show
+them; `Registry.ByName` puts colleagues' names where their numbers were. What
+else a page needs and a model does not, an operation leaves out itself:
+`Brief: op.Short(func(ctx, out Company) any { … })`. After a change the answer
+carries `undo` with its number. A long table is its first 20 rows and a link to
+the whole file.
+
+**Two steps about one thing can wait side by side.** By default a newer card
+about the same thing takes the older one's place. Where that is wrong, such as
+two different mails to one company, `op.Again` says which are the same. The AI
+hears which cards wait beside its own, and names the one it means with
+`instead`.
+
+**What models do wrong every time, a rule puts right.** `op.Right` changes what
+an AI hands over before a card shows it, such as a goodbye below a mail that
+gets a signature anyway (`mail.Goodbye`). It is for a rule that is sure, and
+never touches what a person typed.
+
+**An amount is said the way people say it.** A field of type `op.Cents` takes whole
+cents, or a text with its currency (`"800 €"`), and refuses a bare `"800"`, which
+could be either. The answer reads back what was understood (`amountsRead`), and a
+table names its unit. Models mix the two up by a factor of a hundred.
+
+**An assistant brings files too.** On the page a person drops one into the line;
+an assistant has `addFile` (its content, its text, or a link, which waits for a
+yes, since an address can carry away what somebody read) and `getFile`, which
+tells what stands in it.
+
 **Numbers in an answer are checked by a rule.** A model copies them digit by
 digit. An account number with one digit wrong is put right from what the model
 had read; where a sum or an account is in nothing it read, it looks again, once,
@@ -123,6 +153,11 @@ back says why in a sentence people read (`Lasting`: `store.WhyOut`,
 right as for doing it (`App.MayUndo` can ask for more), and what a person
 decided an AI takes back only with their yes. Where nothing comes back any
 more, it says so instead of "done". The log is only added to.
+What had to stay because something new hangs on it goes when the undo is asked
+again (`Entry.Left`, a button in the log). Two things only the app knows:
+`DB.Loose` names tables whose rows hold nothing back, such as whom a draft would
+go to, and `DB.Rests` finds what the app worked out from the rows that go, such as
+an amount it read in a note, so that this goes too.
 
 **Who may do what** is asked in three places. `Op.Admin` and `App.MayUse` say
 whether somebody may use an operation at all; what they may not use is in none
@@ -170,12 +205,12 @@ only for who is signed in, and gone when they sign out.
 | `store` | SQLite with migrations, `All`, `One`, `Insert`, `Update`, `Delete`, `Do` (transaction), log and undo |
 | `agent` | the app's agent: talks with a person (`say`), works by itself (`Agent.Work`), carries out standing orders (`addRoutine`) |
 | `ai` | the cell's models: `Chat`, `ai.Ask[T]` (an answer in a fixed shape), files and pictures, `Hear` |
-| `jobs` | work in the background: `jobs.Handle`, `Add`, `Every`, `Daily` |
+| `jobs` | work in the background: `jobs.Handle`, `Add`, `Every` (at once, then again and again), `Daily` (at its hour, also on the first day) |
 | `files` | files by their SHA-256, unchanged for good; the pages of a PDF as pictures: `Sizes`, `Page` (kept beside the files, at most 200 MB, gone with `Forget`); `files.Words`: what an Excel, Word or PowerPoint file, contacts or a text say, for a model |
 | `table` | lists people have, read and written: Excel, CSV, copied rows, contacts from a phone, see [Lists](#lists) |
 | `mail` | any mailbox over IMAP and SMTP: read, send, take apart, see [Mail from outside](#mail-from-outside) |
-| `cell` | the platform: `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
-| `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Polite`: like Read, for what a program looks up by itself, and it stays out where robots.txt says so; `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
+| `cell` | the platform: `Own` (a person's mailbox in the cell, `ErrNoBox` where an admin gave them none), `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
+| `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Polite`: like Read, for what a program looks up by itself, and it stays out where robots.txt says so; `site.Fetch`: a file from there; `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
 | `who` | the person and the way in the context: `who.From(ctx)` |
 | `fault` | an error a person understands: what happened, why, what helps |
@@ -374,6 +409,13 @@ and leaves out the rest.
   so that nobody looks around in the cell with it. Servers the cell names itself
   have `Box.Inside`; `k.Cell.Post`, `Mailbox` and `SharedBox` set it.
 
+**How a mail ends.** `mail.Goodbye(text, theirs)` takes a goodbye off the end of
+a text, `mail.Ends(signature)` tells the closing line in a signature from the
+rest, `mail.Signature(signature, bye)` puts another one there, and
+`mail.ByeFor(lang, signature)` is the one for a language, empty where the
+signature has it already. `mail.Tongue(text)` says whether a text is German or
+English, or that it cannot tell.
+
 ## Lists
 
 People come from another program with a list, and want theirs out again. The
@@ -409,7 +451,8 @@ for _, row := range list.Rows {
 
 An operation of kind `read` that answers a `table.Sheet` is a download as well:
 `GET /api/table/exportCompanies.xlsx?in={"q":"Bau"}`, or `.csv`, as the person
-who is signed in. An AI calls the same operation and reads the rows. Cells are
+who is signed in. An AI calls the same operation, reads the first 20 rows and
+gets the link to the file. Cells are
 texts, numbers, bools, `table.Amount` (cents), `table.Date` and `time.Time`. A
 text that begins like a formula stays a text.
 
