@@ -26,10 +26,11 @@
   <div class="months">
     {#each slots as { name, m }, i (name)}
       {#if m}
-        <a href="/months/{name}" class:right={i > 7} aria-label={t(`${named(name + "-15")}: ${exact(m.in)} eingenommen, ${exact(m.out)} ausgegeben, ${exact(m.in - m.out)} übrig`, `${named(name + "-15")}: ${exact(m.in)} earned, ${exact(m.out)} spent, ${exact(m.in - m.out)} left`)}>
+        <a href="/months/{name}" class:right={i > 7}>
+          <span class="vh">{t(`${named(name + "-15")}: ${exact(m.in)} eingenommen, ${exact(m.out)} ausgegeben, ${exact(m.in - m.out)} übrig`, `${named(name + "-15")}: ${exact(m.in)} earned, ${exact(m.out)} spent, ${exact(m.in - m.out)} left`)}</span>
           <span class="pair" style:--i={i}><i class="i" class:none={m.in <= 0} style:--h={h(m.in)}></i><i class:none={m.out <= 0} style:--h={h(m.out)}></i></span>
-          <span class="n"><span class="w">{short(name, "short")}</span><span class="s">{short(name, "narrow")}</span></span>
-          <span class="left">{m.in || m.out ? minus(m.in - m.out) : ""}</span>
+          <span class="n" aria-hidden="true"><span class="w">{short(name, "short")}</span><span class="s">{short(name, "narrow")}</span></span>
+          <span class="left" aria-hidden="true">{m.in || m.out ? minus(m.in - m.out) : ""}</span>
           <span class="tip" aria-hidden="true">
             <b>{named(name + "-15")}{#if name === last}<small>{t("bis heute", "until today")}</small>{/if}</b>
             <span><em class="i"></em>{t("Eingenommen", "Earned")}<b>{exact(m.in)}</b></span>
