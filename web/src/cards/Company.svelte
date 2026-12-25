@@ -3,7 +3,7 @@
   // take over: what it is now and what it would be.
   import { data, num, t, type CardProps } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, iban } from "../lib.ts";
+  import { api, exact, fullDay, iban } from "../lib.ts";
   import Change from "../parts/Change.svelte";
   let { p, input, done }: CardProps = $props();
   const firm = data(() => api.getCompany({}), ["setting"]);
@@ -14,6 +14,7 @@
     ["quotes", t("Eine Nachfrage, wenn ein Angebot still bleibt", "A question when a quote stays quiet")],
     ["months", t("Vollständige Monate an die Steuerberatung", "Complete months to the tax advisor")],
   ];
+  const often: Record<string, string> = { month: t("jeden Monat", "every month"), quarter: t("jedes Vierteljahr", "every quarter"), never: t("einmal im Jahr", "once a year") };
   const names: Record<string, string> = {
     "seller.iban": t("Unser Konto auf Rechnungen", "Our account on invoices"),
     "advisor.email": t("Fertige Monate gehen an", "Finished months go to"),
@@ -46,7 +47,7 @@
     "tax.small": t("Kleinunternehmer", "Small business"),
     "tax.until": t("Kleinunternehmer bis", "Small business until"),
     "tax.usual": t("Übliche Steuer in Prozent", "Usual tax in per cent"),
-    "tax.every": t("Umsatzsteuer-Meldung", "VAT return"),
+    "tax.every": t("Umsatzsteuer melden", "Report VAT"),
     "tax.paid": t("Steuer erst, wenn Kunden bezahlt haben", "Tax only once customers have paid"),
     "tax.later": t("Ein Monat mehr Zeit für die Meldung", "One more month for the return"),
     "tax.office.iban": t("Konto des Finanzamts", "Account of the tax office"),
@@ -69,20 +70,24 @@
     if (key === "terms.rate") return exact(v);
     if (key === "terms.early") return v.rate ? t(`${num(v.rate)} % bis zum ${v.days}. Tag`, `${num(v.rate)}% within ${v.days} days`) : "";
     if (key === "reminders") return (v as Any[]).map((s, i) => `${i + 1}. ${t(`nach ${s.after} Tagen`, `after ${s.after} days`)}${s.fee ? ", " + exact(s.fee) : ""}${s.interest ? t(", mit Zinsen", ", with interest") : ""}`).join("\n");
+    if (key === "tax.every") return often[v] ?? v;
+    if (key === "tax.until") return fullDay(v);
     if (key === "look.logo") return t("ein anderes Bild", "another picture");
     return String(v);
   }
+  /** The first day a change to the tax counts. */
+  const begins = (key: string) => (to.tax?.from && ["tax.small", "tax.every", "tax.paid"].includes(key) ? t(`, ab ${fullDay(to.tax.from)}`, `, from ${fullDay(to.tax.from)}`) : "");
   /** Everything the change names that is different from now: a person says yes to all of it, so all of it is here. */
   const rows = $derived.by(() => {
     const out: { key: string; label: string; from: string; to: string }[] = [];
     const walk = (now: Any | undefined, next: Any, at: string) => {
       for (const [k, v] of Object.entries(next)) {
         const key = at + k;
-        if (key === "alone") continue;
+        if (key === "alone" || key === "tax.from") continue;
         if (v && typeof v === "object" && !Array.isArray(v) && !(key in names)) walk(now?.[k], v, key + ".");
         else {
           const from = said(key, now?.[k]), to = said(key, v);
-          if (from !== to) out.push({ key, label: names[key] ?? key, from, to: to || t("leer", "empty") });
+          if (from !== to) out.push({ key, label: (names[key] ?? key) + begins(key), from, to: to || t("leer", "empty") });
         }
       }
     };

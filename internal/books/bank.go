@@ -488,8 +488,19 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 			}
 			var moved amount.Cents
 			last := a.BalanceDay
+			here, twins, err := b.known(ctx, a.ID, st.Entries)
+			if err != nil {
+				return err
+			}
 			for _, e := range st.Entries {
 				seen++
+				if here[e.ID] {
+					continue
+				}
+				if i := slices.IndexFunc(twins, e.Same); i >= 0 {
+					twins = slices.Delete(twins, i, i+1)
+					continue
+				}
 				r, err := tx.ExecContext(ctx, `INSERT INTO entry (account, key, day, sum, name, iban, text, ref, reason, at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account, key) DO NOTHING`,
 					a.ID, e.ID, e.Day.String(), int64(e.Sum), e.Name, e.IBAN, e.Text, e.Ref, e.Reason, b.stamp())
 				if err != nil {
@@ -515,6 +526,29 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 		return nil
 	})
 	return fresh, seen, err
+}
+
+// known is what we have from the days of these movements: which of them are here already, by their keys, and what came
+// in another kind of file, where one of them may have a twin.
+func (b *Books) known(ctx context.Context, account int64, l []bank.Entry) (here map[string]bool, twins []bank.Entry, err error) {
+	if len(l) == 0 {
+		return nil, nil, nil
+	}
+	first, last := l[0].Day.String(), ""
+	keys := map[string]bool{}
+	for _, e := range l {
+		first, last, keys[e.ID] = min(first, e.Day.String()), max(last, e.Day.String()), true
+	}
+	old, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE e.account=? AND e.day BETWEEN ? AND ? ORDER BY e.id`, account, first, last)
+	here = map[string]bool{}
+	for _, e := range old {
+		if keys[e.Key] {
+			here[e.Key] = true
+		} else {
+			twins = append(twins, e.bank())
+		}
+	}
+	return here, twins, err
 }
 
 // openPapers is everything that still waits for money, in or out.
@@ -899,6 +933,8 @@ func (b *Books) matchSoon(ctx context.Context) {
 // matchAll goes through every movement nobody has explained. What is certain is booked, each as an
 // act of its own that can be taken back; what is not is asked. What a person took back is left alone.
 func (b *Books) matchAll(ctx context.Context) (int, error) {
+	b.matching.Lock() // a statement that comes in and somebody who asks for it would both book the same payment
+	defer b.matching.Unlock()
 	list, err := b.entries(ctx, `e.state='open' AND e.why<>'hand' AND NOT EXISTS (SELECT 1 FROM kit_act a JOIN kit_act u ON u.undo_of=a.id WHERE a.ref='entry/'||e.id AND a.via='rule')`)
 	if err != nil || len(list) == 0 {
 		return 0, err
@@ -918,6 +954,11 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	found := 0
 	for i := len(list) - 1; i >= 0; i-- { // the oldest first
 		e := list[i]
+		if still, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM entry WHERE id=? AND state='open')`, e.ID); err != nil {
+			return found, err
+		} else if !still {
+			continue // a person was faster
+		}
 		act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Zahlung zugeordnet", "Matched a payment")})
 		if tax, err := b.taxLeft(act, e); err != nil {
 			return found, err

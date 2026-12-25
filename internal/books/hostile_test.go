@@ -442,6 +442,28 @@ func TestPaidOnce(t *testing.T) {
 	}
 }
 
+// A statement comes in, and somebody asks for the payments in the same moment: each counts once, and nobody hears of it.
+func TestMatchedOnce(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	i := o.invoice(cafe)
+	if _, _, err := o.addStatements(o.ctx, []bank.Statement{{IBAN: "DE02120300000000202051", Balance: 1500000, BalanceDay: sales.On(2026, 3, 2), Entries: []bank.Entry{{ID: "1", Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: third, Text: i.Number}}}}); err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if _, err := o.R.Run(o.ctx, "matchPayments", json.RawMessage(`{}`)); err != nil {
+				t.Errorf("looking for payments twice at once: %v", err)
+			}
+		})
+	}
+	all.Wait()
+	if n := one[int](o, `SELECT count(*) FROM payment`); n != 1 {
+		t.Errorf("one payment came, %d are booked", n)
+	}
+}
+
 // Two people press "send" at once: one mail.
 func TestSentOnce(t *testing.T) {
 	t.Parallel()

@@ -8372,7 +8372,7 @@ export interface operations {
                              * @enum {string}
                              */
                             usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                            /** @description how often VAT is paid to the tax office: month, quarter or never */
+                            /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                             every?: string;
                             /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                             paid?: boolean;
@@ -8529,7 +8529,7 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                                 every?: string;
                                 /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                                 paid?: boolean;
@@ -12230,7 +12230,7 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                                 every?: string;
                                 /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                                 paid?: boolean;
@@ -16067,7 +16067,7 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                                 every?: string;
                                 /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                                 paid?: boolean;
@@ -22186,7 +22186,7 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                                 every?: string;
                                 /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                                 paid?: boolean;
@@ -22910,7 +22910,7 @@ export interface operations {
                              * @enum {string}
                              */
                             usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                            /** @description how often VAT is paid to the tax office: month, quarter or never */
+                            /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                             every?: string;
                             /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                             paid?: boolean;
@@ -23067,7 +23067,7 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
-                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                /** @description how often VAT is reported to the tax office: month, quarter or never. It holds for whole years: month when the VAT of the year before came to more than 9,000 euros, otherwise quarter; a new company reports every month in the year it starts and in the next one. never only when the tax office let the company off, which it can do up to 2,000 euros */
                                 every?: string;
                                 /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
                                 paid?: boolean;

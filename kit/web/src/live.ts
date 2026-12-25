@@ -14,7 +14,16 @@ type Word = "back" | "ask" | "here" | { me: string } | { name: string; data: unk
 
 const NAME = "live";
 
-/** fresh: the page has just loaded, so nothing it shows is older than the connection. */
+/** The number of the news the connection began at, and the oldest an answer stood at. */
+let began = 0, oldest = Infinity;
+/** An answer holds everything up to this piece of news. What came between it and the connection nobody here heard. */
+export function upTo(said: number) {
+  if (!said) return;
+  oldest = Math.min(oldest, said);
+  if (said < began) hearing?.back();
+}
+
+/** fresh: the page has just loaded, and most likely shows nothing older than the connection. */
 function join(hear: Hear, fresh: boolean) {
   let wire = "locks" in navigator && "BroadcastChannel" in self ? new BroadcastChannel(NAME) : undefined;
   let source: EventSource | undefined, who = "", leads = false, slow = 0;
@@ -25,11 +34,15 @@ function join(hear: Hear, fresh: boolean) {
   function connect(first: boolean) {
     const s = (source = new EventSource("/api/live"));
     s.addEventListener("hello", (e) => {
-      who = (JSON.parse(e.data) as { who?: string }).who ?? "";
+      const hello = JSON.parse(e.data) as { who?: string; said?: number };
+      who = hello.who ?? "";
+      began = hello.said ?? 0;
       slow = 0;
-      // After a gap whatever changed meanwhile was not heard, here and in the other tabs.
-      if (!first) hear.back();
+      // After a gap whatever changed meanwhile was not heard, here and in the other tabs. So it is where
+      // something changed after the page asked for what it shows and before it was connected.
+      if (!first || oldest < began) hear.back();
       first = false;
+      oldest = Infinity;
       tell("back");
     });
     for (const name of ["changed", "talk"])

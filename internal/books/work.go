@@ -45,6 +45,7 @@ func (b *Books) work() {
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Daily("vat", 8, -1, b.remindVat)
 	r.Daily("small", 8, -1, b.watchSmall)
+	r.Daily("rhythm", 8, -1, b.watchRhythm)
 	jobs.Handle(r, "who-reports", 1, 3, func(ctx context.Context, _ struct{}) error { return b.whoReports(ctx) })
 	r.Every("mailboxes", 5*time.Minute, b.collect)
 	b.Desk.Decided = b.decided

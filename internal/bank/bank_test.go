@@ -111,3 +111,47 @@ func TestTwinsStayTwo(t *testing.T) {
 		t.Errorf("%v %+v", err, got)
 	}
 }
+
+// TestSame: two kinds of files tell one movement differently, and two payments of one customer stay two.
+func TestSame(t *testing.T) {
+	day, _ := sales.ParseDay("2026-03-10")
+	e := Entry{Day: day, Sum: 11900, Name: "Bäckerei Müller & Söhne GmbH", IBAN: "DE75512108001245126199", Text: "Rechnung RE-2026-0001 vielen Dank"}
+	for name, c := range map[string]struct {
+		change func(*Entry)
+		same   bool
+	}{
+		"cut and in capitals": {func(o *Entry) {
+			o.Name, o.IBAN, o.Text = "BAECKEREI MUELLER + SOEHNE", "", "RECHNUNG RE-2026-0001 VIELEN"
+		}, true},
+		"with its tags":         {func(o *Entry) { o.Text = "EREF+NOTPROVIDED SVWZ+Rechnung RE-2026-0001 vielen Dank" }, true},
+		"no name":               {func(o *Entry) { o.Name = "" }, true},
+		"another invoice":       {func(o *Entry) { o.Text = "Rechnung RE-2026-0002 vielen Dank" }, false},
+		"another account":       {func(o *Entry) { o.IBAN = "DE02120300000000202051" }, false},
+		"another customer":      {func(o *Entry) { o.Name, o.IBAN = "Kiosk", "" }, false},
+		"another sum":           {func(o *Entry) { o.Sum++ }, false},
+		"nothing but its sum":   {func(o *Entry) { *o = Entry{Day: day, Sum: 11900} }, false},
+		"the day after":         {func(o *Entry) { o.Day = day.Plus(1) }, false},
+		"no text, but its name": {func(o *Entry) { o.Text = "" }, true},
+	} {
+		o := e
+		c.change(&o)
+		if e.Same(o) != c.same || o.Same(e) != c.same {
+			t.Errorf("%s: %v", name, !c.same)
+		}
+	}
+}
+
+func TestJoin(t *testing.T) {
+	const iban = "DE02120300000000202051"
+	page := func(entries, end string) []byte {
+		return []byte(":20:STARTUMSE\n:25:12030000/202051\n:28C:0/1\n:60F:C260301EUR0,\n" + entries + ":62F:C" + end + "\n-\n")
+	}
+	coffee := ":61:2603100310D3,5N166NONREF\n:86:166?00KARTE?20Kaffee?32Kiosk\n"
+	s, err := Join(iban, page(coffee, "260310EUR10,"), page(coffee, "260311EUR6,50"), page("", "260312EUR6,50"))
+	if err != nil || len(s.Entries) != 2 || s.Entries[0].ID == s.Entries[1].ID || s.Balance != 650 || s.BalanceDay.String() != "2026-03-12" || s.IBAN != iban {
+		t.Errorf("%+v %v", s, err)
+	}
+	if _, err := Join("DE75512108001245126199", []byte(strings.Replace(string(page(coffee, "260310EUR10,")), "12030000/202051", iban, 1))); err == nil {
+		t.Error("took the statement of another account")
+	}
+}

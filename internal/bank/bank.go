@@ -51,18 +51,7 @@ const maxFile = 64 << 20
 
 // Read reads a file.
 func Read(b []byte) ([]Statement, error) {
-	var out []Statement
-	var err error
-	switch {
-	case bytes.HasPrefix(b, []byte("PK\x03\x04")):
-		out, err = readZIP(b)
-	case bytes.Contains(b[:min(len(b), 4000)], []byte("camt.05")):
-		out, err = readCAMT(b)
-	case regexp.MustCompile(`(?m)^:20:`).Match(b) && bytes.Contains(b, []byte(":61:")):
-		out, err = readMT940(text(b))
-	default:
-		out, err = readCSV(text(b))
-	}
+	out, err := parse(b)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +59,42 @@ func Read(b []byte) ([]Statement, error) {
 		number(&out[i])
 	}
 	return out, nil
+}
+
+// Join reads what a bank sent for one account in several pieces, as the one statement it is.
+func Join(iban string, parts ...[]byte) (Statement, error) {
+	out := Statement{IBAN: iban}
+	for _, b := range parts {
+		l, err := parse(b)
+		if err != nil {
+			return out, err
+		}
+		for _, s := range l {
+			if s.IBAN != "" && s.IBAN != iban {
+				return out, ErrUnknown
+			}
+			out.Entries = append(out.Entries, s.Entries...)
+			if !s.BalanceDay.IsZero() && !s.BalanceDay.Before(out.BalanceDay.Time) {
+				out.Balance, out.BalanceDay = s.Balance, s.BalanceDay
+			}
+		}
+	}
+	number(&out)
+	return out, nil
+}
+
+func parse(b []byte) (out []Statement, err error) {
+	switch {
+	case bytes.HasPrefix(b, []byte("PK\x03\x04")):
+		out, err = readZIP(b)
+	case bytes.Contains(b[:min(len(b), 4000)], []byte("camt.05")):
+		out, err = readCAMT(b)
+	case regexp.MustCompile(`(?m)^:20:`).Match(b) && regexp.MustCompile(`(?m)^:6[12]F?:`).Match(b):
+		out, err = readMT940(text(b))
+	default:
+		out, err = readCSV(text(b))
+	}
+	return out, err
 }
 
 // number gives each entry its ID. Two entries of a day that look the same are told apart by their
@@ -86,6 +111,30 @@ func number(s *Statement) {
 			e.Text = strings.TrimSpace(e.Text + " " + e.other)
 		}
 	}
+}
+
+// Same says whether two movements are one that two kinds of files tell differently: they cut names and texts at other
+// places, write umlauts in two letters, or leave the account out. What only one of them says speaks against nothing.
+func (e Entry) Same(o Entry) bool {
+	if e.Day != o.Day || e.Sum != o.Sum || e.IBAN != "" && o.IBAN != "" && e.IBAN != o.IBAN {
+		return false
+	}
+	name, text := plain(e.Name), plain(e.Text)
+	name2, text2 := plain(o.Name), plain(o.Text)
+	return (strings.HasPrefix(name, name2) || strings.HasPrefix(name2, name)) && (strings.Contains(text, text2) || strings.Contains(text2, text)) &&
+		(name != "" && name2 != "" || text != "" && text2 != "")
+}
+
+var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
+
+// plain is a text in nothing but small letters and digits, as the oldest of the formats has them.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, umlauts.Replace(strings.ToLower(s)))
 }
 
 func fold(s string) string {

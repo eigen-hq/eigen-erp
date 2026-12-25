@@ -50,6 +50,7 @@ COPY --from=build /out/erp /erp
 COPY --from=build /out/notices /notices
 COPY --from=page /notices/page /notices/page
 COPY LICENSE /notices/LICENSE
+COPY internal/fints/LICENSE /notices/go/github.com/BergerAPI/go-fints/LICENSE
 COPY --from=build --chown=65532:65532 /out/data /data
 COPY --from=build --chown=65532:65532 /out/pdf /pdf
 ENV DATA_DIR=/data PDF_CACHE=/pdf PORT=8080

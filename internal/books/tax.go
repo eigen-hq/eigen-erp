@@ -1077,6 +1077,9 @@ func (b *Books) whoReports(ctx context.Context) error {
 	if err := b.watchSmall(ctx); err != nil {
 		return err
 	}
+	if err := b.watchRhythm(ctx); err != nil {
+		return err
+	}
 	return b.remindVat(ctx)
 }
 

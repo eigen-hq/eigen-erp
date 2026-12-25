@@ -164,3 +164,19 @@ func TestNamedServers(t *testing.T) {
 		}
 	}
 }
+
+// Outlook and Exchange name their zones like Windows does, or explain one of their own.
+func TestAnInvitationFromOutlook(t *testing.T) {
+	const own = "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\nBEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+	for name, zone := range map[string]string{"W. Europe Standard Time": "", "Customized Time Zone": own} {
+		for day, at := range map[string]string{"20260303T100000": "2026-03-03T09:00:00Z", "20260703T100000": "2026-07-03T08:00:00Z"} {
+			m, err := Parse([]byte("From: ben@kunde.de\r\nTo: a@b.de\r\nSubject: Termin\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\n" + zone + "BEGIN:VEVENT\r\nUID:040000008200E0\r\nDTSTAMP:20260301T080000Z\r\nDTSTART;TZID=" + name + ":" + day + "\r\nDURATION:PT1H\r\nSUMMARY:Termin\r\nORGANIZER;CN=Ben:mailto:ben@kunde.de\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+			if err != nil || len(m.Invites) != 1 {
+				t.Fatal(name, day, m.Invites, err)
+			}
+			if got := m.Invites[0].Start.UTC().Format("2006-01-02T15:04:05Z"); got != at {
+				t.Errorf("%s: %s is %s, not %s", name, day, got, at)
+			}
+		}
+	}
+}

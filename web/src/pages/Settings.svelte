@@ -227,7 +227,7 @@
       {#if c.tax.small}<p class="small"><a class="lk" href="/years/{now.getFullYear()}">{t("Wie nah ihr an der Grenze seid", "See how close you are to the limit")}</a></p>{/if}
       {#if !c.tax.small || !small}
         <div class="line"><span>{t("Meistens gilt", "Usual rate")}</span><div class="seg" role="radiogroup" aria-label={t("Meistens gilt", "Usual rate")}>{#each ["19", "7"] as k (k)}<button role="radio" aria-checked={(c.tax.usual || "19") === k} onclick={() => save({ tax: { usual: k as "19" } })}>{k} %</button>{/each}</div></div>
-        <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}{#if soon && soon.every !== (c.tax.every || "month") && soon.small === !!c.tax.small}<small>{t(`Ab ${from}. Bis dahin ${often[c.tax.every || "month"]}.`, `From ${from} on. Until then ${often[c.tax.every || "month"]}.`)}</small>{/if}</span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each Object.entries(often) as [k, name] (k)}<button role="radio" aria-checked={every === k} disabled={soon?.small} onclick={() => save({ tax: { every: k } })}>{name}</button>{/each}</div></div>
+        <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}{#if soon && soon.every !== (c.tax.every || "month") && soon.small === !!c.tax.small}<small>{t(`Ab ${from}. Bis dahin ${often[c.tax.every || "month"]}.`, `From ${from} on. Until then ${often[c.tax.every || "month"]}.`)}</small>{/if}<small>{t("Jeden Monat gilt nach einem Jahr mit mehr als 9.000 € Umsatzsteuer und für neue Firmen in den ersten zwei Jahren. Sonst reicht jedes Vierteljahr.", "Every month holds after a year with more than €9,000 of VAT, and for new companies in their first two years. Otherwise every quarter is enough.")}{#if !c.advisor.email}{" "}{t("Im Januar sehe ich nach und sage euch, wenn sich etwas ändert.", "In January I look and tell you when it changes.")}{/if}</small></span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each Object.entries(often) as [k, name] (k)}<button role="radio" aria-checked={every === k} disabled={soon?.small} onclick={() => save({ tax: { every: k } })}>{name}</button>{/each}</div></div>
         <Switch on={paid} change={(x) => save({ tax: { paid: x } })} label={t("Erst zahlen, wenn der Kunde gezahlt hat", "Owed once the customer has paid")} hint={t("Das Finanzamt nennt es Ist-Versteuerung und muss es genehmigt haben.", "The tax office calls it Ist-Versteuerung and has to have approved it.") + (soon && soon.paid !== !!c.tax.paid ? " " + t(`Gilt für alles ab ${from}.`, `Holds for all from ${from} on.`) : "")} />
         <Switch on={!!c.tax.later} change={(x) => (x ? (first = "later") : save({ tax: { later: false } }))} label={t("Einen Monat länger Zeit", "One month longer")} hint={monthly && c.tax.later ? t("Mit einer Dauerfristverlängerung. Dafür geht jedes Jahr bis zum 10. Februar ein Elftel der Umsatzsteuer vom Vorjahr voraus ans Finanzamt.", "With a standing extension (Dauerfristverlängerung). For it an eleventh of last year's VAT goes to the tax office in advance, by 10 February each year.") : t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
         {#if first === "later" && !c.tax.later}
@@ -452,6 +452,9 @@
   }
   .office {
     margin-top: 10px;
+  }
+  .line > span:has(small) {
+    flex: 1 1 240px;
   }
   .line small {
     display: block;

@@ -69,6 +69,8 @@ type Books struct {
 	once sync.Mutex
 	// reading lets one round through the mailboxes at a time run.
 	reading sync.Mutex
+	// matching lets one at a time look which payment pays what.
+	matching sync.Mutex
 }
 
 // edit wraps an operation that changes a part of something, so that two at once both count.

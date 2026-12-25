@@ -12,7 +12,7 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { tick, untrack } from "svelte";
-  import { api, units, type Line, type Price, type Sheet } from "../lib.ts";
+  import { api, units, vats, type Line, type Price, type Sheet } from "../lib.ts";
   import Num from "./Num.svelte";
   import Qr from "./Qr.svelte";
   import What from "./What.svelte";
@@ -103,18 +103,6 @@
     const f = new Intl.NumberFormat(paper === "de" ? "de-DE" : "en-GB", { style: "currency", currency: "EUR" });
     return (n: number) => f.format(n);
   });
-  const vats: [string, string][] = [
-    ["19", "19 %"],
-    ["7", "7 %"],
-    ["0", "0 %"],
-    ["reverse", t("Kunde zahlt die Steuer (Bau)", "Customer pays the tax")],
-    ["eu-service", t("Leistung an Firma in der EU", "Service to an EU company")],
-    ["eu-goods", t("Ware an Firma in der EU", "Goods to an EU company")],
-    ["export", t("Ware nach außerhalb der EU", "Goods outside the EU")],
-    ["abroad", t("Leistung nach außerhalb der EU", "Service outside the EU")],
-    ["exempt", t("Steuerfrei", "Exempt")],
-    ["small", t("Kleinunternehmer", "Small business")],
-  ];
   const rate = (v: string | undefined) => (v === "19" || v === "7" ? v + " %" : v === "0" ? "0 %" : "–");
   const row = (i: number) => (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) (e.preventDefault(), void add(i));

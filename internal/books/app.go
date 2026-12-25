@@ -18,6 +18,7 @@ func App(title, version string, ui fs.FS, started ...func(*Books)) app.App {
 	var b *Books
 	return app.App{
 		Name: "erp", Title: title, Version: version, Migrations: Migrations(), UI: ui,
+		Money: "amounts are euros, such as 1234.50,",
 		Setup: func(k *app.Kit) error {
 			b = New(k)
 			for _, f := range started {

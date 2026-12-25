@@ -305,7 +305,7 @@ var coin = regexp.MustCompile(`(?i)€|\b(?:eur|euros?)\b`)
 // money reads an amount somebody wrote out. A bare 800 may be euros or cents, so it is asked for.
 func money(said string) (int64, error) {
 	bare := strings.TrimSpace(coin.ReplaceAllString(said, ""))
-	if n, ok := (table.Writing{}).Cents(bare); ok && bare != "" && (len(bare) < len(strings.TrimSpace(said)) || regexp.MustCompile(`[.,]\d\d$`).MatchString(bare)) {
+	if n, ok := table.Cents(bare); ok && bare != "" && (len(bare) < len(strings.TrimSpace(said)) || regexp.MustCompile(`[.,]\d\d$`).MatchString(bare)) {
 		return n, nil
 	}
 	return 0, fault.Bad(

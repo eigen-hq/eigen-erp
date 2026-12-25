@@ -5,7 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { api, plural, one, units, type Price } from "../lib.ts";
+  import { api, plural, one, units, vats, type Price } from "../lib.ts";
   import Excel from "./Excel.svelte";
   import Num from "./Num.svelte";
   import PricesSheet from "./PricesSheet.svelte";
@@ -13,6 +13,8 @@
   const all = $derived((read.value?.prices ?? []).toSorted((a, b) => a.title.localeCompare(b.title)));
   let find = $state(""), sheet = $state(false), fresh = $state<{ title: string; unit: string; price?: number }>();
   const shown = $derived(all.filter((p) => finds(find, p.price, p.title, p.text))), house = $derived(shown.filter((p) => p.set || (p.times ?? 0) > 1)), once = $derived(shown.filter((p) => !p.set && (p.times ?? 0) < 2));
+  /** Said only where the tax is another one than usual. */
+  const taxed = (p: Price) => (p.vat === "19" || p.vat === "7" || p.vat === "0" ? t(`mit ${p.vat} % Steuer`, `with ${p.vat}% tax`) : (vats.find(([k]) => k === p.vat)?.[1] ?? ""));
   const doing = new Doing();
   const same = (p: Price) => ({ title: p.title, text: p.text, unit: p.unit, price: p.price, vat: p.vat });
   async function save(p: Price, c: Partial<Price>) {
@@ -43,7 +45,7 @@
 
 {#snippet row(p: Price)}
   <li>
-    <span class="mid"><b>{p.title}</b><small>{[p.text, p.times ? t(`auf ${plural(p.times, ["Papier", "Papieren"], ["", ""])}, zuletzt ${shortDay(p.last!)}`, `on ${plural(p.times, ["", ""], ["paper", "papers"])}, last ${shortDay(p.last!)}`) : t("noch auf keinem Papier", "on no paper yet")].filter(Boolean).join(t(", ", ", "))}</small></span>
+    <span class="mid"><b>{p.title}</b><small>{[p.text, taxed(p), p.times ? t(`auf ${plural(p.times, ["Papier", "Papieren"], ["", ""])}, zuletzt ${shortDay(p.last!)}`, `on ${plural(p.times, ["", ""], ["paper", "papers"])}, last ${shortDay(p.last!)}`) : t("noch auf keinem Papier", "on no paper yet")].filter(Boolean).join(t(", ", ", "))}</small></span>
     <Num late money class="in" value={p.price} label={t(`Preis für ${p.title}`, `Price of ${p.title}`)} change={(n) => n && n !== p.price && void save(p, { price: n })} />
     <select class="in" aria-label={t(`Einheit von ${p.title}`, `Unit of ${p.title}`)} value={p.unit} onchange={(e) => void save(p, { unit: e.currentTarget.value })}>{#each units as u (u[0])}<option value={u[0]}>{one(u[0])}</option>{/each}</select>
     <button class="b q round sm" aria-label={t(`${p.title} nicht mehr vorschlagen`, `Stop suggesting ${p.title}`)} onclick={() => drop(p)}><Icon name="x" size={12} /></button>

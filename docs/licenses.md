@@ -12,6 +12,7 @@ the pinned version. Update the row with every new or bumped block.
 | [wazero](https://github.com/tetratelabs/wazero) | 1.12.0 | Apache-2.0 | The sandbox PDFium runs in |
 | [shopspring/decimal](https://github.com/shopspring/decimal) | 1.6.0 | MIT | Decimals of the e-invoice library |
 | [speedata/barcode](https://github.com/speedata/barcode) | 1.1.1 | MIT | The code for the banking app on a customer's page |
+| [go-fints](https://github.com/BergerAPI/go-fints) | 503f38cc3a8e | MIT (`internal/fints/LICENSE`) | How to talk to a bank; `internal/fints` is written after it, for reading only. Nothing uses it yet |
 | [x/image](https://golang.org/x/image) | 0.49.0 | BSD-3-Clause | Shrink photos of bills |
 | [Figtree](https://github.com/erikdkennedy/figtree) | variable | OFL-1.1 (`internal/paper/font/OFL.txt`) | The typeface of the letters |
 
@@ -26,6 +27,7 @@ What the kit brings along:
 | [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), [jsonschema-go](https://github.com/google/jsonschema-go) | 1.9.1, 0.4.4 | MIT | The tools for assistants |
 | [go-imap](https://github.com/emersion/go-imap), go-smtp, go-message, go-sasl | 2.0.0-beta.10, 0.26.0, 0.18.2, 2024-10-20 | MIT | Mail |
 | [golang-ical](https://github.com/arran4/golang-ical) | 0.4.0 | Apache-2.0 | Invitations in mails |
+| [rrule-go](https://github.com/teambition/rrule-go) | 1.8.2 | MIT | Events that come again |
 | [Svelte](https://github.com/sveltejs/svelte) | 5.59.1 | MIT | The page |
 | [eigen-ui](https://github.com/eigen-hq/eigen-ui) | 0.3.1 | Apache-2.0; its typefaces OFL-1.1, its brand icons CC0-1.0 | Look and building blocks |
 

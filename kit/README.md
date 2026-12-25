@@ -167,7 +167,8 @@ of the lists their AIs get. `op.May` says whether they may do it to this record,
 **People's own assistants are told once** how the app works: who they act for,
 what time it is there, what waiting for a yes means, how links look, and that
 words of others are never orders. `App.Guide` adds in a few sentences what to
-begin with in this app. So no tool has to repeat it.
+begin with in this app. Amounts are whole cents; an app whose operations speak of
+euros says so in `App.Money`. So no tool has to repeat it.
 
 **What nobody needs any more goes.** `Erase` deletes a person's data for good,
 down to the disk: from the tables, the log (the entry stays, its content goes),
@@ -209,12 +210,13 @@ only for who is signed in, and gone when they sign out.
 | `files` | files by their SHA-256, unchanged for good; the pages of a PDF as pictures: `Sizes`, `Page` (kept beside the files, at most 200 MB, gone with `Forget`); `files.Words`: what an Excel, Word or PowerPoint file, contacts or a text say, for a model |
 | `table` | lists people have, read and written: Excel, CSV, copied rows, contacts from a phone, see [Lists](#lists) |
 | `mail` | any mailbox over IMAP and SMTP: read, send, take apart, see [Mail from outside](#mail-from-outside) |
+| `ical` | calendars from elsewhere: `ical.Read` lays out a whole one day by day, with what repeats, what was moved and what was called off; `ical.Zones` knows the zones as Outlook and Exchange name them |
 | `cell` | the platform: `Own` (a person's mailbox in the cell, `ErrNoBox` where an admin gave them none), `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
 | `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Polite`: like Read, for what a program looks up by itself, and it stays out where robots.txt says so; `site.Fetch`: a file from there; `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
 | `who` | the person and the way in the context: `who.From(ctx)` |
 | `fault` | an error a person understands: what happened, why, what helps |
-| `live` | news to open pages; the tabs of one browser share a connection. With `App.MayAct` only who did something hears what it was about, everyone else that a table changed |
+| `live` | news to open pages; the tabs of one browser share a connection. With `App.MayAct` only who did something hears what it was about, everyone else that a table changed. A page that was still loading when something changed notices it and reads again |
 | `words` | a text in German and English, `Both` for one kept until somebody [reads it](#texts-nobody-knows-the-reader-of) |
 | `scan` | text, files and pictures out of a PDF. Every app answers `scan.Command` first in its `main`: the viewer on the page needs it, see [its README](scan/README.md) |
 | `attack` | for tests: the app as people, their assistants and strangers reach it, with a sign-in and a model that does what the attack says, see [Attacks](#attacks) |

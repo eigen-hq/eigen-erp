@@ -61,6 +61,15 @@
   const drop = () => doing.do(async () => (await api.removePartner({ id }), await go(p?.supplier && !p.customer ? "/suppliers" : "/customers"), tell(t("Entfernt. Die Papiere bleiben.", "Removed. The papers stay."), { undo: true })));
   let forget = $state(false), merge = $state(false), other = $state<{ id: number; name: string }>();
   const join = () => doing.do(async () => (await api.mergePartners({ keep: id, gone: other!.id }), (merge = false), tell(t("Zusammengeführt.", "Merged."), { undo: true })), true);
+  /** What they are called by in the books, and in the program before: that is on their older letters. */
+  const numbers = $derived.by(() => {
+    const before = (was?: string) => (was ? t(` (früher ${was})`, ` (before: ${was})`) : "");
+    if (!p) return "";
+    return [
+      p.customer ? t(`Kundennummer ${p.customer}`, `Customer number ${p.customer}`) + before(p.customerWas) : p.customerWas && t(`Frühere Kundennummer ${p.customerWas}`, `Customer number before: ${p.customerWas}`),
+      p.supplier ? t(`Lieferantennummer ${p.supplier}`, `Supplier number ${p.supplier}`) + before(p.supplierWas) : p.supplierWas && t(`Frühere Lieferantennummer ${p.supplierWas}`, `Supplier number before: ${p.supplierWas}`),
+    ].filter(Boolean).join(", ");
+  });
   const supplier = $derived(!!d && !d.papers.length && d.bills.length > 0);
 </script>
 
@@ -71,7 +80,7 @@
   {:else}
     <header class="who">
       <Avatar name={p.name} company={!p.private && !p.staff} size={64} />
-      <div class="mid"><h1>{p.name}</h1><p class="t2">{[p.party.street, [p.party.zip, p.party.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p></div>
+      <div class="mid"><h1>{p.name}</h1><p class="t2">{[p.party.street, [p.party.zip, p.party.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p>{#if numbers}<p class="mute small">{numbers}</p>{/if}</div>
       <div class="acts">
         {#if !supplier}<button class="b p" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button><button class="b" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>{/if}
         <Menu label={t("Mehr", "More")} items={[{ label: t("Mit einem anderen zusammenführen", "Merge with another"), hint: t("Wenn es jemanden doppelt gibt.", "If someone is here twice."), press: () => void (merge = true) }, "-", { label: t("Kopie der Daten", "Copy of the data"), hint: t("Wenn jemand fragt, was ihr gespeichert habt.", "When somebody asks what you have stored."), press: () => void copy() }, "-", ...(p.gone ? [] : [{ label: t("Entfernen", "Remove"), hint: t("Nur aus den Listen.", "Only from the lists."), press: () => void drop() }]), { label: t("Daten löschen", "Delete the data"), hint: t("Für immer, wenn jemand darum bittet.", "For good, when somebody asks for it."), press: () => void (forget = true), bad: true }]}><Icon name="dots" size={16} /></Menu>
@@ -82,7 +91,7 @@
       <div class="stack">
         {#if s.owes || s.sold || s.owed || s.spent || d.known}<section class="card tiles">
           {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz in zwölf Monaten, ohne Steuer", "earned in twelve months, without tax")}</span></div>{/if}
-          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div><div><b class="t-num">{about(s.spent)}</b><span>{t("ausgegeben in zwölf Monaten, mit Steuer", "spent in twelve months, with tax")}</span></div>{/if}
+          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div>{#if s.spent}<div><b class="t-num">{about(s.spent)}</b><span>{t("ausgegeben in zwölf Monaten, mit Steuer", "spent in twelve months, with tax")}</span></div>{/if}{/if}
           {#if d.known}<div><b class="t-num">{d.pays > 1 ? days(d.pays) : t("Pünktlich", "On time")}</b><span>{d.pays > 1 ? t("zu spät bezahlt, im Schnitt", "late with paying, on average") : t("bezahlt, meistens", "with paying, mostly")}</span></div>{/if}
         </section>{/if}
         {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}</span><span class="mute">{hours(x.worked)}</span><b>{x.openSum ? t(`${about(x.openSum)} offen`, `${about(x.openSum)} open`) : ""}</b></a>{/each}</div></section>{/if}

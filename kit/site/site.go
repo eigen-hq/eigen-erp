@@ -137,6 +137,13 @@ type answered struct {
 	kind   string
 }
 
+// Status is what a server answered instead of what was asked for, such as 404; 0: it did not answer.
+func Status(err error) int {
+	var a answered
+	_ = errors.As(err, &a)
+	return a.status
+}
+
 func (a answered) Error() string { return fmt.Sprintf("HTTP %d, %s", a.status, a.kind) }
 
 var (
