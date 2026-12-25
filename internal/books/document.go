@@ -1155,9 +1155,13 @@ func (b *Books) notReady(ctx context.Context, gaps []sales.Gap) error {
 		w := gapWords(g)
 		de, en = append(de, w.De), append(en, w.En)
 	}
+	next := map[string]string{"company": "updateCompany", "customer": "savePartner", "document": "updateDocument"}[gaps[0].Where]
+	if gaps[0].Name == "seller-iban" && byAI(ctx) {
+		next = "confirmCompany"
+	}
 	return fault.New(409, "not-ready",
 		"Das Papier ist noch nicht ganz fertig. | "+strings.Join(de, " ")+" | Ergänze das, dann kann es raus.",
-		"The paper is not quite ready yet. | "+strings.Join(en, " ")+" | Add that, then it can go out.").Then("updateDocument")
+		"The paper is not quite ready yet. | "+strings.Join(en, " ")+" | Add that, then it can go out.").Then(next)
 }
 
 // issue turns a draft into the paper that stays: number, day, PDF and e-invoice. It runs in a

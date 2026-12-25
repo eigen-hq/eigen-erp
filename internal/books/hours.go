@@ -63,18 +63,19 @@ func (b *Books) fresh(ctx context.Context, ids ...int64) {
 	if wait {
 		limit = aiWaits
 	}
-	// Whoever hangs up does not stop it, and the log says that a rule did it.
-	ctx, stop := context.WithTimeout(who.With(context.Background(), who.Person{Sub: me.Sub, Via: who.Rule}), limit)
+	// Whoever hangs up does not stop it, and the log says that a rule did it. The token an assistant came with
+	// goes along: its person may never have signed in here.
+	ctx, stop := context.WithTimeout(who.With(context.WithoutCancel(ctx), who.Person{Sub: me.Sub, Via: who.Rule}), limit)
 	fetch := func() {
 		defer stop()
-		if !b.syncProject(ctx, ids[0]) {
+		if b.syncProject(ctx, ids[0]) != nil {
 			return // there is no such app, or it is away
 		}
 		var all sync.WaitGroup
 		turn := make(chan struct{}, atOnce)
 		for _, id := range ids[1:] {
 			turn <- struct{}{}
-			all.Go(func() { defer func() { <-turn }(); b.syncProject(ctx, id) })
+			all.Go(func() { defer func() { <-turn }(); _ = b.syncProject(ctx, id) })
 		}
 		all.Wait()
 	}
@@ -112,7 +113,7 @@ func (b *Books) fetchHours(ctx context.Context) error {
 			return err
 		}
 		for _, sub := range subs {
-			if b.syncProject(who.With(ctx, who.Person{Sub: sub, Via: who.Rule}), id) {
+			if b.syncProject(who.With(ctx, who.Person{Sub: sub, Via: who.Rule}), id) == nil {
 				break
 			}
 		}
@@ -179,8 +180,9 @@ func (b *Books) tellProject(ctx context.Context, id int64) {
 		"open": p.State == "open", "activities": does, "managers": p.Managers, "url": b.Config.URL + "/projects/" + itoa(int(p.ID))}, nil) //nolint:errcheck // use has written it down, and the next look at the project tries again
 }
 
-// syncProject fetches the time booked on a project elsewhere. false: there is no such app.
-func (b *Books) syncProject(ctx context.Context, id int64) bool {
+// syncProject fetches the time booked on a project elsewhere. cell.ErrOff: there is no such app. errAway: it
+// cannot be asked right now.
+func (b *Books) syncProject(ctx context.Context, id int64) error {
 	var out struct {
 		Entries []struct {
 			ID     string `json:"id"`
@@ -198,14 +200,14 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	from := b.Today().AddDate(-1, 0, 0).Format(time.DateOnly)
 	source, err := b.use(ctx, "listProjectTime", map[string]any{"source": ourName, "externalId": itoa(int(id)), "from": from, "to": b.Today().Plus(1).String(), "state": "all"}, &out)
 	if errors.Is(err, cell.ErrOff) || errors.Is(err, errAway) {
-		return false
+		return err
 	}
 	if fault.Of(err).Code == "not-yours" {
-		return true // the hours are not for this person, and those here stay as they are
+		return nil // the hours are not for this person, and those here stay as they are
 	}
 	if err != nil { // most likely it does not know the project yet, such as when that app came later
 		b.tellProject(ctx, id)
-		return true
+		return nil
 	}
 	ids := make([]string, 0, len(out.Entries))
 	for _, t := range out.Entries {
@@ -215,7 +217,7 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	have, err := store.All[Worked](ctx, b.DB, workedCols+`WHERE source=?1 AND external<>'' AND (project=?2 AND day>=?3 OR external IN (SELECT value FROM json_each(?4)))`, source, id, from, string(named))
 	if err != nil {
 		slog.Error("time", "project", id, "error", err)
-		return true
+		return nil
 	}
 	// What is billed stays as it was billed, and what did not change leaves nothing in the log.
 	here := map[string]Worked{}
@@ -234,7 +236,7 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	}
 	maps.DeleteFunc(here, func(_ string, w Worked) bool { return w.Document != 0 || w.Project != id })
 	if len(write)+len(here) == 0 {
-		return true
+		return nil
 	}
 	ctx = store.Begin(ctx, &store.Act{Op: "fetchTime", Title: text("Zeiten abgeholt", "Fetched time"), Lasting: "Die Stunden stehen in eurer Zeiterfassung und kämen gleich wieder."})
 	if p, err := b.project(ctx, id); err == nil {
@@ -258,7 +260,7 @@ func (b *Books) syncProject(ctx context.Context, id int64) bool {
 	if err != nil {
 		slog.Error("time", "project", id, "error", err)
 	}
-	return true
+	return nil
 }
 
 type markJob struct {
@@ -281,6 +283,15 @@ func (b *Books) markTime(ctx context.Context, doc int64, back bool) error {
 	d, err := b.document(ctx, doc)
 	if err != nil {
 		return err
+	}
+	if me := who.From(ctx); me.Via == who.Assistant && me.Sub != "" {
+		// Its person may never have signed in here, so what runs later finds no way in. With the token of this call
+		// there is one for some minutes. That takes a moment, never longer: the paper waits for it.
+		short, stop := context.WithTimeout(ctx, 2*time.Second)
+		if _, err := b.Cell.For(short, me.Sub, "", b.Cell.ToolsScope); err != nil {
+			slog.Info("no token for later", "error", err)
+		}
+		stop()
 	}
 	return b.Jobs.Add(ctx, "mark", itoa(int(doc)), markJob{who.From(ctx).Sub, ids, d.Number, b.Config.URL + "/income/" + itoa(int(doc)), back}, b.Now())
 }

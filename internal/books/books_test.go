@@ -177,6 +177,11 @@ func TestFromQuoteToMoney(t *testing.T) {
 	}
 	// An invoice needs to say when the work was done.
 	o.refused("sendDocument", `{"id":`+num(i.Document.ID)+`}`, "not-ready")
+	for where, next := range map[string]string{"company": "updateCompany", "customer": "savePartner", "document": "updateDocument"} {
+		if got := fault.Of(o.notReady(o.ctx, []sales.Gap{{Name: "x", Where: where}})).Op; got != next {
+			t.Errorf("what is missing about the %s is fixed with %s", where, got)
+		}
+	}
 	do[DocumentView](o, "updateDocument", `{"id":`+num(i.Document.ID)+`,"change":{"from":"2026-02-16","to":"2026-02-27","early":{"rate":2,"days":7}}}`)
 	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	if i.Document.Number != "2026-001" || i.Document.State != "open" || i.Document.Due != "2026-03-16" {

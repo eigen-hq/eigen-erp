@@ -2,6 +2,7 @@ package books
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -423,8 +424,11 @@ func (b *Books) projectOps() {
 	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Title: text("Projekt abgerechnet", "Billed a project"),
 		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it."},
 		func(ctx context.Context, in billIn) (DocumentView, error) {
-			b.syncProject(ctx, in.Project)
+			away := b.syncProject(ctx, in.Project)
 			id, err := b.billProject(ctx, in)
+			if fault.Of(err).Code == "nothing-to-bill" && errors.Is(away, errAway) {
+				return DocumentView{}, fault.New(503, "hours-away", "Die Stunden sind gerade nicht zu sehen. | Die App, in der ihr sie bucht, antwortet nicht. Deshalb weiß ich nicht, ob etwas abzurechnen ist. | Versuch es in ein paar Minuten noch einmal.", "The hours cannot be seen right now. | The app you book them in does not answer, so I do not know whether there is something to bill. | Try again in a few minutes.").Then("billProject").With(away)
+			}
 			if err != nil {
 				return DocumentView{}, err
 			}
@@ -436,17 +440,24 @@ func (b *Books) projectOps() {
 			Project int64 `json:"project,omitempty" jsonschema:"left out: all open ones"`
 		}) (struct{}, error) {
 			if in.Project != 0 {
-				b.syncProject(ctx, in.Project)
-				return struct{}{}, nil
+				return struct{}{}, hoursAway(b.syncProject(ctx, in.Project))
 			}
 			ids, err := b.openProjects(ctx)
 			for _, id := range ids {
-				if !b.syncProject(ctx, id) {
-					break
+				if err := b.syncProject(ctx, id); err != nil {
+					return struct{}{}, hoursAway(err)
 				}
 			}
 			return struct{}{}, err
 		})
+}
+
+// hoursAway is what a person hears who asked for the hours: without an app for them there is nothing to say.
+func hoursAway(err error) error {
+	if errors.Is(err, errAway) {
+		return fault.New(503, "hours-away", "Die Stunden sind gerade nicht zu holen. | Die App, in der ihr sie bucht, antwortet nicht. Was hier steht, bleibt. | Morgens hole ich sie von selbst, oder versuch es in ein paar Minuten noch einmal.", "The hours cannot be fetched right now. | The app you book them in does not answer. What stands here stays. | I fetch them by myself every morning, or try again in a few minutes.").Then("fetchTime").With(err)
+	}
+	return nil
 }
 
 func (b *Books) booking(ctx context.Context, id int64) (Worked, error) {
