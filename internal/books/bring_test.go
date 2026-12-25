@@ -200,13 +200,13 @@ func TestTakeBackNumbers(t *testing.T) {
 	act := store.Entry{ID: one[int64](o, `SELECT max(id) FROM kit_act WHERE op='bringInvoices'`), Op: "bringInvoices", Ref: "list/invoices"}
 	mia := o.ctx
 	o.ctx = who.With(mia, who.Person{Sub: "tom", Name: "Tom", Lang: "de"})
-	if o.MayAct(o.ctx, act) {
+	if o.MayUndo(o.ctx, act) == nil {
 		t.Error("someone who may not set the numbers takes them back")
 	}
-	if o.ctx = mia; !o.MayAct(o.ctx, act) {
+	if o.ctx = mia; o.MayUndo(o.ctx, act) != nil {
 		t.Error("an admin cannot take it back")
 	}
-	if d := o.invoice(cafe); d.Number != "R-42" || o.MayAct(o.ctx, act) {
+	if d := o.invoice(cafe); d.Number != "R-42" || o.MayUndo(o.ctx, act) == nil {
 		t.Error("taken back although", d.Number, "is out")
 	}
 }

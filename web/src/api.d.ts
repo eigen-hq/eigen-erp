@@ -54,7 +54,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Said yes
+         * Say yes
          * @description Says yes to a prepared step and carries it out. Only after the person themself said yes to exactly this step, having seen it.
          */
         post: operations["acceptProposal"];
@@ -514,7 +514,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Declined
+         * Decline
          * @description Says no to a prepared step, with the reason if the person gave one.
          */
         post: operations["declineProposal"];
@@ -614,7 +614,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Deleted the calendar address
+         * Delete the calendar address
          * @description Ends the person's calendar subscription: the address stops at once, and their calendar gets nothing new from here.
          */
         post: operations["dropCalendarAddress"];
@@ -654,7 +654,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Deleted a standing order
+         * Delete a standing order
          * @description Ends a standing order of this person. For "you need not tell me that any more". To stop it only for a while, pause it with updateRoutine.
          */
         post: operations["dropRoutine"];
@@ -678,6 +678,46 @@ export interface paths {
          * @description A list as a table with all its columns, for someone who wants it in Excel: quotes and invoices, expenses, the movements on the account, customers, suppliers or prices, narrowed like the list itself. To hand it over give them the link /api/table/exportList.xlsx?in={"list":"sales","from":"2026-01-01"} with what comes after in= URL-encoded; .csv works too. To look something up yourself use the lists (listDocuments, listExpenses, listEntries), they are shorter.
          */
         post: operations["exportList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exportMe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put together one's own data
+         * @description Puts everything the app has about the person who asks into one file: a page to read, their files, and all of it once more for programs. It answers what is in it and where to download it, not the data itself. For somebody who works here and wants to know what is stored about them.
+         */
+        post: operations["exportMe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exportPerson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put together everything about somebody
+         * @description Puts everything the app has about somebody into one file: a page to read, their files, and all of it once more for programs. It answers what is in it and where to download it, not the data itself. It is the copy the law gives everybody (GDPR, articles 15 and 20): use it when somebody asks what there is about them, and attach the file to the answer. Others may be named in it, so a person looks through it before it goes out. A colleague gets their own with exportMe. ref is partner/12, from listPartners.
+         */
+        post: operations["exportPerson"];
         delete?: never;
         options?: never;
         head?: never;
@@ -724,6 +764,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forgetPerson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete somebody's data
+         * @description Deletes for good what nobody needs any more about somebody who asks for it (GDPR, article 17) or is in here by mistake: out of the history, the cards and the talks too, out of this one a little later. What a law wants stays, and goes by itself on the day the answer names. Call lookAtForgetting first. ref is partner/12, from listPartners.
+         */
+        post: operations["forgetPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/getAct": {
         parameters: {
             query?: never;
@@ -754,7 +814,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Calendar address
+         * Get the calendar address
          * @description Whether the person sees their dates from here in their own calendar (phone, Google, Outlook), and the page where they add it. Use it for: how do I get this into my calendar. The page adds it with one button; you never get to see the address.
          */
         post: operations["getCalendarAddress"];
@@ -1484,6 +1544,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listPeriods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How long things stay
+         * @description How long the app keeps what it knows about people, and why, before it deletes it by itself. For everybody who asks how long something stays.
+         */
+        post: operations["listPeriods"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listPrices": {
         parameters: {
             query?: never;
@@ -1638,6 +1718,26 @@ export interface paths {
          * @description Everything in this app that waits for this person to decide or do, most important first. Use it for: what is waiting for me, what do I have to do here.
          */
         post: operations["listWaiting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lookAtForgetting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look at what can be deleted
+         * @description What forgetPerson would do with the same input: what goes for good, what has to stay, why and until when, which loose papers go too, what is better done before (first), and the answer they would get. It changes nothing. Tell the person before you ask for their yes. ref is partner/12, from listPartners.
+         */
+        post: operations["lookAtForgetting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1974,7 +2074,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * New calendar address
+         * Make a new calendar address
          * @description Gives the person's calendar a new address, for when the old one got into the wrong hands. The old one stops at once, so they add the calendar anew on every device; the page has the new one.
          */
         post: operations["renewCalendarAddress"];
@@ -1994,7 +2094,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Did a standing order right away
+         * Do a standing order right away
          * @description Carries out a standing order once, now, in the background; what it finds lies on their desk in a few minutes. Its fixed times stay as they are. If they want to know right here, do the task yourself instead.
          */
         post: operations["runRoutine"];
@@ -2454,7 +2554,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Changed a standing order
+         * Change a standing order
          * @description Changes a standing order of this person: what to do, the days, the time, or pauses it and lets it run again. Give only what is different. Say back when it runs from now on.
          */
         post: operations["updateRoutine"];
@@ -3345,7 +3445,7 @@ export interface operations {
                     id: number;
                     /** @description its title word for word; an assistant gives it, so that the person sees what they agree to */
                     title?: string;
-                    /** @description when to do it, if not now: a time in UTC (RFC 3339) */
+                    /** @description when to do it, if not now: a time, 2026-01-31 10:00, local */
                     at?: string;
                     /** @description fields of its input the person changed on the page, by name */
                     changes?: {
@@ -11069,6 +11169,121 @@ export interface operations {
             };
         };
     };
+    exportMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: {
+                            id: number;
+                            sha256: string;
+                            name: string;
+                            mime: string;
+                            size: number;
+                            at: string;
+                        };
+                        /** @description where whoever asked for it downloads it, signed in */
+                        url: string;
+                        name: string;
+                        /** @description what is in it */
+                        parts: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description the last day the file is here */
+                        until: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    exportPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description who, such as person/12 */
+                    ref: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: {
+                            id: number;
+                            sha256: string;
+                            name: string;
+                            mime: string;
+                            size: number;
+                            at: string;
+                        };
+                        /** @description where whoever asked for it downloads it, signed in */
+                        url: string;
+                        name: string;
+                        /** @description what is in it */
+                        parts: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description the last day the file is here */
+                        until: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     fetchTime: {
         parameters: {
             query?: never;
@@ -11245,6 +11460,83 @@ export interface operations {
                             /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
                             known: boolean;
                         };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    forgetPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description who, such as person/12 */
+                    ref: string;
+                    /** @description ids of loose papers that are still needed for a claim */
+                    keep?: string[];
+                    /** @description write to them what was deleted, what stays, why and until when: the law gives them an answer within a month */
+                    tell?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name?: string;
+                        /** @description what is deleted for good */
+                        goes: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description what has to stay for now, with the reason and the day it goes by itself */
+                        stays: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description papers that go too, unless keep names them because they are needed for a claim */
+                        loose: {
+                            id: string;
+                            title: string;
+                            made?: string;
+                        }[];
+                        /** @description what is better done before */
+                        first: string[];
+                        /** @description where the answer goes with tell; missing: this app cannot send it, so somebody sends the letter another way */
+                        mail?: string;
+                        /** @description the answer they get, word for word */
+                        letter?: {
+                            subject: string;
+                            text: string;
+                        };
+                        /** @description the answer is on its way to them */
+                        told?: boolean;
                     };
                 };
             };
@@ -15891,6 +16183,25 @@ export interface operations {
                             staff?: boolean;
                             crm?: string;
                         }[];
+                        /** @description contacts taken off the lists that fit the text; savePartner with back brings one back */
+                        removed?: {
+                            id: number;
+                            name: string;
+                            city?: string;
+                            email?: string;
+                            /** @description what they still have to pay us */
+                            owes: number;
+                            /** @description what of it is overdue */
+                            late: number;
+                            /** @description what we still have to pay them */
+                            owed: number;
+                            /** @description net sales of the last twelve months */
+                            sold: number;
+                            /** @description what we spent there in the last twelve months, with tax */
+                            spent: number;
+                            staff?: boolean;
+                            crm?: string;
+                        }[];
                         /** @description how many there are, with those left out here */
                         total: number;
                         /** @description how many of all of them owe us something overdue */
@@ -16025,6 +16336,46 @@ export interface operations {
                             name: string;
                             email: string;
                             admin: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listPeriods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        periods: {
+                            what: string;
+                            /** @description how long it stays */
+                            until: string;
+                            why: string;
                         }[];
                     };
                 };
@@ -16577,6 +16928,8 @@ export interface operations {
                                     href: string;
                                 };
                             };
+                            /** @description the number of the card, for getProposal, acceptProposal and declineProposal */
+                            "cell.internal:proposal"?: number;
                             /** @description buttons: a tool of this app and what to call it with once the person pressed it; the first is what we recommend */
                             "cell.internal:actions"?: {
                                 title: string;
@@ -16586,6 +16939,83 @@ export interface operations {
                                 };
                             }[];
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    lookAtForgetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description who, such as person/12 */
+                    ref: string;
+                    /** @description ids of loose papers that are still needed for a claim */
+                    keep?: string[];
+                    /** @description write to them what was deleted, what stays, why and until when: the law gives them an answer within a month */
+                    tell?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name?: string;
+                        /** @description what is deleted for good */
+                        goes: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description what has to stay for now, with the reason and the day it goes by itself */
+                        stays: {
+                            what: string;
+                            count?: number;
+                            /** @description the last day it stays; then it goes by itself */
+                            until?: string;
+                            /** @description why it stays */
+                            why?: string;
+                        }[];
+                        /** @description papers that go too, unless keep names them because they are needed for a claim */
+                        loose: {
+                            id: string;
+                            title: string;
+                            made?: string;
+                        }[];
+                        /** @description what is better done before */
+                        first: string[];
+                        /** @description where the answer goes with tell; missing: this app cannot send it, so somebody sends the letter another way */
+                        mail?: string;
+                        /** @description the answer they get, word for word */
+                        letter?: {
+                            subject: string;
+                            text: string;
+                        };
+                        /** @description the answer is on its way to them */
+                        told?: boolean;
                     };
                 };
             };
@@ -17432,7 +17862,7 @@ export interface operations {
                 "application/json": {
                     /** @description the proposal's number */
                     id: number;
-                    /** @description when it comes back: a day (2026-01-31) or a time in UTC (RFC 3339) */
+                    /** @description when it comes back: a day, 2026-01-31, or a time, 2026-01-31 10:00, local */
                     until: string;
                 };
             };
@@ -18548,6 +18978,8 @@ export interface operations {
                         crm?: string;
                         note?: string;
                     };
+                    /** @description brings a removed one back */
+                    back?: boolean;
                 };
             };
         };
@@ -21042,6 +21474,10 @@ export interface operations {
                         back: number;
                         /** @description rows someone changed again since, left as they are */
                         kept: number;
+                        /** @description by name, at most 20: what the act added and is still here, because something new came to it since */
+                        stays?: string[];
+                        /** @description how many more of these there are */
+                        more?: number;
                     };
                 };
             };

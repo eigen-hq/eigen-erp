@@ -131,9 +131,19 @@ const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city
 
 // findPartners lists all of a kind that fit, those with something open first.
 func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
+	return b.partnerLines(ctx, `gone=0`, kind, words, sort)
+}
+
+// findRemoved finds those somebody took off the lists. Who was joined with another is there under that one, and
+// who asked to be forgotten is not found again.
+func (b *Books) findRemoved(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
+	return b.partnerLines(ctx, `gone=1 AND merged IS NULL AND NOT EXISTS (SELECT 1 FROM x_parting WHERE ref='partner/'||p.id)`, kind, words, sort)
+}
+
+func (b *Books) partnerLines(ctx context.Context, which, kind, words, sort string) ([]PartnerLine, error) {
 	today := b.Today()
 	worth := map[string]string{"customer": "sold", "supplier": "spent"}[kind]
-	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
+	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE `+which+` AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
 		AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
 		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+spent")+` DESC, name COLLATE NOCASE`, today.String(), today.Plus(-365).String(), words, kind, sort)
 }
@@ -141,6 +151,7 @@ func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]P
 func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
+		Removed  []PartnerLine `json:"removed,omitempty" jsonschema:"contacts taken off the lists that fit the text; savePartner with back brings one back"`
 		Total    int           `json:"total" jsonschema:"how many there are, with those left out here"`
 		Late     int           `json:"late" jsonschema:"how many of all of them owe us something overdue"`
 		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
@@ -164,6 +175,9 @@ func (b *Books) partnerOps() {
 				if p.Late > 0 {
 					out.Late++
 				}
+			}
+			if err == nil && strings.TrimSpace(in.Text) != "" {
+				out.Removed, err = b.findRemoved(ctx, in.Kind, in.Text, in.Sort)
 			}
 			if err != nil || !in.CRM {
 				return out, err
@@ -219,6 +233,7 @@ func (b *Books) partnerOps() {
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
+			Back   bool               `json:"back,omitempty" jsonschema:"brings a removed one back"`
 		}) (saved, error) {
 			var out saved
 			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
@@ -249,6 +264,10 @@ func (b *Books) partnerOps() {
 				}
 				if err == nil && !slices.Equal(old.IBANs, out.Partner.IBANs) {
 					err = b.dueAnew(ctx)
+				}
+				if err == nil && in.Back && out.Partner.Gone {
+					err = b.DB.Update(ctx, "partner", old.ID, store.Set{"gone": false, "merged": nil})
+					out.Partner.Gone = false
 				}
 				return err
 			})
@@ -283,7 +302,7 @@ func (b *Books) partnerOps() {
 				if _, err := tx.ExecContext(ctx, `UPDATE expense SET person=? WHERE person=?`, keep.ID, gone.ID); err != nil {
 					return err
 				}
-				if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "crm": "", "customer": nil, "supplier": nil}); err != nil {
+				if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "merged": keep.ID, "crm": "", "customer": nil, "supplier": nil}); err != nil {
 					return err
 				}
 				s := store.Set{"ibans": union(keep.IBANs, gone.IBANs), "customer_was": cmp.Or(keep.CustomerWas, gone.CustomerWas), "supplier_was": cmp.Or(keep.SupplierWas, gone.SupplierWas)}

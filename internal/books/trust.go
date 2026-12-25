@@ -128,29 +128,48 @@ func (b *Books) mayTake(ctx context.Context, ids ...int64) error {
 	return nil
 }
 
-// MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
+var takenBack = text("Es zurückzunehmen ändert, wohin Geld und Papiere gehen oder wie eure Rechnungen zählen.", "Taking it back changes where money and papers go, or how your invoices count.")
+
+// MayUndo keeps such a change of an admin from being taken back by anyone else, and an AI from moving
 // money or papers by taking back what a person decided.
-func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
+func (b *Books) MayUndo(ctx context.Context, e store.Entry) error {
 	kind, what, _ := strings.Cut(e.Ref, "/")
-	if kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID) {
-		return false
+	switch {
+	case kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID):
+		if !who.From(ctx).Admin {
+			return b.adminsOnly(ctx, takenBack)
+		}
+		return fault.New(409, "numbers-used", "Das lässt sich nicht mehr zurücknehmen. | Seitdem sind eigene Rechnungen hinausgegangen, und deren Nummern zählen von dieser Liste weiter. | Einzelne Rechnungen daraus kannst du von der Liste nehmen.",
+			"This cannot be taken back any more. | Invoices of our own have gone out since, and their numbers go on from this list. | You can take single invoices of it off the list.").Then("removeBrought")
+	case byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list"):
+		if b.movesBack(ctx, e.ID) {
+			return personUndoes()
+		}
+	case e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx):
+	case e.Op == "setNextNumber" || e.Op == "learnCompany":
+		if !who.From(ctx).Admin {
+			return b.adminsOnly(ctx, takenBack)
+		}
+	default:
+		return b.companyBack(ctx, e.ID)
 	}
-	if byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list") {
-		return !b.movesBack(ctx, e.ID)
-	}
-	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
-		return true
-	}
-	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
-		return who.From(ctx).Admin
-	}
+	return nil
+}
+
+func personUndoes() error {
+	return fault.New(403, "person-undoes", "Das nimmt nur ein Mensch zurück. | Danach gingen Geld oder Papiere an eine andere Stelle als jetzt. | Nimm es auf der Seite Heute selbst zurück.",
+		"Only a person takes this back. | Money or papers would go somewhere else than now. | Take it back yourself on the page Today.")
+}
+
+// companyBack says whether the person in ctx may bring the settings back that this act changed.
+func (b *Books) companyBack(ctx context.Context, act int64) error {
 	now, err := b.settings(ctx)
 	if err != nil {
-		return false
+		return err
 	}
-	l, err := b.DB.Changes(ctx, e.ID)
+	l, err := b.DB.Changes(ctx, act)
 	if err != nil {
-		return false
+		return err
 	}
 	p := Patch[Company]{raw: map[string]any{}}
 	for _, x := range l {
@@ -174,19 +193,22 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 			var all map[string]any
 			_ = json.Unmarshal(raw, &all)
 			v = all[name]
-		} else if json.Unmarshal([]byte(was.Value), &v) != nil {
-			return false
+		} else if err := json.Unmarshal([]byte(was.Value), &v); err != nil {
+			return err
 		}
 		p.raw[name] = v
 	}
 	old, err := p.On(now)
 	if err != nil {
-		return false
+		return err
 	}
 	if _, only := now.reserved(old); only && !who.From(ctx).Admin {
-		return false
+		return b.adminsOnly(ctx, takenBack)
 	}
-	return !byAI(ctx) || !now.delicate(old)
+	if byAI(ctx) && now.delicate(old) {
+		return personUndoes()
+	}
+	return nil
 }
 
 // countsBack says whether what made our numbers go on from the ones of the program before can be taken back:

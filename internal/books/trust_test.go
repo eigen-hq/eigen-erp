@@ -167,7 +167,7 @@ func TestAdminsOnly(t *testing.T) {
 		o.refused("confirmCompany", `{"change":`+change+`}`, "admins-only")
 	}
 	o.refused("setNextNumber", `{"kind":"invoice","next":118}`, "admins-only")
-	o.refused("undo", `{"act":`+num(act)+`}`, "gone")
+	o.refused("undo", `{"act":`+num(act)+`}`, "admins-only")
 	v := do[CompanyView](o, "updateCompany", `{"change":{"seller":{"phone":"0221 1234"},"terms":{"days":10}}}`)
 	if len(v.Admins) == 0 || v.Company.Terms.Days != 10 || v.Company.Seller.IBAN != other {
 		t.Fatalf("%+v", v)

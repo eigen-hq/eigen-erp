@@ -6,6 +6,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Calendar from "@cell/app/Calendar.svelte";
   import Install from "@cell/app/Install.svelte";
+  import Privacy from "@cell/app/Privacy.svelte";
   import Look from "@cell/app/Look.svelte";
   import Routines from "@cell/app/Routines.svelte";
   import Icon from "@cell/ui/Icon.svelte";
@@ -60,8 +61,8 @@
     ["alone", t("Von selbst", "By itself")],
     ["look", t("Für dich", "For you")],
   ];
-  // The app's parts all have one address for these two; here they stand on tabs.
-  const called: Record<string, string> = { "#calendar": "look", "#routines": "alone" };
+  // The app's parts all have one address for these; here they stand on tabs.
+  const called: Record<string, string> = { "#calendar": "look", "#privacy": "look", "#routines": "alone" };
   let hash = $state(location.hash);
   const on = $derived(parts.find((p) => at.path === "/settings/" + p[0])?.[0] ?? (at.path === "/settings" ? called[hash] : undefined) ?? "letter");
   const there = $derived(!!v);
@@ -266,6 +267,7 @@
     <Calendar about={t("Was bis wann zu zahlen und zu melden ist, wann Geld kommen soll und bis wann Angebote gelten, mit Namen und Beträgen.", "What to pay and report until when, when money should come, and until when quotes hold, with names and sums.")} />
     <section class="card"><Look /></section>
     <Install />
+    <Privacy />
   {/if}
 </div>
 

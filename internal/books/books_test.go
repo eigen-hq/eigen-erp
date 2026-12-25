@@ -65,8 +65,9 @@ func newOffice(t *testing.T) *office {
 			o.Now = func() time.Time { return o.now }
 			o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
 			return nil
-		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) },
+		}, MayUndo: func(ctx context.Context, e store.Entry) error { return o.MayUndo(ctx, e) },
 		Short:   func(ctx context.Context, p desk.Proposal) app.Short { return o.Short(ctx, p) },
+		Person:  func(ctx context.Context, _ *app.Kit, ref string) (app.Somebody, error) { return o.Person(ctx, ref) },
 		Waiting: func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return o.Waiting(ctx) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

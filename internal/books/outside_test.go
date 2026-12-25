@@ -217,7 +217,7 @@ func TestUndoIsNoWayAround(t *testing.T) {
 	do[any](o, "undo", last())
 	mia := o.ctx
 	o.ctx = who.With(t.Context(), who.Person{Sub: "tom", Name: "Tom", Username: "tom", Lang: "de"})
-	o.refused("undo", last(), "gone")
+	o.refused("undo", last(), "admins-only")
 	o.ctx = mia
 	if c := do[CompanyView](o, "getCompany", `{}`).Company; c.Alone.Contracts {
 		t.Error("a colleague switched on what only an admin may")

@@ -179,6 +179,24 @@ banking app needs, the files, and whether it is paid. It looks like the company'
 - **Private customers** accept online only once the company has stored its own notice of withdrawal; until then
   they see the paper, ask, and say yes by mail. We write no legal text.
 
+## What is kept about people
+
+A customer may be a person, a company has somebody who signs, a colleague gets money back. All of them may ask what
+is here about them and have it deleted (GDPR, articles 15 and 17), and the tax law wants part of it for years. Nobody
+in a small company knows which is which, so the app does (`internal/books/person.go`):
+
+- **A copy** of everything about somebody, one page to read with every paper beside it.
+- **Deleting shows first what goes and what stays**, why and until when. An offer nobody took, a draft, phone number,
+  mail address and notes go at once. An invoice, a bill and its movement on the account stay 8 years, an accepted
+  offer, a contract and the mails about them 6, counted from the end of the year (§ 147 AO). On that day they go by
+  themselves, the name behind them last.
+- **The database holds the law as well** (`017_leaving.sql`): a paper that went out can be deleted in this one way
+  only, and not a day early.
+- **Better first:** what is still owed, a project under way, the contact in the CRM. A contract that runs has to end.
+- **The answer they are owed** is written and, where there is a mailbox, sent along.
+- **Not cleared up yet:** the files a bank statement came as, and the months the tax advisor got. Their names stay in
+  there for as long as those files are kept, and the answer says so.
+
 ## What it is not
 
 No ledger, no balance sheet, no tax return for the year: the tax advisor does that, and hands-on bookkeeping

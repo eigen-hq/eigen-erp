@@ -52,11 +52,14 @@ func main() {
 		Public:    func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux); b.Sheet(mux) },
 		Demo:      func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
 		MayFile:   func(ctx context.Context, f files.File) error { return b.MayFile(ctx, f) },
-		MayAct:    func(ctx context.Context, e store.Entry) bool { return b.MayAct(ctx, e) },
+		MayUndo:   func(ctx context.Context, e store.Entry) error { return b.MayUndo(ctx, e) },
 		Short:     func(ctx context.Context, p desk.Proposal) app.Short { return b.Short(ctx, p) },
 		Waiting:   func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return b.Waiting(ctx) },
 		Answers:   func(ctx context.Context, _ *app.Kit) mail.Who { return b.Answers(ctx) },
 		Calendar:  func(ctx context.Context, _ *app.Kit) ([]app.Entry, error) { return b.Calendar(ctx) },
+		Person:    func(ctx context.Context, _ *app.Kit, ref string) (app.Somebody, error) { return b.Person(ctx, ref) },
+		PersonRef: books.PersonRef,
+		Periods:   func(context.Context, *app.Kit) []app.Period { return books.Periods() },
 		Keep:      store.Keep{Log: -1}, // what the books say about a change stays with them
 		WorksWith: []string{"crm", "hr"},
 		Shortcuts: []app.Shortcut{
