@@ -7,7 +7,7 @@
   import Menu, { type Item } from "@cell/app/Menu.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, called, eur, exact, kindOf, plural, plus, stands, today } from "../lib.ts";
+  import { api, called, eur, exact, kindOf, plural, plus, stands, today, unbroken } from "../lib.ts";
   import Along from "../parts/Along.svelte";
   import Asked from "../parts/Asked.svelte";
   import Dot from "../parts/Dot.svelte";
@@ -215,7 +215,7 @@
               <a class="row" href={p.entry ? `/account?entry=${p.entry}` : undefined}><Icon name="card" size={16} /><span class="mid">{p.how === "cash" ? t("Bar bezahlt", "Paid in cash") : t("Auf dem Konto", "On the account")}<small>{day(p.day)}{p.early ? t(`, ${exact(p.early)} Skonto`, `, ${exact(p.early)} discount`) : ""}{p.carried ? t(", von der stornierten Rechnung", ", from the cancelled invoice") : ""}</small></span><b>{exact(p.sum)}</b></a>
             {/each}
             {#each d.related as r (r.id)}
-              <a class="row" href="/income/{r.id}"><Icon name="files" size={16} /><span class="mid">{r.number ? called(r) : kindOf(r)}<small>{stands(r).text}</small></span><b>{exact(r.gross)}</b></a>
+              <a class="row" href="/income/{r.id}"><Icon name="files" size={16} /><span class="mid">{r.number ? unbroken(called(r)) : kindOf(r)}<small>{stands(r).text}</small></span><b>{exact(r.gross)}</b></a>
             {/each}
             {#each d.letters as l (l.id)}<a class="row" href={fileURL(l.file)} target="_blank" rel="noopener"><Icon name="files" size={16} /><span class="mid">{l.kind === "order" ? t("Auftragsbestätigung", "Order confirmation") : t("Lieferschein", "Delivery note")}<small>{day(l.day)}{l.sentTo ? t(`, an ${l.sentTo}`, `, to ${l.sentTo}`) : ""}</small></span></a>{/each}
             {#if !draft}{#each d.doc.with ?? [] as f (f.file)}<a class="row" href={fileURL(f.file)} target="_blank" rel="noopener"><Icon name="clip" size={16} /><span class="mid">{f.name.replace(/\.\w+$/, "")}<small>{t("Ging mit", "Went along")}</small></span></a>{/each}{/if}

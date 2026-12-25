@@ -85,6 +85,8 @@ export const plural = (n: number, de: [string, string], en: [string, string]) =>
 const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), part: t("Abschlagsrechnung", "Progress invoice"), final: t("Schlussrechnung", "Final invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
 /** What sort of paper it is: "Schlussrechnung". */
 export const kindOf = (d: { kind: string; step?: string }) => kinds[(d.kind === "invoice" && d.step) || d.kind]!;
+/** Keeps a number in one piece where a line ends: for rows, not for what people copy. */
+export const unbroken = (s: string) => s.replace(/(?<=\w)-(?=\d)/g, "-\u2060");
 /** What a paper is called: "Rechnung 2026-053". */
 export const called = (d: { kind: string; step?: string; number?: string }) => (d.number ? `${kindOf(d)} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t(`Entwurf für eine ${kindOf(d)}`, `Draft of ${d.step === "part" || d.step === "final" ? "a" : "an"} ${kindOf(d).toLowerCase()}`));
 

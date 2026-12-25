@@ -127,7 +127,13 @@
       padding-left: 46px;
     }
     .st {
-      flex: 0 0 auto;
+      flex: 1 0 100%;
+      justify-content: flex-start;
+      margin-top: -8px;
+      padding-left: 46px;
+    }
+    .st:empty {
+      display: none;
     }
   }
 </style>

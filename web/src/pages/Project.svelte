@@ -82,7 +82,7 @@
         <div class="days">
           {#each byDay.slice(0, all ? undefined : 5) as [on, ws] (on)}
             <div class="day"><span class="mute">{day(on)}</span>
-              <div>{#each ws as x (x.id)}<svelte:element this={x.document || x.source ? "div" : "button"} class="w" role={x.document || x.source ? undefined : "button"} onclick={() => !x.document && !x.source && ((w = x), (sheet = "time"))}><span class="cut"><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
+              <div>{#each ws as x (x.id)}<svelte:element this={x.document || x.source ? "div" : "button"} class="w" role={x.document || x.source ? undefined : "button"} onclick={() => !x.document && !x.source && ((w = x), (sheet = "time"))}><span><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
             </div>
           {/each}
           {#if !all && byDay.length > 5}<button class="b sm" onclick={() => (all = true)}>{t(`Alle ${byDay.length} Tage zeigen`, `Show all ${byDay.length} days`)}</button>{/if}
@@ -104,6 +104,11 @@
 </div>
 
 <style>
+  @media (max-width: 480px) {
+    .acts > :global(.b.l:not(.round)) {
+      padding-inline: 13px;
+    }
+  }
   .back {
     display: inline-flex;
     align-items: center;
@@ -175,6 +180,8 @@
   }
   .w span {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .w b {
     font-weight: 500;

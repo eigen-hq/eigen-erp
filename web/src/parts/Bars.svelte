@@ -61,4 +61,16 @@
       gap: 10px;
     }
   }
+  /* A phone has no room for both side by side: the name in full, its bar below. */
+  @container (max-width: 420px) {
+    .c {
+      grid-template: "name sum" auto "bar bar" auto / minmax(0, 1fr) auto;
+      row-gap: 6px;
+      padding: 7px 0;
+    }
+    i {
+      grid-area: bar;
+      height: 6px;
+    }
+  }
 </style>

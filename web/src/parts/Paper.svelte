@@ -12,7 +12,7 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { tick, untrack } from "svelte";
-  import { api, exact, units, type Line, type Price, type Sheet } from "../lib.ts";
+  import { api, units, type Line, type Price, type Sheet } from "../lib.ts";
   import Num from "./Num.svelte";
   import Qr from "./Qr.svelte";
   import What from "./What.svelte";
@@ -95,6 +95,11 @@
   }
   const net = (l: Line) => Math.round((l.qty ?? 0) * (l.price ?? 0) * (100 - (l.discount ?? 0))) / 100;
   const paper = $derived(doc?.lang ?? "de");
+  /** Sums stand as they will on the paper, whatever language the person reads. */
+  const sum = $derived.by(() => {
+    const f = new Intl.NumberFormat(paper === "de" ? "de-DE" : "en-GB", { style: "currency", currency: "EUR" });
+    return (n: number) => f.format(n);
+  });
   const vats: [string, string][] = [
     ["19", "19 %"],
     ["7", "7 %"],
@@ -197,7 +202,7 @@
                 <td class="price"><Num class="e" money value={l.price} change={(v) => set(i, { price: v })} placeholder="0,00" label={t(`Zeile ${i + 1}: Preis`, `Line ${i + 1}: price`)} /></td>
                 <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
                 <td class="sum">
-                  {l.optional ? t("auf Wunsch", "optional") : exact(net(l))}
+                  {l.optional ? t("auf Wunsch", "optional") : sum(net(l))}
                   <span class="tools">
                     <Menu
                       class="dotsb"
@@ -727,7 +732,10 @@
       width: 2.6em;
     }
     .edits .price :global(input) {
-      width: 5em;
+      width: 5.9em;
+    }
+    .sheet:not(.mini) .edits:not(:has(th:nth-child(4):last-child)) tr {
+      column-gap: 7px;
     }
     .tools {
       top: -2px;

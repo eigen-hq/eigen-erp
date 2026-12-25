@@ -39,9 +39,9 @@
     ["street", t("Straße", "Street"), "wide"],
     ["zip", t("PLZ", "Postcode")],
     ["city", t("Ort", "Town")],
-    ["email", t("E-Mail", "E-mail")],
+    ["email", t("E-Mail", "E-mail"), "long"],
+    ["website", t("Webseite", "Website"), "long"],
     ["phone", t("Telefon", "Phone")],
-    ["website", t("Webseite", "Website")],
     ["contact", t("Wer unterschreibt", "Who signs")],
     ["taxNumber", t("Steuernummer", "Tax number")],
     ["vatId", t("USt-IdNr.", "VAT ID")],
@@ -53,6 +53,11 @@
   ];
   // Where money and papers go, what leaves unseen and the numbers are an admin's to change.
   const locked = $derived(!!v?.admins?.length), who = $derived((v?.admins ?? []).slice(0, 3).join(t(" oder ", " or ")));
+  // On a phone the tabs run out of the screen: the open one is moved into sight.
+  const shows = (nav: HTMLElement) => {
+    const b = nav.querySelectorAll("button")[parts.findIndex((p) => p[0] === on)];
+    if (b) nav.scrollTo({ left: b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2 });
+  };
   const missing = $derived(new Set((v?.gaps ?? []).map((g) => g.name)));
   const colors = ["#17181c", "#0f4c81", "#1f7a4d", "#7a1f3d", "#b4451c", "#6b4fa0", "#8a6d1d", "#0f7173"];
   let file = $state<HTMLInputElement>();
@@ -83,7 +88,7 @@
 <div class="page">
   <header class="head">
     <h1 class="headline">{t("So arbeitet euer Büro.", "How your office works.")}</h1>
-    <nav class="seg" aria-label={t("Einstellungen", "Settings")}>{#each parts as p (p[0])}<button aria-pressed={on === p[0]} onclick={() => go("/settings/" + p[0])}>{p[1]}</button>{/each}</nav>
+    <nav class="seg" aria-label={t("Einstellungen", "Settings")} {@attach shows}>{#each parts as p (p[0])}<button aria-pressed={on === p[0]} onclick={() => go("/settings/" + p[0])}>{p[1]}</button>{/each}</nav>
   </header>
   {#if read.fault && !v}<Fault fault={read.fault} again={read.again} />
   {:else if !v || !c}<div class="wait" style:height="420px"></div>
@@ -158,8 +163,8 @@
   {:else if on === "tax"}
     <section class="card form">
       <p class="ct">{t("Eure Steuerberatung", "Your tax advisor")}</p>
-      <label class="field"><span>{t("Name", "Name")}</span><input value={c.advisor.name ?? ""} onchange={(e) => save({ advisor: { name: e.currentTarget.value.trim() } })} /></label>
-      <label class="field"><span>{t("Dorthin gehen die Monate", "Where the months go")}</span><input type="email" value={c.advisor.email ?? ""} readonly={locked} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
+      <label class="field long"><span>{t("Name", "Name")}</span><input value={c.advisor.name ?? ""} onchange={(e) => save({ advisor: { name: e.currentTarget.value.trim() } })} /></label>
+      <label class="field long"><span>{t("Dorthin gehen die Monate", "Where the months go")}</span><input type="email" value={c.advisor.email ?? ""} readonly={locked} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
       {#if locked}<div class="wide">{@render only()}</div>{/if}
       <details class="wide"><summary>{t("Für DATEV, die Kanzlei nennt euch die Angaben", "For DATEV, your advisor tells you these")}</summary>
         <div class="form">
@@ -226,6 +231,11 @@
   }
   .form > :is(.ct, .wide, details) {
     grid-column: 1 / -1;
+  }
+  @container (max-width: 480px) {
+    .form > .long {
+      grid-column: 1 / -1;
+    }
   }
   .form .ct {
     margin: 0;
