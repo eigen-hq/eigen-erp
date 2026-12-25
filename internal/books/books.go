@@ -88,6 +88,7 @@ func New(k *app.Kit) *Books {
 	b.projectOps()
 	b.monthOps()
 	b.yearOps()
+	b.exportOps()
 	b.todayOps()
 	b.work()
 	return b

@@ -382,7 +382,9 @@ func badYear() error {
 	return fault.Bad("Welches Jahr ist gemeint? | | Schreib es mit vier Ziffern, wie 2026.", "Which year is that? | | Write it with four digits, like 2026.")
 }
 
-func yearSpan(y int) (from, to string) { return fmt.Sprintf("%04d-01-01", y), fmt.Sprintf("%04d-12-31", y) }
+func yearSpan(y int) (from, to string) {
+	return fmt.Sprintf("%04d-01-01", y), fmt.Sprintf("%04d-12-31", y)
+}
 
 // year works out how a year goes.
 func (b *Books) year(ctx context.Context, y int) (Year, error) {

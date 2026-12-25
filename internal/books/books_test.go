@@ -142,8 +142,6 @@ func (o *office) card(kind string) desk.Proposal {
 	return desk.Proposal{}
 }
 
-func num(n int64) string { return itoa(int(n)) }
-
 const cafe = `{"name":"Café Lindgren","street":"Marktplatz 1","zip":"50667","city":"Köln","email":"anna@lindgren.example","contact":"Anna Lindgren"}`
 
 func TestFromQuoteToMoney(t *testing.T) {
