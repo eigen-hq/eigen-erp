@@ -172,6 +172,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 			"This is already decided. | Someone was faster, or it is no longer needed. | Reload the page.")
 	}
 	me := who.From(ctx)
+	run := op.Granted(who.As(ctx, who.Page)) // as if they had pressed the button themself
 	switch me.Via {
 	case who.Auto:
 		return Accepted{}, fault.New(403, "person-only", "Das entscheidet ein Mensch. | | ", "A person decides this. | | ")
@@ -190,6 +191,9 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 			"The person has not seen it like this yet. | Their yes was to what the card says. | Call "+p.Op+" with its whole input as it should be, about the same thing: the new card takes this one's place. Then wait for their answer.")
 	}
 	if len(in.Changes) > 0 {
+		if me.Via != who.Page {
+			run = ctx // an AI's change is its own call, with what it may do by itself
+		}
 		var m map[string]any
 		if err := json.Unmarshal(p.Input, &m); err != nil {
 			return Accepted{}, err
@@ -205,7 +209,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 		if a := store.Current(ctx); a != nil && a.ID() == 0 {
 			a.Op, a.Title, a.Lasting, a.Counter = o.Name, o.Title, o.Lasting, o.Counter
 		}
-		out, err := d.r.Run(op.Granted(who.As(ctx, who.Page)), p.Op, p.Input)
+		out, err := d.r.Run(run, p.Op, p.Input)
 		if err != nil {
 			return Accepted{}, err
 		}
