@@ -449,8 +449,12 @@ func (d *demo) plan() {
 			d.move(ago, -87400, "Finanzamt Köln-West", iban("37000000", 1500), "Lohnsteuer "+day.AddDate(0, -1, 0).Format("01/06"))
 			d.move(ago, -112000, "Finanzamt Köln-West", iban("37000000", 1500), "Umsatzsteuer "+day.AddDate(0, -1, 0).Format("01/06"))
 		case 14:
-			d.move(ago, -3900, "Zeichenwerk Software GmbH", suppliers["cloud"].IBAN, "Abo Zeichenwerk "+day.Format("01/2006"))
-			d.bill(ago, "cloud", "ZW-"+day.Format("200601"), "Abo Zeichenwerk", -1, func(x *sales.Doc) { x.Date, x.Due = d.day(ago), d.day(ago) }, flat("Zeichenwerk Studio, ein Platz", 3277))
+			net, gross := amount.Cents(3277), amount.Cents(3900)
+			if ago < 50 { // it became dearer
+				net, gross = 3900, 4641
+			}
+			d.move(ago, -gross, "Zeichenwerk Software GmbH", suppliers["cloud"].IBAN, "Abo Zeichenwerk "+day.Format("01/2006"))
+			d.bill(ago, "cloud", "ZW-"+day.Format("200601"), "Abo Zeichenwerk", -1, func(x *sales.Doc) { x.Date, x.Due = d.day(ago), d.day(ago) }, flat("Zeichenwerk Studio, ein Platz", net))
 		case 18:
 			d.bill(ago, "power", "SW-"+day.Format("0601")+"-7741", "Strom Werkstatt", 4, nil, flat("Abschlag Strom "+monthName(day.Format("2006-01"), "de"), 17983))
 		case 27:

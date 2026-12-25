@@ -20,6 +20,7 @@
     "/people/:id": lazy(() => import("./pages/Partner.svelte")),
     "/expenses": lazy(() => import("./pages/Expenses.svelte")),
     "/expenses/:id": lazy(() => import("./pages/Expense.svelte")),
+    "/running": lazy(() => import("./pages/Running.svelte")),
     "/projects": lazy(() => import("./pages/Projects.svelte")),
     "/projects/:id": lazy(() => import("./pages/Project.svelte")),
     "/account": lazy(() => import("./pages/Account.svelte")),
@@ -50,10 +51,11 @@
   ];
   const expenses = [
     { href: "/expenses", label: t("Belege", "Bills") },
+    { href: "/running", label: t("Laufend", "Recurring") },
     { href: "/suppliers", label: t("Lieferanten", "Suppliers") },
   ];
   const tabs = $derived(income.some((x) => x.href === at.path) ? income : expenses.some((x) => x.href === at.path) ? expenses : []);
-  const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/suppliers"], "/months": ["/months", "/years"] };
+  const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/running", "/suppliers"], "/months": ["/months", "/years"] };
   const on = (a: { href: string }) => (a.href === "/" ? at.path === "/" : (under[a.href] ?? [a.href]).some((p) => at.path === p || at.path.startsWith(p + "/")));
 
   // What one could say, with a customer of their own once there is one.
@@ -67,6 +69,7 @@
     t(`Reicht das Geld bis Ende ${monthOf(soon)}?`, `Will the money last until the end of ${monthOf(soon)}?`),
     t("Rechne alle Stunden vom letzten Monat ab", "Bill all hours of last month"),
     t("Wie läuft es dieses Jahr?", "How is this year going?"),
+    t("Welche Abos haben wir, und was wurde teurer?", "Which subscriptions do we have, and what became dearer?"),
   ]);
 
   async function find(q: string): Promise<Hit[]> {
