@@ -1639,6 +1639,7 @@ export interface operations {
                             due?: string;
                             text?: string;
                             currency?: string;
+                            printed?: string;
                             /** @description euros, such as 1200.50 */
                             gross: number;
                             splits: {
@@ -1735,6 +1736,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         };
                     };
                 };
@@ -1824,6 +1829,7 @@ export interface operations {
                             due?: string;
                             text?: string;
                             currency?: string;
+                            printed?: string;
                             /** @description euros, such as 1200.50 */
                             gross: number;
                             splits: {
@@ -1920,6 +1926,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         };
                     };
                 };
@@ -4415,6 +4425,7 @@ export interface operations {
                             due?: string;
                             text?: string;
                             currency?: string;
+                            printed?: string;
                             /** @description euros, such as 1200.50 */
                             gross: number;
                             splits: {
@@ -4511,6 +4522,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         };
                     };
                 };
@@ -5491,6 +5506,7 @@ export interface operations {
                             due?: string;
                             text?: string;
                             currency?: string;
+                            printed?: string;
                             /** @description euros, such as 1200.50 */
                             gross: number;
                             splits: {
@@ -5587,6 +5603,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         };
                     };
                 };
@@ -7876,6 +7896,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         }[];
                         /** @description euros, such as 1200.50 */
                         sum: number;
@@ -8165,6 +8189,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description who stays: money goes to their account, papers to their address */
                     keep: number;
                     gone: number;
                 };
@@ -10996,6 +11021,7 @@ export interface operations {
                             due?: string;
                             text?: string;
                             currency?: string;
+                            printed?: string;
                             /** @description euros, such as 1200.50 */
                             gross: number;
                             splits: {
@@ -11092,6 +11118,10 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description when the bill is not in euros */
+                            currency?: string;
                         };
                     };
                 };

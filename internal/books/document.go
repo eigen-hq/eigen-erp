@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -15,6 +16,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 // States of quotes and invoices.
@@ -270,6 +272,11 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
+			if byAI(ctx) { // a yes is to what the card showed
+				if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+					return DocumentView{}, err
+				}
+			}
 			return b.view(ctx, d.ID)
 		}))
 
@@ -365,7 +372,7 @@ func (b *Books) documentOps() {
 			}
 			return text(b.nameIn(d, "de")+" stornieren", "Cancel "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
 		}))
-	op.Add(b.R, op.Op{Name: "writeOff", Kind: op.Write, Title: text("Rechnung aufgegeben", "Gave up on an invoice"),
+	op.Add(b.R, op.Op{Name: "writeOff", Kind: op.Reach, Title: text("Rechnung aufgegeben", "Gave up on an invoice"),
 		About: "An open invoice will not be paid any more: it leaves the open ones, and the tax advisor is told so the tax comes back."},
 		func(ctx context.Context, in documentID) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
@@ -383,7 +390,13 @@ func (b *Books) documentOps() {
 				return DocumentView{}, err
 			}
 			return b.view(ctx, d.ID)
-		})
+		}, op.Card(func(ctx context.Context, in documentID) (string, string) {
+			d, err := b.document(ctx, in.ID)
+			if err != nil {
+				return "", ""
+			}
+			return text(b.nameIn(d, "de")+" aufgeben?", "Give up on "+b.nameIn(d, "en")+"?").In(b.Lang()), ref("document", d.ID)
+		}))
 }
 
 func notOpen() error {
@@ -458,6 +471,12 @@ func (b *Books) addTo(ctx context.Context, p Partner, in PartnerInfo) (Partner, 
 	if p.ID != 0 && fmt.Sprint(info) == fmt.Sprint(p.info()) {
 		return p, nil
 	}
+	// An address out of a stranger's bill or from an AI: the next thing that goes there is shown first.
+	if p.ID != 0 && info.Party.Email != p.Party.Email && who.From(ctx).Via != who.Page {
+		if err := b.unsure(ctx, p.ID, true); err != nil {
+			return p, err
+		}
+	}
 	return b.savePartner(ctx, p.ID, info)
 }
 
@@ -491,6 +510,9 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	}
 	for i := range d.Lines {
 		l := &d.Lines[i]
+		if math.Abs(float64(l.Price)*float64(l.Qty)) > 1e16 { // a hundred billion: beyond that the sums are wrong
+			return fault.Bad("So große Beträge kann ich nicht rechnen. | Menge mal Preis ist mehr, als eine Rechnung fassen kann. | Sieh beides noch einmal durch.", "I cannot work with sums that big. | Quantity times price is more than an invoice can hold. | Look both over once more.")
+		}
 		l.Title, l.Text = strings.TrimSpace(l.Title), strings.TrimSpace(l.Text)
 		if l.Unit = sales.UnitOf(l.Unit).Key; l.Vat == b.auto(c, p, *l) {
 			l.Vat = "" // what the rule says anyway follows the customer from now on
@@ -741,9 +763,18 @@ func (b *Books) canMail() error {
 
 // send issues what is still a draft and mails it.
 func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
+	before, err := b.document(ctx, in.ID)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	b.once.Lock()
+	defer b.once.Unlock()
 	d, err := b.document(ctx, in.ID)
 	if err != nil {
 		return DocumentView{}, err
+	}
+	if d.SentAt != before.SentAt {
+		return b.view(ctx, d.ID) // somebody else pressed it at the same moment
 	}
 	d, c, p, err := b.whole(ctx, d)
 	if err != nil {
@@ -942,6 +973,8 @@ type Cancelled struct {
 
 func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 	var out Cancelled
+	b.once.Lock()
+	defer b.once.Unlock()
 	d, err := b.document(ctx, in.ID)
 	if err != nil {
 		return out, err
@@ -1065,5 +1098,15 @@ func (b *Books) settle(ctx context.Context, id int64) error {
 			s["state"] = paid
 		}
 	}
-	return b.DB.Update(ctx, "document", id, s)
+	if err := b.DB.Update(ctx, "document", id, s); err != nil || d.State != cancelled {
+		return err
+	}
+	// What was not theirs after all is not paid back to them either.
+	back, err := store.All[int64](ctx, b.DB, `SELECT id FROM document WHERE refers=? AND kind='cancellation'`, id)
+	for _, x := range back {
+		if err := b.settle(ctx, x); err != nil {
+			return err
+		}
+	}
+	return err
 }

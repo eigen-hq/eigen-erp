@@ -1,7 +1,7 @@
 <script lang="ts">
   // Bills to pay together. One can leave some out.
   import { data, shortDay, t, type CardProps } from "@cell/app";
-  import { api, exact } from "../lib.ts";
+  import { api, exact, iban } from "../lib.ts";
   let { input, change, done }: CardProps = $props();
   const d = data(() => api.listPayables(), ["expense", "payment", "transfer", "document"]);
   // Everything that was suggested stays on the list, also what someone takes out.
@@ -19,7 +19,7 @@
       <li>
         <label>
           <input type="checkbox" checked={picked.includes(r.ref)} disabled={done} onchange={() => flip(r.ref)} />
-          <span class="mid"><span class="cut">{r.name}</span><small class="cut">{r.what}</small></span>
+          <span class="mid"><span class="cut">{r.name}</span><small class="cut">{r.what}</small><small>{iban(r.iban ?? "")}{r.fresh ? t(", zum ersten Mal", ", for the first time") : ""}</small></span>
           <span class="when">{r.saves ? t(`spart ${exact(r.saves)} bis ${shortDay(r.early!)}`, `saves ${exact(r.saves)} by ${shortDay(r.early!)}`) : r.due ? t(`fällig ${shortDay(r.due)}`, `due ${shortDay(r.due)}`) : ""}</span>
           <b>{exact(r.sum)}</b>
         </label>
@@ -38,11 +38,13 @@
     align-items: center;
     gap: 14px;
     min-height: 56px;
+    padding: 8px 0;
     cursor: pointer;
   }
   input {
     width: 18px;
     height: 18px;
+    margin: 0;
     accent-color: var(--ink);
   }
   .mid {
@@ -74,7 +76,6 @@
   @container (max-width: 560px) {
     label {
       flex-wrap: wrap;
-      padding: 8px 0;
       row-gap: 0;
     }
     .when {

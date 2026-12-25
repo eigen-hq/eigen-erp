@@ -74,10 +74,12 @@ type Doc struct {
 	To    sales.Day `json:"to,omitzero"`
 	Due   sales.Day `json:"due,omitzero"`
 	// Text says in a few words what it is for.
-	Text     string       `json:"text,omitempty"`
-	Currency string       `json:"currency,omitempty"`
-	Gross    amount.Cents `json:"gross"`
-	Splits   []Split      `json:"splits"`
+	Text     string `json:"text,omitempty"`
+	Currency string `json:"currency,omitempty"`
+	// Printed is what the page of an e-invoice says where its data says something else: an account or a sum.
+	Printed string       `json:"printed,omitempty"`
+	Gross   amount.Cents `json:"gross"`
+	Splits  []Split      `json:"splits"`
 	// ForeignTax is in the net of the splits: tax of another country, which we do not get back here.
 	ForeignTax amount.Cents `json:"foreignTax,omitempty"`
 	Items      []Item       `json:"items,omitempty"`
@@ -156,6 +158,7 @@ const (
 	Unusual       = "unusual"        // much more than usual
 	ForeignTax    = "foreign-tax"    // foreign tax, not to be claimed here
 	OtherCurrency = "other-currency" // not in euros
+	OtherPage     = "other-page"     // the data in the file says something else than its page
 	Overdue       = "overdue"        // the day to pay has passed
 	Future        = "future"         // dated in the future
 )
@@ -193,6 +196,9 @@ func Check(d Doc, k Known) []Finding {
 		case len(k.IBANs) > 0 && !has(k.IBANs, iban):
 			add(NewIBAN, true, iban, k.IBANs[0])
 		}
+	}
+	if d.Printed != "" && !d.Paid && !d.Debit {
+		add(OtherPage, true, d.Printed, "")
 	}
 	if sum := d.Net() + d.Vat(); (sum - d.Gross).Abs() > 2 {
 		add(SumOff, true, sum.Decimal(), d.Gross.Decimal())
@@ -233,7 +239,7 @@ func Check(d Doc, k Known) []Finding {
 		add(ForeignTax, false, d.ForeignTax.Decimal(), "")
 	}
 	if d.Currency != "" && d.Currency != "EUR" {
-		add(OtherCurrency, false, d.Currency, "")
+		add(OtherCurrency, true, d.Currency, "")
 	}
 	if k.Usual > 0 && d.Gross > 2*k.Usual && d.Gross-k.Usual > 10000 {
 		add(Unusual, false, d.Gross.Decimal(), k.Usual.Decimal())

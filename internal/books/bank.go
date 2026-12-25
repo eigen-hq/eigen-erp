@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
@@ -181,6 +182,9 @@ func (b *Books) bankOps() {
 				left := e.Sum.Abs()
 				var parts []match.Part
 				for _, p := range in.Papers {
+					if slices.ContainsFunc(parts, func(x match.Part) bool { return x.ID == p.Ref }) {
+						continue // each paper once
+					}
 					o, err := b.openPaper(ctx, p.Ref)
 					if err != nil {
 						return err
@@ -198,6 +202,9 @@ func (b *Books) bankOps() {
 					left -= sum
 					part := match.Part{ID: p.Ref, Sum: sum}
 					if in.Rest == "early" && o.Rest > sum {
+						if byAI(ctx) && (o.Rest-sum)*10 > o.Rest {
+							return needsYes("writeOff") // that is no discount, it is giving up on money
+						}
 						part.Early = o.Rest - sum
 					}
 					parts = append(parts, part)
@@ -226,6 +233,9 @@ func (b *Books) bankOps() {
 			if !ok {
 				return e, fault.Bad("Das passt nicht zu dieser Bewegung. | | Such etwas anderes aus.", "That does not fit this movement. | | Pick something else.").Then("listCategories")
 			}
+			if e.Handed != "" {
+				return e, handedStays()
+			}
 			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.free(ctx, e); err != nil {
@@ -250,6 +260,9 @@ func (b *Books) bankOps() {
 			e, err := b.entry(ctx, in.Entry)
 			if err != nil {
 				return e, err
+			}
+			if e.Handed != "" {
+				return e, handedStays()
 			}
 			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
@@ -288,6 +301,8 @@ func (b *Books) bankOps() {
 			Day sales.Day    `json:"day,omitzero" jsonschema:"left out: today"`
 			How string       `json:"how,omitempty" jsonschema:"cash, or word (someone says so); word when left out"`
 		}) (Paid, error) {
+			b.once.Lock()
+			defer b.once.Unlock()
 			o, err := b.openPaper(ctx, in.Ref)
 			if err != nil {
 				return Paid{}, err
@@ -594,14 +609,15 @@ func (b *Books) learnIBAN(ctx context.Context, e Entry, parts []match.Part) erro
 		return nil
 	}
 	d, err := b.document(ctx, id)
-	if err != nil || d.Partner == 0 {
-		return err
+	if err != nil || d.Partner == 0 || d.State != paid {
+		return err // a cent in a customer's name says nothing about their account
 	}
 	p, err := b.partner(ctx, d.Partner)
 	if err != nil {
 		return err
 	}
-	if u := union([]string{e.IBAN}, p.IBANs); len(u) != len(p.IBANs) {
+	// The one we know stays the first: money that goes back goes there.
+	if u := union(p.IBANs, []string{e.IBAN}); len(u) != len(p.IBANs) {
 		return b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": u})
 	}
 	return nil

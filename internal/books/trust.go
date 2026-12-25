@@ -2,6 +2,7 @@ package books
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
@@ -38,7 +39,7 @@ func (c Company) delicate(n Company) bool {
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Months && !o.Months ||
-		a != (Alone{}) && n.Greeting != c.Greeting
+		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
 // moves says whether money for somebody whose account we know would go to another one.
@@ -126,8 +127,18 @@ func (b *Books) trustOps() {
 			if err != nil {
 				return "", ""
 			}
-			return isRight(b.billName(ctx, e)).In(b.Lang()), ref("expense", e.ID)
+			return b.question(ctx, e).In(b.Lang()), ref("expense", e.ID)
 		}))
+}
+
+// question is the headline of the card about a bill. A new account stands in it: the reason on a card
+// may be an AI's own words.
+func (b *Books) question(ctx context.Context, e Expense) words.T {
+	if to := e.newAccount(); to != "" {
+		name := e.Doc.Supplier.Name
+		return text("Neues Konto für "+name+"? "+spaced(to), "A new account for "+name+"? "+spaced(to))
+	}
+	return isRight(b.billName(ctx, e))
 }
 
 func isRight(name string) words.T {

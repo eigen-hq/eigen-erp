@@ -11,12 +11,12 @@ const card = async (page: Page, title: RegExp) => {
 };
 
 test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
-  await card(page, /^Stimmt dieser Beleg/);
+  await card(page, /^Neues Konto für Holzhandel Krüger/);
   await expect(page.getByText("So arbeiten auch Betrüger")).toBeVisible();
   await page.getByRole("button", { name: "Stimmt so" }).click();
-  await expect(page.getByRole("button", { name: /^Stimmt dieser Beleg/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toHaveCount(0);
   await undo(page).click();
-  await expect(page.getByRole("button", { name: /^Stimmt dieser Beleg/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toBeVisible();
 });
 
 test("bills get paid: one yes, then a file for the bank or a code for the phone", async ({ page }) => {

@@ -13,7 +13,7 @@ metadata:
 spec:
   title: Eigen ERP
   usedFor: Invoices, expenses and projects
-  version: '0.1.7'
+  version: '0.1.8'
   autoUpdate: true
   architectures: [amd64, arm64]
   source:

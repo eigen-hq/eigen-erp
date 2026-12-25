@@ -157,6 +157,24 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 }
 
 func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
+	letters := func() (int, error) {
+		if len(in.Documents) == 0 {
+			return 0, nil
+		}
+		return store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=?`, in.Documents[0])
+	}
+	before, err := letters()
+	if err != nil {
+		return ReminderView{}, err
+	}
+	b.once.Lock()
+	defer b.once.Unlock()
+	if n, err := letters(); err != nil || n != before {
+		if err == nil {
+			err = notOpen() // somebody else pressed it at the same moment
+		}
+		return ReminderView{}, err
+	}
 	v, docs, err := b.reminder(ctx, in)
 	if err != nil {
 		return v, err

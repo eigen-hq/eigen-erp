@@ -13,8 +13,10 @@
   <Side href="/months/{input.month}" label={t("In den Ordner sehen", "Look into the folder")}>
     {#snippet picture()}<Folder name={month(input.month + "-15")} papers={v.papers + v.bills} state={v.state} big />{/snippet}
     <p class="t2">{t(`Eingenommen ${about(v.in)}, ausgegeben ${about(v.out)}, Umsatzsteuer ${about(v.tax)}.`, `Earned ${about(v.in)}, spent ${about(v.out)}, VAT ${about(v.tax)}.`)}</p>
+    {#if input.self}<p>{t("Ich mache nur die Dateien. Weitergeben willst du sie selbst.", "I only make the files. You want to pass them on yourself.")}</p>{:else}
     <label class="field"><span>{t("Geht an", "Goes to")}</span><input type="email" value={input.to ?? v.mail.to} disabled={done} onchange={(e) => change({ to: e.currentTarget.value })} /></label>
-    <details><summary>{t("Die Mail dazu", "The mail with it")}</summary><p>{input.message ?? v.mail.text}</p></details>
+    <details open={!!input.message}><summary>{t("Die Mail dazu", "The mail with it")}</summary><p>{input.message ?? v.mail.text}</p></details>
+    {/if}
   </Side>
 {:else if !m.fault}<div class="wait" style:height="200px"></div>{/if}
 

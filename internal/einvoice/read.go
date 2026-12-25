@@ -3,6 +3,7 @@ package einvoice
 import (
 	"bytes"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ type File struct {
 // Read reads an e-invoice of either syntax (CII, which ZUGFeRD and Factur-X use, or UBL). Nothing
 // is guessed: every number stands in the file.
 func Read(b []byte) (expense.Doc, []File, error) {
-	if !Is(b) {
+	if !Is(b) || crowded(b) {
 		return expense.Doc{}, nil, ErrNone
 	}
 	inv, err := lib.ParseReader(bytes.NewReader(b))
@@ -122,6 +123,20 @@ func Read(b []byte) (expense.Doc, []File, error) {
 	}
 	return d, files, nil
 }
+
+// crowded says whether a file would take far more memory than it is long: the parser gives every element a
+// copy of all namespaces above it.
+func crowded(b []byte) bool {
+	names := map[string]bool{}
+	for _, m := range space.FindAll(b, -1) {
+		if names[string(m)] = true; len(names) > 64 {
+			return true
+		}
+	}
+	return bytes.Count(b, []byte("<"))*len(names) > 3_000_000
+}
+
+var space = regexp.MustCompile(`xmlns[:\w.\-]*`)
 
 // about is what an invoice is for: its biggest lines.
 func about(items []expense.Item) string {
@@ -220,6 +235,9 @@ func early(s string) sales.Early {
 				e.Rate = amount.Rate(centsOf(p))
 			}
 		}
+	}
+	if e.Rate <= 0 || e.Rate >= 5000 || e.Days <= 0 || e.Days > 365 {
+		return sales.Early{} // no discount anybody means
 	}
 	return e
 }
