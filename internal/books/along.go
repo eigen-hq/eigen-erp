@@ -176,6 +176,9 @@ func (b *Books) costsOf(ctx context.Context, project int64, until sales.Day, sma
 		if c.Sum <= 0 { // money that came back is no cost to pass on
 			continue
 		}
+		if e.guessed() { // it is passed on at what it really cost, once the account knows
+			continue
+		}
 		c.Day, _ = sales.ParseDay(e.Day)
 		if c.Text == "" && len(e.Doc.Splits) > 0 {
 			c.Text = costName(e.Doc.Splits[0].Category).Name[b.Lang()]

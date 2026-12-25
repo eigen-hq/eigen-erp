@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -75,10 +76,17 @@ func (e Entry) bank() bank.Entry {
 }
 
 func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry, error) {
-	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.day DESC, e.id DESC LIMIT 1000`, args...)
-	if err != nil || len(l) == 0 {
-		return l, err
+	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.day DESC, e.id DESC`, args...)
+	for part := range slices.Chunk(l, 500) {
+		if err := b.paid(ctx, part); err != nil {
+			return l, err
+		}
 	}
+	return l, err
+}
+
+// paid adds to movements what they pay.
+func (b *Books) paid(ctx context.Context, l []Entry) error {
 	at := map[int64]int{}
 	ids := make([]int64, len(l))
 	lang := b.lang(ctx)
@@ -102,7 +110,7 @@ func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry
 		e := &l[at[p.Entry]]
 		e.Papers = append(e.Papers, Paid{p.Ref, p.Name, p.Sum, p.Early})
 	}
-	return l, err
+	return err
 }
 
 func (b *Books) entry(ctx context.Context, id int64) (Entry, error) {
@@ -123,6 +131,8 @@ type Candidate struct {
 	Hint bool         `json:"hint,omitempty" jsonschema:"the likeliest"`
 	// Printed is the sum on a paper in another currency. It is paid with whatever left the account.
 	Printed string `json:"printed,omitempty" jsonschema:"the sum on a paper in another currency; rest is then only an estimate, and the whole movement pays it"`
+	// Said: it counts as paid already, because somebody said so. The movement takes the place of that.
+	Said string `json:"said,omitempty" jsonschema:"cash or word: it is down as paid already that way, and this movement would take the place of that"`
 }
 
 type assignIn struct {
@@ -185,12 +195,22 @@ func (b *Books) bankOps() {
 				left := e.Sum.Abs()
 				var parts []match.Part
 				for _, p := range in.Papers {
-					if slices.ContainsFunc(parts, func(x match.Part) bool { return x.ID == p.Ref }) {
+					if slices.ContainsFunc(parts, func(x match.Part) bool { return x.ID == p.Ref && (p.Sum <= 0 || p.Sum == x.Sum) }) {
 						continue // each paper once
 					}
 					o, err := b.openPaper(ctx, p.Ref)
+					if told, ok, err2 := b.told(ctx, p.Ref, cmp.Or(p.Sum, left)); err2 != nil {
+						return err2
+					} else if ok {
+						o, err = told, nil
+					}
 					if err != nil {
 						return err
+					}
+					for _, x := range parts { // one paper named twice: what was said to be paid, and the rest of it
+						if x.ID == p.Ref && o.Said.IsZero() && p.Sum > o.Rest {
+							return notOpen()
+						}
 					}
 					if o.In != (e.Sum > 0) {
 						return fault.New(409, "wrong-way", "Das passt nicht zusammen. | Hier kam Geld herein, das Papier will aber welches hinaus, oder umgekehrt. | Nimm ein anderes Papier.", "These do not belong together. | Money came in here while the paper wants it out, or the other way round. | Pick another paper.")
@@ -527,6 +547,16 @@ func (b *Books) openPaper(ctx context.Context, ref string) (match.Open, error) {
 			return o, nil
 		}
 	}
+	// A bill in another currency has cost what left the account, also when that happens twice.
+	if id, ok := refID(ref, "expense"); ok {
+		e, err := b.expense(ctx, id)
+		if err != nil {
+			return match.Open{}, err
+		}
+		if e.Doc.Abroad() && e.ours() && e.Handed == "" && e.Doc.Foreign != nil && (e.State == fine || e.State == look) {
+			return match.Open{ID: ref, In: e.Doc.Credit, Number: e.Number, Name: b.billName(ctx, e), Currency: e.Doc.Currency, Printed: e.Doc.Foreign.Gross}, nil
+		}
+	}
 	return match.Open{}, notOpen()
 }
 
@@ -541,6 +571,15 @@ func (b *Books) candidates(ctx context.Context, e Entry) ([]Candidate, error) {
 			hint[p.ID] = true
 		}
 	}
+	told, err := b.toldPapers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range told {
+		if o.Rest == e.Sum.Abs() {
+			all = append(all, o)
+		}
+	}
 	var first, near, rest []Candidate
 	for _, o := range all {
 		if o.In != (e.Sum > 0) || o.Ref != "" {
@@ -549,6 +588,11 @@ func (b *Books) candidates(ctx context.Context, e Entry) ([]Candidate, error) {
 		c := Candidate{Ref: o.ID, Name: o.Name, Text: o.Number, Day: o.Date.String(), Rest: o.Rest, Hint: hint[o.ID]}
 		if o.Currency != "" {
 			c.Printed = o.Printed.Text(b.lang(ctx), o.Currency)
+		}
+		if o.Cash {
+			c.Said = "cash"
+		} else if !o.Said.IsZero() {
+			c.Said = "word"
 		}
 		switch {
 		case c.Hint:
@@ -621,7 +665,16 @@ func (b *Books) settleExpense(ctx context.Context, id int64) error {
 
 // pays books a movement on the papers it belongs to.
 func (b *Books) pays(ctx context.Context, e Entry, parts []match.Part, why string) error {
+	purpose := ""
 	for _, p := range parts {
+		there, way, err := b.arrived(ctx, e, p)
+		if err != nil {
+			return err
+		}
+		if there {
+			purpose = way
+			continue
+		}
 		if err := b.addPayment(ctx, p.ID, e.ID, e.Day, p.Sum, p.Early, "bank"); err != nil {
 			return err
 		}
@@ -638,7 +691,94 @@ func (b *Books) pays(ctx context.Context, e Entry, parts []match.Part, why strin
 	if err := b.drop(ctx, ref("entry", e.ID)); err != nil {
 		return err
 	}
-	return b.DB.Update(ctx, "entry", e.ID, store.Set{"state": done, "why": why, "hint": "", "purpose": ""})
+	return b.DB.Update(ctx, "entry", e.ID, store.Set{"state": done, "why": why, "hint": "", "purpose": purpose})
+}
+
+// toldPapers are the papers that count as paid because somebody said so, or in cash, while no movement shows it.
+// The movement may still come: money on the account somebody saw, or a receipt that was not paid in cash after all.
+func (b *Books) toldPapers(ctx context.Context) ([]match.Open, error) {
+	l, err := store.All[struct {
+		Ref    string       `json:"ref"`
+		In     bool         `json:"in"`
+		Number string       `json:"number"`
+		Name   string       `json:"name"`
+		Nr     int          `json:"nr"`
+		IBANs  []string     `json:"ibans" db:"ibans,json"`
+		Day    string       `json:"day"`
+		Sum    amount.Cents `json:"sum"`
+		Cash   bool         `json:"cash"`
+	}](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.kind<>'cancellation' AS "in", d.number, coalesce(p.name,'') AS name, p.customer AS nr, p.ibans, y.day, y.sum, y.how='cash' AS cash
+		FROM payment y JOIN document d ON d.id=y.document LEFT JOIN partner p ON p.id=d.partner WHERE y.entry IS NULL AND (y.how='word' OR y.how='cash' AND y.handed='')
+		UNION ALL SELECT 'expense/'||e.id, e.gross<0, e.number, coalesce(w.name, p.name, ''), NULL, coalesce(w.ibans, p.ibans), y.day, y.sum, y.how='cash'
+		FROM payment y JOIN expense e ON e.id=y.expense LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE y.entry IS NULL AND (y.how='word' OR y.how='cash' AND y.handed='') AND e.how<>'cash'
+		UNION ALL SELECT 'expense/'||e.id, e.gross<0, e.number, coalesce(p.name, ''), NULL, p.ibans, e.day, abs(e.gross), 1
+		FROM expense e LEFT JOIN partner p ON p.id=e.partner WHERE e.how='cash' AND e.handed='' AND e.gross<>0 AND e.state IN ('ok','look') AND e.doc->'$.foreign' IS NULL AND e.doc->'$.trip' IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]match.Open, 0, len(l))
+	for _, x := range l {
+		o := match.Open{ID: x.Ref, In: x.In, Number: x.Number, Name: x.Name, IBANs: x.IBANs, Rest: x.Sum, Cash: x.Cash}
+		if x.Nr != 0 {
+			o.Customer = itoa(x.Nr)
+		}
+		o.Said, _ = sales.ParseDay(x.Day)
+		o.Date, o.Due = o.Said, o.Said
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+// told is such a paper with this very sum.
+func (b *Books) told(ctx context.Context, ref string, sum amount.Cents) (match.Open, bool, error) {
+	l, err := b.toldPapers(ctx)
+	i := slices.IndexFunc(l, func(o match.Open) bool { return o.ID == ref && o.Rest == sum })
+	if err != nil || i < 0 {
+		return match.Open{}, false, err
+	}
+	return l[i], true, nil
+}
+
+// arrived puts a movement in the place of what somebody only told us was paid. The purpose is for the rare
+// case that the tax advisor has the word already: there the money is under way, and now it is there.
+func (b *Books) arrived(ctx context.Context, e Entry, p match.Part) (bool, string, error) {
+	if id, ok := refID(p.ID, "expense"); ok {
+		x, err := b.expense(ctx, id)
+		if err != nil {
+			return false, "", err
+		}
+		if x.How == "cash" && x.Handed == "" { // it left the account, so it was not cash
+			x.Doc.Cash, x.Doc.Paid, x.Doc.Debit = false, false, true
+			return false, "", b.DB.Update(ctx, "expense", id, store.Set{"how": "card", "doc": x.Doc, "paid": amount.Cents(0)})
+		}
+	}
+	kind, id, _ := strings.Cut(p.ID, "/")
+	if kind != "document" && kind != "expense" {
+		return false, "", nil
+	}
+	l, err := store.All[Payment](ctx, b.DB, paymentCols+`WHERE `+kind+`=? AND entry IS NULL AND sum=? AND (how='word' OR how='cash' AND handed='') ORDER BY how DESC, id LIMIT 1`, id, p.Sum)
+	if err != nil || len(l) == 0 {
+		return false, "", err
+	}
+	s, purpose := store.Set{"entry": e.ID, "how": "bank", "day": e.Day}, ""
+	if y := l[0]; y.Handed != "" {
+		s["handed"] = "" // on a word alone nothing was booked
+		if y.Document != 0 {
+			d, err := b.document(ctx, y.Document)
+			if err != nil {
+				return false, "", err
+			}
+			if d.Step == sales.Part { // but the tax on an advance was
+				delete(s, "handed")
+				delete(s, "day")
+				purpose = "transfer"
+				if e.Sum > 0 {
+					purpose = "transfer-in"
+				}
+			}
+		}
+	}
+	return true, purpose, b.DB.Update(ctx, "payment", l[0].ID, s)
 }
 
 // learnIBAN remembers from which account someone pays, so the next payment is recognized.
@@ -716,7 +856,15 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	if err != nil || len(list) == 0 {
 		return 0, err
 	}
-	papers, err := b.openPapers(ctx)
+	look := func() ([]match.Open, error) {
+		l, err := b.openPapers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		told, err := b.toldPapers(ctx)
+		return append(l, told...), err
+	}
+	papers, err := look()
 	if err != nil {
 		return 0, err
 	}
@@ -740,7 +888,7 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 				return found, err
 			}
 			found++
-			if papers, err = b.openPapers(ctx); err != nil {
+			if papers, err = look(); err != nil {
 				return found, err
 			}
 		case ok:
@@ -822,9 +970,14 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 	case "number":
 		why = text("Die Nummer passt, aber der Betrag ist ein anderer.", "The number fits, but the sum is different.")
 	}
-	return b.propose(ctx, desk.Proposal{Op: "assignEntry", Kind: "entry", Ref: ref("entry", e.ID), Rank: 40}, in,
-		text("Gehört die Zahlung von "+e.what("de")+" zu "+what+"?", "Does the payment of "+e.what("en")+" belong to "+what+"?"), why,
-		text("Die Rechnung bleibt offen, und irgendwann erinnere ich daran.", "The invoice stays open, and at some point I send a reminder."))
+	title, without := text("Gehört die Zahlung von "+e.what("de")+" zu "+what+"?", "Does the payment of "+e.what("en")+" belong to "+what+"?"),
+		text("Die Rechnung bleibt offen, und irgendwann erinnere ich daran.", "The invoice stays open, and at some point I send a reminder.")
+	if hit.Why == "cash" {
+		title = text("Ging "+what+" doch über das Konto?", "Did "+what+" go through the account after all?")
+		why = text("Eingetragen ist: bar bezahlt. Auf dem Konto steht aber genau dieser Betrag, "+e.what("de")+".", "It is down as paid in cash. But the account shows exactly this sum, "+e.what("en")+".")
+		without = text("Dann bleibt die Bewegung auf dem Konto ungeklärt.", "Then the movement on the account stays unexplained.")
+	}
+	return b.propose(ctx, desk.Proposal{Op: "assignEntry", Kind: "entry", Ref: ref("entry", e.ID), Rank: 40}, in, title, why, without)
 }
 
 func (b *Books) paperName(ctx context.Context, r string) string {

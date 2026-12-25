@@ -336,7 +336,10 @@ func (b *Books) documentOps() {
 				if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 					return err
 				}
-				return b.DB.Delete(ctx, "document", d.ID)
+				if err := b.DB.Delete(ctx, "document", d.ID); err != nil || d.Step != sales.Part {
+					return err
+				}
+				return b.noParts(ctx, d)
 			})
 		})
 	op.Add(b.R, op.Op{Name: "copyDocument", Kind: op.Write, Title: text("Papier kopiert", "Copied a paper"),
@@ -1055,6 +1058,9 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 	if gaps := b.gaps(c, p, d); len(gaps) > 0 {
 		return b.notReady(ctx, gaps)
 	}
+	if err := b.oneJob(ctx, d); err != nil {
+		return err
+	}
 	if d.Kind != sales.Quote && p.ID != 0 {
 		n, err := b.accountNumber(ctx, p, true)
 		if err != nil {
@@ -1184,6 +1190,10 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 	if err != nil {
 		return out, err
 	}
+	came, err := b.came(ctx, d)
+	if err != nil {
+		return out, err
+	}
 	x := Document{Kind: sales.Cancellation, Step: d.Step, Partner: d.Partner, Project: d.Project, Refers: d.ID, Title: d.Title, Doc: sales.Cancel(d.Doc)}
 	x.Doc.Date = b.Today()
 	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -1192,11 +1202,11 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		}
 		net, gross := x.Doc.Totals().Own()
 		st := paid
-		if d.Paid != 0 {
+		if came != 0 {
 			st = open // the money that came in goes back
 		}
 		if x.ID, err = b.DB.Insert(ctx, "document", store.Set{"kind": x.Kind, "step": x.Step, "number": x.Number, "state": st, "partner": null(d.Partner), "project": null(d.Project), "refers": d.ID, "title": d.Title,
-			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": net, "gross": gross, "paid": gross + d.Paid, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": b.stamp(), "at": b.stamp()}); err != nil {
+			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": net, "gross": gross, "paid": gross + came, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": b.stamp(), "at": b.stamp()}); err != nil {
 			return err
 		}
 		if err := b.lose(ctx, d, 0, b.Today()); err != nil { // the cancellation takes all of it back
@@ -1217,7 +1227,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 			if out.Draft, err = b.again(ctx, d); err != nil {
 				return err
 			}
-			out.Carried = d.Paid
+			out.Carried = came
 		}
 		// Hours and costs go with the corrected invoice, or can be billed again.
 		for _, s := range []string{`UPDATE worked SET document=? WHERE document=?`, `UPDATE expense SET billed=? WHERE billed=?`} {
@@ -1234,7 +1244,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Refund = d.Paid - out.Carried
+	out.Refund = came - out.Carried
 	if d.SentTo != "" && !in.Quiet && b.canMail() == nil {
 		x, err := b.document(ctx, x.ID)
 		if err != nil {
@@ -1297,10 +1307,9 @@ func (b *Books) copy(ctx context.Context, d Document, kind sales.Kind) (int64, e
 				}
 			}
 			in.Lines = lines
-			if l, err := b.parts(ctx, Document{Quote: d.ID}); err != nil {
+			var err error
+			if in.Step, err = b.stepOf(ctx, Document{Quote: d.ID}); err != nil {
 				return 0, err
-			} else if len(l) > 0 {
-				in.Step = sales.Final
 			}
 			if err := b.agreedTo(ctx, d); err != nil {
 				return 0, err
@@ -1308,6 +1317,13 @@ func (b *Books) copy(ctx context.Context, d Document, kind sales.Kind) (int64, e
 		}
 	}
 	return b.create(ctx, in, more)
+}
+
+// came is the money that really came in on an invoice: what it was let off for paying soon was never paid,
+// so nobody gets it back.
+func (b *Books) came(ctx context.Context, d Document) (amount.Cents, error) {
+	early, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(early),0) FROM payment WHERE document=?`, d.ID)
+	return d.Paid - early, err
 }
 
 // settle works out again what is paid of a paper, after a payment came or went.
@@ -1326,7 +1342,11 @@ func (b *Books) settle(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		got = d.Gross + o.Paid - got
+		came, err := b.came(ctx, o)
+		if err != nil {
+			return err
+		}
+		got = d.Gross + came - got
 		s["paid"] = got
 	}
 	switch d.State {

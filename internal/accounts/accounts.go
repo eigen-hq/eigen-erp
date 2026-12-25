@@ -309,6 +309,8 @@ func GuessPurpose(in bool, texts ...string) (string, bool) {
 var (
 	Bank = Pair{1200, 1800}
 	Cash = Pair{1000, 1600}
+	// Under is money under way: it left one place and has not arrived at the other.
+	Under = Pair{1360, 1460}
 )
 
 // FirstCustomer and FirstSupplier start the numbers of the people we deal with.

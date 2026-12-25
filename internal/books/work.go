@@ -28,6 +28,7 @@ func (b *Books) work() {
 	jobs.Handle(r, "match", 1, 3, func(ctx context.Context, _ struct{}) error { _, err := b.matchAll(ctx); return err })
 	jobs.Handle(r, "contracts", 1, 3, func(ctx context.Context, _ struct{}) error { return b.billContracts(ctx) })
 	jobs.Handle(r, "mark", 1, 8, b.markBilled)
+	jobs.Handle(r, "euros", 1, 3, b.worthOf)
 
 	r.Daily("contracts", 6, -1, b.billContracts)
 	r.Daily("unbilled", 7, -1, b.billMonth)
@@ -37,6 +38,7 @@ func (b *Books) work() {
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Every("mailboxes", 5*time.Minute, b.collect)
 	b.Desk.Decided = b.learn
+	b.DB.OnChange(b.settleBack)
 }
 
 func (b *Books) markBilled(ctx context.Context, in markJob) error {

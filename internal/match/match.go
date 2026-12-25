@@ -37,6 +37,10 @@ type Open struct {
 	Currency string
 	Printed  amount.Cents
 	Spread   amount.Rate
+	// Said is the day somebody said this was paid, in Rest. The movement that shows it is still to come.
+	Said sales.Day
+	// Cash: it is down as paid in cash. A movement that fits says it was not, and a person decides.
+	Cash bool
 }
 
 // Part is how much of a payment goes to one paper. Early is what it left out for paying soon.
@@ -52,12 +56,22 @@ type Hit struct {
 	Parts []Part `json:"parts"`
 	Sure  bool   `json:"sure"`
 	// Why: number, transfer, person (the same person and sum), several, part, sum, currency (a paper
-	// in another currency whose sum can be this one).
+	// in another currency whose sum can be this one), cash (it is down as paid in cash).
 	Why string `json:"why"`
 }
 
-// grace is how many days late a discount is still taken as meant.
-const grace = 3
+const (
+	// grace is how many days late a discount is still taken as meant.
+	grace = 3
+	// apart is how many days there can be between what somebody said and the movement.
+	apart = 14
+)
+
+// near says whether a movement can be what somebody said was paid that day.
+func (o Open) near(on sales.Day) bool {
+	days := o.Said.Until(on)
+	return max(days, -days) <= apart
+}
 
 // Find looks for what a movement pays.
 func Find(e bank.Entry, open []Open) (Hit, bool) {
@@ -66,7 +80,7 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 		return Hit{}, false
 	}
 	text := e.Text + " " + e.Ref
-	var named, theirs, all, abroad []Open
+	var named, theirs, all, abroad, cash []Open
 	for _, o := range open {
 		if o.In != in || o.Rest <= 0 && o.Currency == "" {
 			continue
@@ -75,11 +89,21 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 			abroad = append(abroad, o)
 			continue
 		}
+		names := says(text, o.Number) || slices.ContainsFunc(o.Also, func(n string) bool { return says(text, n) })
+		if !o.Said.IsZero() && !names && !o.near(e.Day) {
+			continue
+		}
+		if o.Cash {
+			if o.Rest == sum && (names || person(e, o)) {
+				cash = append(cash, o)
+			}
+			continue
+		}
 		if o.Ref != "" && squeeze(o.Ref) == squeeze(e.Ref) && o.Rest == sum {
 			return Hit{Parts: []Part{{ID: o.ID, Sum: sum}}, Sure: true, Why: "transfer"}, true
 		}
 		all = append(all, o)
-		if says(text, o.Number) || slices.ContainsFunc(o.Also, func(n string) bool { return says(text, n) }) {
+		if names {
 			named = append(named, o)
 		}
 		if person(e, o) {
@@ -95,6 +119,13 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 		})
 	}
 
+	if h, ok := find(e, sum, named, theirs, all, abroad); ok || len(cash) == 0 {
+		return h, ok
+	}
+	return Hit{[]Part{{ID: cash[0].ID, Sum: sum}}, false, "cash"}, true
+}
+
+func find(e bank.Entry, sum amount.Cents, named, theirs, all, abroad []Open) (Hit, bool) {
 	if len(named) > 0 {
 		if p, ok := whole(named, sum, e.Day); ok {
 			return Hit{p, true, "number"}, true
@@ -122,7 +153,7 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 		}
 	}
 	// Someone who owes us pays less than they owe: most likely a part of the oldest.
-	if len(theirs) > 0 && in && !theirs[0].Lost && sum < theirs[0].Rest {
+	if len(theirs) > 0 && e.Sum > 0 && !theirs[0].Lost && sum < theirs[0].Rest {
 		return Hit{[]Part{{ID: theirs[0].ID, Sum: sum}}, false, "part"}, true
 	}
 	if h, ok := other(e, abroad); ok {

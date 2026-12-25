@@ -279,7 +279,7 @@ func view(d sales.Doc, look Look) Page {
 	}
 	switch {
 	case d.Kind == sales.Quote && d.Down > 0:
-		v.Notes = append(v.Notes, fmt.Sprintf(w.Down, amount.Group(d.Down.Decimal(), d.Lang)+"\u00a0%", money(t.Gross.Percent(d.Down))))
+		v.Notes = append(v.Notes, fmt.Sprintf(w.Down, amount.Group(d.Down.Decimal(), d.Lang)+"\u00a0%", money(t.Ask(d.Down))))
 	case d.Kind == sales.Invoice && d.Step == sales.Part:
 		v.Notes = append(v.Notes, w.NotDone)
 	case d.Kind == sales.Invoice && len(unpaid) > 0: // or they pay it twice

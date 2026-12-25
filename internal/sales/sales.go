@@ -234,6 +234,30 @@ func (t Totals) Own() (net, gross amount.Cents) {
 	return t.Net - (t.Before - t.BeforeTax), t.Gross - t.Before
 }
 
+// Part is a part of the whole, named without tax and shared over its taxes.
+func (t Totals) Part(net amount.Cents) []Group {
+	out, rest := []Group{}, net
+	for i, g := range t.Groups {
+		part := rest
+		if i < len(t.Groups)-1 {
+			part = net.Share(g.Net, t.Net)
+		}
+		rest -= part
+		if part != 0 {
+			out = append(out, Group{Vat: g.Vat, Net: part, Tax: part.Percent(rate(g.Vat))})
+		}
+	}
+	return out
+}
+
+// Ask is what a share of the whole comes to with tax, to the cent as its part invoice asks for it.
+func (t Totals) Ask(share amount.Rate) (gross amount.Cents) {
+	for _, g := range t.Part(t.Net.Percent(share)) {
+		gross += g.Net + g.Tax
+	}
+	return gross
+}
+
 // Totals adds the document up the way EN 16931 does: lines rounded one by one, tax once per
 // treatment on the sum of its lines.
 func (d Doc) Totals() Totals {

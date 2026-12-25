@@ -492,8 +492,10 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 		return strings.Compare(a.Category, b.Category)
 	})
 
-	people, err := store.All[YearCustomer](ctx, b.DB, `SELECT coalesce(d.partner,0) AS id, coalesce(p.name, d.doc->>'$.buyer.name','') AS name, sum(d.net) AS sum, sum(d.kind='invoice') AS papers, 0 AS share
-		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind<>'quote' AND d.issued_at<>'' AND d.day BETWEEN ? AND ? GROUP BY coalesce(d.partner, d.doc->>'$.buyer.name') HAVING sum(d.net)<>0 ORDER BY 3 DESC, 1`, from, to)
+	people, err := store.All[YearCustomer](ctx, b.DB, `SELECT coalesce(d.partner,0) AS id, coalesce(p.name, d.doc->>'$.buyer.name','') AS name, sum(d.sum) AS sum, sum(d.paper) AS papers, 0 AS share
+		FROM (SELECT partner, doc, net AS sum, kind='invoice' AS paper FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ?1 AND ?2
+			UNION ALL SELECT x.partner, x.doc, -CAST(round(1.0*l.sum*x.net/nullif(x.gross,0)) AS INTEGER), 0 FROM loss l JOIN document x ON x.id=l.document WHERE l.day BETWEEN ?1 AND ?2) d
+		LEFT JOIN partner p ON p.id=d.partner GROUP BY coalesce(d.partner, d.doc->>'$.buyer.name') HAVING sum(d.sum)<>0 ORDER BY 3 DESC, 1`, from, to)
 	if err != nil {
 		return v, err
 	}
@@ -601,13 +603,13 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 		Unclear int          `json:"unclear"`
 		Gone    amount.Cents `json:"gone"`
 		Look    int          `json:"look"`
-		Lost    int          `json:"lost"`
-		LostSum amount.Cents `json:"lostSum"`
+		Later   int          `json:"later"`
+		Gave    amount.Cents `json:"gave"`
 		Banks   int          `json:"banks"`
 	}](ctx, b.DB, `SELECT u.n AS unclear, u.s AS gone, (SELECT count(*) FROM expense WHERE state IN ('look','reading') AND (day BETWEEN ?1 AND ?2 OR day='' AND substr(at,1,10) BETWEEN ?1 AND ?2)) AS look,
-		o.n AS lost, o.s AS lostSum, (SELECT count(*) FROM account) AS banks
+		o.n AS later, o.s AS gave, (SELECT count(*) FROM account) AS banks
 		FROM (SELECT count(*) AS n, coalesce(sum(-e.sum),0) AS s FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id WHERE e.state='open' AND l.id IS NULL AND e.sum<0 AND e.day BETWEEN ?1 AND ?2) u,
-		(SELECT count(*) AS n, coalesce(sum(net),0) AS s FROM document WHERE state='lost' AND day BETWEEN ?1 AND ?2) o`, from, to)
+		(SELECT count(DISTINCT d.id) AS n, coalesce(sum(CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER)),0) AS s FROM loss l JOIN document d ON d.id=l.document WHERE d.day BETWEEN ?1 AND ?2 AND l.day>?2) o`, from, to)
 	if err != nil {
 		return out, err
 	}
@@ -619,9 +621,9 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 		say("look", text(counted(x.Look, "Ein Beleg wartet noch darauf, dass jemand ihn ansieht. Er zählt", "%d Belege warten noch darauf, dass jemand sie ansieht. Sie zählen")+" erst danach.",
 			counted(x.Look, "One bill still waits for someone to look at it. It counts", "%d bills still wait for someone to look at them. They count")+" only after that."))
 	}
-	if x.Lost > 0 {
-		say("lost", text("In den Einnahmen stecken noch "+whole(x.LostSum, "de")+" aus "+counted(x.Lost, "einer Rechnung", "%d Rechnungen")+", die ihr aufgegeben habt.",
-			"What was earned still holds "+whole(x.LostSum, "en")+" from "+counted(x.Lost, "an invoice", "%d invoices")+" you gave up on."))
+	if x.Gave > 0 {
+		say("lost", text("In den Einnahmen stecken "+whole(x.Gave, "de")+" aus "+counted(x.Later, "einer Rechnung", "%d Rechnungen")+", die ihr erst danach aufgegeben habt. Abgezogen wird das in dem Jahr, in dem ihr es entschieden habt.",
+			"What was earned holds "+whole(x.Gave, "en")+" from "+counted(x.Later, "an invoice", "%d invoices")+" you gave up on only later. It is taken off in the year you decided that."))
 	}
 	if x.Banks == 0 && len(sums) > 0 {
 		say("wages", text("Ohne Kontoauszug weiß ich nichts von Löhnen und Abgaben. Gib mir einen, dann zählen sie mit.", "Without a bank statement I know nothing of wages and duties. Hand me one, and they count too."))

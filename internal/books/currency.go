@@ -67,6 +67,21 @@ func (b *Books) euros(ctx context.Context, e *Expense) error {
 	return nil
 }
 
+// worthOf works out once more what a bill in another currency comes to, for those of older versions.
+func (b *Books) worthOf(ctx context.Context, in documentID) error {
+	e, err := b.expense(ctx, in.ID)
+	if err != nil || e.Handed != "" || e.State == gone || !e.Doc.Abroad() || e.Doc.Foreign != nil {
+		return err
+	}
+	ctx = store.Begin(ctx, &store.Act{Op: "worthOf", Title: text("Einen Beleg in Euro umgerechnet", "Worked out a bill in euros")})
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if err := b.judge(ctx, e, "", false); err != nil {
+			return err
+		}
+		return b.settleExpense(ctx, e.ID)
+	})
+}
+
 // coin writes a currency the way banks do: three letters.
 func coin(s string) string {
 	s = strings.ToUpper(strings.TrimSpace(s))
@@ -93,10 +108,10 @@ func needEuros(d expense.Doc, oper string) error {
 
 // printed names the printed sum of a paper in another currency, for the tax advisor: "20,00 $".
 func printed(d expense.Doc, lang string) string {
-	if !d.Abroad() || d.Foreign == nil {
+	if !d.Abroad() {
 		return ""
 	}
-	return d.Foreign.Gross.Text(lang, d.Currency)
+	return d.Printed().Gross.Text(lang, d.Currency)
 }
 
 // meal keeps what someone said about a business meal, with who said it and when.

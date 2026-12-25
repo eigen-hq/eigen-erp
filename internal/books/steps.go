@@ -32,13 +32,92 @@ type Job struct {
 // parts are the part invoices a final one of the same job has to account for: of the same quote, else
 // the same project, else the same customer where a part belongs to neither.
 func (b *Books) parts(ctx context.Context, d Document) ([]Document, error) {
-	where, id := `quote IS NULL AND project IS NULL AND partner=?`, d.Partner
-	if d.Quote != 0 {
-		where, id = `quote=?`, d.Quote
-	} else if d.Project != 0 {
-		where, id = `project=?`, d.Project
-	}
+	where, id := sameJob(d)
 	return store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND step='part' AND merged IS NULL AND state IN ('open','paid','lost') AND `+where+` ORDER BY day, id`, id)
+}
+
+// sameJob finds the papers of one job. A quote and its project are the same one, whichever of them a part
+// was billed from.
+func sameJob(d Document) (where string, id int64) {
+	switch {
+	case d.Quote != 0:
+		return `(quote=?1 OR quote IS NULL AND project=(SELECT q.project FROM document q WHERE q.id=?1))`, d.Quote
+	case d.Project != 0:
+		return `(project=?1 OR quote IN (SELECT q.id FROM document q WHERE q.kind='quote' AND q.project=?1))`, d.Project
+	}
+	return `quote IS NULL AND project IS NULL AND partner=?1`, d.Partner
+}
+
+// waiting are the drafts of the same job.
+func (b *Books) waiting(ctx context.Context, d Document) ([]Document, error) {
+	where, id := sameJob(d)
+	return store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='draft' AND `+where+` ORDER BY id`, id)
+}
+
+// stepOf says what an invoice over a whole job is: the final one as soon as there are parts, also ones
+// that are still to go out.
+func (b *Books) stepOf(ctx context.Context, d Document) (sales.Step, error) {
+	where, id := sameJob(d)
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE kind='invoice' AND step='part' AND merged IS NULL AND state<>'cancelled' AND `+where, id)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	return sales.Final, nil
+}
+
+// noParts makes a waiting final invoice a usual one when the last part it had was thrown away.
+func (b *Books) noParts(ctx context.Context, part Document) error {
+	l, err := b.waiting(ctx, part)
+	if err != nil {
+		return err
+	}
+	for _, d := range l {
+		if d.Step != sales.Final {
+			continue
+		}
+		if step, err := b.stepOf(ctx, d); err != nil || step != "" {
+			return err
+		}
+		if err := b.DB.Update(ctx, "document", d.ID, store.Set{"step": ""}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oneJob keeps a job from being billed twice when a draft goes out: a part asks for nothing once all of it
+// is billed, and what still waits as a part goes when the whole goes out.
+func (b *Books) oneJob(ctx context.Context, d Document) error {
+	if d.Kind != sales.Invoice || d.Quote == 0 {
+		return nil
+	}
+	if d.Step == sales.Part {
+		l, err := store.All[string](ctx, b.DB, `SELECT number FROM document WHERE kind='invoice' AND quote=? AND step<>'part' AND issued_at<>'' AND state<>'cancelled' LIMIT 1`, d.Quote)
+		if err != nil || len(l) == 0 {
+			return err
+		}
+		return fault.New(409, "all-billed", "Der ganze Auftrag ist schon abgerechnet. | Rechnung "+l[0]+" enthält alles, ein Abschlag dazu wäre zu viel. | Lösch diesen Entwurf.", "The whole job is billed already. | Invoice "+l[0]+" covers all of it, a part on top would be too much. | Delete this draft.").Then("deleteDraft")
+	}
+	l, err := b.waiting(ctx, d)
+	if err != nil {
+		return err
+	}
+	for _, x := range l {
+		if x.ID == d.ID || x.Step != sales.Part || x.Quote != d.Quote || x.Replaces != 0 {
+			continue
+		}
+		if err := b.drop(ctx, ref("document", x.ID)); err != nil {
+			return err
+		}
+		if err := b.DB.Delete(ctx, "document", x.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func draftWaits() error {
+	return fault.New(409, "draft-waits", "Dafür liegt schon ein Entwurf über alles bereit. | Beides zusammen wäre zu viel. | Lösch den Entwurf, dann geht auch ein Abschlag.", "There is a draft over all of it already. | Both together would be too much. | Delete the draft, then a part of it can be billed.").Then("deleteDraft")
 }
 
 // received is what came in on a paper so far.
@@ -296,7 +375,7 @@ func (b *Books) billQuote(ctx context.Context, in billQuoteIn) (int64, error) {
 		case d.State == draft && !part:
 			return d.ID, nil // it is waiting already
 		case d.State == draft:
-			return 0, fault.New(409, "draft-waits", "Dafür liegt schon ein Entwurf über alles bereit. | Beides zusammen wäre zu viel. | Lösch den Entwurf, dann geht auch ein Abschlag.", "There is a draft over all of it already. | Both together would be too much. | Delete the draft, then a part of it can be billed.").Then("deleteDraft")
+			return 0, draftWaits()
 		default:
 			return 0, fault.New(409, "all-billed", "Dieses Angebot ist schon abgerechnet. | Dafür gibt es die Rechnung "+d.Number+". | Soll etwas dazukommen, schreib eine neue Rechnung.", "This quote is billed already. | Invoice "+d.Number+" covers it. | If something is to be added, write a new invoice.").Then("createDocument")
 		}
@@ -343,30 +422,19 @@ func (b *Books) partOf(ctx context.Context, q Document, in billQuoteIn, before a
 		note = text(fmt.Sprintf("Laut unserem Angebot %s vom %s", q.Number, q.Doc.Date.Text("de")), fmt.Sprintf("According to our quote %s of %s", q.Number, q.Doc.Date.Text("en"))).In(lang)
 	}
 	d := Draft{Kind: sales.Invoice, Step: sales.Part, Partner: q.Partner, Project: q.Project, Title: q.Doc.Title, Lang: lang, Contact: q.Doc.Buyer.Contact, Order: q.Doc.Order}
-	d.Lines = partLines(name, note, lang, in.Share, sum, t.Groups)
+	d.Lines = partLines(name, note, lang, in.Share, sum, t)
 	return b.create(ctx, d, store.Set{"quote": q.ID})
 }
 
 // partLines is what a part invoice asks for, one line for each tax.
-func partLines(name, note, lang string, share amount.Rate, sum amount.Cents, groups []sales.Group) []sales.Line {
+func partLines(name, note, lang string, share amount.Rate, sum amount.Cents, all sales.Totals) []sales.Line {
 	what := text("Abschlag", "Progress payment").In(lang)
 	if share > 0 {
 		what += " " + amount.Group(share.Decimal(), lang) + " %"
 	}
-	var all amount.Cents
-	for _, g := range groups {
-		all += g.Net
-	}
-	out, rest := []sales.Line{}, sum
-	for i, g := range groups {
-		part := rest
-		if i < len(groups)-1 {
-			part = sum.Share(g.Net, all)
-		}
-		rest -= part
-		if part != 0 {
-			out = append(out, sales.Line{Title: what + ": " + name, Text: note, Qty: amount.One, Unit: "flat", Price: part, Vat: g.Vat})
-		}
+	out := []sales.Line{}
+	for _, g := range all.Part(sum) {
+		out = append(out, sales.Line{Title: what + ": " + name, Text: note, Qty: amount.One, Unit: "flat", Price: g.Net, Vat: g.Vat})
 	}
 	return out
 }

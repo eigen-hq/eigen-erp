@@ -532,6 +532,11 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 			return nil, err
 		}
 		if d.Step == sales.Part { // nothing is booked before the money comes
+			if err := b.moveAdvance(ctx, o.Chart, d, func(sum amount.Cents, back bool, key vat.Key) {
+				add(datev.Booking{Sum: sum, Credit: back, Account: accounts.Advance(o.Chart, key), Contra: n, Day: d.Doc.Date, Paper: d.Number, Text: "Abschlag berichtigt " + d.Doc.Buyer.Name, File: g})
+			}); err != nil {
+				return nil, err
+			}
 			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"handed": name}); err != nil {
 				return nil, err
 			}
@@ -543,6 +548,21 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 				k.VatID = d.Doc.Buyer.VatID
 			}
 			add(k)
+		}
+		if d.Kind == sales.Cancellation { // a discount on what is taken back is taken back as well
+			was, err := b.document(ctx, d.Refers)
+			if err != nil {
+				return nil, err
+			}
+			came, err := b.came(ctx, was)
+			if err != nil {
+				return nil, err
+			}
+			if early := was.Paid - came; early > 0 {
+				b.shareEarly(early, groupsOf(was), func(sum amount.Cents, key vat.Key) {
+					add(datev.Booking{Sum: sum, Credit: true, Account: accounts.EarlyGiven(o.Chart, key), Contra: n, Day: d.Doc.Date, Paper: d.Number, Text: "Skonto zurück " + d.Doc.Buyer.Name, File: g})
+				})
+			}
 		}
 		// What was paid before the work was done is taken up now.
 		for _, e := range d.Doc.Before {
@@ -655,12 +675,15 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 				if err != nil {
 					return 0, err
 				}
+				if money == 0 {
+					// Nobody knows yet where the money lies. The advance and its tax are due all the same, so it
+					// waits on the account for money under way.
+					k.Account = accounts.Under.In(o.Chart)
+				}
 				for _, g := range groups {
 					k := k
 					k.Sum, k.Contra = (g.Net + g.Tax).Abs(), accounts.Advance(o.Chart, g.Vat)
-					if money != 0 {
-						add(k)
-					}
+					add(k)
 				}
 				return k.Contra, b.DB.Update(ctx, "payment", p.ID, store.Set{"handed": name})
 			}
@@ -692,7 +715,10 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		if p.How == "cash" {
 			money = accounts.Cash.In(o.Chart)
 		}
-		in := p.Document != 0
+		in, err := b.comesIn(ctx, p)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := settle(p, money, in, ""); err != nil {
 			return nil, err
 		}
@@ -796,6 +822,54 @@ func (e Expense) creditor() int64 {
 		return e.Person
 	}
 	return e.Partner
+}
+
+// moveAdvance takes an advance the tax advisor has already to another tax rate, when the part it was paid on
+// was cancelled and written again with that rate.
+func (b *Books) moveAdvance(ctx context.Context, chart accounts.Chart, d Document, add func(sum amount.Cents, back bool, key vat.Key)) error {
+	if d.Replaces == 0 {
+		return nil
+	}
+	was, err := b.document(ctx, d.Replaces)
+	if err != nil {
+		return err
+	}
+	l, err := store.All[Payment](ctx, b.DB, paymentCols+`WHERE document=? AND carried AND handed<>'' ORDER BY id`, d.ID)
+	if err != nil {
+		return err
+	}
+	for _, p := range l {
+		before, err := b.split(ctx, was, p)
+		if err != nil {
+			return err
+		}
+		after, err := b.split(ctx, d, p)
+		if err != nil {
+			return err
+		}
+		if slices.EqualFunc(before, after, func(x, y sales.Group) bool {
+			return accounts.Advance(chart, x.Vat) == accounts.Advance(chart, y.Vat) && x.Net == y.Net && x.Tax == y.Tax
+		}) {
+			continue
+		}
+		for _, g := range before {
+			add(g.Net+g.Tax, false, g.Vat)
+		}
+		for _, g := range after {
+			add(g.Net+g.Tax, true, g.Vat)
+		}
+	}
+	return nil
+}
+
+// comesIn says whether a payment brings money: from a customer, or back from a supplier.
+func (b *Books) comesIn(ctx context.Context, p Payment) (bool, error) {
+	if p.Document != 0 {
+		d, err := b.document(ctx, p.Document)
+		return d.Kind != sales.Cancellation, err
+	}
+	e, err := b.expense(ctx, p.Expense)
+	return e.Doc.Credit, err
 }
 
 func groupsOf(d Document) []sales.Group { return d.Doc.Own() }

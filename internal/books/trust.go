@@ -3,12 +3,14 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -86,13 +88,17 @@ func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
 		"Only an admin changes this. | "+why.En+" | Ask "+en+".")
 }
 
-// MayAct keeps such a change of an admin from being taken back by anyone else.
+// MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
+// money or papers by taking back what a person decided.
 func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
-	if e.Ref != "company" || who.From(ctx).Admin {
+	if kind, _, _ := strings.Cut(e.Ref, "/"); byAI(ctx) && (kind == "partner" || kind == "expense") {
+		return !b.movesBack(ctx, e.ID)
+	}
+	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
 		return true
 	}
 	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
-		return false
+		return who.From(ctx).Admin
 	}
 	now, err := b.company(ctx)
 	if err != nil {
@@ -104,12 +110,19 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	}
 	p := Patch[Company]{raw: map[string]any{}}
 	for _, x := range l {
-		name, err := store.One[string](ctx, b.DB, `SELECT name FROM setting WHERE rowid=?`, x.Row)
-		if x.Table != "setting" || err != nil {
+		if x.Table != "setting" {
 			continue
 		}
 		var was struct {
+			Name  string `json:"name"`
 			Value string `json:"value"`
+		}
+		_ = json.Unmarshal(x.Before, &was)
+		name, err := store.One[string](ctx, b.DB, `SELECT name FROM setting WHERE rowid=?`, x.Row)
+		if err != nil { // it was taken away: the log still has its name
+			if name = was.Name; name == "" {
+				continue
+			}
 		}
 		var v any
 		if x.Kind == "i" { // before it there was only what is usual
@@ -117,7 +130,7 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 			var all map[string]any
 			_ = json.Unmarshal(raw, &all)
 			v = all[name]
-		} else if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal([]byte(was.Value), &v) != nil {
+		} else if json.Unmarshal([]byte(was.Value), &v) != nil {
 			return false
 		}
 		p.raw[name] = v
@@ -126,8 +139,82 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	if err != nil {
 		return false
 	}
-	_, only := now.reserved(old)
-	return !only
+	if _, only := now.reserved(old); only && !who.From(ctx).Admin {
+		return false
+	}
+	return !byAI(ctx) || !now.delicate(old)
+}
+
+// movesBack says whether taking an act back changes where money for a contact or our papers to them go.
+func (b *Books) movesBack(ctx context.Context, act int64) bool {
+	l, err := b.DB.Changes(ctx, act)
+	if err != nil {
+		return true
+	}
+	type where struct {
+		IBANs string `json:"ibans"`
+		Party string `json:"party"`
+	}
+	email := func(party string) string {
+		var p sales.Party
+		_ = json.Unmarshal([]byte(party), &p)
+		return p.Email
+	}
+	for _, x := range l {
+		if x.Table != "partner" || x.Kind != "u" {
+			continue
+		}
+		var was, is where
+		if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal(x.After, &is) != nil || was.IBANs != is.IBANs || email(was.Party) != email(is.Party) {
+			return true
+		}
+	}
+	return false
+}
+
+// settleBack works out again what is paid on the papers whose payments an undo moved: others may have
+// come since.
+func (b *Books) settleBack(c store.Changed) {
+	if !slices.Contains(c.Tables, "payment") {
+		return
+	}
+	ctx := who.With(context.Background(), who.Person{Via: who.Rule})
+	undo, err := store.One[bool](ctx, b.DB, `SELECT undo_of IS NOT NULL FROM kit_act WHERE id=?`, c.Act)
+	if err != nil || !undo {
+		return
+	}
+	go func() { // whoever hears of a change does not write in it
+		if err := b.settleAll(ctx, c.Act); err != nil {
+			slog.Error("settle after an undo", "act", c.Act, "error", err)
+		}
+	}()
+}
+
+func (b *Books) settleAll(ctx context.Context, act int64) error {
+	b.edits.Lock()
+	defer b.edits.Unlock()
+	papers, err := store.All[struct {
+		Document int64 `json:"document"`
+		Expense  int64 `json:"expense"`
+	}](ctx, b.DB, `SELECT DISTINCT coalesce(p.document, c.before->>'$.document', 0) AS document, coalesce(p.expense, c.before->>'$.expense', 0) AS expense
+		FROM kit_change c LEFT JOIN payment p ON p.id=c.rid WHERE c.act=? AND c.tbl='payment'`, act)
+	if err != nil {
+		return err
+	}
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		for _, p := range papers {
+			var err error
+			if p.Document != 0 {
+				err = b.settle(ctx, p.Document)
+			} else if p.Expense != 0 {
+				err = b.settleExpense(ctx, p.Expense)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // moves says whether money for somebody whose account we know would go to another one.

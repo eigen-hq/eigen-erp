@@ -496,8 +496,22 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 	for _, x := range parts {
 		asked += x.Net
 	}
-	if len(parts) > 0 {
-		d.Step = sales.Final
+	job := Document{Project: p.ID, Partner: p.Partner}
+	waiting, err := b.waiting(ctx, job)
+	if err != nil {
+		return 0, err
+	}
+	var asks, drafted amount.Cents // in drafts that are not out yet: parts, and the rest
+	var whole int64
+	for _, x := range waiting {
+		if x.Step == sales.Part {
+			asks += x.Net
+		} else {
+			drafted, whole = drafted+x.Net, x.ID
+		}
+	}
+	if d.Step, err = b.stepOf(ctx, job); err != nil {
+		return 0, err
 	}
 	switch {
 	case in.Share > 0 || in.Sum > 0:
@@ -508,7 +522,10 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 			}
 			now = p.Price.Percent(in.Share)
 		}
-		if left := p.Price - sum.Billed; p.Billing == "fixed" && now > left {
+		if left := p.Price - sum.Billed - asks; p.Billing == "fixed" && now > left-drafted {
+			if now <= left {
+				return 0, draftWaits()
+			}
 			return 0, tooMuchAsked(left)
 		}
 		lang, err := b.langOf(ctx, p.Partner)
@@ -516,9 +533,12 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 			return 0, err
 		}
 		d.Step, d.From, d.To, list = sales.Part, sales.Day{}, sales.Day{}, nil
-		d.Lines = partLines(p.Name, "", lang, in.Share, now, []sales.Group{{Net: now}})
+		d.Lines = partLines(p.Name, "", lang, in.Share, now, sales.Totals{Net: now, Groups: []sales.Group{{Net: now}}})
 	case p.Billing == "fixed":
-		left := p.Price - sum.Billed + asked // a final invoice names the whole price and takes the parts off
+		left := p.Price - sum.Billed - drafted + asked // a final invoice names the whole price and takes the parts off
+		if left <= 0 && whole != 0 {
+			return whole, nil // it is waiting already
+		}
 		if left <= 0 {
 			return 0, nothingToBill()
 		}
