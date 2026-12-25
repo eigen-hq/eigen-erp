@@ -24,7 +24,7 @@
   <form id="mail" onsubmit={(e) => (e.preventDefault(), void go())}>
     {@render children?.()}
     <label class="mf"><span>{t("An", "To")}</span><input type="email" bind:value={to} placeholder="name@firma.de" required /></label>
-    {#if partner && !mail.to}<Contacts {partner} picked={to} pick={(x) => (to = x)} />{/if}
+    {#if partner && !mail.to}<Contacts {partner} first picked={to} pick={(x) => (to = x)} />{/if}
     <label class="mf"><span>{t("Betreff", "Subject")}</span><input bind:value={subject} required /></label>
     <textarea aria-label={t("Text der Mail", "The mail's text")} bind:value={text}></textarea>
     <div class="files">{#each files as f (f)}<span class="tag"><Icon name="clip" size={12} />{f}</span>{/each}</div>

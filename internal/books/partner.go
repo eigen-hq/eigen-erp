@@ -415,6 +415,13 @@ func (b *Books) findPartner(ctx context.Context, id int64, crm, name string) (Pa
 		if p, err := called(all, name); err != nil || p.ID != 0 {
 			return p, err
 		}
+		// Somebody of a shorter name may be meant or not: whoever asks says so, and nobody gets what is another's.
+		if i := slices.IndexFunc(all, func(p Partner) bool { return expense.Same(p.Name, name) }); i >= 0 {
+			n := all[i].Name
+			return Partner{}, fault.New(404, "no-partner",
+				"„"+name+"“ kenne ich hier noch nicht. | Ähnlich heißt nur "+n+". | Nenn den Namen so, wie er hier steht, oder leg den neuen Kontakt an.",
+				"I do not know \""+name+"\" here yet. | Only "+n+" has a name like it. | Use the name as it stands here, or add the new contact.").Then("listPartners")
+		}
 	}
 	return Partner{}, fault.New(404, "no-partner", "Den Kontakt kenne ich hier noch nicht. | Es gibt keinen Eintrag, der dazu passt. | Leg ihn an, der Name genügt für den Anfang.", "I do not know this contact here yet. | There is no entry that fits. | Add them, a name is enough to begin with.").Then("savePartner")
 }

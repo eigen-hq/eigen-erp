@@ -85,12 +85,12 @@ func elsewhere(a, b sales.Party) bool {
 }
 
 // called finds who is meant by a name alone: the one of that name, or the only one whose name has all its
-// words. A zero one: nobody.
+// words, with the town or the person there. A zero one: nobody.
 func called(all []Partner, name string) (Partner, error) {
 	for _, is := range []func(Partner) bool{
 		func(p Partner) bool { return strings.EqualFold(p.Name, strings.TrimSpace(name)) },
 		func(p Partner) bool { return expense.Plain(p.Name) == expense.Plain(name) },
-		func(p Partner) bool { return expense.Same(p.Name, name) },
+		func(p Partner) bool { return expense.Means(name, p.Name, p.Party.City, p.Party.Contact) },
 	} {
 		var fit []Partner
 		for _, p := range all {
