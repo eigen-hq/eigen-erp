@@ -1,13 +1,14 @@
 <script lang="ts">
   // Kinds of cost as bars, the largest first.
   import { exact } from "../lib.ts";
-  let { costs, pick }: { costs: { category: string; name: string; sum: number }[]; pick?: (category: string) => void } = $props();
+  // shut: the kind with nothing behind it to open.
+  let { costs, pick, shut = "wages" }: { costs: { category: string; name: string; sum: number }[]; pick?: (category: string) => void; shut?: string } = $props();
   const most = $derived(Math.max(1, ...costs.map((c) => c.sum)));
 </script>
 
 <ul class="play">
   {#each costs as c, i (c.category)}
-    {@const on = pick && c.category !== "wages"}
+    {@const on = pick && c.category !== shut}
     <li style:--w={c.sum / most} style:--i={i}>
       <svelte:element this={on ? "button" : "div"} class="c" role={on ? "button" : undefined} onclick={() => on && pick?.(c.category)}><span class="cut">{c.name}</span><i></i><b>{exact(c.sum)}</b></svelte:element>
     </li>

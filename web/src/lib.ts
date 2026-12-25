@@ -20,6 +20,7 @@ export type Project = Out<"listProjects">["projects"][number];
 export type Payable = Out<"listPayables">["payables"][number];
 export type Partner = Out<"listPartners">["partners"][number];
 export type Month = Out<"listMonths">["months"][number];
+export type Year = Out<"getYear">;
 export type Today = Out<"getToday">;
 export type Company = Out<"getCompany">["company"];
 export type Contract = Out<"listContracts">["contracts"][number];
@@ -89,6 +90,8 @@ export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn"
   if (d.paid > 0) return { text: t(`Noch ${eur(d.gross - d.paid)} offen`, `${eur(d.gross - d.paid)} still open`), tone: "" };
   return { text: d.due ? t(`Fällig ${shortDay(d.due)}`, `Due ${shortDay(d.due)}`) : t("Unterwegs", "Under way"), tone: "" };
 }
+/** 34 MB, as a download says it. */
+export const size = (n: number) => (n > 1e9 ? `${num(Math.round(n / 1e8) / 10)} GB` : n > 1e6 ? `${num(Math.round(n / 1e5) / 10)} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
 export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */

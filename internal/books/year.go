@@ -422,7 +422,7 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 	if !first.IsZero() && first.Before(old.AddDate(0, 1, 0)) {
 		x := YearBefore{Year: y - 1, Until: fmt.Sprintf("%04d-12-31", y-1)}
 		if v.Running {
-			x.Until = fmt.Sprintf("%04d%s", y-1, today.String()[4:])
+			x.Until = min(fmt.Sprintf("%04d%s", y-1, today.String()[4:]), endOfMonth(y-1, today.Month()).String())
 		}
 		if before, err = b.monthSums(ctx, c, old.String(), x.Until); err != nil {
 			return v, err

@@ -105,6 +105,21 @@ test("the month goes to the tax advisor with its files", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
 });
 
+test("the year opens to what is behind it, and packs everything for the tax office", async ({ page }) => {
+  await page.goto("/months");
+  await page.locator('main a[href^="/years/"]').first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^\d{4} /);
+  await page.getByRole("button", { name: /^Miete/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Rheinauer Grundstücks GbR");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^\d{4} zusammenstellen$/ }).click();
+  const load = page.getByRole("link", { name: /^Herunterladen/ });
+  await expect(load).toBeVisible({ timeout: 20_000 });
+  const [file] = await Promise.all([page.waitForEvent("download"), load.click()]);
+  expect(file.suggestedFilename()).toMatch(/^Finanzamt \d{4} .+\.zip$/);
+  expect(await file.failure()).toBeNull();
+});
+
 test("a paper nobody can read right now is typed in on its card", async ({ page }) => {
   await page.goto("/expenses");
   const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } });

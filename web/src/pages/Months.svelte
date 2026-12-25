@@ -3,9 +3,18 @@
   import { data, month as named, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
+  import Icon from "@cell/ui/Icon.svelte";
   import { about, api, type Month } from "../lib.ts";
   import Folder from "../parts/Folder.svelte";
   const read = data(() => api.listMonths(), ["month", "document", "expense", "entry", "payment"]);
+  // How the business is going stands above the folders, and opens the whole
+  // year. In the first days of January that is still the last one.
+  const latest = async () => {
+    const y = await api.getYear({}), old = y.years.find((x) => x < y.year);
+    return y.in || y.out || !old ? y : api.getYear({ year: old });
+  };
+  const now = data(latest, ["document", "expense", "entry", "payment", "lost_paper"]);
+  const most = $derived(Math.max(1, ...(now.value?.months ?? []).flatMap((m) => [m.in, m.out])));
   const all = $derived(read.value?.months ?? []);
   const ready = $derived(all.filter((m) => m.state === "ready")), gaps = $derived(all.filter((m) => m.state === "gaps"));
   const name = (m: Month) => named(m.month + "-15");
@@ -26,8 +35,15 @@
   {:else if !read.value}<div class="wait" style:height="240px"></div>
   {:else if !all.length}<section class="card"><Empty mood="think" title={t("Noch ist kein Monat da.", "No month yet.")} text={t("Mit der ersten Rechnung oder dem ersten Beleg lege ich den Ordner an.", "With the first invoice or bill I start the folder.")} /></section>
   {:else}
+    {#if now.value && (now.value.in || now.value.out)}
+      <a class="card year" href="/years/{now.value.year}">
+        <span class="says"><b class="t-title">{now.value.says}</b><span class="t2 small">{t("Beste Kunden, größte Ausgaben und die Daten fürs Finanzamt", "Best customers, biggest costs and the data for the tax office")}</span></span>
+        <span class="mini play" aria-hidden="true">{#each { length: 12 }, i}{@const m = now.value.months[i]}<span>{#if m && (m.in || m.out)}<i class="i" style:--h={Math.max(0, m.in) / most}></i><i style:--h={Math.max(0, m.out) / most}></i>{/if}</span>{/each}</span>
+        <Icon name="arrow" size={16} />
+      </a>
+    {/if}
     {#each years as [y, ms] (y)}
-      {#if years.length > 1}<h2 class="t-title">{y}</h2>{/if}
+      {#if years.length > 1}<h2 class="t-title"><a class="lk" href="/years/{y}">{y}</a></h2>{/if}
       <div class="months">
         {#each ms as m (m.month)}
           <a href="/months/{m.month}"><Folder name={named(m.month + "-15").replace(" " + y, "")} papers={m.papers + m.bills} state={m.state} missing={m.missing} /><span class="t2">{t(`${about(m.in)} rein, ${about(m.out)} raus`, `${about(m.in)} in, ${about(m.out)} out`)}</span></a>
@@ -44,7 +60,40 @@
     gap: 28px 20px;
     padding: 14px 0;
   }
-  a {
+  .year {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px auto;
+    align-items: center;
+    gap: 28px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .says {
+    display: grid;
+    gap: 6px;
+  }
+  .mini {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    height: 56px;
+    border-bottom: 1px solid var(--hl3);
+  }
+  .mini span {
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    gap: 1px;
+  }
+  .mini i {
+    width: 7px;
+    height: max(1px, calc(var(--h) * 100%));
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in oklch, var(--viz) 50%, transparent);
+  }
+  .mini .i {
+    background: linear-gradient(var(--vz1), var(--vz3));
+  }
+  .months a {
     display: grid;
     gap: 10px;
     color: inherit;
@@ -52,7 +101,17 @@
     font-size: var(--t-sm);
     transition: translate var(--d2) var(--ease);
   }
-  a:hover {
+  .months a:hover {
     translate: 0 -3px;
+  }
+  @container (max-width: 760px) {
+    .year {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+    }
+    .mini {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
   }
 </style>

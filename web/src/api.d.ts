@@ -324,6 +324,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deleteExport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deleted the file for the tax office
+         * @description Deletes the file that startExport made, or stops it while it is being made. Only the copy goes, nothing in the app. It also happens by itself after three days.
+         */
+        post: operations["deleteExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deleteTime": {
         parameters: {
             query?: never;
@@ -478,6 +498,46 @@ export interface paths {
          * @description One bill or receipt: what it says, what we noticed about it, how it was or will be paid.
          */
         post: operations["getExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getExport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the data for the tax office
+         * @description The file with everything for the tax office: whether one is there, how far it is, and where to download it.
+         */
+        post: operations["getExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getHowto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See how papers are handled
+         * @description The paper the tax office wants from every company (Verfahrensdokumentation, GoBD): how invoices and bills come in, are read, checked, kept and handed over. The app writes it by itself from the company's settings. Answers its versions as PDF files, what changed in each, and what the company still has to settle itself.
+         */
+        post: operations["getHowto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -678,6 +738,26 @@ export interface paths {
          * @description How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person.
          */
         post: operations["getToday"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getYear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See a year
+         * @description How the business goes: what a year brought in, what it cost and what is left, month by month and beside the year before; the best customers, where the money goes, how fast customers pay and what is still open. Answers how it is going this year, who our best customers are and what costs most. The numbers are papers by their date, not the result for the tax office: say so when it matters.
+         */
+        post: operations["getYear"];
         delete?: never;
         options?: never;
         head?: never;
@@ -998,6 +1078,26 @@ export interface paths {
          * @description Lists the prepared steps that wait for a decision, most important first: each with what it would do, why, and what happens without it.
          */
         post: operations["listProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listSpending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See what one kind of cost is made of
+         * @description What is behind one kind of cost in a year: to whom it went, and every bill or movement. The keys come from getYear.
+         */
+        post: operations["listSpending"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1384,6 +1484,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/startExport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the data for the tax office together
+         * @description Packs everything of one or more years into one ZIP that can be read without this app: tables of invoices, quotes, bills, payments, bank movements, contacts, contracts, projects, hours, reminders and the log, an index.xml for the auditor's program, and every paper as the file it is. For a tax audit, or when a company wants all its data. It takes seconds to minutes: getExport says when it is ready. Nothing leaves by itself: an admin downloads it and hands it on. An older one is replaced.
+         */
+        post: operations["startExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stopTalk": {
         parameters: {
             query?: never;
@@ -1518,6 +1638,26 @@ export interface paths {
          * @description Sends no reminder about an invoice before a day, for example because the customer promised to pay then.
          */
         post: operations["waitWithReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writeHowto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wrote down how papers are handled
+         * @description Writes a new version of the Verfahrensdokumentation right away, when something in it changed. Nothing changed: the newest one stays as it is. It also happens by itself every morning.
+         */
+        post: operations["writeHowto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4635,6 +4775,73 @@ export interface operations {
             };
         };
     };
+    deleteExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description missing: none was made, or it is deleted again */
+                        export?: {
+                            id: number;
+                            /** @description the first year in it */
+                            first: number;
+                            /** @description the last year in it */
+                            last: number;
+                            /** @description hours stand with the names of those who worked */
+                            names: boolean;
+                            /** @description waiting, running, ready or failed */
+                            state: string;
+                            /** @description papers packed so far */
+                            done: number;
+                            /** @description papers to pack */
+                            total: number;
+                            /** @description bytes */
+                            size?: number;
+                            /** @description papers whose file is not there or not as it was; the readme names them */
+                            lost?: number;
+                            /** @description what went wrong: full (no room on the disk), or broken */
+                            why?: string;
+                            by?: string;
+                            at: string;
+                            readyAt?: string;
+                            /** @description when the file is deleted by itself */
+                            until?: string;
+                            /** @description where an admin who is signed in downloads it */
+                            url?: string;
+                        };
+                        /** @description the years there is something of, newest first */
+                        years: number[];
+                        /** @description this person may make and download one; only admins do */
+                        may: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     deleteTime: {
         parameters: {
             query?: never;
@@ -5588,6 +5795,133 @@ export interface operations {
                             page?: number;
                             partner?: number;
                         };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description missing: none was made, or it is deleted again */
+                        export?: {
+                            id: number;
+                            /** @description the first year in it */
+                            first: number;
+                            /** @description the last year in it */
+                            last: number;
+                            /** @description hours stand with the names of those who worked */
+                            names: boolean;
+                            /** @description waiting, running, ready or failed */
+                            state: string;
+                            /** @description papers packed so far */
+                            done: number;
+                            /** @description papers to pack */
+                            total: number;
+                            /** @description bytes */
+                            size?: number;
+                            /** @description papers whose file is not there or not as it was; the readme names them */
+                            lost?: number;
+                            /** @description what went wrong: full (no room on the disk), or broken */
+                            why?: string;
+                            by?: string;
+                            at: string;
+                            readyAt?: string;
+                            /** @description when the file is deleted by itself */
+                            until?: string;
+                            /** @description where an admin who is signed in downloads it */
+                            url?: string;
+                        };
+                        /** @description the years there is something of, newest first */
+                        years: number[];
+                        /** @description this person may make and download one; only admins do */
+                        may: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getHowto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the newest first; every one stays */
+                        versions: {
+                            version: number;
+                            day: string;
+                            /** @description what was new in it; empty for the first */
+                            changed: string[];
+                            file: {
+                                id: number;
+                                sha256: string;
+                                name: string;
+                                mime: string;
+                                size: number;
+                                at: string;
+                            };
+                        }[];
+                        /** @description what is different by now from what the newest version says; a new one is written by itself the next morning */
+                        changed?: string[];
+                        /** @description what the app cannot do or know: the company has to settle it itself */
+                        yours: {
+                            title: string;
+                            text: string;
+                        }[];
+                        /** @description name or address of the company are missing, so there is no version yet */
+                        missing?: boolean;
+                        /** @description what this paper is and is not */
+                        means: string;
                     };
                 };
             };
@@ -6597,6 +6931,147 @@ export interface operations {
                         }[];
                         /** @description nothing has happened here yet */
                         empty: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getYear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description such as 2026; left out: this year */
+                    year?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        year: number;
+                        /** @description how the year goes, in one sentence */
+                        says: string;
+                        /** @description what these numbers are and are not; say it along when someone wants to rely on them */
+                        means: string;
+                        /** @description what is not in the numbers yet */
+                        notes: {
+                            /** @description unclear: payments without a paper; look: bills nobody looked at yet; wages: no bank account, so no wages; lost: invoices given up; small: costs with their tax */
+                            kind: string;
+                            says: string;
+                        }[];
+                        /** @description the year is not over */
+                        running: boolean;
+                        /** @description earned, without tax */
+                        in: number;
+                        /** @description spent, without tax */
+                        out: number;
+                        /** @description what is left over; below zero: more was spent than earned */
+                        left: number;
+                        /** @description the year before up to the same day of the year; missing when its papers are not here from its start */
+                        before?: {
+                            year: number;
+                            /** @description the last day counted */
+                            until: string;
+                            /** @description euros, such as 1200.50 */
+                            in: number;
+                            /** @description euros, such as 1200.50 */
+                            out: number;
+                            /** @description euros, such as 1200.50 */
+                            left: number;
+                        };
+                        /** @description January to December, or up to this month */
+                        months: {
+                            month: string;
+                            /** @description euros, such as 1200.50 */
+                            in: number;
+                            /** @description euros, such as 1200.50 */
+                            out: number;
+                            /** @description what was left over in the same month a year earlier; for the running month up to the same day */
+                            before?: null | number;
+                        }[];
+                        /** @description who we earned most with, the best first */
+                        customers: {
+                            /** @description the contact */
+                            id?: number;
+                            name: string;
+                            /** @description without tax */
+                            sum: number;
+                            /** @description invoices */
+                            papers: number;
+                            /** @description per cent of what was earned */
+                            share: number;
+                        }[];
+                        /** @description all further customers together */
+                        others: {
+                            count: number;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                        };
+                        /** @description where the money went, the largest first; listSpending opens one */
+                        costs: {
+                            category: string;
+                            name: string;
+                            group: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description a year earlier, up to the same day */
+                            before?: number;
+                        }[];
+                        /** @description how fast customers paid this year */
+                        pays: {
+                            /** @description invoices that were paid in full this year; the rest counts only from a few on */
+                            papers: number;
+                            /** @description days from the invoice to the last of its money, on average */
+                            days: number;
+                            /** @description days after the due day, on average; below zero: before it */
+                            late: number;
+                            /** @description how many of them were paid by the due day */
+                            inTime: number;
+                            /** @description the days in the year before; missing when nobody paid then */
+                            before?: number;
+                            /** @description who takes longest after the due day, at least two invoices each */
+                            slow: {
+                                id: number;
+                                name: string;
+                                /** @description days after the due day, on average */
+                                late: number;
+                                papers: number;
+                            }[];
+                        };
+                        /** @description invoices written up to the end of this year that are not paid today, with tax */
+                        open: {
+                            count: number;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                        };
+                        /** @description of those, what is overdue */
+                        late: {
+                            count: number;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                        };
+                        /** @description the years there is something of, newest first */
+                        years: number[];
                     };
                 };
             };
@@ -8063,6 +8538,65 @@ export interface operations {
                             at: string;
                             decidedBy?: string;
                             decidedAt?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listSpending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description left out: this year */
+                    year?: number;
+                    /** @description the key of a kind of cost, or wages */
+                    category: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        year: number;
+                        category: string;
+                        name: string;
+                        /** @description euros, such as 1200.50 */
+                        sum: number;
+                        /** @description to whom it went, the largest first */
+                        by: {
+                            name: string;
+                            count: number;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                        }[];
+                        /** @description the papers and movements, newest first, up to 500 */
+                        items: {
+                            ref: string;
+                            name: string;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
                         }[];
                     };
                 };
@@ -10023,6 +10557,80 @@ export interface operations {
             };
         };
     };
+    startExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the first year; left out: the last whole year, or this one when there is none */
+                    first?: number;
+                    /** @description the last year; left out: only the first */
+                    last?: number;
+                    /** @description hours with the names of those who worked and their notes. An audit rarely needs them, so leave it out unless the person says so */
+                    names?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description missing: none was made, or it is deleted again */
+                        export?: {
+                            id: number;
+                            /** @description the first year in it */
+                            first: number;
+                            /** @description the last year in it */
+                            last: number;
+                            /** @description hours stand with the names of those who worked */
+                            names: boolean;
+                            /** @description waiting, running, ready or failed */
+                            state: string;
+                            /** @description papers packed so far */
+                            done: number;
+                            /** @description papers to pack */
+                            total: number;
+                            /** @description bytes */
+                            size?: number;
+                            /** @description papers whose file is not there or not as it was; the readme names them */
+                            lost?: number;
+                            /** @description what went wrong: full (no room on the disk), or broken */
+                            why?: string;
+                            by?: string;
+                            at: string;
+                            readyAt?: string;
+                            /** @description when the file is deleted by itself */
+                            until?: string;
+                            /** @description where an admin who is signed in downloads it */
+                            url?: string;
+                        };
+                        /** @description the years there is something of, newest first */
+                        years: number[];
+                        /** @description this person may make and download one; only admins do */
+                        may: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     stopTalk: {
         parameters: {
             query?: never;
@@ -11408,6 +12016,66 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    writeHowto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the newest first; every one stays */
+                        versions: {
+                            version: number;
+                            day: string;
+                            /** @description what was new in it; empty for the first */
+                            changed: string[];
+                            file: {
+                                id: number;
+                                sha256: string;
+                                name: string;
+                                mime: string;
+                                size: number;
+                                at: string;
+                            };
+                        }[];
+                        /** @description what is different by now from what the newest version says; a new one is written by itself the next morning */
+                        changed?: string[];
+                        /** @description what the app cannot do or know: the company has to settle it itself */
+                        yours: {
+                            title: string;
+                            text: string;
+                        }[];
+                        /** @description name or address of the company are missing, so there is no version yet */
+                        missing?: boolean;
+                        /** @description what this paper is and is not */
+                        means: string;
                     };
                 };
             };

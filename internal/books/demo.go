@@ -363,6 +363,7 @@ func (d *demo) plan() {
 	d.invoice(7, "library", "Regale Kinderbibliothek, zweiter Teil", -1, nil, line("Regal Buche, 1,40 m, abgerundet", 8000, "piece", 41500), line("Aufbau", 12000, "hour", 6800))
 	d.invoice(3, "weber", "Tür Besprechungsraum", -1, nil, line("Schiebetür nachstellen", 2500, "hour", 6800), flat("Neue Laufrollen", 9500))
 
+	d.on(126, func() { d.do("writeHowto", m{}) })
 	d.on(118, func() { d.rule(d.keepHowto) })
 	d.on(12, func() {
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["lindgren"], "title": "Neue Theke", "lines": []sales.Line{flat("Theke aus Eiche mit Glasaufsatz", 640000), line("Einbau", 24000, "hour", 6800), {Title: "Beleuchtung unter der Platte", Qty: amount.One, Unit: "flat", Price: 58000, Optional: true}}})
