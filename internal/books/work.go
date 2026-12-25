@@ -83,7 +83,7 @@ func (b *Books) billMonth(ctx context.Context) error {
 
 // learn hears every decision. After three times the same yes, unchanged, it offers to do it alone.
 func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
-	if p.State != "done" {
+	if p.State != "done" || !who.From(ctx).Admin { // what goes out alone is an admin's to say
 		return nil
 	}
 	c, err := b.company(ctx)

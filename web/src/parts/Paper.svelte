@@ -138,6 +138,7 @@
               <td><span class="span"><input type="date" class="e" aria-label={t("Geleistet von", "Work from")} value={doc.from ?? ""} onchange={(e) => change?.({ from: e.currentTarget.value })} />{#if doc.from}<span>–</span><input type="date" class="e" aria-label={t("Geleistet bis", "Work until")} value={doc.to ?? doc.from ?? ""} onchange={(e) => change?.({ to: e.currentTarget.value })} />{/if}</span></td>
             </tr>
             <tr><td>{doc.kind === "quote" ? t("Gültig bis", "Valid until") : t("Zahlbar bis", "Pay by")}</td><td><input type="date" class="e" aria-label={t("Bis wann", "Until when")} value={doc.due ?? ""} onchange={(e) => change?.({ due: e.currentTarget.value })} /></td></tr>
+            {#if doc.kind === "quote"}<tr><td>{t("Anzahlung", "Down payment")}</td><td><span class="span down"><Num class="e" digits={0} value={doc.down || undefined} placeholder="–" change={(v) => change?.({ down: v ?? 0 })} label={t("Anzahlung bei Auftrag in Prozent", "Down payment with the order in per cent")} />{#if doc.down}<span>%</span>{/if}</span></td></tr>{/if}
             <tr><td>{t("Ihre Bestellung", "Your order")}</td><td><input class="e r" value={doc.order ?? ""} placeholder="–" aria-label={t("Bestellnummer des Kunden", "The customer's order number")} onchange={(e) => change?.({ order: e.currentTarget.value })} /></td></tr>
           {:else}
             {#each page.facts as f (f.label)}<tr><td>{f.label}</td><td>{f.value}</td></tr>{/each}
@@ -222,6 +223,7 @@
       <tbody>
         {#each page.sums as f (f.label)}<tr><td>{f.label}</td><td>{f.value}</td></tr>{/each}
         <tr class="total"><td>{page.total.label}</td><td>{page.total.value}</td></tr>
+        {#if page.taxLeft}<tr class="left"><td>{page.taxLeft.label}</td><td>{page.taxLeft.value}</td></tr>{/if}
       </tbody>
     </table>
 
@@ -435,6 +437,18 @@
     font-size: calc(var(--pt) * 12.5);
     font-weight: 700;
   }
+  .sums .left td {
+    padding-top: 0;
+    color: var(--g);
+    font-size: calc(var(--pt) * 8);
+  }
+  .down {
+    align-items: baseline;
+    flex-wrap: nowrap;
+  }
+  .down :global(input) {
+    width: 3em;
+  }
   .note {
     margin-top: calc(var(--m) * 4);
   }
@@ -471,8 +485,8 @@
     font-size: calc(var(--pt) * 7);
     line-height: 1.4;
   }
-  .close + footer {
-    translate: 0 0;
+  .close {
+    margin-bottom: calc(var(--m) * 6);
   }
 
   /* Where one can type: quiet until the pointer or the keyboard comes. */

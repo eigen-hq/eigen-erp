@@ -14,11 +14,12 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 func (b *Books) learnOps() {
 	op.Add(b.R, op.Op{Name: "learnCompany", Kind: op.Write, Title: text("Eine alte Rechnung gelesen", "Read an old invoice"),
-		About: "Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays."},
+		About: "Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks."},
 		func(ctx context.Context, in struct {
 			File int64 `json:"file" jsonschema:"the uploaded invoice"`
 		}) (CompanyView, error) {
@@ -64,11 +65,14 @@ func (b *Books) learnFrom(ctx context.Context, c Company, d expense.Doc) error {
 			c.Terms.Days = n
 		}
 	}
+	if !who.From(ctx).Admin { // the account and the numbers are an admin's to say
+		s.IBAN, s.BIC = old.IBAN, old.BIC
+	}
 	issued, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE number<>'' AND kind<>'quote'`)
 	if err != nil {
 		return err
 	}
-	if p, n, ok := patternOf(d.Number, d.Date); ok && issued == 0 {
+	if p, n, ok := patternOf(d.Number, d.Date); ok && issued == 0 && who.From(ctx).Admin {
 		c.Numbers.Invoice = p
 		name, _ := counterOf(p, "invoice", b.Today())
 		// Last year's invoice says how they count, not where this year stands.

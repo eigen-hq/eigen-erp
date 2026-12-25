@@ -107,6 +107,9 @@ func TestPartsAndFinal(t *testing.T) {
 	if f.Document.Step != sales.Final || f.Totals.Gross != 1059000 || f.Totals.Before != 423600 || f.Totals.Due != 635400 || f.Document.Gross != 635400 || len(f.Document.Doc.Before) != 2 || !f.Document.Doc.Before[1].Open {
 		t.Fatalf("%+v %+v", f.Document, f.Totals)
 	}
+	if j := f.Job; j == nil || j.Whole != 1059000 || j.Billed != 423600 || j.Paid != 423600 || j.Drafts != 635400 || j.Final {
+		t.Fatalf("the draft asks for the unpaid part too: %+v", f.Job)
+	}
 	do[DocumentView](o, "updateDocument", `{"id":`+num(f.Document.ID)+`,"change":{"from":"2026-03-02","to":"2026-04-17"}}`)
 	f = do[DocumentView](o, "sendDocument", `{"id":`+num(f.Document.ID)+`}`)
 	if m := o.mails[len(o.mails)-1]; f.Document.Number != "2026-003" || !strings.Contains(m.Text, "Es bleiben 6.354,00\u00a0€") {

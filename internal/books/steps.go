@@ -216,14 +216,30 @@ func (b *Books) job(ctx context.Context, d Document) (*Job, error) {
 		Drafts amount.Cents `json:"drafts"`
 		Parts  int          `json:"parts"`
 		Whole  int          `json:"whole"`
+		Final  int64        `json:"final"`
 	}](ctx, b.DB, `SELECT coalesce(sum(CASE WHEN issued_at<>'' THEN gross END),0) AS billed, coalesce(sum(CASE WHEN issued_at<>'' THEN paid END),0) AS paid,
-		coalesce(sum(CASE WHEN issued_at='' THEN gross END),0) AS drafts, coalesce(sum(step='part'),0) AS parts, coalesce(sum(issued_at<>'' AND step<>'part'),0) AS whole
+		coalesce(sum(CASE WHEN issued_at='' THEN gross END),0) AS drafts, coalesce(sum(step='part'),0) AS parts, coalesce(sum(issued_at<>'' AND step<>'part'),0) AS whole,
+		coalesce(max(CASE WHEN step='final' THEN id END),0) AS final
 		FROM document WHERE kind='invoice' AND state<>'cancelled' AND `+where, id)
 	if err != nil || x.Parts == 0 {
 		return nil, err
 	}
 	j := &Job{Billed: x.Billed, Paid: x.Paid, Drafts: x.Drafts, Final: x.Whole > 0}
-	if quote != 0 {
+	if x.Final != 0 {
+		// The final invoice says what the job comes to. Its draft already asks for what the parts did not bring.
+		f, err := b.document(ctx, x.Final)
+		if err != nil {
+			return nil, err
+		}
+		if !j.Final {
+			if f, _, _, err = b.whole(ctx, f); err != nil {
+				return nil, err
+			}
+		}
+		if j.Whole = f.Doc.Totals().Gross; !j.Final {
+			j.Billed = j.Paid
+		}
+	} else if quote != 0 {
 		q, err := b.document(ctx, quote)
 		if err != nil {
 			return nil, err

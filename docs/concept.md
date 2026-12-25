@@ -58,13 +58,21 @@ known account, where months go, what leaves without asking, and what customers m
 new. After an AI wrote a contract or changed a customer's address, the next thing to them is shown first, also
 where that went by itself. New operations of this sort go into `internal/books/trust.go`.
 
+**Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
+asking, and the numbers of invoices. Everyone else sees them and who to ask.
+
+*Open:* the catalog lets only admins open the app for now. Before that widens, the app needs a second role, for people
+who book their hours and hand in receipts without seeing everybody's money.
+
 ## What it does
 
 1. **Quotes and invoices.** From a sentence, a won deal in the CRM, a project's hours or a contract that
    comes back every month. PDF with the e-invoice inside (ZUGFeRD, EN 16931), XRechnung for authorities.
-   The mail brings a link to a page of the customer's own (below).
+   The mail brings a link to a page of the customer's own (below). A bigger job is billed in steps: a part before the
+   work is done, as often as it takes, and a final invoice that takes off what was paid. When the quote names a share to
+   pay with the order, its draft is ready with the customer's yes.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
-   three tones, knows what the law allows.
+   three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
    out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
@@ -122,6 +130,11 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
   content (SHA-256) for 8 years, books for 10.
 - E-invoices: every company must be able to receive them since 2025. Sending is a duty from 2027 above
   800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
+- A final invoice takes off only what was *paid* on the parts, each with its tax (UStAE 14.8, § 14 (5) UStG). A part nobody
+  paid is not owed by itself any more once the final invoice is out: it is in there, and the page of the part says so.
+  Tax on a part is due when the money comes (§ 13 UStG), also for those who otherwise pay it with the work.
+  In the XML the paid sum stands in BT-113 and its details in the note (BMF, 15 October 2026).
+- The tax on money that never comes is taken back (§ 17 UStG), and paid again should it come after all.
 - A meal with customers counts only with its occasion and everyone who took part. The app asks for just that.
 - Kilometre money and meal allowances are fixed by law. The rates and the years they hold for are in `internal/trip`.
 - Private customers: the button says "Zahlungspflichtig bestellen" (§ 312j BGB), the notice of withdrawal stands

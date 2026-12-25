@@ -711,7 +711,11 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.Reminders, err = store.All[Reminder](ctx, b.DB, `SELECT id, document, level, day, until, extra, file, at FROM reminder WHERE document=? ORDER BY level`, id); err != nil {
 		return v, err
 	}
-	if v.Related, err = b.documents(ctx, `d.id<>?1 AND (d.id IN (?2,?3,?4,?5) OR d.quote=?1 OR d.refers=?1 OR d.merged=?1 OR d.replaces=?1 OR ?2<>0 AND d.quote=?2)`, id, d.Quote, d.Refers, d.Merged, d.Replaces); err != nil {
+	job := int64(0) // a project billed in steps: its parts and its final invoice belong together
+	if d.Step != "" && d.Quote == 0 {
+		job = d.Project
+	}
+	if v.Related, err = b.documents(ctx, `d.id<>?1 AND (d.id IN (?2,?3,?4,?5) OR d.quote=?1 OR d.refers=?1 OR d.merged=?1 OR d.replaces=?1 OR ?2<>0 AND d.quote=?2 OR ?6<>0 AND d.project=?6 AND d.step<>'')`, id, d.Quote, d.Refers, d.Merged, d.Replaces, job); err != nil {
 		return v, err
 	}
 	if v.Job, err = b.job(ctx, d); err != nil {

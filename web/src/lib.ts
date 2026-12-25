@@ -81,9 +81,11 @@ export const onPaper = (day: string | undefined, lang: string) => (day ? new Dat
 
 export const plural = (n: number, de: [string, string], en: [string, string]) => `${num(n)} ${n === 1 ? t(de[0], en[0]) : t(de[1], en[1])}`;
 
-export const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
+const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), part: t("Abschlagsrechnung", "Progress invoice"), final: t("Schlussrechnung", "Final invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
+/** What sort of paper it is: "Schlussrechnung". */
+export const kindOf = (d: { kind: string; step?: string }) => kinds[(d.kind === "invoice" && d.step) || d.kind]!;
 /** What a paper is called: "Rechnung 2026-053". */
-export const called = (d: { kind: string; number?: string }) => (d.number ? `${kinds[d.kind]} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t("Entwurf für eine Rechnung", "Draft of an invoice"));
+export const called = (d: { kind: string; step?: string; number?: string }) => (d.number ? `${kindOf(d)} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t(`Entwurf für eine ${kindOf(d)}`, `Draft of ${d.step === "part" || d.step === "final" ? "a" : "an"} ${kindOf(d).toLowerCase()}`));
 
 export type Tone = "ok" | "warn" | "bad" | "" | "mute";
 /** How a paper stands, in words and with the tone its dot gets. */
@@ -101,6 +103,8 @@ export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn"
       return { text: d.paidOn ? t(`Bezahlt am ${shortDay(d.paidOn)}`, `Paid ${shortDay(d.paidOn)}`) : t("Bezahlt", "Paid"), tone: "ok" };
     case "cancelled":
       return { text: t("Storniert", "Cancelled"), tone: "mute" };
+    case "merged":
+      return { text: t("In der Schlussrechnung enthalten", "Part of the final invoice"), tone: "mute" };
     case "lost":
       return { text: t("Aufgegeben", "Given up"), tone: "mute" };
   }

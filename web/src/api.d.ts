@@ -95,7 +95,7 @@ export interface paths {
         put?: never;
         /**
          * Answer to a quote
-         * @description Notes that a customer said yes or no to a quote.
+         * @description Notes that a customer said yes or no to a quote. Where a part of it is due with the order, the progress invoice for that is written as a draft.
          */
         post: operations["answerQuote"];
         delete?: never;
@@ -135,9 +135,29 @@ export interface paths {
         put?: never;
         /**
          * Billed a project
-         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price or part of it. sendDocument then sends it.
+         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it.
          */
         post: operations["billProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/billQuote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Billed a quote
+         * @description Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft.
+         */
+        post: operations["billQuote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -175,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Cancelled an invoice
-         * @description Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct.
+         * @description Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct; what the customer paid already counts for that one, otherwise it goes back to them.
          */
         post: operations["cancelInvoice"];
         delete?: never;
@@ -255,7 +275,7 @@ export interface paths {
         put?: never;
         /**
          * Change important details of the company
-         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that.
+         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only.
          */
         post: operations["confirmCompany"];
         delete?: never;
@@ -275,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Copied a paper
-         * @description Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote. The quote counts as accepted then.
+         * @description Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote (billQuote also bills a part of it). The quote counts as accepted then.
          */
         post: operations["copyDocument"];
         delete?: never;
@@ -875,7 +895,7 @@ export interface paths {
         put?: never;
         /**
          * Read an old invoice
-         * @description Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays.
+         * @description Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks.
          */
         post: operations["learnCompany"];
         delete?: never;
@@ -1675,7 +1695,7 @@ export interface paths {
         put?: never;
         /**
          * Changed the company's details
-         * @description Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those.
+         * @description Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only.
          */
         post: operations["updateCompany"];
         delete?: never;
@@ -1795,7 +1815,7 @@ export interface paths {
         put?: never;
         /**
          * Gave up on an invoice
-         * @description An open invoice will not be paid any more: it leaves the open ones, and the tax advisor is told so the tax comes back.
+         * @description An open invoice will not be paid any more: it leaves the open ones, and the tax advisor gets the booking that brings the tax back. When money comes after all, it is matched like any other.
          */
         post: operations["writeOff"];
         delete?: never;
@@ -1913,6 +1933,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -2059,6 +2081,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -2250,6 +2274,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -2396,6 +2422,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -2613,9 +2641,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -2624,13 +2654,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -2725,6 +2759,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -2755,6 +2809,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -2785,6 +2843,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -2802,6 +2862,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -2829,6 +2890,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -2871,6 +2947,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -2959,9 +3040,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -2970,13 +3053,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -3071,6 +3158,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3101,6 +3208,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -3131,6 +3242,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -3148,6 +3261,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -3175,6 +3289,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -3217,6 +3346,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -3381,8 +3515,10 @@ export interface operations {
                     until?: string;
                     /** @description how the lines are grouped: activity, person or day; activity when left out */
                     by?: string;
-                    /** @description of a fixed price: how many per cent to bill now; left out: all that is left */
+                    /** @description of a fixed price: how many per cent to ask for now, before the work is done; left out: all that is left */
                     share?: number;
+                    /** @description instead of share, also for work billed by the hour: how much to ask for now, without tax */
+                    sum?: number;
                 };
             };
         };
@@ -3397,9 +3533,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -3408,13 +3546,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -3509,6 +3651,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3539,6 +3701,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -3569,6 +3735,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -3586,6 +3754,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -3613,6 +3782,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -3655,6 +3839,413 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
+                        /** @description the customer's own page for it, without an account */
+                        link?: {
+                            /** @description whoever has this address can open the paper; empty: nobody has it yet, openLink makes it */
+                            url?: string;
+                            /** @description the last day it works; empty: as long as the invoice is open */
+                            until?: string;
+                            /** @description the customer can say yes to the quote there */
+                            accept?: boolean;
+                        };
+                        /** @description what the customer said there */
+                        replies: {
+                            id: number;
+                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            kind: string;
+                            /** @description as they typed it */
+                            name: string;
+                            /** @description their own words */
+                            text?: string;
+                            /** @description the optional lines they took, by number */
+                            chosen?: number[];
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description what they said yes to, with what they chose */
+                            gross?: number;
+                            /** @description the PDF it was said to */
+                            sha256?: string;
+                            /** @description the notice of withdrawal they were shown, for a private customer */
+                            terms?: string;
+                            sentTo?: string;
+                            answeredAt?: string;
+                            at: string;
+                            note?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    billQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                    /** @description per cent of the whole to ask for now, before the work is done; left out: all that is left */
+                    share?: number;
+                    /** @description instead of share: how much to ask for now, without tax */
+                    sum?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description quote, invoice or cancellation */
+                        kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
+                        /** @description empty while it is a draft */
+                        number?: string;
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
+                        state: string;
+                        partner?: number;
+                        project?: number;
+                        contract?: number;
+                        /** @description the quote it came from */
+                        quote?: number;
+                        /** @description the invoice a cancellation takes back */
+                        refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
+                        title?: string;
+                        day: string;
+                        /** @description to be paid by; for a quote: good until */
+                        due?: string;
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
+                        net: number;
+                        /** @description the same with tax */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        doc: {
+                            kind: string;
+                            number?: string;
+                            lang: string;
+                            seller: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                                taxNumber?: string;
+                                /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                                register?: string;
+                                directors?: string;
+                                website?: string;
+                                bank?: string;
+                                iban?: string;
+                                bic?: string;
+                            };
+                            buyer: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            title?: string;
+                            intro?: string;
+                            outro?: string;
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description a quantity, such as 1.5 */
+                                qty?: number;
+                                /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
+                                unit?: string;
+                                /** @description for one, without tax, in euros */
+                                price?: number;
+                                /** @description off this line, in per cent */
+                                discount?: number;
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description offered but not counted, on quotes only */
+                                optional?: boolean;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            refers?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            refersDate?: string;
+                            order?: string;
+                            /** @description euros, such as 1200.50 */
+                            paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
+                        };
+                        /** @description the file as it went out */
+                        pdf?: number;
+                        xml?: number;
+                        issuedAt?: string;
+                        sentAt?: string;
+                        sentTo?: string;
+                        /** @description no reminder before this day */
+                        waitUntil?: string;
+                        /** @description the month it went to the tax advisor with */
+                        handed?: string;
+                        at: string;
+                        totals: {
+                            groups: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            tax: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description what is missing before it may go out */
+                        gaps: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                        /** @description the mail it goes out with */
+                        mail: {
+                            to: string;
+                            subject: string;
+                            text: string;
+                        };
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
+                            at: string;
+                        }[];
+                        reminders: {
+                            id: number;
+                            document: number;
+                            level: number;
+                            day: string;
+                            until: string;
+                            /** @description interest and fees asked for */
+                            extra?: number;
+                            file?: number;
+                            at: string;
+                        }[];
+                        /** @description the quote, the invoices or the cancellation that belong to it */
+                        related: {
+                            id: number;
+                            kind: string;
+                            step?: string;
+                            number?: string;
+                            state: string;
+                            partner?: number;
+                            /** @description who it is for */
+                            name: string;
+                            project?: number;
+                            title?: string;
+                            day: string;
+                            due?: string;
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            sentAt?: string;
+                            /** @description how many reminders went out */
+                            reminded?: number;
+                            paidOn?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            handed?: string;
+                        }[];
+                        /** @description days it is overdue */
+                        late?: number;
+                        /** @description booked hours that are billed with it */
+                        hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
+                        /** @description word for word what stands on it, when asked for */
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -3811,9 +4402,11 @@ export interface operations {
                             id: number;
                             /** @description quote, invoice or cancellation */
                             kind: string;
+                            /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                            step?: string;
                             /** @description empty while it is a draft */
                             number?: string;
-                            /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                            /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                             state: string;
                             partner?: number;
                             project?: number;
@@ -3822,13 +4415,17 @@ export interface operations {
                             quote?: number;
                             /** @description the invoice a cancellation takes back */
                             refers?: number;
+                            /** @description the final invoice that accounts for this progress invoice */
+                            merged?: number;
+                            /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                            replaces?: number;
                             title?: string;
                             day: string;
                             /** @description to be paid by; for a quote: good until */
                             due?: string;
-                            /** @description euros, such as 1200.50 */
+                            /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                             net: number;
-                            /** @description euros, such as 1200.50 */
+                            /** @description the same with tax */
                             gross: number;
                             /** @description euros, such as 1200.50 */
                             paid: number;
@@ -3923,6 +4520,26 @@ export interface operations {
                                 order?: string;
                                 /** @description euros, such as 1200.50 */
                                 paid?: number;
+                                step?: string;
+                                before?: {
+                                    number: string;
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    date: string;
+                                    groups: {
+                                        /**
+                                         * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                         * @enum {string}
+                                         */
+                                        vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                        /** @description euros, such as 1200.50 */
+                                        net: number;
+                                        /** @description euros, such as 1200.50 */
+                                        tax: number;
+                                    }[];
+                                    open?: boolean;
+                                }[];
+                                /** @description per cent, such as 19 */
+                                down?: number;
                             };
                             /** @description the file as it went out */
                             pdf?: number;
@@ -3953,6 +4570,10 @@ export interface operations {
                                 tax: number;
                                 /** @description euros, such as 1200.50 */
                                 gross: number;
+                                /** @description what was paid on the part invoices before a final one, with tax */
+                                before?: number;
+                                /** @description euros, such as 1200.50 */
+                                beforeTax?: number;
                                 /** @description euros, such as 1200.50 */
                                 due: number;
                             };
@@ -3983,6 +4604,8 @@ export interface operations {
                                 /** @description bank, cash or word */
                                 how: string;
                                 handed?: string;
+                                /** @description it was paid on the cancelled invoice this one replaces */
+                                carried?: boolean;
                                 at: string;
                             }[];
                             reminders: {
@@ -4000,6 +4623,7 @@ export interface operations {
                             related: {
                                 id: number;
                                 kind: string;
+                                step?: string;
                                 number?: string;
                                 state: string;
                                 partner?: number;
@@ -4027,6 +4651,21 @@ export interface operations {
                             late?: number;
                             /** @description booked hours that are billed with it */
                             hours?: number;
+                            /** @description how far the job is billed, when it is billed in several steps */
+                            job?: {
+                                /** @description what was agreed, with tax; left out when nobody said */
+                                whole?: number;
+                                /** @description on invoices that are out, with tax */
+                                billed: number;
+                                /** @description euros, such as 1200.50 */
+                                paid: number;
+                                /** @description in drafts that are not out yet */
+                                drafts?: number;
+                                /** @description all of it is billed */
+                                final?: boolean;
+                            };
+                            /** @description what was given up of it */
+                            given?: number;
                             /** @description word for word what stands on it, when asked for */
                             page?: {
                                 /** @description what it is, such as Rechnung 2026-0042 */
@@ -4069,6 +4708,11 @@ export interface operations {
                                     value: string;
                                 }[];
                                 total: {
+                                    label: string;
+                                    value: string;
+                                };
+                                /** @description the tax in what is left to pay, on a final invoice */
+                                taxLeft?: {
                                     label: string;
                                     value: string;
                                 };
@@ -4120,6 +4764,8 @@ export interface operations {
                         };
                         /** @description the new draft, when it is written again */
                         draft?: number;
+                        /** @description what the customer paid already and now counts for the new draft */
+                        carried?: number;
                         /** @description what the customer paid already and gets back */
                         refund?: number;
                     };
@@ -4304,9 +4950,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -4315,13 +4963,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -4416,6 +5068,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -4446,6 +5118,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -4476,6 +5152,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -4493,6 +5171,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -4520,6 +5199,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -4562,6 +5256,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -4894,6 +5593,8 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
+                        admins?: string[];
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
                             name: string;
@@ -4935,6 +5636,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -4991,9 +5697,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -5002,13 +5710,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -5103,6 +5815,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -5133,6 +5865,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -5163,6 +5899,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -5180,6 +5918,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -5207,6 +5946,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -5249,6 +6003,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -5323,6 +6082,8 @@ export interface operations {
                 "application/json": {
                     /** @description quote or invoice; invoice when left out */
                     kind?: string;
+                    /** @description for a job billed in several steps: part asks for money before the work is done, final bills all of it and takes off what was paid on the parts by itself; left out: the usual invoice. For a quote or project use billQuote or billProject */
+                    step?: string;
                     /** @description the customer, by number */
                     partner?: number;
                     /** @description instead of partner: name and address; a known customer is found by name, a new one is added */
@@ -5372,6 +6133,8 @@ export interface operations {
                         rate?: number;
                         days?: number;
                     };
+                    /** @description on a quote: per cent to be paid with the order; the progress invoice for it is ready once they accept */
+                    down?: number;
                     lines: {
                         title: string;
                         text?: string;
@@ -5405,9 +6168,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -5416,13 +6181,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -5517,6 +6286,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -5547,6 +6336,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -5577,6 +6370,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -5594,6 +6389,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -5621,6 +6417,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -5663,6 +6474,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -5882,6 +6698,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -6028,6 +6846,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -6262,6 +7082,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -6408,6 +7230,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -7000,6 +7824,8 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
+                        admins?: string[];
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
                             name: string;
@@ -7041,6 +7867,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -7099,9 +7930,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -7110,13 +7943,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -7211,6 +8048,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -7241,6 +8098,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -7271,6 +8132,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -7288,6 +8151,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -7315,6 +8179,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -7357,6 +8236,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -7601,6 +8485,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -7747,6 +8633,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -8291,6 +9179,7 @@ export interface operations {
                         papers: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -8547,6 +9436,7 @@ export interface operations {
                         papers: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -8765,6 +9655,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -9263,9 +10158,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -9274,13 +10171,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -9375,6 +10276,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -9405,6 +10326,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -9435,6 +10360,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -9452,6 +10379,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -9479,6 +10407,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -9521,6 +10464,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -9740,6 +10688,8 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
+                        admins?: string[];
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
                             name: string;
@@ -9781,6 +10731,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -10011,6 +10966,7 @@ export interface operations {
                         papers: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -11047,9 +12003,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -11058,13 +12016,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -11159,6 +12121,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -11189,6 +12171,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -11219,6 +12205,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -11236,6 +12224,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -11263,6 +12252,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -11305,6 +12309,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -12268,6 +13277,7 @@ export interface operations {
                         papers: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -12448,9 +13458,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -12459,13 +13471,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -12560,6 +13576,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -12590,6 +13626,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -12620,6 +13660,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -12637,6 +13679,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -12664,6 +13707,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -12706,6 +13764,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -12843,6 +13906,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -13043,6 +14111,8 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
+                        admins?: string[];
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
                             name: string;
@@ -13084,6 +14154,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -13667,6 +14742,8 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
+                        admins?: string[];
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
                             name: string;
@@ -13711,6 +14788,11 @@ export interface operations {
                                 label: string;
                                 value: string;
                             };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
+                                label: string;
+                                value: string;
+                            };
                             notes?: string[];
                             pay?: string[];
                             /** @description what the QR code for a banking app says */
@@ -13751,6 +14833,8 @@ export interface operations {
                     change: {
                         /** @description quote or invoice; invoice when left out */
                         kind?: string;
+                        /** @description for a job billed in several steps: part asks for money before the work is done, final bills all of it and takes off what was paid on the parts by itself; left out: the usual invoice. For a quote or project use billQuote or billProject */
+                        step?: string;
                         /** @description the customer, by number */
                         partner?: number;
                         /** @description instead of partner: name and address; a known customer is found by name, a new one is added */
@@ -13800,6 +14884,8 @@ export interface operations {
                             rate?: number;
                             days?: number;
                         };
+                        /** @description on a quote: per cent to be paid with the order; the progress invoice for it is ready once they accept */
+                        down?: number;
                         lines?: {
                             title: string;
                             text?: string;
@@ -13834,9 +14920,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -13845,13 +14933,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -13946,6 +15038,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -13976,6 +15088,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -14006,6 +15122,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -14023,6 +15141,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -14050,6 +15169,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -14092,6 +15226,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -14314,6 +15453,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -14460,6 +15601,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -14698,6 +15841,8 @@ export interface operations {
                                 vat?: number;
                                 owner?: boolean;
                             }[];
+                            /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
+                            before?: number;
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
                             items?: {
@@ -14844,6 +15989,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         pay?: {
@@ -14975,9 +16122,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -14986,13 +16135,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -15087,6 +16240,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -15117,6 +16290,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -15147,6 +16324,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -15164,6 +16343,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -15191,6 +16371,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -15233,6 +16428,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };
@@ -15380,9 +16580,11 @@ export interface operations {
                         id: number;
                         /** @description quote, invoice or cancellation */
                         kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
                         /** @description empty while it is a draft */
                         number?: string;
-                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices */
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
                         state: string;
                         partner?: number;
                         project?: number;
@@ -15391,13 +16593,17 @@ export interface operations {
                         quote?: number;
                         /** @description the invoice a cancellation takes back */
                         refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
                         due?: string;
-                        /** @description euros, such as 1200.50 */
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
                         net: number;
-                        /** @description euros, such as 1200.50 */
+                        /** @description the same with tax */
                         gross: number;
                         /** @description euros, such as 1200.50 */
                         paid: number;
@@ -15492,6 +16698,26 @@ export interface operations {
                             order?: string;
                             /** @description euros, such as 1200.50 */
                             paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -15522,6 +16748,10 @@ export interface operations {
                             tax: number;
                             /** @description euros, such as 1200.50 */
                             gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
                             /** @description euros, such as 1200.50 */
                             due: number;
                         };
@@ -15552,6 +16782,8 @@ export interface operations {
                             /** @description bank, cash or word */
                             how: string;
                             handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
                             at: string;
                         }[];
                         reminders: {
@@ -15569,6 +16801,7 @@ export interface operations {
                         related: {
                             id: number;
                             kind: string;
+                            step?: string;
                             number?: string;
                             state: string;
                             partner?: number;
@@ -15596,6 +16829,21 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
                         /** @description word for word what stands on it, when asked for */
                         page?: {
                             /** @description what it is, such as Rechnung 2026-0042 */
@@ -15638,6 +16886,11 @@ export interface operations {
                                 value: string;
                             }[];
                             total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
                                 label: string;
                                 value: string;
                             };

@@ -366,7 +366,7 @@ func (d *demo) plan() {
 	d.on(126, func() { d.do("writeHowto", m{}) })
 	d.on(118, func() { d.rule(d.keepHowto) })
 	d.on(12, func() {
-		id := d.do("createDocument", m{"kind": "quote", "customer": customers["lindgren"], "title": "Neue Theke", "lines": []sales.Line{flat("Theke aus Eiche mit Glasaufsatz", 640000), line("Einbau", 24000, "hour", 6800), {Title: "Beleuchtung unter der Platte", Qty: amount.One, Unit: "flat", Price: 58000, Optional: true}}})
+		id := d.do("createDocument", m{"kind": "quote", "customer": customers["lindgren"], "title": "Neue Theke", "down": 30, "lines": []sales.Line{flat("Theke aus Eiche mit Glasaufsatz", 640000), line("Einbau", 24000, "hour", 6800), {Title: "Beleuchtung unter der Platte", Qty: amount.One, Unit: "flat", Price: 58000, Optional: true}}})
 		d.do("sendDocument", m{"id": id})
 	})
 	d.on(5, func() {

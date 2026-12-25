@@ -32,6 +32,8 @@
   let sheet = $state<"" | "bill" | "time" | "edit">(""), w = $state<Out<"getProject">["worked"][number]>();
   const byDay = $derived([...Map.groupBy(d?.worked ?? [], (x) => x.day)]);
   let all = $state(false);
+  // An invoice that is written and not out yet: it goes first, before another one starts.
+  const waits = $derived(d?.papers.find((x) => x.kind === "invoice" && x.state === "draft"));
   const doing = new Doing();
   const close = (state: string) => doing.do(async () => (await api.saveProject({ id, change: { state } }), tell(state === "done" ? t("Das Projekt ist abgeschlossen.", "The project is finished.") : t("Das Projekt läuft wieder.", "The project is running again."), { undo: true })));
 </script>
@@ -62,9 +64,10 @@
           ]}
         />
         <div class="acts">
-          {#if s.openSum > 0}<button class="b p l" onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
-          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
-          <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
+          {#if waits}<a class="b p l" href="/income/{waits.id}"><Icon name="files" size={14} />{t("Entwurf ansehen", "See the draft")}</a>{/if}
+          {#if s.openSum > 0 && waits?.step !== "final"}<button class={["b l", !waits && "p"]} onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
+          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && !waits && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
+          <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, ...(p.billing === "hours" && s.openSum <= 0 && s.partner && p.state === "open" ? [{ label: t("Abschlag verlangen", "Ask for a part in advance"), hint: t("Geld für Arbeit, die noch kommt.", "Money for work still to come."), press: () => void (sheet = "bill") }] : []), p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
         </div>
       </div>
     </section>

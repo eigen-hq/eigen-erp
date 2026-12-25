@@ -16,6 +16,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 // Company is what the office knows about its own company, and how it wants things done.
@@ -141,6 +142,8 @@ type CompanyView struct {
 	Mail bool    `json:"mail" jsonschema:"mail can be sent from here"`
 	// Links says whether customers can open their pages now, also where nobody set it.
 	Links bool `json:"links" jsonschema:"customers can open their own page for a paper"`
+	// Admins is empty for those who may change everything here.
+	Admins []string `json:"admins,omitempty" jsonschema:"only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may"`
 	// Page is an example of a letter, when asked for.
 	Page *paper.Page `json:"page,omitempty"`
 }
@@ -187,14 +190,14 @@ func (b *Books) companyOps() {
 			return v, err
 		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
-		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those."},
+		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only."},
 		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
 		}) (CompanyView, error) {
 			return b.changeCompany(ctx, in.Change)
 		}))
 
-	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Reach, Title: text("Nächste Nummer festgelegt", "Set the next number"),
+	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Reach, Admin: true, Title: text("Nächste Nummer festgelegt", "Set the next number"),
 		About: "Sets the count the next invoice, quote or project gets, for a company that wrote papers elsewhere before. It never goes back behind a number already given."},
 		func(ctx context.Context, in nextNumber) (CompanyView, error) {
 			c, err := b.company(ctx)
@@ -244,6 +247,9 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	}
 	if err := c.check(); err != nil {
 		return CompanyView{}, err
+	}
+	if why, only := old.reserved(c); only && !who.From(ctx).Admin {
+		return CompanyView{}, b.adminsOnly(ctx, why)
 	}
 	if byAI(ctx) && old.delicate(c) {
 		return CompanyView{}, needsYes("confirmCompany")
@@ -332,6 +338,11 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 		return CompanyView{}, err
 	}
 	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c)}
+	if !who.From(ctx).Admin {
+		if v.Admins = b.admins(ctx); len(v.Admins) == 0 {
+			v.Admins = []string{text("Verwaltung", "admins").In(b.Lang())}
+		}
+	}
 	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
 	for _, g := range d.Gaps() {
 		if g.Where == "company" {

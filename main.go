@@ -13,6 +13,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/books"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/scan"
+	"github.com/eigen-hq/eigen-kit/store"
 )
 
 //go:embed all:dist
@@ -46,6 +47,7 @@ func main() {
 		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
 		Public:     func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux) },
 		Demo:       func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
+		MayAct:     func(ctx context.Context, e store.Entry) bool { return b.MayAct(ctx, e) },
 		DemoPeople: books.DemoPeople, DemoModel: books.DemoModel,
 	})
 }

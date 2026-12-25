@@ -64,7 +64,7 @@ func newOffice(t *testing.T) *office {
 			o.Now = func() time.Time { return o.now }
 			o.Post = func(_ context.Context, m mail.Out) error { o.mails = append(o.mails, m); return nil }
 			return nil
-		}}, slog.New(slog.DiscardHandler), true, t.TempDir())
+		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

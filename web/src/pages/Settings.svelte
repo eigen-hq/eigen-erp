@@ -49,6 +49,8 @@
     ["register", t("Handelsregister", "Company register"), "wide"],
     ["directors", t("Geschäftsführung", "Managing directors"), "wide"],
   ];
+  // Where money and papers go, what leaves unseen and the numbers are an admin's to change.
+  const locked = $derived(!!v?.admins?.length), who = $derived((v?.admins ?? []).slice(0, 3).join(t(" oder ", " or ")));
   const missing = $derived(new Set((v?.gaps ?? []).map((g) => g.name)));
   const colors = ["#17181c", "#0f4c81", "#1f7a4d", "#7a1f3d", "#b4451c", "#6b4fa0", "#8a6d1d", "#0f7173"];
   let file = $state<HTMLInputElement>();
@@ -74,6 +76,8 @@
   };
 </script>
 
+{#snippet only()}<small class="only"><Icon name="lock" size={14} />{t(`Das ändert nur ${who}.`, `Only ${who} can change this.`)}</small>{/snippet}
+
 <div class="page">
   <header class="head">
     <h1 class="headline">{t("So arbeitet euer Büro.", "How your office works.")}</h1>
@@ -86,7 +90,7 @@
       <div class="stack">
         {#if v.gaps.length}<section class="card need"><p>{t("Damit Rechnungen gültig sind, fehlt noch:", "For invoices to be valid, this is still missing:")}</p><ul class="gaps">{#each v.gaps as g (g.name)}<li>{g.says}</li>{/each}</ul></section>{/if}
         <section class="card form">
-          {#each fields as f (f[0])}<label class={["field", f[2], missing.has(f[0]) && "miss"]}><span>{f[1]}</span><input value={f[0] === "iban" ? (c.seller.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ") : (c.seller[f[0]] ?? "")} onchange={(e) => save({ seller: { [f[0]]: e.currentTarget.value.trim() } })} /></label>{/each}
+          {#each fields as f (f[0])}<label class={["field", f[2], missing.has(f[0]) && "miss"]}><span>{f[1]}</span><input value={f[0] === "iban" ? (c.seller.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ") : (c.seller[f[0]] ?? "")} readonly={locked && f[0] === "iban"} onchange={(e) => save({ seller: { [f[0]]: e.currentTarget.value.trim() } })} />{#if locked && f[0] === "iban"}{@render only()}{/if}</label>{/each}
         </section>
         <section class="card stack">
           <div class="field"><span>{t("Logo", "Logo")}</span>
@@ -110,8 +114,9 @@
     </section>
     <section class="card form three">
       <p class="ct">{t("Die nächsten Nummern", "The next numbers")}</p>
-      {#each [["invoice", t("Rechnung", "Invoice")], ["quote", t("Angebot", "Quote")], ["project", t("Projekt", "Project")]] as [k, n] (k)}<label class="field"><span>{n}</span><input value={v.next[k as "invoice"]} onchange={(e) => number(k!, e.currentTarget.value)} /></label>{/each}
-      <details><summary>{t("Wie sie aufgebaut sind", "How they are built")}</summary><div class="form three">{#each [["invoice", t("Rechnung", "Invoice")], ["quote", t("Angebot", "Quote")], ["project", t("Projekt", "Project")]] as [k, n] (k)}<label class="field"><span>{n}</span><input value={c.numbers[k as "invoice"]} onchange={(e) => save({ numbers: { [k!]: e.currentTarget.value.trim() } })} /></label>{/each}</div><p class="mute small">{t("{YYYY} ist das Jahr, {000} die laufende Nummer mit drei Stellen.", "{YYYY} is the year, {000} the running number with three digits.")}</p></details>
+      {#each [["invoice", t("Rechnung", "Invoice")], ["quote", t("Angebot", "Quote")], ["project", t("Projekt", "Project")]] as [k, n] (k)}<label class="field"><span>{n}</span><input value={v.next[k as "invoice"]} readonly={locked} onchange={(e) => number(k!, e.currentTarget.value)} /></label>{/each}
+      <details><summary>{t("Wie sie aufgebaut sind", "How they are built")}</summary><div class="form three">{#each [["invoice", t("Rechnung", "Invoice")], ["quote", t("Angebot", "Quote")], ["project", t("Projekt", "Project")]] as [k, n] (k)}<label class="field"><span>{n}</span><input value={c.numbers[k as "invoice"]} readonly={locked} onchange={(e) => save({ numbers: { [k!]: e.currentTarget.value.trim() } })} /></label>{/each}</div><p class="mute small">{t("{YYYY} ist das Jahr, {000} die laufende Nummer mit drei Stellen.", "{YYYY} is the year, {000} the running number with three digits.")}</p></details>
+      {#if locked}<div class="wide">{@render only()}</div>{/if}
     </section>
     <section class="card"><label class="field"><span>{t("So enden eure Mails", "How your mails end")}</span><textarea rows="3" value={c.greeting} onchange={(e) => save({ greeting: e.currentTarget.value })}></textarea></label></section>
   {:else if on === "reminders"}
@@ -151,7 +156,8 @@
     <section class="card form">
       <p class="ct">{t("Eure Steuerberatung", "Your tax advisor")}</p>
       <label class="field"><span>{t("Name", "Name")}</span><input value={c.advisor.name ?? ""} onchange={(e) => save({ advisor: { name: e.currentTarget.value.trim() } })} /></label>
-      <label class="field"><span>{t("Dorthin gehen die Monate", "Where the months go")}</span><input type="email" value={c.advisor.email ?? ""} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
+      <label class="field"><span>{t("Dorthin gehen die Monate", "Where the months go")}</span><input type="email" value={c.advisor.email ?? ""} readonly={locked} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
+      {#if locked}<div class="wide">{@render only()}</div>{/if}
       <details class="wide"><summary>{t("Für DATEV, die Kanzlei nennt euch die Angaben", "For DATEV, your advisor tells you these")}</summary>
         <div class="form">
           <div class="field"><span>{t("Beraternummer", "Advisor number")}</span><Num digits={0} label={t("Beraternummer", "Advisor number")} value={c.advisor.office || undefined} change={(n) => save({ advisor: { office: n ?? 0 } })} /></div>
@@ -175,9 +181,10 @@
   {:else if on === "alone"}
     <section class="card">
       <p class="ct">{t("Was ohne dein Ja rausgeht", "What goes out without your yes")}</p>
-      <Switch on={!!c.alone.contracts} change={(x) => save({ alone: { contracts: x } })} label={t("Rechnungen aus Verträgen", "Invoices of contracts")} hint={t("Am vereinbarten Tag, so wie sie jedes Mal aussehen.", "On the agreed day, as they look every time.")} />
-      <Switch on={!!c.alone.reminders} change={(x) => save({ alone: { reminders: x } })} label={t("Die erste, freundliche Erinnerung", "The first, friendly reminder")} hint={t("Alles danach zeige ich dir weiter vorher.", "I still show you everything after that.")} />
-      <Switch on={!!c.alone.months} change={(x) => save({ alone: { months: x } })} label={t("Vollständige Monate an die Steuerberatung", "Complete months to the tax advisor")} hint={c.advisor.email ? t(`An ${c.advisor.email}.`, `To ${c.advisor.email}.`) : t("Dafür brauche ich ihre Adresse.", "I need their address for that.")} disabled={!c.advisor.email && !c.alone.months} />
+      <Switch on={!!c.alone.contracts} change={(x) => save({ alone: { contracts: x } })} label={t("Rechnungen aus Verträgen", "Invoices of contracts")} hint={t("Am vereinbarten Tag, so wie sie jedes Mal aussehen.", "On the agreed day, as they look every time.")} disabled={locked} />
+      <Switch on={!!c.alone.reminders} change={(x) => save({ alone: { reminders: x } })} label={t("Die erste, freundliche Erinnerung", "The first, friendly reminder")} hint={t("Alles danach zeige ich dir weiter vorher.", "I still show you everything after that.")} disabled={locked} />
+      <Switch on={!!c.alone.months} change={(x) => save({ alone: { months: x } })} label={t("Vollständige Monate an die Steuerberatung", "Complete months to the tax advisor")} hint={c.advisor.email ? t(`An ${c.advisor.email}.`, `To ${c.advisor.email}.`) : t("Dafür brauche ich ihre Adresse.", "I need their address for that.")} disabled={locked || (!c.advisor.email && !c.alone.months)} />
+      {#if locked}{@render only()}{/if}
     </section>
     <section class="card always"><p class="ct">{t("Das mache ich immer selbst", "This I always do myself")}</p><ul>{#each [t("Belege lesen, prüfen und ablegen", "Read, check and file bills"), t("Zahlungen den Rechnungen zuordnen", "Match payments to invoices"), t("Fehlendes suchen und danach fragen", "Look for what is missing and ask for it"), t("Ausrechnen, ob das Geld reicht", "Work out whether the money lasts")] as x (x)}<li><Icon name="check" size={14} />{x}</li>{/each}</ul><p class="mute small">{t("Rückgängig machen kannst du es immer, unter Heute.", "You can always undo it, on Today.")}</p></section>
     <section class="card always"><p class="ct">{t("Und das nie ohne dich", "And this never without you")}</p><ul>{#each [t("Neue Rechnungen und Angebote verschicken", "Send new invoices and quotes"), t("Mahnen, sobald es ernst wird", "Send reminders once it gets serious"), t("Geld überweisen: das machst du bei deiner Bank", "Transfer money: you do that at your bank")] as x (x)}<li><Icon name="user" size={14} />{x}</li>{/each}</ul></section>
@@ -221,6 +228,16 @@
   }
   details .form {
     margin-top: 14px;
+  }
+  .only {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
+  input:read-only {
+    color: var(--t2);
   }
   .tip {
     max-width: 68ch;

@@ -2,8 +2,10 @@ package books
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
@@ -43,6 +45,88 @@ func (c Company) delicate(n Company) bool {
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
+// reserved says why only an admin makes this change: it decides for everyone where money and papers go,
+// what leaves unseen, or how invoices are counted. Nothing: anybody here may.
+func (c Company) reserved(n Company) (words.T, bool) {
+	switch {
+	case n.Seller.IBAN != c.Seller.IBAN:
+		return text("Auf dieses Konto zahlen alle Kunden.", "All customers pay to this account."), true
+	case n.Advisor.Email != c.Advisor.Email:
+		return text("An diese Adresse gehen alle Buchungen und Belege.", "All bookings and papers go to this address."), true
+	case n.Alone != c.Alone:
+		return text("Danach geht etwas hinaus, ohne dass es vorher jemand sieht.", "Something then goes out without anyone seeing it first."), true
+	case n.Numbers != c.Numbers:
+		return text("Rechnungsnummern müssen ohne Lücke weiterlaufen.", "Invoice numbers have to go on without a gap."), true
+	}
+	return words.T{}, false
+}
+
+// admins are those who may make such a change, by name.
+func (b *Books) admins(ctx context.Context) []string {
+	var out []string
+	l, _ := b.Auth.People(ctx)
+	for _, p := range l {
+		if p.Admin && p.Name != "" {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
+func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
+	de, en := "jemanden, der die Zelle verwaltet", "someone who runs the cell"
+	if l := b.admins(ctx); len(l) > 0 {
+		de, en = strings.Join(l[:min(len(l), 3)], " oder "), strings.Join(l[:min(len(l), 3)], " or ")
+	}
+	return fault.New(403, "admins-only",
+		"Das ändert nur jemand aus der Verwaltung. | "+why.De+" | Bitte "+de+" darum.",
+		"Only an admin changes this. | "+why.En+" | Ask "+en+".")
+}
+
+// MayAct keeps such a change of an admin from being taken back by anyone else.
+func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
+	if e.Ref != "company" || who.From(ctx).Admin {
+		return true
+	}
+	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
+		return false
+	}
+	now, err := b.company(ctx)
+	if err != nil {
+		return false
+	}
+	l, err := b.DB.Changes(ctx, e.ID)
+	if err != nil {
+		return false
+	}
+	p := Patch[Company]{raw: map[string]any{}}
+	for _, x := range l {
+		name, err := store.One[string](ctx, b.DB, `SELECT name FROM setting WHERE rowid=?`, x.Row)
+		if x.Table != "setting" || err != nil {
+			continue
+		}
+		var was struct {
+			Value string `json:"value"`
+		}
+		var v any
+		if x.Kind == "i" { // before it there was only what is usual
+			raw, _ := json.Marshal(usual())
+			var all map[string]any
+			_ = json.Unmarshal(raw, &all)
+			v = all[name]
+		} else if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal([]byte(was.Value), &v) != nil {
+			return false
+		}
+		p.raw[name] = v
+	}
+	old, err := p.On(now)
+	if err != nil {
+		return false
+	}
+	_, only := now.reserved(old)
+	return !only
+}
+
 // moves says whether money for somebody whose account we know would go to another one.
 func (p Partner) moves(n PartnerInfo) bool {
 	return len(p.IBANs) > 0 && !slices.EqualFunc(p.IBANs, n.IBANs, func(a, b string) bool {
@@ -66,7 +150,7 @@ func (b *Books) trustOps() {
 		Change Patch[Company] `json:"change"`
 	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
-		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that."},
+		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
 		op.Card(func(ctx context.Context, in change) (string, string) {
 			old, err := b.company(ctx)
