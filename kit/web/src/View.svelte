@@ -405,7 +405,7 @@
     scrollbar-color: rgb(255 255 255 / 0.3) transparent;
   }
   .stage:focus-visible {
-    outline: 1px solid rgb(255 255 255 / 0.28);
+    outline: 1px solid rgb(255 255 255 / 0.5);
     outline-offset: -3px;
   }
   .all {
@@ -446,7 +446,7 @@
   }
   pre {
     margin: 0;
-    font: calc(13px * var(--z)) / 1.6 var(--font-mono);
+    font: calc(0.8125rem * var(--z)) / 1.6 var(--font-mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 4;

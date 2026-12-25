@@ -706,7 +706,7 @@ func (b *Books) taxOps() {
 			if err != nil {
 				return files.File{}, err
 			}
-			store.Note(ctx, "vat/"+p.Key, p.name(b.Lang()))
+			store.Note(ctx, "vat/"+p.Key, text(p.name("de"), p.name("en")).Both())
 			return b.writeVat(ctx, c, p)
 		})
 	op.Add(b.R, op.Op{Name: "fileVat", Kind: op.Write, Title: text("Umsatzsteuer als gemeldet notiert", "Noted the VAT as reported"),
@@ -771,7 +771,7 @@ func (b *Books) keepReturn(ctx context.Context, p taxPeriod, lines []vat.Line, d
 		if err != nil {
 			return err
 		}
-		store.Note(ctx, "vat/"+p.Key, p.name(b.Lang()))
+		store.Note(ctx, "vat/"+p.Key, text(p.name("de"), p.name("en")).Both())
 		if err := b.drop(ctx, "vat/"+p.Key); err != nil {
 			return err
 		}

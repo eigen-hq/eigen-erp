@@ -3,7 +3,9 @@
   // what is usually agreed, and what goes out without asking.
   import { at, data, fileURL, go, t, upload, wrong } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
+  import Install from "@cell/app/Install.svelte";
   import Look from "@cell/app/Look.svelte";
+  import Routines from "@cell/app/Routines.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, fullDay, iban, type In } from "../lib.ts";
   import Answers from "../parts/Answers.svelte";
@@ -211,7 +213,15 @@
     </section>
     <section class="card always"><p class="ct">{t("Das mache ich immer selbst", "This I always do myself")}</p><ul>{#each [t("Belege lesen, prüfen und ablegen", "Read, check and file bills"), t("Zahlungen den Rechnungen zuordnen", "Match payments to invoices"), t("Fehlendes suchen und danach fragen", "Look for what is missing and ask for it"), t("Ausrechnen, ob das Geld reicht", "Work out whether the money lasts")] as x (x)}<li><Icon name="check" size={14} />{x}</li>{/each}</ul><p class="mute small">{t("Rückgängig machen kannst du es immer, unter Heute.", "You can always undo it, on Today.")}</p></section>
     <section class="card always"><p class="ct">{t("Und das nie ohne dich", "And this never without you")}</p><ul>{#each [t("Neue Rechnungen und Angebote verschicken", "Send new invoices and quotes"), t("Mahnen, sobald es ernst wird", "Send reminders once it gets serious"), t("Geld überweisen: das machst du bei deiner Bank", "Transfer money: you do that at your bank")] as x (x)}<li><Icon name="user" size={14} />{x}</li>{/each}</ul></section>
-  {:else}<section class="card"><Look /></section>{/if}
+    <section class="card" id="routines">
+      <h2 class="ct">{t("Feste Aufträge", "Standing orders")}</h2>
+      <p class="t2 intro">{t("Das mache ich für dich immer wieder. Was ich finde, liegt dann auf Heute.", "I do this for you again and again. What I find is then on Today.")}</p>
+      <Routines ideas={[t("Sag mir jeden Montag um 8, wer uns noch Geld schuldet und was diese Woche zu zahlen ist", "Tell me every Monday at 8 who still owes us money and what is to be paid this week"), t("Jeden Freitag um 15 Uhr: Welche Angebote sind noch ohne Antwort?", "Every Friday at 3 pm: which quotes have no answer yet?"), t("Am 1. jedes Monats: Was haben wir letzten Monat verdient, und wofür ging das Geld weg?", "On the 1st of every month: what did we earn last month, and where did the money go?")]} />
+    </section>
+  {:else}
+    <section class="card"><Look /></section>
+    <Install />
+  {/if}
 </div>
 
 <style>
@@ -219,7 +229,11 @@
     justify-self: start;
     margin-top: 14px;
     max-width: 100%;
+    border-radius: 1.125rem;
     overflow-x: auto;
+  }
+  .intro {
+    margin-bottom: 14px;
   }
   .desk {
     display: grid;
@@ -246,7 +260,7 @@
   .form > :is(.ct, .wide, details) {
     grid-column: 1 / -1;
   }
-  @container (max-width: 480px) {
+  @container (max-width: 30rem) {
     .form > .long {
       grid-column: 1 / -1;
     }
@@ -346,7 +360,7 @@
     font-size: var(--t-sm);
   }
   .dot.n {
-    background: color-mix(in srgb, var(--warn) calc(20% + var(--i) * 28%), var(--surface));
+    background: color-mix(in srgb, var(--warn) calc(16% + var(--i) * 12%), var(--surface));
   }
   .step {
     display: grid;
@@ -379,7 +393,7 @@
     color: var(--t2);
     font-size: var(--t-sm);
   }
-  @container (max-width: 900px) {
+  @container (max-width: 56.25rem) {
     .desk {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -388,7 +402,7 @@
       order: -1;
     }
   }
-  @container (max-width: 480px) {
+  @container (max-width: 30rem) {
     .steps li {
       gap: 12px;
     }

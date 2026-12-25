@@ -1,7 +1,9 @@
 // What a page shows stays true by itself: the server says which tables
 // changed, and whoever shows something of them reads it again.
 import { asFault, type Fault } from "./api.ts";
-import { open, type Hear } from "./live.ts";
+import { open, reach, type Hear } from "./live.ts";
+import { onBack } from "./net.svelte.ts";
+import { look } from "./release.svelte.ts";
 
 type Changed = { act: number; tables: string[]; ref?: string };
 export type TalkEvent = { talk: number; kind: "text" | "step" | "fault" | "done"; text?: string; steps?: { op: string; title: string; ok: boolean }[]; cards?: number[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string } };
@@ -11,8 +13,9 @@ const talked = new Set<(e: TalkEvent) => void>();
 const back = new Set<() => void>();
 const hear: Hear = {
   news: (name, data) => (name === "changed" ? changed.forEach((f) => f(data as Changed)) : talked.forEach((f) => f(data as TalkEvent))),
-  back: () => back.forEach((f) => f()),
+  back: () => (look(), back.forEach((f) => f())),
 };
+onBack(() => (hear.back(), reach()));
 
 /** Hears the agent's talk while a component is there; again is for after a gap. */
 export function onTalk(f: (e: TalkEvent) => void, again?: () => void) {

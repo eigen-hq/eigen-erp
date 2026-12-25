@@ -1,29 +1,34 @@
 <script lang="ts">
   // The office: where things stand, what came in, what went out.
-  import { at, data, go, t, type Hit, type Proposal } from "@cell/app";
-  import Empty from "@cell/app/Empty.svelte";
+  import { at, data, lazy, pages, t, type Hit, type Proposal, type Uploaded } from "@cell/app";
   import Frame from "@cell/app/Frame.svelte";
+  import Pages from "@cell/app/Pages.svelte";
   import Start from "@cell/app/Start.svelte";
   import { name } from "./brand.ts";
   import "./cards/index.ts";
-  import { api, called, eur, idOf, monthOf } from "./lib.ts";
-  import Account from "./pages/Account.svelte";
-  import Ahead from "./pages/Ahead.svelte";
-  import Bring from "./pages/Bring.svelte";
-  import Document from "./pages/Document.svelte";
-  import Expense from "./pages/Expense.svelte";
-  import Expenses from "./pages/Expenses.svelte";
-  import Income from "./pages/Income.svelte";
-  import Month from "./pages/Month.svelte";
-  import Months from "./pages/Months.svelte";
-  import Partner from "./pages/Partner.svelte";
-  import People from "./pages/People.svelte";
-  import Project from "./pages/Project.svelte";
-  import Projects from "./pages/Projects.svelte";
-  import Regular from "./pages/Regular.svelte";
-  import Settings from "./pages/Settings.svelte";
+  import { api, called, eur, monthOf } from "./lib.ts";
   import Today from "./pages/Today.svelte";
-  import Year from "./pages/Year.svelte";
+
+  const People = lazy(() => import("./pages/People.svelte"));
+  pages({
+    "/": Today,
+    "/income": lazy(() => import("./pages/Income.svelte")),
+    "/income/:id": lazy(() => import("./pages/Document.svelte")),
+    "/regular": lazy(() => import("./pages/Regular.svelte")),
+    "/customers": People,
+    "/suppliers": People,
+    "/people/:id": lazy(() => import("./pages/Partner.svelte")),
+    "/expenses": lazy(() => import("./pages/Expenses.svelte")),
+    "/expenses/:id": lazy(() => import("./pages/Expense.svelte")),
+    "/projects": lazy(() => import("./pages/Projects.svelte")),
+    "/projects/:id": lazy(() => import("./pages/Project.svelte")),
+    "/account": lazy(() => import("./pages/Account.svelte")),
+    "/months": lazy(() => import("./pages/Months.svelte")),
+    "/months/*": lazy(() => import("./pages/Period.svelte")),
+    "/years/:id": lazy(() => import("./pages/Year.svelte")),
+    "/bring": lazy(() => import("./pages/Bring.svelte")),
+    "/settings*": lazy(() => import("./pages/Settings.svelte")),
+  });
 
   const now = data(() => api.getToday(), ["document", "payment", "expense", "entry", "contract", "setting", "worked", "account"]);
   const open = data(async () => (await api.listProposals({})) as { proposals: Proposal[] }, ["proposal"]);
@@ -72,35 +77,17 @@
       ...papers.papers.slice(0, 4).map((p) => ({ title: `${called(p)}, ${p.name}`, sub: [p.title, eur(p.gross)].filter(Boolean).join(", "), href: "/income/" + p.id, icon: "files" as const })),
     ].slice(0, 7);
   }
-  const month = $derived(/^\/months\/(\d{4}-\d{2})$/.exec(at.path)?.[1]);
-  const ahead = $derived(/^\/months\/(\d{4})-advance$/.exec(at.path)?.[1]);
-  const year = $derived(Number(/^\/years\/(\d{4})$/.exec(at.path)?.[1] ?? 0));
+  /** What a file given to the line is good for here, before anyone has to say so. */
+  const offer = (f: Uploaded): Hit | undefined =>
+    /\.(xlsx|xls|ods|csv|tsv|vcf)$/i.test(f.name) ? { href: `/bring?file=${f.id}`, title: t("Als Liste übernehmen", "Import it as a list"), sub: t("Kunden, Preise oder offene Rechnungen. Du siehst vorher, was daraus wird.", "Customers, prices or open invoices. You see first what becomes of it."), icon: "team" }
+    : /\.(pdf|xml)$/i.test(f.name) || f.mime.startsWith("image/") ? { href: `/expenses?file=${f.id}`, title: t("Als Beleg abgeben", "Hand it in as a bill"), sub: t("Ich lese ihn, prüfe ihn und lege ihn zum richtigen Monat", "I read it, check it and file it under the right month"), icon: "clip" }
+    : undefined;
 </script>
-
-<svelte:head><title>{name}</title></svelte:head>
 
 <Start>
   {#snippet children(me)}
-    <Frame title={name} {areas} {tabs} {on} {me} {mood} {ideas} {find}>
-      {#if at.path === "/"}<Today {me} {now} {open} />
-      {:else if at.path === "/income"}<Income />
-      {:else if idOf("/income")}{#key at.path}<Document id={idOf("/income")} />{/key}
-      {:else if at.path === "/regular"}<Regular />
-      {:else if at.path === "/customers"}<People kind="customer" />
-      {:else if at.path === "/suppliers"}<People kind="supplier" />
-      {:else if idOf("/people")}{#key at.path}<Partner id={idOf("/people")} />{/key}
-      {:else if at.path === "/expenses"}<Expenses />
-      {:else if idOf("/expenses")}{#key at.path}<Expense id={idOf("/expenses")} />{/key}
-      {:else if at.path === "/projects"}<Projects />
-      {:else if idOf("/projects")}{#key at.path}<Project id={idOf("/projects")} />{/key}
-      {:else if at.path === "/account"}<Account />
-      {:else if at.path === "/months"}<Months />
-      {:else if month}{#key month}<Month {month} />{/key}
-      {:else if ahead}{#key ahead}<Ahead year={+ahead} />{/key}
-      {:else if year}{#key year}<Year {year} />{/key}
-      {:else if at.path === "/bring"}<Bring />
-      {:else if at.path.startsWith("/settings")}<Settings />
-      {:else}<div class="page"><Empty mood="ask" title={t("Hier ist nichts.", "There is nothing here.")} text={t("Vielleicht ist die Adresse veraltet.", "Maybe the address is out of date.")}><button class="b p" onclick={() => go("/")}>{t("Zur Startseite", "To the start")}</button></Empty></div>{/if}
+    <Frame title={name} {areas} {tabs} {on} {me} {mood} {ideas} {find} {offer}>
+      <Pages {me} {now} {open} />
     </Frame>
   {/snippet}
 </Start>
@@ -109,14 +96,5 @@
   /* A field for a day is wider by itself than half a phone. */
   :global(.field > input) {
     min-width: 0;
-  }
-  /* A round button is as wide as it is high, the large one too. */
-  :global(.b.l.round) {
-    width: var(--h-l);
-  }
-  @media (max-width: 720px) {
-    :global(.b.l.round) {
-      width: 44px;
-    }
   }
 </style>

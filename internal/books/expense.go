@@ -191,7 +191,7 @@ func (b *Books) expenseOps() {
 	type taken struct {
 		Files []Taken `json:"files"`
 	}
-	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Title: text("Papiere angenommen", "Took in papers"),
+	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"),
 		About: "Takes files that were uploaded: bills, receipts, photos of them, e-invoices and bank statements. It sees by itself what each one is, reads, checks and sorts it, which takes a few seconds; getExpense then shows the result."},
 		func(ctx context.Context, in struct {
 			Files   []int64 `json:"files" jsonschema:"uploaded files, by number"`
@@ -435,17 +435,22 @@ func (b *Books) expenseView(ctx context.Context, id int64) (ExpenseView, error) 
 	return v, nil
 }
 
+// billName is how the log and the cards name a bill, in the language of whoever reads it.
 func (b *Books) billName(ctx context.Context, e Expense) string {
+	return text(b.billIn(ctx, e, "de"), b.billIn(ctx, e, "en")).Both()
+}
+
+func (b *Books) billIn(ctx context.Context, e Expense, lang string) string {
 	name := e.Doc.Supplier.Name
 	if name == "" && e.File != 0 {
 		if f, err := b.Files.Get(ctx, e.File); err == nil {
 			name = f.Name
 		}
 	}
-	if p := printed(e.Doc, b.Lang()); p != "" && !e.Doc.Foreign.Final() {
+	if p := printed(e.Doc, lang); p != "" && !e.Doc.Foreign.Final() {
 		name += ", " + p
 	} else if e.Doc.Gross != 0 {
-		name += ", " + e.Doc.Gross.Text(b.Lang(), "EUR")
+		name += ", " + e.Doc.Gross.Text(lang, "EUR")
 	}
 	return name
 }

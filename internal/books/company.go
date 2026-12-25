@@ -244,7 +244,7 @@ func (b *Books) companyOps() {
 				return "", ""
 			}
 			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
-			return text("Mit der Nummer "+write(in.Next)+" weitermachen?", "Go on with the number "+write(in.Next)+"?").In(b.Lang()), "company"
+			return text("Mit der Nummer "+write(in.Next)+" weitermachen?", "Go on with the number "+write(in.Next)+"?").Both(), "company"
 		}))
 }
 
@@ -379,7 +379,7 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c)}
 	if !who.From(ctx).Admin {
 		if v.Admins = b.admins(ctx); len(v.Admins) == 0 {
-			v.Admins = []string{text("Verwaltung", "admins").In(b.Lang())}
+			v.Admins = []string{text("Verwaltung", "admins").In(b.lang(ctx))}
 		}
 	}
 	if v.Office, err = b.taxOffice(ctx, c); err != nil {

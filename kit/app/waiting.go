@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eigen-hq/eigen-kit/agent"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -126,7 +127,7 @@ func (k *Kit) waiting() {
 }
 
 // Report is the kind of a card with what a standing order found.
-const Report = "report"
+const Report = agent.Report
 
 func ref(what string, id int64) string { return what + "/" + strconv.FormatInt(id, 10) }
 

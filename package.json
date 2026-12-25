@@ -7,13 +7,14 @@
   "scripts": {
     "gen": "go run . openapi > web/api.json && openapi-typescript web/api.json -o web/src/api.d.ts",
     "check": "svelte-check --fail-on-warnings",
-    "build": "vite build",
+    "build": "rm -rf dist/assets && vite build",
     "dev": "vite",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "icons": "node kit/web/icons.js"
   },
   "dependencies": {
     "@cell/app": "file:kit/web",
-    "@cell/ui": "https://github.com/eigen-hq/eigen-ui/releases/download/v0.3.1/cell-ui-0.3.1.tgz",
+    "@cell/ui": "https://github.com/eigen-hq/eigen-ui/releases/download/v0.4.13/cell-ui-0.4.13.tgz",
     "svelte": "5.59.1"
   },
   "devDependencies": {

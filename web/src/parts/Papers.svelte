@@ -79,7 +79,7 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
-  @container (max-width: 620px) {
+  @container (max-width: 38.75rem) {
     .row {
       flex-wrap: wrap;
       row-gap: 2px;

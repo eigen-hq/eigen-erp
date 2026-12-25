@@ -55,6 +55,9 @@ type Desk struct {
 	// Decided hears every decision, so the app learns from it and does what
 	// follows. It belongs to the same act: undone together.
 	Decided func(ctx context.Context, p Proposal) error
+	// Handed hears that a step went to a colleague (p.For), or to whoever comes first, so that what it is
+	// about can go along. It belongs to the same act.
+	Handed func(ctx context.Context, p Proposal) error
 	// Spoke says when the person last wrote in a talk: a typed yes counts only after they saw the card.
 	Spoke func(ctx context.Context, talk int64) time.Time
 	// Person finds who said yes to something that is done later.
@@ -173,11 +176,13 @@ func (d *Desk) Share(may func(ctx context.Context) bool) {
 				}
 			}
 			store.Note(ctx, p.Ref, p.Title)
-			if err := d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"for_sub": in.To}); err != nil {
-				return p, err
-			}
 			p.For = in.To
-			return p, nil
+			return p, d.r.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if err := d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"for_sub": in.To}); err != nil || d.Handed == nil {
+					return err
+				}
+				return d.Handed(ctx, p)
+			})
 		})
 }
 
@@ -242,7 +247,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 				"The person has to see this first. | Nobody has said anything since the card appeared. | Show it and wait for the answer.")
 		}
 	}
-	if o := d.r.Get(p.Op); len(in.Changes) > 0 && o != nil && o.Waits(me.Via) {
+	if o := d.r.Get(p.Op); len(in.Changes) > 0 && o != nil && o.Waits(ctx, changed(p.Input, in.Changes)) {
 		// Their yes was to what the card showed. What an AI changed since, nobody has seen.
 		return Accepted{}, fault.New(403, "not-seen-yet",
 			"So hat es der Mensch noch nicht gesehen. | Sein Ja galt dem, was auf der Karte steht. | Leg es geändert neu hin und warte auf die Antwort.",
@@ -252,14 +257,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 		if me.Via != who.Page {
 			run = ctx // an AI's change is its own call, with what it may do by itself
 		}
-		var m map[string]any
-		if err := json.Unmarshal(p.Input, &m); err != nil {
-			return Accepted{}, err
-		}
-		for k, v := range in.Changes {
-			m[k] = v
-		}
-		p.Input, _ = json.Marshal(m)
+		p.Input = changed(p.Input, in.Changes)
 	}
 	if at := store.Parse(in.At); in.At != "" {
 		if d.r.Get(p.Op) == nil || at.Before(time.Now().Add(-time.Minute)) || at.After(time.Now().AddDate(1, 0, 0)) {
@@ -286,6 +284,17 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 	}
 	p, err = d.settle(ctx, p.ID, store.Set{"state": "done", "until": "", "input": string(p.Input), "result": string(result)})
 	return Accepted{Proposal: p, Result: result}, err
+}
+
+// changed is a card's input with what somebody changed on it.
+func changed(input json.RawMessage, by map[string]any) json.RawMessage {
+	m := map[string]any{}
+	_ = json.Unmarshal(input, &m)
+	for k, v := range by {
+		m[k] = v
+	}
+	out, _ := json.Marshal(m)
+	return out
 }
 
 func (d *Desk) settle(ctx context.Context, id int64, s store.Set) (Proposal, error) {
@@ -335,7 +344,7 @@ func (d *Desk) Propose(ctx context.Context, p Proposal) (Proposal, error) {
 					p.First = cmp.Or(o.First, o.ID)
 				}
 				if o.State == "timed" { // someone counts on it
-					p.Why = strings.TrimSpace(p.Why + " " + d.instead(ctx))
+					p.Why = strings.TrimSpace(p.Why + " " + instead)
 				}
 			}
 		}
@@ -352,9 +361,7 @@ func (d *Desk) Drop(ctx context.Context, ref, kind string) error {
 	return err
 }
 
-func (d *Desk) instead(ctx context.Context) string {
-	return words.T{De: "Euer Ja für später galt der Fassung davor. Die ist nicht mehr unterwegs.", En: "Your yes for later was to the version before. That one is no longer on its way."}.In(who.From(ctx).Lang)
-}
+var instead = words.T{De: "Euer Ja für später galt der Fassung davor. Die ist nicht mehr unterwegs.", En: "Your yes for later was to the version before. That one is no longer on its way."}.Both()
 
 // Wake brings back what was put off and is due, and does what was agreed for
 // now. The app's clock calls it.
@@ -389,6 +396,6 @@ func (d *Desk) late(ctx context.Context, p Proposal) error {
 		}
 	}
 	slog.Warn("agreed for later", "proposal", p.ID, "error", err)
-	said, _ := json.Marshal(fault.Of(err).Say(cmp.Or(me.Lang, who.From(ctx).Lang)))
+	said, _ := json.Marshal(fault.Of(err).Both())
 	return d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"state": "failed", "until": "", "result": string(said)})
 }

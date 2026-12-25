@@ -70,6 +70,12 @@ func (f *Fault) Say(lang string) Said {
 	return s
 }
 
+// Both says it for whoever reads it later, each in their language (words.T.Both).
+func (f *Fault) Both() Said {
+	de, en := f.Say("de"), f.Say("en")
+	return Said{Error: words.T{De: de.Error, En: en.Error}.Both(), Code: de.Code, Detail: words.T{De: de.Detail, En: en.Detail}.Both(), Next: words.T{De: de.Next, En: en.Next}.Both(), Op: de.Op, Raw: de.Raw}
+}
+
 // Of turns any error into a fault. One nobody wrote words for is ours.
 func Of(err error) *Fault {
 	var f *Fault

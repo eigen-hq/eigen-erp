@@ -67,7 +67,7 @@
   .old {
     margin-top: 6px;
   }
-  @container (max-width: 480px) {
+  @container (max-width: 30rem) {
     .end {
       display: none;
     }

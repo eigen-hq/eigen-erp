@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -245,16 +246,20 @@ type claims struct {
 	Email    string   `json:"email"`
 	Username string   `json:"preferred_username"`
 	Groups   []string `json:"groups"`
+	Locale   string   `json:"locale"`
 	Azp      string   `json:"azp"`
 	Typ      string   `json:"typ"`
 }
 
 func (a *Auth) person(c claims) who.Person {
-	p := who.Person{Sub: c.Sub, Name: c.Name, Email: strings.ToLower(c.Email), Username: c.Username, Groups: []string{}}
+	p := who.Person{Sub: c.Sub, Name: c.Name, Email: strings.ToLower(c.Email), Username: c.Username, Groups: []string{}, Home: c.Locale}
 	for _, g := range c.Groups {
 		p.Groups = append(p.Groups, strings.TrimPrefix(g, "/"))
 	}
 	p.Admin = slices.Contains(p.Groups, a.AdminGroup)
+	if c.Locale != "" {
+		p.Lang = words.Pick(c.Locale)
+	}
 	if p.Name == "" {
 		p.Name = p.Username
 	}
@@ -297,7 +302,7 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) error {
 		return away(errors.New("the nonce does not fit"))
 	}
 	me := a.person(cl)
-	me.Lang = words.Pick(r.Header.Get("Accept-Language"))
+	me.Lang = cmp.Or(me.Lang, words.Pick(r.Header.Get("Accept-Language")))
 	first, err := a.first(ctx, me)
 	if err != nil {
 		return err
@@ -341,11 +346,22 @@ func (a *Auth) keep(ctx context.Context, p who.Person, seen bool) error {
 	if p.Groups == nil {
 		groups = []byte("[]")
 	}
-	_, _, err := a.DB.Exec(ctx, `INSERT INTO kit_person (sub, username, name, email, groups, admin, active, lang, seen_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+	_, _, err := a.DB.Exec(ctx, `INSERT INTO kit_person (sub, username, name, email, groups, admin, active, lang, home, seen_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 		ON CONFLICT (sub) DO UPDATE SET username = excluded.username, name = excluded.name, email = excluded.email, groups = excluded.groups, admin = excluded.admin, active = 1,
-		lang = CASE WHEN excluded.lang <> '' THEN excluded.lang ELSE lang END, seen_at = CASE WHEN excluded.seen_at <> '' THEN excluded.seen_at ELSE seen_at END`,
-		p.Sub, p.Username, p.Name, p.Email, string(groups), p.Admin, p.Lang, at)
+		`+spoken+`, seen_at = CASE WHEN excluded.seen_at <> '' THEN excluded.seen_at ELSE seen_at END`,
+		p.Sub, p.Username, p.Name, p.Email, string(groups), p.Admin, p.Lang, tag(p.Home), at)
 	return err
+}
+
+// spoken keeps the language somebody reads here, unless the platform has a new one for them.
+const spoken = `lang = CASE WHEN lang = '' OR (excluded.home <> '' AND excluded.home <> home) THEN excluded.lang ELSE lang END, home = CASE WHEN excluded.home <> '' THEN excluded.home ELSE home END`
+
+// tag is a language as the platform says it, as far as it is one.
+func tag(s string) string {
+	if len(s) > 35 {
+		return ""
+	}
+	return s
 }
 
 type row struct {
@@ -447,11 +463,16 @@ func (a *Auth) people(ctx context.Context, where string, args ...any) ([]who.Per
 		Groups   []string `json:"groups" db:"groups,json"`
 		Admin    bool     `json:"admin"`
 		Lang     string   `json:"lang"`
+		Home     string   `json:"home"`
 	}
-	rows, err := store.All[flat](ctx, a.DB, `SELECT sub, username, name, email, groups, admin, lang FROM kit_person WHERE `+where+` ORDER BY name`, args...)
+	rows, err := store.All[flat](ctx, a.DB, `SELECT sub, username, name, email, groups, admin, lang, home FROM kit_person WHERE `+where+` ORDER BY name`, args...)
 	out := []who.Person{}
 	for _, f := range rows {
-		out = append(out, who.Person{Sub: f.Sub, Username: f.Username, Name: f.Name, Email: f.Email, Groups: f.Groups, Admin: f.Admin, Lang: f.Lang})
+		p := who.Person{Sub: f.Sub, Username: f.Username, Name: f.Name, Email: f.Email, Groups: f.Groups, Admin: f.Admin, Lang: f.Lang}
+		if f.Home != "" {
+			p.Home = words.Pick(f.Home)
+		}
+		out = append(out, p)
 	}
 	return out, err
 }

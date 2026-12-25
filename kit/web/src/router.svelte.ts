@@ -2,7 +2,9 @@
 // frame stays and only the page changes.
 import { tick } from "svelte";
 import { moves } from "./alive.ts";
+import { ahead } from "./pages.svelte.ts";
 import { pathOf } from "./prose.ts";
+import { turn } from "./release.svelte.ts";
 
 let path = $state(location.pathname);
 let query = $state.raw(new URLSearchParams(location.search));
@@ -17,7 +19,14 @@ export const at = {
   },
 };
 
+let turns = 0;
 async function show(url: URL, top: number) {
+  const mine = ++turns, coming = ahead(url.pathname);
+  if (coming) {
+    // The page one leaves stays until the next one is here, unless that takes long.
+    await Promise.race([coming, new Promise((done) => setTimeout(done, 400))]);
+    if (mine !== turns) return;
+  }
   const set = async () => {
     path = url.pathname;
     query = url.searchParams;
@@ -54,6 +63,7 @@ export function go(to: string, replace = false): Promise<void> {
   // The page one goes to takes the step of what lay over this one.
   if (shut) shut(), (replace = true);
   const url = new URL(to, location.href);
+  if (turn(url, replace)) return new Promise(() => {}); // the browser loads it as a whole
   kept.set(location.pathname, scrollY);
   history[replace ? "replaceState" : "pushState"](null, "", url);
   return show(url, 0);
@@ -68,6 +78,11 @@ export function links(node: HTMLElement) {
     e.preventDefault();
     void go(a.href);
   };
+  // Whoever is about to press gets the page sooner.
+  const near = (e: Event) => {
+    const a = (e.target as Element).closest?.("a");
+    if (a && !a.target && a.origin === location.origin) void ahead(a.pathname);
+  };
   const pop = () => {
     shut?.();
     // A step without another page is one that lay over this one.
@@ -75,6 +90,8 @@ export function links(node: HTMLElement) {
   };
   history.scrollRestoration = "manual";
   node.addEventListener("click", click);
+  const soon = ["pointerover", "pointerdown", "focusin"];
+  for (const e of soon) node.addEventListener(e, near, { passive: true });
   addEventListener("popstate", pop);
   // Another app leads to a thing here by its ref: /to/company/12.
   if (path.startsWith("/to/")) {
@@ -82,5 +99,5 @@ export function links(node: HTMLElement) {
     path = location.pathname;
     query = new URLSearchParams(location.search);
   }
-  return { destroy: () => (node.removeEventListener("click", click), removeEventListener("popstate", pop)) };
+  return { destroy: () => (soon.forEach((e) => node.removeEventListener(e, near)), node.removeEventListener("click", click), removeEventListener("popstate", pop)) };
 }

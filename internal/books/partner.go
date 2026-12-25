@@ -297,7 +297,7 @@ func (b *Books) partnerOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Ist "+gone.Name+" dasselbe wie "+keep.Name+"?", "Is "+gone.Name+" the same as "+keep.Name+"?").In(b.Lang()), ref("partner", keep.ID)
+			return text("Ist "+gone.Name+" dasselbe wie "+keep.Name+"?", "Is "+gone.Name+" the same as "+keep.Name+"?").Both(), ref("partner", keep.ID)
 		}))
 	op.Add(b.R, op.Op{Name: "removePartner", Kind: op.Write, Title: text("Kontakt entfernt", "Removed a contact"),
 		About: "Takes a contact out of the lists. Papers about them stay."},

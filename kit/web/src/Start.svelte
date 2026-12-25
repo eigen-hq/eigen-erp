@@ -4,7 +4,9 @@
   import { untrack, type Snippet } from "svelte";
   import { Fault as Wrong } from "./api.ts";
   import Fault from "./Fault.svelte";
+  import { take } from "./given.ts";
   import { whoAmI, type Me } from "./me.svelte.ts";
+  import { begin } from "./release.svelte.ts";
   import { t } from "./words.ts";
   let { children }: { children: Snippet<[Me]> } = $props();
 
@@ -20,6 +22,8 @@
     }
   });
   const me = left ? undefined : whoAmI();
+  begin();
+  $effect(() => void (me?.value && take()));
 </script>
 
 {#if left}<div class="mid"><Fault fault={left}><a class="b p" href="/auth/login">{t("Noch einmal anmelden", "Sign in again")}</a></Fault></div>

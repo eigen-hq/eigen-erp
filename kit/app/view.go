@@ -30,7 +30,7 @@ func (k *Kit) pages(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return answer(w, struct {
+	return answer(w, r, struct {
 		Pages []scan.Size `json:"pages"`
 	}{s})
 }

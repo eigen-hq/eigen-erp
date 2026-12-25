@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set up a standing order
+         * @description Takes a standing order: something this person wants done again and again at a fixed time. You then do it by yourself, as them, and what you find lies on their desk. For "tell me every Monday who has not been in touch", "each Friday at 3: what came in this week", "on the 1st, which invoices are overdue", "check every morning whether". Not for something that is wanted once. If they look at routines while they write, what they write is a standing order, also where they name no time: take the one that suits it. When it is set up, say back in one sentence when it runs, as when has it, and when for the first time; they can change that in words.
+         */
+        post: operations["addRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/answerQuestion": {
         parameters: {
             query?: never;
@@ -598,6 +618,26 @@ export interface paths {
          * @description Takes something off the price list, so it is not suggested any more. Setting its price brings it back.
          */
         post: operations["dropPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dropRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deleted a standing order
+         * @description Ends a standing order of this person. For "you need not tell me that any more". To stop it only for a while, pause it with updateRoutine.
+         */
+        post: operations["dropRoutine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1464,6 +1504,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listRoutines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See standing orders
+         * @description The person's own standing orders: what they want done again and again, such as every Monday telling them who has gone quiet. Each with when it runs, when it runs next, and what became of it the last time. Look here before you add, change or stop one.
+         */
+        post: operations["listRoutines"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listSpending": {
         parameters: {
             query?: never;
@@ -1844,6 +1904,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Did a standing order right away
+         * @description Carries out a standing order once, now, in the background; what it finds lies on their desk in a few minutes. Its fixed times stay as they are. If they want to know right here, do the task yourself instead.
+         */
+        post: operations["runRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/saveAccount": {
         parameters: {
             query?: never;
@@ -1958,6 +2038,26 @@ export interface paths {
          * @description Says something to the app's agent. The answer comes live and is in getTalk. Not for an AI: it is the conversation itself.
          */
         post: operations["say"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sayLater": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write to the agent
+         * @description Says something to the app's agent that waited on a device without a network. The answer is in the talk. Not for an AI: it is the conversation itself.
+         */
+        post: operations["sayLater"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2258,6 +2358,26 @@ export interface paths {
          * @description Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one. A business meal needs occasion and guests: ask for them when they are missing. A trip is changed with updateTrip.
          */
         post: operations["updateExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/updateRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changed a standing order
+         * @description Changes a standing order of this person: what to do, the days, the time, or pauses it and lets it run again. Give only what is different. Say back when it runs from now on.
+         */
+        post: operations["updateRoutine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3699,6 +3819,83 @@ export interface operations {
                             /** @description their mailbox was full, and it goes out once more by itself the next day */
                             soon?: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    addRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description what it is about in two to six words, in their language, without the when */
+                    title: string;
+                    /** @description what to do each time, as close to their own words as can be, without the when. It is read later without this conversation: names instead of "them" or "this one" */
+                    task: string;
+                    /** @description weekdays, 1 is Monday and 7 is Sunday; left out: every day */
+                    days?: number[];
+                    /** @description once a month instead of on weekdays: the day, 1 to 31; a shorter month takes its last day */
+                    monthDay?: number;
+                    /** @description the time of day where the company is, such as 15:00; left out: 08:00 */
+                    time?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
                     };
                 };
             };
@@ -5805,7 +6002,12 @@ export interface operations {
     bookTime: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5854,6 +6056,13 @@ export interface operations {
                         at: string;
                     };
                 };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -10505,6 +10714,75 @@ export interface operations {
             };
         };
     };
+    dropRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     exportList: {
         parameters: {
             query?: never;
@@ -12252,6 +12530,7 @@ export interface operations {
                             groups: string[];
                             admin: boolean;
                             lang: string;
+                            home?: string;
                         };
                         app: string;
                         /** @description the app's name for people */
@@ -15103,6 +15382,8 @@ export interface operations {
                             /** @description the operation that takes it back instead of undo */
                             counter?: string;
                         }[];
+                        /** @description there are older ones: ask again with before */
+                        more?: boolean;
                     };
                 };
             };
@@ -15570,6 +15851,74 @@ export interface operations {
                             at: string;
                             decidedBy?: string;
                             decidedAt?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listRoutines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        routines: {
+                            id: number;
+                            title: string;
+                            /** @description what to do each time, in the person's words */
+                            task: string;
+                            /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                            days: number[];
+                            /** @description once a month on this day; a shorter month takes its last */
+                            monthDay?: number;
+                            /** @description the time of day where the company is */
+                            time: string;
+                            paused: boolean;
+                            /** @description when it runs, in words, to say it back to them */
+                            when: string;
+                            /** @description when it runs next (UTC); missing while it is paused */
+                            next?: string;
+                            /** @description the agent is at it right now */
+                            running: boolean;
+                            /** @description it did not work just now and is tried once more at this time (UTC) */
+                            again?: string;
+                            /** @description what became of it the last time; missing before the first */
+                            last?: {
+                                at: string;
+                                /**
+                                 * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                                 * @enum {string}
+                                 */
+                                how: "said" | "nothing" | "failed";
+                                /** @description the conversation it was done in */
+                                talk: number;
+                                /** @description the number of the card with what it found */
+                                card?: number;
+                            };
                         }[];
                     };
                 };
@@ -17307,6 +17656,75 @@ export interface operations {
             };
         };
     };
+    runRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     saveAccount: {
         parameters: {
             query?: never;
@@ -18024,6 +18442,61 @@ export interface operations {
                         running: boolean;
                     };
                 };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    sayLater: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the conversation to go on with; left out, a new one starts */
+                    talk?: number;
+                    text: string;
+                    /** @description files uploaded before, by number; a recording is written down first */
+                    files?: number[];
+                    /** @description what the person looked at, such as company/12 */
+                    ref?: string;
+                    /** @description it was on its way through say when the network went, so it may have arrived */
+                    tried?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -19841,7 +20314,12 @@ export interface operations {
     takeIn: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19878,6 +20356,13 @@ export interface operations {
                         }[];
                     };
                 };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -21322,6 +21807,86 @@ export interface operations {
                             }[];
                             /** @description euros, such as 1200.50 */
                             total: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    updateRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                    title?: null | string;
+                    /** @description what to do each time, whole and without the when */
+                    task?: null | string;
+                    /** @description weekdays, 1 is Monday and 7 is Sunday; empty: every day. Takes the place of monthDay */
+                    days?: number[];
+                    /** @description once a month: the day, 1 to 31. Takes the place of days */
+                    monthDay?: null | number;
+                    /** @description the time of day where the company is, such as 15:00 */
+                    time?: null | string;
+                    /** @description true: it does not run until it is set to false */
+                    paused?: null | boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
                         };
                     };
                 };

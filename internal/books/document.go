@@ -354,7 +354,7 @@ func (b *Books) documentOps() {
 			if d.State != draft {
 				return struct{}{}, issuedStays(d)
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			return struct{}{}, b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
 				for _, s := range []string{`UPDATE worked SET document=NULL WHERE document=?`, `UPDATE expense SET billed=NULL WHERE billed=?`} {
 					if _, err := tx.ExecContext(ctx, s, d.ID); err != nil {
@@ -421,7 +421,7 @@ func (b *Books) documentOps() {
 					return DocumentView{}, fault.Bad("Diese Auswahl passt nicht zum Angebot. | Dazu wählen lässt sich nur, was dort als wahlweise steht. | Nenn die Nummern dieser Zeilen.", "This choice does not fit the quote. | Only what it offers as optional can be chosen. | Name the numbers of those lines.")
 				}
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 				return DocumentView{}, err
 			}
@@ -449,7 +449,7 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text(fmt.Sprintf(de, b.nameIn(d, "de")), fmt.Sprintf(en, b.nameIn(d, "en"))).In(b.Lang()), ref("document", d.ID)
+			return text(fmt.Sprintf(de, b.nameIn(d, "de")), fmt.Sprintf(en, b.nameIn(d, "en"))).Both(), ref("document", d.ID)
 		})
 	}
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
@@ -470,7 +470,7 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text(b.nameIn(d, "de")+" stornieren", "Cancel "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
+			return text(b.nameIn(d, "de")+" stornieren", "Cancel "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
 		}))
 	op.Add(b.R, op.Op{Name: "writeOff", Kind: op.Reach, Title: text("Rechnung aufgegeben", "Gave up on an invoice"),
 		About: "An open invoice will not be paid any more: it leaves the open ones, and the tax advisor gets the booking that brings the tax back. When money comes after all, it is matched like any other."},
@@ -482,7 +482,7 @@ func (b *Books) documentOps() {
 			if d.Kind != sales.Invoice || d.State != open {
 				return DocumentView{}, notOpen()
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": lost}); err != nil {
 					return err
@@ -501,7 +501,7 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text(b.nameIn(d, "de")+" aufgeben?", "Give up on "+b.nameIn(d, "en")+"?").In(b.Lang()), ref("document", d.ID)
+			return text(b.nameIn(d, "de")+" aufgeben?", "Give up on "+b.nameIn(d, "en")+"?").Both(), ref("document", d.ID)
 		}))
 }
 
@@ -671,7 +671,7 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	for k, v := range more {
 		s[k] = v
 	}
-	store.Note(ctx, ref("document", id), strings.TrimSpace(paper.NameOf(d.Kind, d.Step, b.Lang())+" "+p.Name))
+	store.Note(ctx, ref("document", id), strings.TrimSpace(text(paper.NameOf(d.Kind, d.Step, "de"), paper.NameOf(d.Kind, d.Step, "en")).Both()+" "+p.Name))
 	return b.DB.Update(ctx, "document", id, s)
 }
 
@@ -855,7 +855,8 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 }
 
 // nameOf is what a person calls it: "Rechnung 2026-017, Weber GmbH".
-func (b *Books) nameOf(d Document) string { return b.nameIn(d, b.Lang()) }
+// noted is how the log names a paper: whoever reads it later gets it in their language.
+func (b *Books) noted(d Document) string { return text(b.nameIn(d, "de"), b.nameIn(d, "en")).Both() }
 
 func (b *Books) nameIn(d Document, lang string) string {
 	n := paper.NameOf(d.Kind, d.Step, lang)
@@ -1134,7 +1135,7 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	store.Note(ctx, ref("document", id), b.nameOf(d))
+	store.Note(ctx, ref("document", id), b.noted(d))
 	if err := b.drop(ctx, ref("document", id)); err != nil {
 		return err
 	}
@@ -1296,7 +1297,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 			return err
 		}
-		store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+		store.Note(ctx, ref("document", d.ID), b.noted(d))
 		return err
 	})
 	if err != nil {

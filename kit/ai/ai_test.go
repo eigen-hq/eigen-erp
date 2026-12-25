@@ -75,8 +75,11 @@ func TestAskIsTakenByEveryModel(t *testing.T) {
 		Model    string
 		Choice   any    `json:"tool_choice"`
 		Effort   string `json:"reasoning_effort"`
-		Messages []struct{ Role, Content string }
-		Tools    []struct{ Function struct{ Name string } }
+		Messages []struct {
+			Role, Content string
+			Signature     string `json:"reasoning_signature"`
+		}
+		Tools []struct{ Function struct{ Name string } }
 	}
 	var all []sent
 	says := []string{}
@@ -94,6 +97,8 @@ func TestAskIsTakenByEveryModel(t *testing.T) {
 			no(`tool_choice: type \"tool\" and \"any\" are not supported for this model.`)
 		case in.Effort != "" && in.Model == "plain":
 			no("reasoning_effort: extra inputs are not permitted")
+		case in.Messages[len(in.Messages)-2].Signature != "":
+			no("messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.")
 		case in.Model == "broke":
 			no("Your credit balance is too low to access the API.")
 		default:
@@ -136,6 +141,11 @@ func TestAskIsTakenByEveryModel(t *testing.T) {
 	}
 	if err := ask("plain", msgs...); err != nil || len(all) != 1 {
 		t.Fatalf("%v after %d requests, though it is known", err, len(all))
+	}
+	// What it thought before no longer fits what stands above it: it is asked without those thoughts.
+	thought := Msg{Role: "assistant", Text: "Wo?", Signature: "s"}
+	if err := ask("claude", msgs[0], thought, msgs[1]); err != nil || len(all) != 2 || all[1].Effort != "low" || all[1].Messages[1].Signature != "" || all[1].Messages[1].Content != "Wo?" {
+		t.Fatalf("%v, %+v", err, all)
 	}
 	// Words instead of the tool: once more. The form in words will do.
 	says = []string{"Das ist Köln."}

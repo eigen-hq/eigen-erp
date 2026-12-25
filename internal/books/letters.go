@@ -89,7 +89,7 @@ func (b *Books) letterOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Auftrag bestätigen: "+b.nameIn(d, "de"), "Confirm the order: "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
+			return text("Auftrag bestätigen: "+b.nameIn(d, "de"), "Confirm the order: "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
 		}))
 	op.Add(b.R, op.Op{Name: "writeDelivery", Kind: op.Write, Title: text("Lieferschein geschrieben", "Wrote a delivery note"),
 		About: "Writes a delivery note (Lieferschein) for an accepted quote or an invoice: what is handed over, without prices, with a place to sign. It is kept with the paper as a PDF to print; nothing is sent."},
@@ -170,7 +170,7 @@ func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, erro
 	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, f.ID); err != nil {
 		return DocumentView{}, unsent("Die Auftragsbestätigung", "The confirmation", err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterOrder, "day": o.Day.String(), "file": f.ID, "sent_to": m.To, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}
@@ -256,7 +256,7 @@ func (b *Books) writeDelivery(ctx context.Context, in deliveryIn) (DocumentView,
 	if err != nil {
 		return DocumentView{}, err
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterDelivery, "day": x.Day.String(), "file": f.ID, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}

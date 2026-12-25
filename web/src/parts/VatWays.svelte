@@ -146,7 +146,7 @@
     margin-top: 6px;
     line-height: 1.55;
   }
-  @container (max-width: 560px) {
+  @container (max-width: 35rem) {
     li {
       grid-template-columns: 26px minmax(0, 1fr);
       align-items: start;

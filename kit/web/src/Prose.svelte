@@ -30,9 +30,9 @@
   li::marker { color: var(--mute); }
   blockquote { display: grid; gap: 0.6em; margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--shade); }
   .tb { overflow-x: auto; scrollbar-width: none; }
-  table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 7px 20px 7px 0; border-bottom: 1px solid var(--hl2); text-align: left; vertical-align: top; }
-  th { color: var(--mute); font-size: 13px; font-weight: 500; }
+  table { border-collapse: collapse; font-size: var(--t-body); font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 20px 7px 0; border-bottom: 1px solid var(--hl); text-align: left; vertical-align: top; }
+  th { color: var(--mute); font-size: var(--t-sm); font-weight: 500; }
   tr:last-child td { border-bottom: 0; }
   code { padding: 0.05em 0.35em; border-radius: 5px; background: var(--shade); font: inherit; font-size: 0.92em; white-space: pre-wrap; }
 </style>

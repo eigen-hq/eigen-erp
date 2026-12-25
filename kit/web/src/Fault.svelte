@@ -80,7 +80,7 @@
     padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--field);
-    font: 12px/1.5 var(--font-mono);
+    font: 0.75rem/1.5 var(--font-mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

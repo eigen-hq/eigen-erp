@@ -115,7 +115,7 @@
   }
   .code .t-num {
     color: var(--ink);
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   .q {
     flex: none;

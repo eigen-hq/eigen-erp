@@ -341,7 +341,7 @@ func (b *Books) monthOps() {
 			}
 			return b.month(ctx, in.Month)
 		}, op.Card(func(ctx context.Context, in handIn) (string, string) {
-			return text("Unterlagen für "+monthName(in.Month, "de")+" übergeben", "Hand over the papers for "+monthName(in.Month, "en")).In(b.lang(ctx)), "month/" + in.Month
+			return text("Unterlagen für "+monthName(in.Month, "de")+" übergeben", "Hand over the papers for "+monthName(in.Month, "en")).Both(), "month/" + in.Month
 		}))
 }
 
@@ -369,7 +369,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 			return err
 		}
 	}
-	store.Note(ctx, "month/"+in.Month, monthName(in.Month, b.Lang()))
+	store.Note(ctx, "month/"+in.Month, text(monthName(in.Month, "de"), monthName(in.Month, "en")).Both())
 	ctx = firm(ctx)
 	var made []files.File
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {

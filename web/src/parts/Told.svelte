@@ -62,7 +62,7 @@
     font-size: var(--t-sm);
   }
   header b {
-    font-size: 20px;
+    font-size: 1.25rem;
   }
   header p,
   footer {
@@ -82,7 +82,7 @@
     overflow-wrap: anywhere;
   }
   h2 {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   table {
     width: 100%;
@@ -113,6 +113,6 @@
     font-weight: 700;
   }
   footer {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 </style>

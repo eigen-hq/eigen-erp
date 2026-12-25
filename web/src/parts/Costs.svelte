@@ -81,7 +81,7 @@
   .months [aria-checked="true"] i {
     background: linear-gradient(var(--vz1), var(--vz3));
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .costs {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -95,7 +95,7 @@
     font-size: var(--t-sm);
   }
   .st {
-    flex: 0 0 228px;
+    flex: 0 0 14.25rem;
   }
   .sum {
     min-width: 104px;
@@ -104,7 +104,7 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
-  @container (max-width: 860px) {
+  @container (max-width: 53.75rem) {
     .cat {
       display: none;
     }
@@ -112,7 +112,7 @@
       flex-basis: auto;
     }
   }
-  @container (max-width: 620px) {
+  @container (max-width: 38.75rem) {
     .row {
       flex-wrap: wrap;
       row-gap: 2px;

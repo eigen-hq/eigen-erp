@@ -1,15 +1,17 @@
 <script lang="ts">
   // How the page looks to this person: light or dark, lively or still, and its language.
   import { theme, type Mode } from "@cell/ui/theme";
-  import { lang, speak, t } from "./words.ts";
+  import { lang, speak, spoke, t } from "./words.ts";
   const modes: [Mode, string][] = [["light", t("Hell", "Light")], ["dark", t("Dunkel", "Dark")], ["system", t("Wie der Computer", "Like the computer")]];
   const levels: [number, string][] = [[0, t("Ruhig", "Calm")], [1, t("Lebendig", "Lively")], [2, t("Kräftig", "Vivid")]];
+  // After another language the keyboard is back at the choice.
+  const back = (node: HTMLElement) => void (spoke() && node.querySelector<HTMLElement>("[aria-checked=true]")?.focus());
 </script>
 
 <div class="l">
   <div><span>{t("Ton", "Tone")}</span><div class="seg" role="radiogroup" aria-label={t("Ton", "Tone")}>{#each modes as [m, l] (m)}<button role="radio" aria-checked={theme.mode === m} onclick={() => theme.setMode(m)}>{l}</button>{/each}</div></div>
   <div><span>{t("Bewegung", "Motion")}</span><div class="seg" role="radiogroup" aria-label={t("Bewegung", "Motion")}>{#each levels as [n, l] (n)}<button role="radio" aria-checked={theme.level === n} onclick={() => theme.setLevel(n)}>{l}</button>{/each}</div></div>
-  <div><span>{t("Sprache", "Language")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache", "Language")}><button role="radio" aria-checked={lang === "de"} onclick={() => speak("de")}>Deutsch</button><button role="radio" aria-checked={lang === "en"} onclick={() => speak("en")}>English</button></div></div>
+  <div><span>{t("Sprache", "Language")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache", "Language")} use:back><button role="radio" aria-checked={lang === "de"} onclick={() => speak("de")}>Deutsch</button><button role="radio" aria-checked={lang === "en"} onclick={() => speak("en")}>English</button></div></div>
 </div>
 
 <style>

@@ -282,14 +282,13 @@ func refID(ref, kind string) (int64, bool) {
 	return n, ok && err == nil
 }
 
-// propose lays a step on the stack, in the company's language: whoever decides reads it there.
+// propose lays a step on the stack. Whoever looks at it reads it in their own language.
 func (b *Books) propose(ctx context.Context, p desk.Proposal, input any, title, why, without words.T) error {
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return err
 	}
-	l := b.Lang()
-	p.Input, p.Title, p.Why, p.Without = raw, title.In(l), why.In(l), without.In(l)
+	p.Input, p.Title, p.Why, p.Without = raw, title.Both(), why.Both(), without.Both()
 	// The same question is not asked twice, a no stays a no, and a yes for later stays a yes.
 	old, err := store.All[struct {
 		State string `json:"state"`

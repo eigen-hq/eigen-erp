@@ -1,7 +1,7 @@
 <script lang="ts">
   // One quote or invoice: the paper itself, and beside it how it stands and
   // the one thing to do next.
-  import { data, day, Doing, fileURL, go, shortDay, t, talk, tell, wrong, type Proposal as P } from "@cell/app";
+  import { data, day, Doing, fileURL, go, shortDay, t, talk, tell, wrong, titled, type Proposal as P } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
   import Menu, { type Item } from "@cell/app/Menu.svelte";
@@ -33,6 +33,7 @@
   // Said yes to, and not on its way yet: it can still be stopped here.
   const timed = data(async () => (await api.listProposals({ ref: `document/${id}`, state: "timed" })) as { proposals: P[] }, ["proposal"]);
   const d = $derived(read.value?.id === id ? read.value : undefined);
+  titled(() => d && [d.number ? called(d) : kindOf(d), d.doc.buyer?.name].filter(Boolean).join(", "));
   $effect(() => {
     talk.ref = `document/${id}`;
     return () => (talk.ref = "");
@@ -304,7 +305,7 @@
   }
   .desk {
     display: grid;
-    grid-template-columns: minmax(0, 820px) minmax(280px, 1fr);
+    grid-template-columns: minmax(0, 820px) minmax(17.5rem, 1fr);
     gap: 24px;
     align-items: start;
   }
@@ -389,7 +390,7 @@
     color: var(--t2);
     font-weight: 500;
   }
-  @container (max-width: 980px) {
+  @container (max-width: 61.25rem) {
     .desk {
       grid-template-columns: minmax(0, 1fr);
     }

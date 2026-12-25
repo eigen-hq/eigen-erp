@@ -1,7 +1,7 @@
 <script lang="ts">
   // How the business is going: a sentence, the year as a picture, and what is
   // behind it. Below, what the tax office may ask for.
-  import { data, day, go, num, t } from "@cell/app";
+  import { data, day, go, num, t, titled } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
@@ -12,9 +12,10 @@
   import Limit from "../parts/Limit.svelte";
   import SpendingSheet from "../parts/SpendingSheet.svelte";
   import YearBars from "../parts/YearBars.svelte";
-  let { year }: { year: number } = $props();
+  let { id: year }: { id: number } = $props();
   const read = data(() => api.getYear({ year }), ["document", "expense", "entry", "payment", "lost_paper", "account"]);
   const y = $derived(read.value);
+  titled(() => String(year));
   const some = $derived(!!y && (y.in !== 0 || y.out !== 0));
   const buyers = $derived(y ? [...y.customers.map((c) => ({ category: String(c.id ?? ""), name: c.name, sum: c.sum })), ...(y.others.count ? [{ category: "", name: t(`${y.others.count} weitere`, `${y.others.count} more`), sum: y.others.sum }] : [])] : []);
   const best = $derived(y?.customers[0]);
@@ -193,12 +194,12 @@
   .office {
     margin-top: 26px;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .sums {
       gap: 14px 20px;
     }
     .sums .t-num {
-      font-size: 20px;
+      font-size: 1.25rem;
     }
   }
 </style>

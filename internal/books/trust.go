@@ -303,7 +303,7 @@ func (b *Books) trustOps() {
 			case n.Online != old.Online:
 				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
 			}
-			return t.In(b.Lang()), "company"
+			return t.Both(), "company"
 		}))
 
 	type account struct {
@@ -335,7 +335,7 @@ func (b *Books) trustOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Geld für "+p.Name+" künftig auf ein anderes Konto?", "Money for "+p.Name+" to another account from now on?").In(b.Lang()), ref("partner", p.ID)
+			return text("Geld für "+p.Name+" künftig auf ein anderes Konto?", "Money for "+p.Name+" to another account from now on?").Both(), ref("partner", p.ID)
 		}))
 
 	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),
@@ -348,7 +348,7 @@ func (b *Books) trustOps() {
 			if err != nil {
 				return "", ""
 			}
-			return b.question(ctx, e).In(b.Lang()), ref("expense", e.ID)
+			return b.question(ctx, e).Both(), ref("expense", e.ID)
 		}))
 }
 

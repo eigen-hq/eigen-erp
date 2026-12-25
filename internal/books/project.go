@@ -357,7 +357,7 @@ func (b *Books) projectOps() {
 			return b.projectView(ctx, in.ID)
 		}))
 
-	op.Add(b.R, op.Op{Name: "bookTime", Kind: op.Write, Title: text("Zeit gebucht", "Booked time"),
+	op.Add(b.R, op.Op{Name: "bookTime", Kind: op.Write, Later: true, Title: text("Zeit gebucht", "Booked time"),
 		About: "Books time someone worked on a project, or changes a booking when its id is given. Where the cell has an app for working time, people book there and it arrives here by itself."},
 		func(ctx context.Context, in struct {
 			ID       int64     `json:"id,omitempty"`
@@ -380,7 +380,7 @@ func (b *Books) projectOps() {
 			if in.Day.IsZero() {
 				in.Day = b.Today()
 			}
-			store.Note(ctx, ref("project", p.ID), strings.TrimSpace(p.Name+", "+strings.Replace(amount.Group(amount.Qty(in.Minutes*1000/60).Decimal(), b.Lang()), ",00", "", 1)+text(" Std.", " h").In(b.Lang())))
+			store.Note(ctx, ref("project", p.ID), p.Name+", "+text(amount.Group(hours(in.Minutes).Decimal(), "de")+" Std.", amount.Group(hours(in.Minutes).Decimal(), "en")+" h").Both())
 			s := store.Set{"project": p.ID, "day": in.Day.String(), "minutes": in.Minutes, "activity": strings.TrimSpace(in.Activity), "note": strings.TrimSpace(in.Note), "billable": !in.Free && p.Billing != "none"}
 			if in.ID != 0 {
 				w, err := b.booking(ctx, in.ID)

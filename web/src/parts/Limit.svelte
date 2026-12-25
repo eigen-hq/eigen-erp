@@ -32,7 +32,7 @@
     gap: 2px 12px;
   }
   .t-num {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   .bar {
     position: relative;

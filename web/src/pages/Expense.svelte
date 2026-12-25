@@ -1,7 +1,7 @@
 <script lang="ts">
   // One bill: the paper on the left as it came, on the right what I read
   // from it. Everything there can be put right.
-  import { data, day, Doing, go, t, talk, tell, wrong } from "@cell/app";
+  import { data, day, Doing, go, t, talk, tell, wrong, titled } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
   import Menu, { type Item } from "@cell/app/Menu.svelte";
@@ -20,6 +20,7 @@
   let { id }: { id: number } = $props();
   const read = data(() => api.getExpense({ id }), ["expense", "payment", "transfer", "partner"]);
   const e = $derived(read.value?.id === id ? read.value : undefined);
+  titled(() => e && [e.doc.supplier?.name, e.doc.number].filter(Boolean).join(", "));
   const kinds = data(() => api.listCategories());
   const projects = data(() => api.listProjects({ state: "open" }), ["project"]);
   $effect(() => {
@@ -329,7 +330,7 @@
       grid-column: 1 / -1;
     }
   }
-  @container (max-width: 860px) {
+  @container (max-width: 53.75rem) {
     .desk {
       grid-template-columns: minmax(0, 1fr);
     }

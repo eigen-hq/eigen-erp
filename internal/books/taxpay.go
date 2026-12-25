@@ -385,7 +385,7 @@ func (b *Books) taxLeft(ctx context.Context, e Entry) (bool, error) {
 	if err != nil || len(l) == 0 {
 		return false, err
 	}
-	store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+	store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 	purpose := "vat"
 	if aheadKey.MatchString(l[0].Vat) {
 		purpose = "vat-ahead"
@@ -407,7 +407,7 @@ func (b *Books) settleTax(ctx context.Context, p taxPeriod) error {
 	if row == nil {
 		return fault.New(409, "not-reported", "Das ist noch nicht gemeldet. | Bezahlt wird, was gemeldet ist. | Hak zuerst die Meldung ab, dann die Zahlung.", "This is not reported yet. | What is paid is what was reported. | Tick off the report first, then the payment.").Then("fileVat")
 	}
-	store.Note(ctx, "vat/"+p.Key, p.name(b.Lang()))
+	store.Note(ctx, "vat/"+p.Key, text(p.name("de"), p.name("en")).Both())
 	if err := b.DB.Update(ctx, "vat_return", row.ID, store.Set{"asked": []amount.Cents{}}); err != nil {
 		return err
 	}

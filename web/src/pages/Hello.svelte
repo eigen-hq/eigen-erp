@@ -223,7 +223,7 @@
   .right.ready {
     rotate: 0deg;
   }
-  @container (max-width: 900px) {
+  @container (max-width: 56.25rem) {
     .hello {
       grid-template-columns: minmax(0, 1fr);
       gap: 34px;

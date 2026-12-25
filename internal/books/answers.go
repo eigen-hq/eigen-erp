@@ -227,7 +227,7 @@ func (b *Books) wrote(ctx context.Context, on Sent, m mail.Mail) error {
 	}
 	ctx = who.With(ctx, who.Person{Name: strings.TrimPrefix(in.Name+", "+d.Doc.Buyer.Name, ", "), Lang: b.Lang(), Via: guest})
 	ctx = store.Begin(ctx, &store.Act{Op: "customerReply", Title: text("Der Kunde hat geschrieben", "The customer wrote"), Lasting: "Das hat der Kunde geschrieben."})
-	store.Note(ctx, on.Ref, b.nameOf(d))
+	store.Note(ctx, on.Ref, b.noted(d))
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if err := b.saw(ctx, m); err != nil {
 			return err

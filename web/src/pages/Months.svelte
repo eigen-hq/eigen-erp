@@ -130,7 +130,7 @@
   .months a:hover {
     translate: 0 -3px;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .year {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 16px;

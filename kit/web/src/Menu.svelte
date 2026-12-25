@@ -5,28 +5,31 @@
 <script lang="ts">
   // A few more ways, behind one button.
   import type { Snippet } from "svelte";
+  import { menu } from "./dialog.ts";
   let { items, label, class: cls = "b round", up = false, children }: { items: Item[]; label: string; class?: string; up?: boolean; children: Snippet } = $props();
   let open = $state(false);
   let box = $state<HTMLElement>();
-  // Near the lower edge it opens upwards, so the line does not cover it.
+  // Near the lower edge it opens upwards, so the line does not cover it, and
+  // at the sides it moves in as far as it takes to be seen whole.
   const fit = (list: HTMLElement) => {
-    const r = list.getBoundingClientRect();
-    if (r.bottom > innerHeight - (box!.closest('[role="dialog"]') ? 12 : 104) && box!.getBoundingClientRect().top > r.height + 60) list.classList.add("up");
-    if (r.left < Math.max(8, box!.closest('[role="dialog"], main')?.getBoundingClientRect().left ?? 0)) list.classList.add("start");
-  };
-  const move = (e: KeyboardEvent) => {
-    const all = [...box!.querySelectorAll<HTMLElement>("[role=menuitem]")], i = all.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") (e.preventDefault(), all.at((i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length)?.focus());
-    else if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), (open = false), box!.querySelector<HTMLElement>("button")?.focus());
+    const inSheet = !!box!.closest('[role="dialog"]');
+    const look = () => {
+      list.style.right = "0px";
+      const r = list.getBoundingClientRect(), left = Math.max(8, box!.closest('[role="dialog"], main')?.getBoundingClientRect().left ?? 0);
+      if (r.bottom > innerHeight - (inSheet ? 12 : 104) && box!.getBoundingClientRect().top > r.height + 60) list.classList.add("up");
+      list.style.right = `${Math.min(r.left - left, 0) + Math.max(r.right - innerWidth + 8, 0)}px`;
+    };
+    look();
+    addEventListener("resize", look);
+    return { destroy: () => removeEventListener("resize", look) };
   };
 </script>
 
 <svelte:window onpointerdown={(e) => open && !box?.contains(e.target as Node) && (open = false)} />
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<span class="m" bind:this={box} onkeydown={(e) => open && move(e)}>
+<span class="m" bind:this={box}>
   <button type="button" class={cls} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onclick={() => (open = !open)}>{@render children()}</button>
   {#if open}
-    <div class={["list", up && "up"]} role="menu" use:fit>
+    <div class={["list", up && "up"]} role="menu" tabindex="-1" aria-label={label} use:fit use:menu={() => (open = false)}>
       {#each items as it, i (i)}
         {#if it === "-"}<hr />{:else}<button type="button" role="menuitem" class:bad={it.bad} onclick={() => ((open = false), it.press())}>{it.label}{#if it.hint}<small>{it.hint}</small>{/if}</button>{/if}
       {/each}
@@ -45,15 +48,14 @@
     top: calc(100% + 6px);
     right: 0;
     min-width: 200px;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 24px));
     padding: 6px;
+    outline: 0;
     border-radius: 18px;
     background: var(--surface);
     box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--hl);
     animation: popin 0.18s var(--ease) both;
-  }
-  .list:global(.start) {
-    right: auto;
-    left: 0;
   }
   .list:global(.up) {
     top: auto;
@@ -73,11 +75,12 @@
     font-size: var(--t-sm);
     font-weight: 500;
     text-align: left;
-    white-space: nowrap;
   }
   .list button:is(:hover, :focus-visible) {
     background: var(--tint-ink);
-    outline: 0;
+  }
+  .list button:focus-visible {
+    outline-offset: -2px;
   }
   .bad {
     color: var(--bad-ink);

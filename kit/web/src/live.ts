@@ -39,6 +39,7 @@ function join(hear: Hear, fresh: boolean) {
         tell({ name, data });
       });
     s.addEventListener("error", () => {
+      first = false; // a page that opened without a network has missed something too
       // A cut the browser mends by itself. A refusal it takes for final: the app starting anew, a session that ended.
       if (s === source && s.readyState === EventSource.CLOSED) next = setTimeout(() => connect(false), Math.min(60_000, 2000 * 2 ** slow++));
     });
@@ -107,7 +108,9 @@ function join(hear: Hear, fresh: boolean) {
     if (!leads) tell({ me: sub });
     else if (who && who !== sub) renew();
   }
-  return { iam, leave: () => (gone.abort(), clearInterval(clock), clearTimeout(doubt), wire?.close()) };
+  /** The server is there again: no waiting for the next try. */
+  const reach = () => leads && source?.readyState !== EventSource.OPEN && renew();
+  return { iam, reach, leave: () => (gone.abort(), clearInterval(clock), clearTimeout(doubt), wire?.close()) };
 }
 
 let hearing: Hear | undefined, tab: ReturnType<typeof join> | undefined;
@@ -117,6 +120,7 @@ export function open(hear: Hear) {
   tab ??= join(hear, true);
 }
 export const iam = (sub: string) => tab?.iam(sub);
+export const reach = () => tab?.reach();
 
 // A page put aside, for the way back or by the phone, holds nothing the others wait for.
 const leave = () => (tab?.leave(), (tab = undefined));

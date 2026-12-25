@@ -1,7 +1,7 @@
 <script lang="ts">
   // One month: is everything there, what came in and went out, and the way
   // to the tax advisor.
-  import { data, Doing, fileURL, month as named, shortDay, t, tell } from "@cell/app";
+  import { data, Doing, fileURL, month as named, shortDay, t, tell, titled } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
@@ -17,6 +17,7 @@
   const tax = data(() => api.getVat({ period: month }), ["vat_return", "document", "expense", "payment", "setting", "loss"]);
   const vat = $derived(tax.value && ["open", "filed", "changed"].includes(tax.value.state) ? tax.value : undefined);
   const name = $derived(named(month + "-15")), bare = $derived(name.replace(/ \d{4}$/, ""));
+  titled(() => name);
   const top = $derived(Math.max(1, m?.in ?? 0, m?.out ?? 0));
   const papers = $derived(m ? [m.papers && plural(m.papers, ["Rechnung", "Rechnungen"], ["invoice", "invoices"]), m.bills && plural(m.bills, ["Beleg", "Belege"], ["bill", "bills"]), m.entries && plural(m.entries, ["Bewegung", "Bewegungen"], ["movement", "movements"])].filter(Boolean).join(", ") : "");
   /** Nobody else reports it, so it is what this page is about. */
@@ -146,7 +147,7 @@
   }
   .left .t-num {
     color: var(--ink);
-    font-size: 26px;
+    font-size: 1.625rem;
     white-space: nowrap;
   }
   .left.small {
@@ -164,7 +165,7 @@
     display: block;
     color: var(--mute);
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .when,
     .need .row > :global(svg:last-child) {
       display: none;

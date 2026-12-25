@@ -74,7 +74,7 @@
     gap: 4px;
   }
   .top .t-num {
-    font-size: 34px;
+    font-size: 2.125rem;
   }
   .top .t2 {
     max-width: 68ch;

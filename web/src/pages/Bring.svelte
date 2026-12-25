@@ -1,11 +1,12 @@
 <script lang="ts">
   // Coming over from another program: one list after the other. What is in it
   // is shown before anything lands here, and all of it goes back in one step.
-  import { at, Doing, shortDay, t, tell, upload } from "@cell/app";
+  import { at, Doing, go, shortDay, t, tell, upload, titled } from "@cell/app";
   import Drop from "@cell/app/Drop.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
+  import { onMount } from "svelte";
   import { about, api, exact, one, plural, today, type In, type Out } from "../lib.ts";
   import Num from "../parts/Num.svelte";
 
@@ -18,20 +19,20 @@
   let old = $state.raw<Map<number, Old>>(); // papers instead of a list: what each says, by its row
   let v = $state.raw<Found>(), done = $state.raw<Found>();
   let without = $state.raw(new Set<number>()), whole = $state(false), read = $state(0), of = $state(0);
-  let pick = $state<HTMLInputElement>(), dropped: File[] = [];
+  let pick = $state<HTMLInputElement>();
   const doing = new Doing();
+  titled(() => t("Daten mitbringen", "Bring your data"));
 
   /** Papers of invoices, and not a list. */
   const paper = (f: File) => /\.(pdf|xml|png|jpe?g|webp|heic)$/i.test(f.name) || /^(application\/pdf|image\/)/.test(f.type);
   const show = (x: Found) => ((v = x), (done = undefined), (without = new Set()), (whole = false), scrollTo(0, 0));
 
-  async function list(x: { file?: File; words?: string }) {
-    await Promise.resolve(); // whatever else was dropped with it is known then
-    const files = dropped.length > 1 ? dropped : x.file ? [x.file] : [];
-    dropped = [];
-    if (files.length && files.every(paper)) return papers(files);
-    const f = x.file && (await upload(x.file));
-    from = { file: f?.id, words: x.words, as: at.query.get("as") === "suppliers" ? "suppliers" : undefined };
+  async function list(x: { file?: File; files?: File[]; words?: string }) {
+    if (x.files?.length && x.files.every(paper)) return papers(x.files);
+    await look({ file: x.file && (await upload(x.file)).id, words: x.words });
+  }
+  async function look(x: { file?: number; words?: string }) {
+    from = { ...x, as: at.query.get("as") === "suppliers" ? "suppliers" : undefined };
     old = undefined;
     show(await api.readList(from));
   }
@@ -97,9 +98,12 @@
     if (sum && sum <= x.gross) old = new Map(old!).set(n, { ...x, open: sum });
   };
   const FEW = 12;
+  // One that was given to the line below is here already.
+  onMount(() => {
+    const file = Number(at.query.get("file"));
+    if (file) void doing.do(async () => (await look({ file }), go("/bring", true)), true);
+  });
 </script>
-
-<svelte:window ondropcapture={(e) => (dropped = [...(e.dataTransfer?.files ?? [])])} />
 
 {#snippet row(r: Row)}
   <li class:off={without.has(r.line)}>
@@ -192,6 +196,7 @@
         busy={of ? t(`Ich lese die Rechnungen, ${read} von ${of}`, `I am reading the invoices, ${read} of ${of}`) : undefined}
         accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,.vcf,.pdf,.xml"
         sample={t("Firma\tE-Mail\tOrt", "Company\tE-mail\tTown")}
+        many
         read={list}
       />
     </section>

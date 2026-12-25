@@ -1,7 +1,7 @@
 <script lang="ts">
   // The special advance for a year: what the month more time costs, how it gets
   // to the tax office, and that it comes back.
-  import { data, t } from "@cell/app";
+  import { data, t, titled } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { about, api } from "../lib.ts";
@@ -10,6 +10,7 @@
   let before = $state<number>();
   const read = data(() => api.getVat({ period: `${year}-advance`, before }), ["vat_return", "document", "expense", "payment", "setting", "entry", "transfer"]);
   const v = $derived(read.value);
+  titled(() => t(`Sondervorauszahlung ${year}`, `Special advance ${year}`));
   const ask = (n: number | undefined) => ((before = n), void read.again());
 </script>
 

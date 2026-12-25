@@ -269,7 +269,7 @@ func (b *Books) bankOps() {
 			if e.Handed != "" {
 				return e, handedStays()
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.free(ctx, e); err != nil {
 					return err
@@ -297,7 +297,7 @@ func (b *Books) bankOps() {
 			if e.Handed != "" {
 				return e, handedStays()
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.free(ctx, e); err != nil {
 					return err
@@ -320,7 +320,7 @@ func (b *Books) bankOps() {
 			if err != nil {
 				return e, err
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			if _, _, err := b.DB.Exec(ctx, `INSERT INTO lost_paper (entry, reason, at) VALUES (?,?,?) ON CONFLICT(entry) DO UPDATE SET reason=excluded.reason`, e.ID, strings.TrimSpace(string(in.Category)+" "+in.Reason), b.stamp()); err != nil {
 				return e, err
 			}
@@ -698,7 +698,7 @@ func (b *Books) pays(ctx context.Context, e Entry, parts []match.Part, why strin
 			return err
 		}
 	}
-	store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+	store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 	if err := b.drop(ctx, ref("entry", e.ID)); err != nil {
 		return err
 	}
@@ -921,7 +921,7 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 				continue
 			}
 			act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Bewegung erklärt", "Explained a movement")})
-			store.Note(act, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(act, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			if err := b.DB.Update(act, "entry", e.ID, store.Set{"state": done, "purpose": purpose, "why": why}); err != nil {
 				return found, err
 			}
@@ -959,7 +959,7 @@ func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, er
 // askEntry asks a person whether a payment belongs to what it looks like.
 func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 	if e.Hint == nil || fmt.Sprint(*e.Hint) != fmt.Sprint(hit) {
-		store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+		store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 		if err := b.DB.Update(ctx, "entry", e.ID, store.Set{"hint": hit}); err != nil {
 			return err
 		}
@@ -1000,7 +1000,7 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 func (b *Books) paperName(ctx context.Context, r string) string {
 	if id, ok := refID(r, "document"); ok {
 		if d, err := b.document(ctx, id); err == nil {
-			return b.nameOf(d)
+			return b.noted(d)
 		}
 	}
 	if id, ok := refID(r, "expense"); ok {

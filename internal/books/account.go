@@ -265,7 +265,7 @@ func (b *Books) accountOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Auf welches Konto soll das Geld für "+p.Name+"?", "Which account should the money for "+p.Name+" go to?").In(b.Lang()), ref("partner", p.ID)
+			return text("Auf welches Konto soll das Geld für "+p.Name+"?", "Which account should the money for "+p.Name+" go to?").Both(), ref("partner", p.ID)
 		}))
 }
 

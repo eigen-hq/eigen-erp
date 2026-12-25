@@ -33,6 +33,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // TestMain answers as the process that reads PDFs, which starts this same program again.
@@ -136,9 +137,13 @@ func (o *office) statement(day sales.Day, balance amount.Cents, e ...bank.Entry)
 
 func (o *office) cards() []desk.Proposal {
 	o.t.Helper()
-	return do[struct {
+	all := do[struct {
 		Proposals []desk.Proposal `json:"proposals"`
 	}](o, "listProposals", `{}`).Proposals
+	for i := range all { // as somebody reads them whose page is German
+		all[i].Title, all[i].Why, all[i].Without = words.Read(all[i].Title, "de"), words.Read(all[i].Why, "de"), words.Read(all[i].Without, "de")
+	}
+	return all
 }
 
 func (o *office) card(kind string) desk.Proposal {

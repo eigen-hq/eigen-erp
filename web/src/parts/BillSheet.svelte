@@ -116,7 +116,7 @@
     background: var(--surface);
   }
   .t-num {
-    font-size: 30px;
+    font-size: 1.875rem;
   }
   .t-num small {
     margin-left: 8px;

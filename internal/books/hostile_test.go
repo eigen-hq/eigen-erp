@@ -1083,7 +1083,7 @@ func TestCardsShowWhatTheyDo(t *testing.T) {
 	}
 	for _, x := range regexp.MustCompile(`(?m)^  (\w+): \{ card: (\w+)`).FindAllStringSubmatch(string(index), -1) {
 		o := o.R.Get(x[1])
-		if o == nil || !o.Waits(who.Chat) {
+		if o == nil || !o.Waits(who.With(t.Context(), who.Person{Via: who.Chat}), nil) {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join("../../web/src/cards", x[2]+".svelte"))

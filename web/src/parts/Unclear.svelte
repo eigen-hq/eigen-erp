@@ -77,7 +77,7 @@
     gap: 2px;
   }
   .mv .t-num {
-    font-size: 30px;
+    font-size: 1.875rem;
   }
   .mv small {
     color: var(--mute);
@@ -155,7 +155,7 @@
     font-size: var(--t-sm);
     cursor: pointer;
   }
-  @container (max-width: 640px) {
+  @container (max-width: 40rem) {
     .un {
       grid-template-columns: minmax(0, 1fr);
       gap: 18px;

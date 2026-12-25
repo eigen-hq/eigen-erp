@@ -21,6 +21,10 @@ import (
 var (
 	host = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 	icon = site.Icon // tests have no internet
+	// The company's own website may run in the same cell.
+	ownIcon = func(ctx context.Context, door, d string) ([]byte, string, error) {
+		return site.Ours(door, d).Icon(ctx, d)
+	}
 )
 
 type logo struct{ Mime, Data, Until string }
@@ -77,7 +81,13 @@ func (k *Kit) logos() {
 		if err != nil || x.Until > store.Now() { // somebody asked while it was on its way
 			return err
 		}
-		data, mime, err := icon(ctx, d)
+		var data []byte
+		var mime string
+		if d == domain(k.house(ctx).Website) {
+			data, mime, err = ownIcon(ctx, k.Config.URL, d)
+		} else {
+			data, mime, err = icon(ctx, d)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

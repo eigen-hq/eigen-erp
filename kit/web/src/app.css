@@ -33,6 +33,10 @@ ol {
 svg {
   flex: none;
 }
+/* What the keyboard reaches is never under the line at the bottom or the bar on a phone. */
+html {
+  scroll-padding: 72px 0 132px;
+}
 
 /* A page: a headline that says how things are, then cards. */
 .page {
@@ -53,7 +57,7 @@ svg {
 }
 .headline {
   max-width: 28ch;
-  font-size: clamp(28px, 4.6cqi, var(--t-hero));
+  font-size: clamp(1.75rem, 4.6cqi, var(--t-hero));
   font-weight: var(--fw-h);
   line-height: 1.08;
   letter-spacing: var(--tr-d);
@@ -62,7 +66,7 @@ svg {
 }
 .headline.long {
   max-width: 38ch;
-  font-size: clamp(24px, 3.6cqi, 36px);
+  font-size: clamp(1.5rem, 3.6cqi, 2.25rem);
 }
 .lead {
   max-width: 76ch;
@@ -221,6 +225,7 @@ button.row:hover,
   border: 0;
   border-radius: var(--r-md);
   background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--edge);
   color: var(--ink);
   outline-offset: 0;
 }
@@ -240,6 +245,23 @@ button.row:hover,
   padding: 0;
   justify-content: center;
 }
+.b.l.round {
+  width: var(--h-l);
+}
+/* Large letters on a phone: what a button says goes on in a second line. */
+@media (max-width: 20rem) {
+  .b:not(.round) {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--h-m);
+    padding-block: 6px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .b.l:not(.round) {
+    min-height: var(--h-l);
+  }
+}
 :root[data-lv] .b:not(.p, .q) {
   background: transparent;
 }
@@ -249,10 +271,10 @@ button.row:hover,
   align-items: center;
   gap: 8px;
 }
-
 /* One of a few. */
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   max-width: 100%;
   padding: 3px;
   border-radius: var(--r-pill);
@@ -284,7 +306,7 @@ button.row:hover,
   height: 24px;
   border: 0;
   border-radius: var(--r-pill);
-  background: color-mix(in oklch, var(--ink) 22%, transparent);
+  background: var(--edge);
   transition: background var(--d1) var(--ease);
 }
 .sw::before {
@@ -363,6 +385,9 @@ button.row:hover,
   }
   .b.l {
     height: 44px;
+  }
+  .b.l.round {
+    width: 44px;
   }
 }
 @media print {

@@ -36,7 +36,7 @@
 
 <style>
   .t-num {
-    font-size: 30px;
+    font-size: 1.875rem;
   }
   small {
     margin-left: 8px;

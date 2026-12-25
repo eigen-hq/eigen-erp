@@ -140,11 +140,11 @@
   }
   text {
     fill: var(--mute);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .t {
     fill: var(--t2);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     paint-order: stroke;
     stroke: var(--surface);

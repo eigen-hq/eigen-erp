@@ -2,16 +2,23 @@
   // One prepared step on a page of its own: where a link from outside leads,
   // such as the place that shows what waits in all apps. Decided or not.
   import { call } from "./api.ts";
-  import type { Proposal as P } from "./cards.svelte.ts";
+  import { lookOf, type Proposal as P } from "./cards.svelte.ts";
   import { data } from "./data.svelte.ts";
   import Empty from "./Empty.svelte";
   import { pathOf } from "./prose.ts";
   import Proposal from "./Proposal.svelte";
+  import { go } from "./router.svelte.ts";
+  import { titled } from "./title.svelte.ts";
   import { t } from "./words.ts";
 
   let { id, home }: { id: number; /** What the first page is called: Today. */ home: string } = $props();
   const card = data(() => call<P>("getProposal", { id }), ["proposal"]);
-  const p = $derived(card.value);
+  const place = $derived(card.value && lookOf(card.value).at?.(card.value));
+  const p = $derived(place ? undefined : card.value);
+  $effect(() => {
+    if (place) void go(place, true);
+  });
+  titled(() => p?.title);
   const about = $derived(p?.ref ? pathOf(p.ref) : undefined);
 </script>
 

@@ -161,7 +161,7 @@ func (b *Books) bringOps() {
 				return struct{}{}, fault.New(409, "brought-used", "Mit dieser Rechnung ist hier schon etwas passiert. | Es kam Geld darauf, oder der Kunde wurde erinnert, und das soll nachvollziehbar bleiben. | Nimm zuerst die Zahlung zurück, oder gib die Rechnung auf.",
 					"Something has happened with this invoice here already. | Money came on it or the customer was reminded, and that should stay traceable. | Take the payment back first, or give the invoice up.").Then("writeOff")
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			return struct{}{}, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 					return err
@@ -523,7 +523,7 @@ func (b *Books) take(ctx context.Context, c Company, l bring.List, without []int
 	}
 	if do {
 		if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-			store.Note(ctx, "list/"+string(l.Kind), howMany(l.Kind, out.New+out.More).In(b.Lang()))
+			store.Note(ctx, "list/"+string(l.Kind), howMany(l.Kind, out.New+out.More).Both())
 			for _, p := range plans {
 				if p.do == nil {
 					continue

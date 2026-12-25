@@ -69,7 +69,7 @@ func firm(ctx context.Context) context.Context { return context.WithoutCancel(ct
 // undeliverable says whether the mail server took everything but this one mail.
 func undeliverable(err error) bool {
 	for ; err != nil; err = errors.Unwrap(err) {
-		if f, ok := err.(*fault.Fault); ok && f.Code == "mail-refused" { //nolint:errorlint // each link of the chain is looked at
+		if f, ok := err.(*fault.Fault); ok && (f.Code == "mail-refused" || f.Code == "mail-too-big") { //nolint:errorlint // each link of the chain is looked at
 			return true
 		}
 	}
@@ -132,6 +132,15 @@ func (b *Books) sender(ctx context.Context, c Company) (from mail.Who, answers [
 	return from, []mail.Who{{Name: c.Seller.Name, Address: ours}}
 }
 
+// Answers is where people reach the company, for mail the app sends in its own name.
+func (b *Books) Answers(ctx context.Context) mail.Who {
+	c, err := b.company(ctx)
+	if err != nil {
+		return mail.Who{}
+	}
+	return mail.Who{Name: c.Seller.Name, Address: c.Seller.Email}
+}
+
 // post hands a mail to the mail server. When we may no longer write as the company's address, it goes
 // out from the app's own, and answers go to the company's all the same.
 func (b *Books) post(ctx context.Context, from mail.Who, m mail.Out) error {
@@ -150,7 +159,7 @@ func (b *Books) post(ctx context.Context, from mail.Who, m mail.Out) error {
 			}
 			return nil
 		}
-		if fault.Of(err).Code != "mail-refused" {
+		if fault.Of(err).Code != "mailbox-not-allowed" {
 			return err
 		}
 		slog.Warn("not sent as the company", "address", from.Address, "error", err)
@@ -174,7 +183,7 @@ func (b *Books) postOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Noch einmal an "+cmp.Or(in.To, p.To)+" schicken", "Send it again to "+cmp.Or(in.To, p.To)).In(b.Lang()), p.Ref
+			return text("Noch einmal an "+cmp.Or(in.To, p.To)+" schicken", "Send it again to "+cmp.Or(in.To, p.To)).Both(), p.Ref
 		}))
 }
 
@@ -367,7 +376,7 @@ func (b *Books) repeat(ctx context.Context, l []Sent, to string) error {
 		if err != nil {
 			return err
 		}
-		store.Note(ctx, p.Ref, b.nameOf(d))
+		store.Note(ctx, p.Ref, b.noted(d))
 		s := store.Set{}
 		if strings.EqualFold(d.SentTo, p.To) {
 			s["sent_to"] = to
@@ -463,7 +472,7 @@ func (b *Books) sayBack(ctx context.Context, p Sent) error {
 			}
 			now = c.Party.Email
 		}
-		store.Note(ctx, p.Ref, b.nameOf(d))
+		store.Note(ctx, p.Ref, b.noted(d))
 		if still, err := b.matters(ctx, p); err != nil || !still {
 			return err
 		}

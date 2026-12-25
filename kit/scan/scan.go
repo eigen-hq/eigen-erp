@@ -187,7 +187,9 @@ func ask(ctx context.Context, r request, pdf io.Reader) (answer, error) {
 		return answer{}, err
 	}
 	cmd := exec.CommandContext(under, self, Command)
-	cmd.Env = []string{"PDF_CACHE=" + CacheDir}
+	// What the reader is compiled to must run on the machine it is copied to, not only on the one that
+	// built the image: without this it uses instructions an older processor does not have.
+	cmd.Env = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=cpu.bmi1=off"}
 	cmd.Stdin, cmd.Stdout = io.MultiReader(&in, pdf), &out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {

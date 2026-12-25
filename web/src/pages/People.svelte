@@ -1,7 +1,7 @@
 <script lang="ts">
   // Customers or suppliers, the ones that count most first: the bar is what
   // they brought or cost.
-  import { data, Doing, go, t } from "@cell/app";
+  import { at, data, Doing, go, t } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
@@ -9,7 +9,7 @@
   import { about, api, eur, plural, type Partner } from "../lib.ts";
   import Excel from "../parts/Excel.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
-  let { kind }: { kind: "customer" | "supplier" } = $props();
+  const kind = $derived(at.path === "/suppliers" ? "supplier" : "customer");
   const read = data(() => api.listPartners({ kind, limit: 500 }), ["partner", "document", "expense", "payment"]);
   const mine = $derived(kind === "customer");
   const worth = (p: Partner) => (mine ? p.sold : p.spent);
@@ -120,7 +120,7 @@
     border-radius: 50%;
     background: var(--warn);
   }
-  @container (max-width: 700px) {
+  @container (max-width: 43.75rem) {
     .row {
       flex-wrap: wrap;
     }

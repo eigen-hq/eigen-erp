@@ -378,7 +378,7 @@ func (b *Books) hear(ctx context.Context, id int64, in saying) error {
 	}
 	ctx = who.With(ctx, who.Person{Name: strings.TrimPrefix(in.Name+", "+d.Doc.Buyer.Name, ", "), Lang: b.Lang(), Via: guest})
 	ctx = store.Begin(ctx, &store.Act{Op: "customerReply", Title: titles[in.Kind], Lasting: "Das hat der Kunde gesagt."})
-	store.Note(ctx, ref("document", id), b.nameOf(d))
+	store.Note(ctx, ref("document", id), b.noted(d))
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		d, err := b.document(ctx, id)
 		if err != nil {
@@ -620,7 +620,7 @@ func (b *Books) linkOps() {
 			case v.Link == nil:
 				return v, fault.New(409, "page-over", "Die Seite für den Kunden ist abgelaufen. | Das Papier ist schon länger erledigt. | Schick ihm das PDF, wenn er es noch einmal braucht.", "The customer's page is over. | The paper has been settled for a while. | Send them the PDF if they need it again.")
 			}
-			store.Note(ctx, ref("document", v.ID), b.nameOf(v.Document))
+			store.Note(ctx, ref("document", v.ID), b.noted(v.Document))
 			if err := b.openLink(ctx, v.ID); err != nil {
 				return v, err
 			}
@@ -633,7 +633,7 @@ func (b *Books) linkOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if _, _, err := b.DB.Exec(ctx, `UPDATE link SET ended=1 WHERE document=? AND NOT ended`, d.ID); err != nil {
 				return DocumentView{}, err
 			}
@@ -703,7 +703,7 @@ func (b *Books) linkOps() {
 			if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
 				return DocumentView{}, unsent("Die Antwort", "The answer", err)
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {
 				return DocumentView{}, err
 			}
@@ -721,7 +721,7 @@ func (b *Books) linkOps() {
 			if to := strings.TrimSpace(in.To); to != "" { // not where they wrote from: whoever says yes has to see it
 				name += " (" + to + ")"
 			}
-			return text("Antwort an "+name+" schicken", "Send the answer to "+name).In(b.Lang()), ref("reply", in.Reply)
+			return text("Antwort an "+name+" schicken", "Send the answer to "+name).Both(), ref("reply", in.Reply)
 		}))
 }
 

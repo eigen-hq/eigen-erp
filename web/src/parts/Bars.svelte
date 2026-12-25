@@ -55,14 +55,14 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .c {
       grid-template-columns: 120px minmax(0, 1fr) 84px;
       gap: 10px;
     }
   }
   /* A phone has no room for both side by side: the name in full, its bar below. */
-  @container (max-width: 420px) {
+  @container (max-width: 26.25rem) {
     .c {
       grid-template: "name sum" auto "bar bar" auto / minmax(0, 1fr) auto;
       row-gap: 6px;

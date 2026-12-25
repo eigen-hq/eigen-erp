@@ -146,8 +146,9 @@
   }
   summary {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 2px 10px;
     min-height: 44px;
     cursor: pointer;
     list-style: none;
@@ -165,7 +166,9 @@
   }
   summary span {
     display: flex;
-    gap: 18px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 18px;
     margin-left: auto;
     color: var(--mute);
     font-size: var(--t-sm);
@@ -238,7 +241,7 @@
   .none {
     padding: 24px 0;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .mv {
       grid-template-columns: minmax(0, 1fr) auto 32px;
       gap: 2px 10px;

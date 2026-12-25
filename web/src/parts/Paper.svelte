@@ -524,9 +524,11 @@
     margin: -2px -5px;
     padding: 2px 5px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 4px 4px 0 0;
     background: transparent;
     color: inherit;
+    /* The line on a form: here one writes. The paper is white in both tones. */
+    box-shadow: inset 0 -1px 0 #8a8d94;
     outline-offset: 0;
     transition: background var(--d1) var(--ease);
   }
@@ -609,7 +611,8 @@
     position: relative;
     padding: 2px 4px;
     margin: -2px 0;
-    border-radius: 5px;
+    border-radius: 4px 4px 0 0;
+    box-shadow: inset 0 -1px 0 #8a8d94;
   }
   .pick:hover {
     background: var(--field);
@@ -621,8 +624,14 @@
     position: absolute;
     inset: 0;
     width: 100%;
-    opacity: 0;
+    border: 0;
+    appearance: none;
+    background: none;
+    color: transparent;
     cursor: pointer;
+  }
+  .pick option {
+    color: #17181c;
   }
   .edits .sum {
     position: relative;

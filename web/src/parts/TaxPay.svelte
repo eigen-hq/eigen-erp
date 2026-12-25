@@ -85,7 +85,7 @@
   .pay :global(input) {
     background: var(--card);
   }
-  @container (max-width: 560px) {
+  @container (max-width: 35rem) {
     form {
       grid-template-columns: minmax(0, 1fr);
     }

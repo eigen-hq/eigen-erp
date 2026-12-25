@@ -16,6 +16,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 const (
@@ -99,7 +100,7 @@ func TestAIAsksFirst(t *testing.T) {
 	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
 	refused("acceptExpense", `{"id":`+num(id)+`}`, "acceptAccount")
 	c := o.card("account")
-	if w = waits("acceptAccount", `{"id":`+num(id)+`}`); w.Title != c.Title {
+	if w = waits("acceptAccount", `{"id":`+num(id)+`}`); words.Read(w.Title, "de") != c.Title {
 		t.Fatalf("another question: %q, %q", w.Title, c.Title)
 	}
 	do[desk.Accepted](o, "acceptProposal", `{"id":`+num(w.Proposal)+`}`)

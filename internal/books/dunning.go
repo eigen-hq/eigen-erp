@@ -52,7 +52,7 @@ func (b *Books) dunningOps() {
 			if err != nil {
 				return "", ""
 			}
-			return v.Name + text(" an ", " to ").In(b.Lang()) + v.Letter.Buyer.Name, ref("document", docs[0].ID)
+			return v.Name + text(" an ", " to ").Both() + v.Letter.Buyer.Name, ref("document", docs[0].ID)
 		}))
 	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"),
 		About: "Sends no reminder about an invoice before a day, for example because the customer promised to pay then."},
@@ -65,7 +65,7 @@ func (b *Books) dunningOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 				return DocumentView{}, err
 			}

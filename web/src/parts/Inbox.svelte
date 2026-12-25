@@ -81,6 +81,7 @@
     padding: 0 14px;
     border-radius: 99px;
     background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--mute);
   }
   .ad:focus-within {
@@ -97,7 +98,7 @@
     text-align: right;
     outline: 0;
   }
-  @container (max-width: 640px) {
+  @container (max-width: 40rem) {
     .mailin {
       padding: 4px 0;
       gap: 12px;

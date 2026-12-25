@@ -8,7 +8,7 @@
   import { Doing } from "./say.svelte.ts";
   import { t } from "./words.ts";
 
-  type From = { file?: File; words?: string };
+  type From = { file?: File; files?: File[]; words?: string };
   let {
     title,
     says = "",
@@ -17,6 +17,7 @@
     busy = t("Ich lese die Liste", "I am reading the list"),
     rows = t("Oder Zeilen aus einer Tabelle kopieren und hier einfügen", "Or copy rows from a table and paste them here"),
     sample = "",
+    many = false,
     children,
   }: {
     /** What to give, such as "Gib mir eure Kundenliste". */
@@ -31,6 +32,8 @@
     rows?: string;
     /** The names of a few columns with tabs between them, to show in the field. */
     sample?: string;
+    /** Takes several files at once: read gets them all in files, the first in file too. */
+    many?: boolean;
     /** What someone may want to know before, below it all. */
     children?: Snippet;
   } = $props();
@@ -39,7 +42,7 @@
   let over = $state(false), pasted = $state("");
 
   const start = (from: From) => void doing.do(async () => (await read(from), (pasted = "")), true);
-  const take = (d?: DataTransfer | null) => d?.files[0] && start({ file: d.files[0] });
+  const take = (files?: FileList | null) => files?.[0] && start(many ? { file: files[0], files: [...files] } : { file: files[0] });
   const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
   const typing = (e: Event) => e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA"].includes(e.target.tagName));
   /** A file pasted anywhere is the list, and so are rows pasted where nobody is writing. */
@@ -49,7 +52,7 @@
     e.stopPropagation();
     e.preventDefault();
     if (table) start({ words }); // a spreadsheet lays a picture of the rows beside them
-    else take(e.clipboardData);
+    else take(e.clipboardData?.files);
   }
 </script>
 
@@ -58,7 +61,7 @@
   ondragentercapture={(e) => has(e) && (e.stopPropagation(), (over = true))}
   ondragovercapture={(e) => has(e) && (e.stopPropagation(), e.preventDefault())}
   ondragleavecapture={(e) => has(e) && !e.relatedTarget && (over = false)}
-  ondropcapture={(e) => has(e) && (e.stopPropagation(), e.preventDefault(), (over = false), take(e.dataTransfer))}
+  ondropcapture={(e) => has(e) && (e.stopPropagation(), e.preventDefault(), (over = false), take(e.dataTransfer?.files))}
   onpastecapture={paste}
 />
 
@@ -71,8 +74,8 @@
     </div>
     {#if !doing.now}
       <label class="b p l file">
-        <Icon name="clip" size={16} />{t("Datei auswählen", "Choose a file")}
-        <input type="file" class="vh" {accept} onchange={(e) => (e.currentTarget.files?.[0] && start({ file: e.currentTarget.files[0] }), (e.currentTarget.value = ""))} />
+        <Icon name="clip" size={16} />{many ? t("Dateien auswählen", "Choose files") : t("Datei auswählen", "Choose a file")}
+        <input type="file" class="vh" {accept} multiple={many} onchange={(e) => (take(e.currentTarget.files), (e.currentTarget.value = ""))} />
       </label>
     {/if}
   </div>

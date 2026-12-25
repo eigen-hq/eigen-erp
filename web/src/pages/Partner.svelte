@@ -1,7 +1,7 @@
 <script lang="ts">
   // One customer or supplier: how it stands between us, and what stands on
   // their letters.
-  import { data, Doing, go, t, talk, tell, wrong } from "@cell/app";
+  import { data, Doing, go, t, talk, tell, wrong, titled } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
@@ -18,6 +18,7 @@
   const read = data(() => api.getPartner({ id }), ["partner", "document", "expense", "payment", "project"]);
   const d = $derived(read.value?.partner.id === id ? read.value : undefined);
   const p = $derived(d?.partner), s = $derived(d?.sum);
+  titled(() => p?.name);
   const kinds = data(() => api.listCategories());
   const names = $derived(Object.fromEntries((kinds.value?.categories ?? []).map((c) => [c.key, c.name])));
   $effect(() => {
@@ -118,7 +119,7 @@
     flex: 1 1 260px;
   }
   h1 {
-    font-size: 32px;
+    font-size: 2rem;
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.15;
@@ -139,7 +140,7 @@
     align-content: start;
   }
   .tiles .t-num {
-    font-size: 28px;
+    font-size: 1.75rem;
   }
   .tiles span {
     color: var(--mute);
@@ -169,7 +170,7 @@
     color: var(--t2);
     font-weight: 500;
   }
-  @container (max-width: 900px) {
+  @container (max-width: 56.25rem) {
     .two {
       grid-template-columns: minmax(0, 1fr);
     }

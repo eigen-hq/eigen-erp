@@ -37,7 +37,7 @@ func (b *Books) askOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Nach dem "+b.nameIn(d, "de")+" fragen", "Ask about "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
+			return text("Nach dem "+b.nameIn(d, "de")+" fragen", "Ask about "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
 		}))
 }
 
@@ -122,7 +122,7 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
 		return DocumentView{}, unsent("Die Nachfrage", "The question", err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"asked_at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}
@@ -187,7 +187,7 @@ func (b *Books) askAll(ctx context.Context) error {
 		if left <= askBefore {
 			why = text(fmt.Sprintf("Das Angebot über %s gilt nur noch bis %s, und es kam noch nichts zurück.", money.Text("de", "EUR"), d.Doc.Due.Text("de")), fmt.Sprintf("The quote over %s is only good until %s, and nothing came back yet.", money.Text("en", "EUR"), d.Doc.Due.Text("en")))
 		}
-		what := cmp.Or(d.Title, paper.NameOf(sales.Quote, "", b.Lang())+" "+d.Number)
+		what := cmp.Or(d.Title, text(paper.NameOf(sales.Quote, "", "de"), paper.NameOf(sales.Quote, "", "en")).Both()+" "+d.Number)
 		if err := b.propose(ctx, desk.Proposal{Op: "sendFollowUp", Kind: "quote", Ref: ref("document", d.ID), Rank: 30}, in,
 			text(fmt.Sprintf("Bei %s nachfragen: %s", name, what), fmt.Sprintf("Ask %s: %s", name, what)), why,
 			text("Der Auftrag geht vielleicht verloren, nur weil die Mail untergegangen ist.", "The job may be lost only because the mail got buried.")); err != nil {

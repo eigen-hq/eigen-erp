@@ -1,7 +1,12 @@
 // Speaking into the line: the browser records, the cell's own speech model
-// writes it down. The recording is not kept.
-import { Fault, hear } from "./api.ts";
+// writes it down. The recording is not kept. Without a network it goes along
+// as a file, and is written down when it arrives (kit/app/later.go).
+import { asFault, Fault, hear } from "./api.ts";
+import { talk } from "./talk.svelte.ts";
 import { t } from "./words.ts";
+
+/** Whether a file is such a recording, by its name. */
+export const spoken = (name: string) => /^(Aufnahme|Recording)\.\w+$/.test(name);
 
 export const canSpeak = "mediaDevices" in navigator && "MediaRecorder" in globalThis;
 const why = (name: string) =>
@@ -41,7 +46,12 @@ export async function listen(): Promise<Listening> {
       clearTimeout(limit);
       end();
       await over;
-      return hear(new Blob(parts, { type: rec.mimeType || "audio/webm" }));
+      const sound = new Blob(parts, { type: rec.mimeType || "audio/webm" });
+      return hear(sound).catch(async (e: unknown) => {
+        if (asFault(e).code !== "away") throw e;
+        await talk.take([new File([sound], `${t("Aufnahme", "Recording")}.${sound.type.includes("mp4") ? "m4a" : "webm"}`, { type: sound.type })]);
+        return "";
+      });
     },
     cancel() {
       clearTimeout(limit);
