@@ -26,7 +26,7 @@
 </script>
 
 {#if d.value && r}
-  <Side href="/income/{id}" label={t("Ganz ansehen", "See it all")}>
+  <Side after href="/income/{id}" label={t("Ganz ansehen", "See it all")}>
     {#snippet picture()}<Paper page={d.value!.page!} mini fold />{/snippet}
     {#if p.kind === "accepted"}
       <dl>

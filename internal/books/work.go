@@ -29,6 +29,7 @@ func (b *Books) work() {
 	jobs.Handle(r, "contracts", 1, 3, func(ctx context.Context, _ struct{}) error { return b.billContracts(ctx) })
 	jobs.Handle(r, "mark", 1, 8, b.markBilled)
 	jobs.Handle(r, "euros", 1, 3, b.worthOf)
+	jobs.Handle(r, "due", 1, 2, func(ctx context.Context, _ struct{}) error { return b.dueAnew(ctx) })
 
 	r.Daily("contracts", 6, -1, b.billContracts)
 	r.Daily("unbilled", 7, -1, b.billMonth)

@@ -23,10 +23,11 @@
     d
       ? [
           { href: "/income", n: d.late, label: t("überfällig", "overdue"), tone: "warn" },
-          { href: "/income", n: { count: d.owed.count - d.late.count, sum: d.owed.sum - d.late.sum }, label: t("unterwegs zu euch", "on its way to you") },
+          { href: "/income", n: { count: d.owed.count - d.late.count, sum: d.owed.sum - d.late.sum }, label: t("noch nicht fällig", "not due yet") },
           { href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet", "not billed yet") },
           { href: "/income", n: d.offered, label: t("angeboten", "offered") },
           { href: "/expenses", n: d.toPay, label: t("zu zahlen", "to pay") },
+          { href: "/expenses?pay", n: d.prepared, label: t("bei der Bank abzuschicken", "to send at the bank") },
         ].filter((h) => h.n.count > 0)
       : [],
   );
@@ -45,6 +46,12 @@
     </header>
 
     <Stack read={open} name={me.person.name} />
+    {#if d.gaps.length}
+      <section class="card need gaps">
+        <div><b>{t("Für gültige Rechnungen fehlt noch etwas", "Something is missing for valid invoices")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
+        <a class="b" href="/?hello">{t("Eintragen", "Enter it")}</a>
+      </section>
+    {/if}
 
     <section class="card">
       <div class="money">
@@ -70,6 +77,16 @@
 </div>
 
 <style>
+  .gaps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .gaps > div {
+    flex: 1 1 280px;
+  }
   .money {
     display: flex;
     flex-wrap: wrap;

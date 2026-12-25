@@ -23,6 +23,7 @@
     page,
     doc,
     partner,
+    usual = "",
     edit = false,
     mini = false,
     wait = false,
@@ -34,6 +35,8 @@
     doc?: Sheet;
     /** The customer it goes to. */
     partner?: number;
+    /** The tax a new line gets. */
+    usual?: string;
     edit?: boolean;
     /** A small picture of it, to look at. */
     mini?: boolean;
@@ -65,7 +68,7 @@
   };
   async function add(after = lines.length - 1) {
     const last = lines[after];
-    lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit || "piece", price: last?.unit === "hour" ? last.price : undefined });
+    lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit === "hour" ? "hour" : "piece", price: last?.unit === "hour" ? last.price : undefined });
     await tick();
     root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[after + 1]?.focus();
   }
@@ -200,7 +203,7 @@
                   <span><Num class="e" digits={3} value={l.qty} change={(v) => set(i, { qty: v ?? 0 })} label={t(`Zeile ${i + 1}: Menge`, `Line ${i + 1}: quantity`)} /><select class="e" aria-label={t(`Zeile ${i + 1}: Einheit`, `Line ${i + 1}: unit`)} value={l.unit || "piece"} onchange={(e) => set(i, { unit: e.currentTarget.value })}>{#each units as u (u[0])}<option value={u[0]}>{u[paper === "de" ? 1 : 2]}</option>{/each}</select></span>
                 </td>
                 <td class="price"><Num class="e" money value={l.price} change={(v) => set(i, { price: v })} placeholder="0,00" label={t(`Zeile ${i + 1}: Preis`, `Line ${i + 1}: price`)} /></td>
-                <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
+                <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat || usual)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || usual || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
                 <td class="sum">
                   {l.optional ? t("auf Wunsch", "optional") : sum(net(l))}
                   <span class="tools">

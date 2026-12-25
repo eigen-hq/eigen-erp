@@ -20,7 +20,7 @@
           <span class="leaf {p.kind}" aria-hidden="true"></span>
           <span class="mid"><span class="cut">{who ? p.name || t("Noch ohne Kunde", "No customer yet") : p.title || called(p)}</span><small class="cut">{[who ? p.title : "", p.number || p.step ? unbroken(called(p)) : "", p.state === "draft" ? "" : shortDay(p.day)].filter(Boolean).join(", ")}</small></span>
           <span class="st"><Dot tone={s.tone} text={s.text} /></span>
-          <b class="sum">{exact(p.gross)}</b>
+          <b class="sum">{exact(p.agreed || p.gross)}</b>
         </a>
       {/each}
     </div>

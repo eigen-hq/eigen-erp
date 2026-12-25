@@ -5,11 +5,12 @@
   import Mascot from "@cell/ui/Mascot.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import Proposal from "@cell/app/Proposal.svelte";
+  import { tick } from "svelte";
   import { fly } from "svelte/transition";
   import { api, iconOf } from "../lib.ts";
   let { read, name }: { read: Data<{ proposals: P[] }>; name: string } = $props();
   const all = $derived(read.value?.proposals ?? []);
-  let picked = $state(0), from = $state(1);
+  let picked = $state(0), from = $state(1), desk = $state<HTMLElement>();
   const i = $derived(Math.max(0, all.findIndex((p) => p.id === picked)));
   const p = $derived(all[i]);
   const show = (n: number) => {
@@ -22,7 +23,9 @@
     picked = next?.id ?? 0;
     await read.again();
     // Transfers are prepared: the last step is the person's, at their bank.
-    if (done.op === "preparePayments" && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) await go("/expenses?pay");
+    if (done.op === "preparePayments" && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
+    await tick();
+    desk?.focus({ preventScroll: true }); // whoever works with the keyboard goes on with the next one
   }
   const icon = (p: P) => iconOf[(p.kind === "alone" ? "alone" : (p.ref ?? "").split("/")[0]) ?? ""] ?? "todo";
   const hour = new Date().getHours();
@@ -30,7 +33,7 @@
 
 {#if !read.value}<div class="wait" style:height="340px"></div>
 {:else if !p}
-  <section class="card free">
+  <section class="card free" bind:this={desk} tabindex="-1">
     <Mascot mood="happy" size={64} look />
     <div>
       <h2>{t("Der Tisch ist leer.", "The desk is clear.")}</h2>
@@ -39,7 +42,7 @@
   </section>
 {:else}
   <div class="pile" class:two={all.length > 1} class:three={all.length > 2}>
-    <section class="card ready" aria-label={t("Braucht dein Ja", "Needs your yes")}>
+    <section class="card ready" bind:this={desk} tabindex="-1" aria-label={t("Braucht dein Ja", "Needs your yes")}>
       {#if all.length > 1}
         <nav aria-label={t("Der Stapel", "The pile")}>
           <span>{t(`${i + 1} von ${all.length}`, `${i + 1} of ${all.length}`)}</span>
@@ -59,6 +62,9 @@
   .pile {
     position: relative;
     isolation: isolate;
+  }
+  section {
+    outline: 0;
   }
   /* The sheets beneath. */
   .pile::before,

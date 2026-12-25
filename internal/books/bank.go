@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -521,7 +522,7 @@ func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
 		out = append(out, o)
 	}
 	// Our own transfers come back with the name we gave them.
-	ready, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state='ready'`)
+	ready, err := store.All[Transfer](ctx, b.DB, transferCols+`WHERE state IN ('ready','sent')`)
 	for _, t := range ready {
 		id := ref("expense", t.Expense)
 		if t.Document != 0 {
@@ -660,7 +661,10 @@ func (b *Books) settleExpense(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	return b.DB.Update(ctx, "expense", id, store.Set{"paid": got})
+	if err := b.DB.Update(ctx, "expense", id, store.Set{"paid": got}); err != nil {
+		return err
+	}
+	return b.Jobs.Add(ctx, "due", "", struct{}{}, time.Time{})
 }
 
 // pays books a movement on the papers it belongs to.

@@ -89,6 +89,7 @@ type DocumentLine struct {
 	Reminded int          `json:"reminded,omitempty" jsonschema:"how many reminders went out"`
 	PaidOn   string       `json:"paidOn,omitempty" db:"paid_on"`
 	Late     int          `json:"late,omitempty" db:"-" jsonschema:"days it is overdue"`
+	Agreed   amount.Cents `json:"agreed,omitempty" db:"-" jsonschema:"an accepted quote with something to choose: what they said yes to, with tax"`
 	Handed   string       `json:"handed,omitempty"`
 	Back     string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive: gone, full or refused"`
 }
@@ -102,8 +103,25 @@ const documentLines = `SELECT d.id, d.kind, d.step, d.number, d.state, d.partner
 // documents lists papers, drafts first, then the newest.
 func (b *Books) documents(ctx context.Context, where string, args ...any) ([]DocumentLine, error) {
 	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.issued_at='' DESC, d.day DESC, d.id DESC LIMIT 1000`, args...)
+	if err != nil {
+		return l, err
+	}
 	today := b.Today()
+	choice, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='quote' AND state='accepted' AND doc LIKE '%"optional":true%'`)
+	if err != nil {
+		return l, err
+	}
 	for i := range l {
+		if n := slices.IndexFunc(choice, func(d Document) bool { return d.ID == l[i].ID }); n >= 0 {
+			d := choice[n]
+			a, err := b.agreedOn(ctx, d)
+			if err != nil {
+				return l, err
+			}
+			if a.Gross != d.Gross {
+				l[i].Agreed = a.Gross
+			}
+		}
 		if l[i].Kind == sales.Invoice && l[i].State == open {
 			if due, err := sales.ParseDay(l[i].Due); err == nil && !due.IsZero() {
 				l[i].Late = max(0, due.Until(today))
@@ -169,6 +187,7 @@ type DocumentView struct {
 	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
 	Hours     int            `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
 	Costs     int            `json:"costs,omitempty" jsonschema:"how many of the project's costs it bills on"`
+	Usual     vat.Key        `json:"usual,omitempty" jsonschema:"on a draft: the tax a line gets when nobody says another"`
 	More      []Cost         `json:"more,omitempty" jsonschema:"on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on"`
 	Job       *Job           `json:"job,omitempty" jsonschema:"how far the job is billed, when it is billed in several steps"`
 	Given     amount.Cents   `json:"given,omitempty" jsonschema:"what was given up of it"`
@@ -757,6 +776,7 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	}
 	v := DocumentView{Document: d, Totals: d.Doc.Totals(), Mail: b.letter(c, p, d)}
 	if d.IssuedAt == "" {
+		v.Usual = b.auto(c, p, sales.Line{})
 		for _, g := range b.gaps(c, p, d) {
 			v.Gaps = append(v.Gaps, b.gap(ctx, g))
 		}

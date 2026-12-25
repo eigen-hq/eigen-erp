@@ -2,6 +2,7 @@ package books
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
@@ -326,17 +327,17 @@ func (b *Books) partnerView(ctx context.Context, p Partner) (PartnerView, error)
 	return v, err
 }
 
-// habits says how many days after the due day each customer usually pays.
+// habits says how many days after the due day each customer usually pays, going by their last ten invoices.
 func (b *Books) habits(ctx context.Context) (map[int64]int, error) {
 	l, err := store.All[struct {
 		Partner int64   `json:"partner"`
 		Days    float64 `json:"days"`
 	}](ctx, b.DB, `SELECT partner, avg(julianday(last)-julianday(due)) AS days FROM (
-		SELECT d.partner, d.due, max(y.day) AS last FROM document d JOIN payment y ON y.document=d.id
-		WHERE d.kind='invoice' AND d.state='paid' AND d.due<>'' AND d.partner IS NOT NULL GROUP BY d.id ORDER BY d.id DESC) GROUP BY partner HAVING count(*)>=2`)
+		SELECT d.partner, d.due, max(y.day) AS last, row_number() OVER (PARTITION BY d.partner ORDER BY max(y.day) DESC, d.id DESC) AS nth FROM document d JOIN payment y ON y.document=d.id
+		WHERE d.kind='invoice' AND d.state='paid' AND d.due<>'' AND d.partner IS NOT NULL GROUP BY d.id) WHERE nth<=10 GROUP BY partner HAVING count(*)>=2`)
 	out := map[int64]int{}
 	for _, x := range l {
-		out[x.Partner] = int(x.Days)
+		out[x.Partner] = int(math.Round(x.Days)) // as the year counts it
 	}
 	return out, err
 }

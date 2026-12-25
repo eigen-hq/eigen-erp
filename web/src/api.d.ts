@@ -835,7 +835,7 @@ export interface paths {
         put?: never;
         /**
          * See prepared transfers
-         * @description Transfers that were prepared for the bank and have not shown up on the account yet, with their QR codes and the file for the bank.
+         * @description Transfers that were prepared for the bank, that nobody has carried out yet as far as we know and that have not shown up on the account yet, with their QR codes and the file for the bank.
          */
         post: operations["getPayments"];
         delete?: never;
@@ -1535,7 +1535,7 @@ export interface paths {
         put?: never;
         /**
          * Adjusted the prices
-         * @description Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out.
+         * @description Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was unless once is set, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out.
          */
         post: operations["raisePrices"];
         delete?: never;
@@ -1798,6 +1798,26 @@ export interface paths {
          * @description Mails a customer a reminder about overdue invoices, with the letter as a PDF. Each invoice gets one letter per step.
          */
         post: operations["sendReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sentPayments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carried out transfers at the bank
+         * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Nothing counts as paid by that: the statement tells.
+         */
+        post: operations["sentPayments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2368,6 +2388,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -2375,6 +2397,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -2710,6 +2734,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -2717,6 +2743,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -3178,6 +3206,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -3188,6 +3218,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -3658,6 +3693,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -3668,6 +3705,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -4136,6 +4178,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -4146,6 +4190,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -4710,6 +4759,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -4720,6 +4771,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -5187,6 +5243,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -5197,6 +5255,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -5729,6 +5792,8 @@ export interface operations {
                                 paidOn?: string;
                                 /** @description days it is overdue */
                                 late?: number;
+                                /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                                agreed?: number;
                                 handed?: string;
                                 /** @description the last mail about it did not arrive: gone, full or refused */
                                 back?: string;
@@ -5739,6 +5804,11 @@ export interface operations {
                             hours?: number;
                             /** @description how many of the project's costs it bills on */
                             costs?: number;
+                            /**
+                             * @description on a draft: the tax a line gets when nobody says another
+                             * @enum {string}
+                             */
+                            usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                             /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                             more?: {
                                 /** @description the bill */
@@ -6410,6 +6480,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -6420,6 +6492,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -7241,6 +7318,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -7251,6 +7330,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -7716,6 +7800,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -7726,6 +7812,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -8268,6 +8359,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -8278,6 +8371,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -8502,7 +8600,7 @@ export interface operations {
                      */
                     category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     /**
-                     * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods
+                     * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
                      * @enum {string}
                      */
                     tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
@@ -8771,6 +8869,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -8778,6 +8878,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -9156,6 +9258,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -9163,6 +9267,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -10175,6 +10281,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -10185,6 +10293,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -10705,6 +10818,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -10712,6 +10827,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -11399,6 +11516,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -11526,7 +11645,7 @@ export interface operations {
                                 /** @description euros, such as 1200.50 */
                                 sum: number;
                                 day: string;
-                                /** @description ready: prepared for the bank; seen: it left the account */
+                                /** @description ready: prepared for the bank; sent: a person said they carried it out there; seen: it left the account */
                                 state: string;
                                 at: string;
                                 /** @description what the QR code for the banking app says */
@@ -11678,6 +11797,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -12080,8 +12201,14 @@ export interface operations {
                             /** @description euros, such as 1200.50 */
                             sum: number;
                         };
-                        /** @description what we have to pay */
+                        /** @description what we have to pay and nobody has prepared yet */
                         toPay: {
+                            count: number;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                        };
+                        /** @description transfers that are ready, for a person to carry out at the bank */
+                        prepared: {
                             count: number;
                             /** @description euros, such as 1200.50 */
                             sum: number;
@@ -12671,6 +12798,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -12681,6 +12810,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -13305,6 +13439,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -13729,6 +13865,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -14733,6 +14871,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -14743,6 +14883,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -15020,7 +15165,7 @@ export interface operations {
                             /** @description euros, such as 1200.50 */
                             sum: number;
                             day: string;
-                            /** @description ready: prepared for the bank; seen: it left the account */
+                            /** @description ready: prepared for the bank; sent: a person said they carried it out there; seen: it left the account */
                             state: string;
                             at: string;
                             /** @description what the QR code for the banking app says */
@@ -15193,6 +15338,8 @@ export interface operations {
                     to?: number;
                     /** @description only those with these words */
                     text?: string;
+                    /** @description also those that stood on one paper only; from then on they are prices of the house */
+                    once?: boolean;
                     /** @description only show what would come out, change nothing */
                     look?: boolean;
                 };
@@ -15215,6 +15362,8 @@ export interface operations {
                             /** @description euros, such as 1200.50 */
                             price: number;
                         }[];
+                        /** @description how many prices stay as they were because they stood on one paper only: say so */
+                        once?: number;
                     };
                 };
             };
@@ -15977,6 +16126,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -16479,6 +16630,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -16489,6 +16642,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -16957,6 +17115,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -16967,6 +17127,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -17238,6 +17403,42 @@ export interface operations {
                         };
                         sent?: boolean;
                     };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    sentPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description those that were prepared together, from getPayments */
+                    batch: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
@@ -18512,6 +18713,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -18522,6 +18725,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -18748,7 +18956,7 @@ export interface operations {
                          */
                         category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /**
-                         * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods
+                         * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
                          * @enum {string}
                          */
                         tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
@@ -19018,6 +19226,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -19025,6 +19235,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -19407,6 +19619,8 @@ export interface operations {
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
                             ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -19414,6 +19628,8 @@ export interface operations {
                             /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
                             printed?: string;
                         };
+                        /** @description only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask */
+                        call?: string;
                         trip?: {
                             trip: {
                                 /** @description the place, such as Bonn */
@@ -19793,6 +20009,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -19803,6 +20021,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -20276,6 +20499,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -20286,6 +20511,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */
@@ -20809,6 +21039,8 @@ export interface operations {
                             paidOn?: string;
                             /** @description days it is overdue */
                             late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -20819,6 +21051,11 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
                         more?: {
                             /** @description the bill */

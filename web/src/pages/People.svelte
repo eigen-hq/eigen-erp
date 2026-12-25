@@ -38,6 +38,7 @@
       {#if !all.length}<Empty mood="hello" title={mine ? t("Noch niemand da.", "Nobody here yet.") : t("Noch kein Beleg da.", "No bill yet.")} text={mine ? t("Wer eine Rechnung oder ein Angebot bekommt, steht danach von selbst hier.", "Whoever gets an invoice or a quote is here by themselves afterwards.") : t("Wer euch eine Rechnung schickt, steht danach von selbst hier.", "Whoever sends you a bill is here by themselves afterwards.")} />
       {:else}
         {#if all.length > 8}<input class="in" type="search" bind:value={q} placeholder={t("Name oder Ort", "Name or place")} aria-label={t("Suchen", "Search")} />{/if}
+        <p class="mute small">{mine ? t("Umsatz der letzten zwölf Monate, ohne Umsatzsteuer", "Earned in the last twelve months, without VAT") : t("Ausgaben der letzten zwölf Monate, mit Umsatzsteuer", "Spent in the last twelve months, with VAT")}</p>
         <div class="rows play">
           {#each shown as p (p.id)}
             <a class="row" href="/people/{p.id}">

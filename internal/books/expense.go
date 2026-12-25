@@ -109,6 +109,8 @@ type ExpenseView struct {
 	Payments []Payment `json:"payments"`
 	// Pay is how it can be paid, when it still has to be.
 	Pay *Payable `json:"pay,omitempty"`
+	// Call is for a bill with another account than before.
+	Call string `json:"call,omitempty" jsonschema:"only when the money should go to another account than before: the supplier's number as we knew it before this bill, to call and ask"`
 	// Trip is what someone gets back for a trip, line by line.
 	Trip *TripView `json:"trip,omitempty"`
 }
@@ -126,7 +128,7 @@ type ExpenseInfo struct {
 	Rate     amount.Course   `json:"rate,omitempty" jsonschema:"only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one"`
 	Splits   []expense.Split `json:"splits,omitempty" jsonschema:"its parts by kind of cost and tax; left out with one category and tax the sum is split by itself"`
 	Category Category        `json:"category,omitempty" jsonschema:"what it is for, when it is one thing"`
-	Tax      expense.Tax     `json:"tax,omitempty" jsonschema:"19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods"`
+	Tax      expense.Tax     `json:"tax,omitempty" jsonschema:"19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it"`
 	Credit   bool            `json:"credit,omitempty" jsonschema:"money comes back to us"`
 	IBAN     string          `json:"iban,omitempty"`
 	How      string          `json:"how,omitempty" jsonschema:"transfer, card (card or direct debit), cash, or person (someone paid for the company)"`
@@ -385,6 +387,9 @@ func (b *Books) expenseView(ctx context.Context, id int64) (ExpenseView, error) 
 	if e.Partner != 0 {
 		if p, err := b.partner(ctx, e.Partner); err == nil {
 			v.Name = p.Name
+			if e.newAccount() != "" {
+				v.Call = p.Party.Phone
+			}
 		}
 	}
 	if e.Person != 0 {
@@ -539,7 +544,13 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	if len(d.Splits) == 0 {
 		t := in.Tax
 		if t == "" {
-			t = expense.Full
+			kind := string(in.Category)
+			if kind == "" {
+				kind, _ = accounts.Guess(in.Supplier.Name, in.Text)
+			}
+			if t = expense.Full; slices.Contains([]string{"insurance", "car-insurance", "fees", "bank", "interest"}, kind) {
+				t = expense.None // as a rule there is none in them
+			}
 		}
 		s := expense.SplitGross(d.Gross, t)
 		s.Category = string(in.Category)
@@ -594,8 +605,13 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	} else if d.Supplier.Name != "" && !d.Own(k) {
 		if e.Partner == 0 {
 			s := d.Supplier
-			if old, fresh, err := b.sameOrNew(ctx, PartnerInfo{Party: s}); err == nil && !fresh && old.Party.Email == "" && b.sells(ctx, old.ID) {
-				s.Email = "" // our invoices go to them: a bill does not say where
+			if old, fresh, err := b.sameOrNew(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
+				if old.Party.Email == "" && b.sells(ctx, old.ID) {
+					s.Email = "" // our invoices go to them: a bill does not say where
+				}
+				if d.IBAN != "" && len(old.IBANs) > 0 && !slices.Contains(old.IBANs, d.IBAN) {
+					s.Phone, s.Email, s.Contact = "", "", "" // whoever changes the account does not say whom to call about it
+				}
 			}
 			if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 				// An odd VAT ID on a bill is a finding, no reason to stop.
@@ -693,10 +709,11 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	if d.Credit {
 		gross = -gross
 	}
-	if e.How == "transfer" && d.Due.IsZero() && !d.Date.IsZero() {
-		d.Due = d.Date.Plus(14)
+	due := d.Due
+	if e.How == "transfer" && due.IsZero() && !d.Date.IsZero() {
+		due = d.Date.Plus(14) // when we pay it; the paper names no day, and that stays so
 	}
-	s := store.Set{"state": e.State, "partner": null(e.Partner), "project": null(e.Project), "number": d.Number, "day": d.Date.String(), "due": d.Due.String(), "gross": gross, "how": e.How, "person": null(e.Person),
+	s := store.Set{"state": e.State, "partner": null(e.Partner), "project": null(e.Project), "number": d.Number, "day": d.Date.String(), "due": due.String(), "gross": gross, "how": e.How, "person": null(e.Person),
 		"doc": *d, "findings": e.Findings, "read_by": e.ReadBy, "note": e.Note, "pages": e.Pages}
 	if e.Pages == nil {
 		s["pages"] = []int64{}

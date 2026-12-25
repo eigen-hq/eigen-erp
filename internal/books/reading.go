@@ -37,7 +37,8 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	ctx = store.Begin(ctx, &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")})
+	act := &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")}
+	ctx = store.Begin(ctx, act)
 	r, err := b.understand(ctx, f, raw)
 	e.Pages = nil
 	for i, pic := range r.pages {
@@ -49,6 +50,9 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	}
 	if strings.HasPrefix(f.Mime, "image/") {
 		e.Pages = []int64{e.File}
+	}
+	if err != nil {
+		act.Title = text("Beleg angenommen, noch nicht gelesen", "Took a paper in, not read yet")
 	}
 	if no := (illegible{}); errors.As(err, &no) {
 		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.In(b.Lang())}, no.why)

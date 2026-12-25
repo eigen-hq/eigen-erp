@@ -13,7 +13,7 @@ const card = async (page: Page, title: RegExp) => {
 test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
   await card(page, /^Neues Konto für Holzhandel Krüger/);
   await expect(page.getByText("So arbeiten auch Betrüger")).toBeVisible();
-  await page.getByRole("button", { name: "Stimmt so" }).click();
+  await page.getByRole("button", { name: "Konto stimmt" }).click();
   await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toHaveCount(0);
   await undo(page).click();
   await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toBeVisible();
@@ -26,6 +26,10 @@ test("bills get paid: one yes, then a file for the bank or a code for the phone"
   await expect(page.getByRole("link", { name: "Datei laden" })).toBeVisible();
   await page.getByRole("button", { name: "Codes zeigen" }).click();
   await expect(page.getByRole("img", { name: /^Code für/ })).toBeVisible();
+  await page.getByRole("button", { name: "Ist abgeschickt" }).click();
+  await expect(page.getByRole("link", { name: "Datei laden" })).toHaveCount(0);
+  await undo(page).last().click();
+  await expect(page.getByRole("link", { name: "Datei laden" })).toBeVisible();
 });
 
 test("money that nearly fits is matched with one yes", async ({ page }) => {
@@ -134,11 +138,14 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await expect(c.getByText("Wie hoch ist der Betrag?")).toBeVisible();
   await c.getByLabel("Betrag", { exact: true }).fill("23,50");
   await c.getByLabel("Vom", { exact: true }).fill("2026-12-20");
+  await c.getByRole("radio", { name: "7 %" }).click();
+  await c.getByRole("radio", { name: "Bar" }).click();
   await c.getByRole("button", { name: "Eintragen" }).click();
   await expect(c).toBeHidden();
   await page.goto("/expenses");
   const row = page.locator("a.row", { hasText: "Taxi Krause" });
   await expect(row).toContainText("23,50");
+  await expect(row).toContainText("Bezahlt");
   // Another app leads here by what it is, not by our address for it.
   const own = (await row.getAttribute("href"))!;
   await page.goto(`/to/expense/${own.split("/").pop()}`);
@@ -149,10 +156,10 @@ test("a customer answers a mail, and what I do not know keeps the answer here", 
   await card(page, /^Café Lindgren schreibt zu Angebot/);
   const answer = page.getByLabel("Deine Antwort");
   await expect(page.getByText("Ginge die Theke auch in Nussbaum")).toBeVisible();
-  await page.getByRole("button", { name: "Antworten" }).click();
+  await page.getByRole("button", { name: "Antwort senden" }).click();
   await expect(page.getByText("In der Antwort ist noch eine Lücke.")).toBeVisible();
   await answer.fill((await answer.inputValue()).replace(/\[\?.*\?\]/, "um 900 Euro"));
-  await page.getByRole("button", { name: "Antworten" }).click();
+  await page.getByRole("button", { name: "Antwort senden" }).click();
   await expect(page.getByRole("button", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
   await page.goto("/income/18");
   await page.locator("aside summary").filter({ hasText: "Antwort" }).click();

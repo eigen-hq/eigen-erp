@@ -56,7 +56,7 @@
   <header class="head">
     <h1 class="headline">
       {#if !read.value}&nbsp;
-      {:else if open.length}{t(`${about(sum(open))} sind unterwegs zu euch.`, `${about(sum(open))} are on their way to you.`)}
+      {:else if open.length}{t(`Kunden schulden euch ${about(sum(open))}.`, `Customers owe you ${about(sum(open))}.`)}
       {:else if all.some((p) => p.kind === "invoice" && p.state !== "draft")}{t("Alle Rechnungen sind bezahlt.", "Every invoice is paid.")}
       {:else}{t("Hier kommt das Geld herein.", "This is where money comes in.")}{/if}
     </h1>

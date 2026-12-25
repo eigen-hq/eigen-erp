@@ -2,15 +2,18 @@
   // Transfers that were prepared together: the last step belongs to the
   // person, at their bank. One file for the whole lot, or one code after the
   // other for the phone.
-  import { fileURL, t } from "@cell/app";
+  import { Doing, fileURL, t, tell } from "@cell/app";
+  import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { exact, iban, plural, type Out } from "../lib.ts";
+  import { api, exact, iban, plural, type Out } from "../lib.ts";
   import Qr from "./Qr.svelte";
   let { batch }: { batch: Out<"getPayments">["batches"][number] } = $props();
   const ready = $derived(batch.transfers);
   let at = $state(0), codes = $state(false);
   const x = $derived(ready[Math.min(at, ready.length - 1)]);
   const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
+  const doing = new Doing();
+  const sent = () => doing.do(async () => (await api.sentPayments({ batch: batch.batch }), tell(t("Gut. Der nächste Kontoauszug bestätigt es.", "Good. The next statement will confirm it."), { undo: true })), true);
 </script>
 
 {#if ready.length && x}
@@ -38,10 +41,16 @@
         {/if}
       </div>
     </div>
+    <div class="acts sent"><button class="b" disabled={doing.now} onclick={sent}><Icon name="check" size={14} />{t("Ist abgeschickt", "It is sent")}</button><span class="mute small">{t("Dann erinnere ich dich nicht mehr daran.", "Then I stop reminding you.")}</span></div>
+    {#if doing.fault}<Fault fault={doing.fault} small />{/if}
   </section>
 {/if}
 
 <style>
+  .sent {
+    align-items: center;
+    margin-top: 16px;
+  }
   .head {
     display: block;
     padding: 0 0 18px;

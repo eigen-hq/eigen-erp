@@ -258,13 +258,15 @@ func (b *Books) priceOps() {
 		}))
 	type raised struct {
 		Prices []Raised `json:"prices" jsonschema:"each before and after"`
+		Once   int      `json:"once,omitempty" jsonschema:"how many prices stay as they were because they stood on one paper only: say so"`
 	}
 	op.Add(b.R, op.Op{Name: "raisePrices", Kind: op.Write, Title: text("Preise angepasst", "Adjusted the prices"),
-		About: "Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out."},
+		About: "Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was unless once is set, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out."},
 		edit(b, func(ctx context.Context, in struct {
 			Percent amount.Rate  `json:"percent" jsonschema:"3 is three per cent more, -5 five per cent less"`
 			To      amount.Cents `json:"to,omitempty" jsonschema:"round to full steps of this, such as 0.5, 1 or 5 euros; left out: to the cent"`
 			Text    string       `json:"text,omitempty" jsonschema:"only those with these words"`
+			Once    bool         `json:"once,omitempty" jsonschema:"also those that stood on one paper only; from then on they are prices of the house"`
 			Look    bool         `json:"look,omitempty" jsonschema:"only show what would come out, change nothing"`
 		}) (raised, error) {
 			if in.Percent == 0 || in.Percent <= -10000 || in.Percent > 100000 {
@@ -274,10 +276,14 @@ func (b *Books) priceOps() {
 			if err != nil {
 				return raised{}, err
 			}
-			out := raised{[]Raised{}}
+			out := raised{Prices: []Raised{}}
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				for _, p := range l {
-					if p.once() || !p.has(in.Text) {
+					if !p.has(in.Text) {
+						continue
+					}
+					if p.once() && !in.Once {
+						out.Once++
 						continue
 					}
 					now := p.Price + p.Price.Percent(in.Percent)

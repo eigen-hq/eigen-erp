@@ -42,12 +42,18 @@ func TestPrices(t *testing.T) {
 	// Raised by the list, to full euros. What was a job of its own stays what it was.
 	type raised struct {
 		Prices []Raised `json:"prices"`
+		Once   int      `json:"once"`
 	}
 	do[list](o, "savePrices", `{"prices":[{"title":"Anfahrt","unit":"flat","price":39.50}]}`)
 	for _, look := range []string{"true", "false"} {
 		if r := do[raised](o, "raisePrices", `{"percent":4,"to":1,"look":`+look+`}`).Prices; len(r) != 2 || r[0].Price != 19800 || r[1].Was != 3950 || r[1].Price != 4100 {
 			t.Fatalf("%+v", r)
 		}
+	}
+	if r := do[raised](o, "raisePrices", `{"percent":4,"look":true}`); r.Once == 0 {
+		t.Error("nobody hears that prices stayed as they were")
+	} else if all := do[raised](o, "raisePrices", `{"percent":4,"look":true,"once":true}`); len(all.Prices) != len(r.Prices)+r.Once || all.Once != 0 {
+		t.Errorf("%d and %d make %d", len(r.Prices), r.Once, len(all.Prices))
 	}
 	o.refused("raisePrices", `{"percent":-100}`, "input")
 	o.refused("savePrices", `{"prices":[{"title":"Anfahrt","unit":"flat"}]}`, "input")

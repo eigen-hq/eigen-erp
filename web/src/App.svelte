@@ -6,7 +6,7 @@
   import Start from "@cell/app/Start.svelte";
   import { name } from "./brand.ts";
   import "./cards/index.ts";
-  import { api, called, eur, idOf } from "./lib.ts";
+  import { api, called, eur, idOf, monthOf } from "./lib.ts";
   import Account from "./pages/Account.svelte";
   import Document from "./pages/Document.svelte";
   import Expense from "./pages/Expense.svelte";
@@ -49,13 +49,18 @@
   const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/suppliers"], "/months": ["/months", "/years"] };
   const on = (a: { href: string }) => (a.href === "/" ? at.path === "/" : (under[a.href] ?? [a.href]).some((p) => at.path === p || at.path.startsWith(p + "/")));
 
-  const ideas = [
-    t("Schreib Weber eine Rechnung über 12 Stunden", "Bill Weber for 12 hours"),
+  // What one could say, with a customer of their own once there is one.
+  const best = data(() => api.listPartners({ kind: "customer", limit: 1 }));
+  const whom = $derived(best.value?.partners[0]?.name.replace(/,? (GmbH|UG|AG|KG|OHG|GbR|mbH|e\. ?K\.|& Co\.).*$/, ""));
+  const soon = new Date();
+  soon.setMonth(soon.getMonth() + 1, 1);
+  const ideas = $derived([
+    whom ? t(`Schreib ${whom} eine Rechnung über 12 Stunden`, `Bill ${whom} for 12 hours`) : t("Schreib eine Rechnung über 12 Stunden", "Write an invoice for 12 hours"),
     t("Wer schuldet uns noch Geld?", "Who still owes us money?"),
-    t("Reicht das Geld bis Ende Januar?", "Will the money last until the end of January?"),
-    t("Rechne das Hotel ab", "Bill the hotel project"),
+    t(`Reicht das Geld bis Ende ${monthOf(soon)}?`, `Will the money last until the end of ${monthOf(soon)}?`),
+    t("Rechne alle Stunden vom letzten Monat ab", "Bill all hours of last month"),
     t("Wie läuft es dieses Jahr?", "How is this year going?"),
-  ];
+  ]);
 
   async function find(q: string): Promise<Hit[]> {
     const [people, papers, projects] = await Promise.all([api.listPartners({ text: q, limit: 4 }), api.listDocuments({ text: q }), api.listProjects({ text: q })]);

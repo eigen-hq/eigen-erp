@@ -1,6 +1,6 @@
 // What every page here needs: the operations with their types, and the words
 // for money, papers and states.
-import { at, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
+import { at, day, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
 import type { IconName } from "@cell/ui/icons";
 import type { paths } from "./api";
 
@@ -94,6 +94,10 @@ export type Tone = "ok" | "warn" | "bad" | "" | "mute";
 /** How a paper stands, in words and with the tone its dot gets. */
 export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded" | "back">): { text: string; tone: Tone } {
   if (d.back && (d.state === "sent" || d.state === "open")) return { text: t("Kam nicht an", "Did not arrive"), tone: "warn" };
+  if (d.kind === "cancellation" && d.state !== "draft") {
+    if (d.state === "open" && d.paid > d.gross) return { text: t("Geld geht noch zurück", "Money still goes back"), tone: "" };
+    return d.paidOn ? { text: t(`Geld zurück am ${shortDay(d.paidOn)}`, `Money back ${shortDay(d.paidOn)}`), tone: "ok" } : { text: t("Verschickt", "Sent"), tone: "mute" };
+  }
   switch (d.state) {
     case "draft":
       return { text: t("Entwurf", "Draft"), tone: "mute" };
@@ -112,13 +116,19 @@ export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn"
     case "lost":
       return { text: t("Aufgegeben", "Given up"), tone: "mute" };
   }
-  if (d.kind === "cancellation") return { text: t("Verschickt", "Sent"), tone: "mute" };
   if (d.late) return { text: d.reminded ? t(`${days(d.late)} überfällig, ${d.reminded}× erinnert`, `${days(d.late)} overdue, reminded ${d.reminded}×`) : t(`${days(d.late)} überfällig`, `${days(d.late)} overdue`), tone: "warn" };
   if (d.paid > 0) return { text: t(`Noch ${eur(d.gross - d.paid)} offen`, `${eur(d.gross - d.paid)} still open`), tone: "" };
   return { text: d.due ? t(`Fällig ${shortDay(d.due)}`, `Due ${shortDay(d.due)}`) : t("Unterwegs", "Under way"), tone: "" };
 }
 /** 34 MB, as a download says it. */
 export const size = (n: number) => (n > 1e9 ? `${num(Math.round(n / 1e8) / 10)} GB` : n > 1e6 ? `${num(Math.round(n / 1e5) / 10)} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
+const months = new Intl.DateTimeFormat(t("de-DE", "en-GB"), { month: "long" });
+/** The name of a month alone: Januar. */
+export const monthOf = (d: Date) => months.format(d);
+/** A day inside a sentence: "am 3. März", but "heute" and "gestern" without the "am". */
+export const onDay = (iso: string) => (Math.abs(daysTo(iso)) < 2 ? day(iso) : t(`am ${day(iso)}`, `on ${day(iso)}`));
+/** The same where a sentence begins. */
+export const OnDay = (iso: string) => onDay(iso).replace(/^./, (c) => c.toUpperCase());
 export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */
