@@ -31,6 +31,8 @@ export const eur = (n: number) => money(cents(n));
 /** Always with cents, for columns and papers. */
 const two = new Intl.NumberFormat(t("de-DE", "en-GB"), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const euros = (n: string) => (t("de", "en") === "de" ? n + " €" : n.replace(/^-?/, "$&€"));
+/** An account number in groups of four, as it stands on a card. */
+export const iban = (s: string) => s.replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
 export const exact = (n: number) => euros(two.format(n));
 /** Whole euros, where a glance is enough. */
 const whole = new Intl.NumberFormat(t("de-DE", "en-GB"), { maximumFractionDigits: 0 });

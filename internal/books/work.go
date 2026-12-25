@@ -114,7 +114,7 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 		return err
 	}
 	in := map[string]any{"change": map[string]any{"alone": alone}}
-	return b.propose(ctx, desk.Proposal{Op: "updateCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without)
+	return b.propose(ctx, desk.Proposal{Op: "confirmCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without)
 }
 
 // collect takes bills out of the shared mailboxes an admin let us into, such as invoices@.

@@ -184,42 +184,11 @@ func (b *Books) companyOps() {
 			return v, err
 		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
-		About: "Changes what is said about the company or how it wants things done. Only what you name changes."},
+		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months and what goes out without asking take a person's yes: use confirmCompany for those."},
 		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
 		}) (CompanyView, error) {
-			c, err := b.company(ctx)
-			if err != nil {
-				return CompanyView{}, err
-			}
-			if c, err = in.Change.On(c); err != nil {
-				return CompanyView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
-			}
-			if err := c.check(); err != nil {
-				return CompanyView{}, err
-			}
-			raw, _ := json.Marshal(c)
-			var all map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &all); err != nil {
-				return CompanyView{}, err
-			}
-			store.Note(ctx, "company", c.Seller.Name)
-			err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
-				for name := range in.Change.raw {
-					v, ok := all[name]
-					if !ok {
-						v = json.RawMessage(`null`)
-					}
-					if _, err := tx.ExecContext(ctx, `INSERT INTO setting (name, value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, name, string(v)); err != nil {
-						return err
-					}
-				}
-				return nil
-			})
-			if err != nil {
-				return CompanyView{}, err
-			}
-			return b.companyView(ctx)
+			return b.changeCompany(ctx, in.Change)
 		}))
 
 	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Write, Title: text("Nächste Nummer festgelegt", "Set the next number"),
@@ -249,6 +218,46 @@ func (b *Books) companyOps() {
 			}
 			return b.companyView(ctx)
 		})
+}
+
+// changeCompany keeps what is new about the company.
+func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (CompanyView, error) {
+	c, err := b.company(ctx)
+	if err != nil {
+		return CompanyView{}, err
+	}
+	old := c
+	if c, err = change.On(c); err != nil {
+		return CompanyView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
+	}
+	if err := c.check(); err != nil {
+		return CompanyView{}, err
+	}
+	if byAI(ctx) && old.delicate(c) {
+		return CompanyView{}, needsYes("confirmCompany")
+	}
+	raw, _ := json.Marshal(c)
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return CompanyView{}, err
+	}
+	store.Note(ctx, "company", c.Seller.Name)
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		for name := range change.raw {
+			v, ok := all[name]
+			if !ok {
+				v = json.RawMessage(`null`)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO setting (name, value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, name, string(v)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return CompanyView{}, err
+	}
+	return b.companyView(ctx)
 }
 
 func (c *Company) check() error {

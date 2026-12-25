@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/acceptAccount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmed a new account on a bill
+         * @description Says that a bill is right although it names another account than before: it can be paid there, and the account is the supplier's from now on. Everything else about a bill: acceptExpense.
+         */
+        post: operations["acceptAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/acceptExpense": {
         parameters: {
             query?: never;
@@ -15,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Checked an expense
-         * @description Says that what was noticed about a bill is all right after all, so it can be paid.
+         * @description Says that what was noticed about a bill is all right after all, so it can be paid. When it names another account than before, use acceptAccount.
          */
         post: operations["acceptExpense"];
         delete?: never;
@@ -144,6 +164,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changeAccount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changed a contact's account
+         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so.
+         */
+        post: operations["changeAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/closeInbox": {
         parameters: {
             query?: never;
@@ -158,6 +198,26 @@ export interface paths {
          * @description Stops reading an address for bills. The mailbox and the mail in it stay, and so does every bill that came from it.
          */
         post: operations["closeInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/confirmCompany": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change important details of the company
+         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), and what goes out without asking (alone). Only when the person asks for exactly that.
+         */
+        post: operations["confirmCompany"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1195,7 +1255,7 @@ export interface paths {
         put?: never;
         /**
          * Saved a contact
-         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Drafts for them follow; issued papers stay as they are.
+         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Drafts for them follow; issued papers stay as they are.
          */
         post: operations["savePartner"];
         delete?: never;
@@ -1395,7 +1455,7 @@ export interface paths {
         put?: never;
         /**
          * Changed the company's details
-         * @description Changes what is said about the company or how it wants things done. Only what you name changes.
+         * @description Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months and what goes out without asking take a person's yes: use confirmCompany for those.
          */
         post: operations["updateCompany"];
         delete?: never;
@@ -1505,6 +1565,191 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    acceptAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description reading, look (a person has to), ok or gone */
+                        state: string;
+                        /** @description the supplier */
+                        partner?: number;
+                        project?: number;
+                        number?: string;
+                        day?: string;
+                        due?: string;
+                        /** @description with tax; below zero when money comes back */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        /** @description transfer: we pay it; card: it leaves the account by itself (card, direct debit); cash; person: someone paid for the company and gets it back */
+                        how: string;
+                        /** @description who paid for the company */
+                        person?: number;
+                        doc: {
+                            supplier: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            taxNumber?: string;
+                            iban?: string;
+                            bic?: string;
+                            number?: string;
+                            buyer?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            text?: string;
+                            currency?: string;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            splits: {
+                                category?: string;
+                                text?: string;
+                                /** @enum {string} */
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                vat?: number;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            foreignTax?: number;
+                            items?: {
+                                title: string;
+                                /** @description a quantity, such as 1.5 */
+                                qty?: number;
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            credit?: boolean;
+                            debit?: boolean;
+                            paid?: boolean;
+                            customer?: string;
+                            refers?: string;
+                        };
+                        findings: {
+                            code: string;
+                            stop?: boolean;
+                            seen?: string;
+                            expected?: string;
+                            /** @description a person looked and it is all right */
+                            fine?: boolean;
+                            /** @description what it is, for the person */
+                            says: string;
+                        }[];
+                        file?: number;
+                        /** @description pictures of its pages, by file */
+                        pages: number[];
+                        /** @description upload, hand, or the mail address it came to */
+                        source?: string;
+                        sender?: string;
+                        /** @description data: it was an e-invoice; model; person */
+                        readBy?: string;
+                        note?: string;
+                        handed?: string;
+                        at: string;
+                        /** @description the supplier */
+                        name: string;
+                        /** @description who paid for the company */
+                        payer?: string;
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            at: string;
+                        }[];
+                        pay?: {
+                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            ref: string;
+                            /** @description who gets it */
+                            name: string;
+                            /** @description what for */
+                            what?: string;
+                            /** @description what to transfer today; less than the bill when a discount still counts */
+                            sum: number;
+                            /** @description the discount in it for paying by early */
+                            saves?: number;
+                            /** @description the last day for the discount */
+                            early?: string;
+                            due?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            /** @description empty: we do not know their account yet */
+                            iban?: string;
+                            /** @description what stands on the transfer */
+                            text: string;
+                            /** @description the day it was prepared for the bank; the statement will tell when it left */
+                            ready?: string;
+                            page?: number;
+                            partner?: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     acceptExpense: {
         parameters: {
             query?: never;
@@ -1702,7 +1947,7 @@ export interface operations {
                 "application/json": {
                     /** @description the proposal's number */
                     id: number;
-                    /** @description fields of its input the person changed, by name */
+                    /** @description fields of its input the person changed on the page, by name */
                     changes?: {
                         [key: string]: unknown;
                     };
@@ -2876,6 +3121,105 @@ export interface operations {
             };
         };
     };
+    changeAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description whom the money goes to, a contact */
+                    id: number;
+                    /** @description their new account */
+                    iban: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        name: string;
+                        party: {
+                            name: string;
+                            /** @description the person it goes to */
+                            contact?: string;
+                            /** @description a second line, such as a department */
+                            extra?: string;
+                            street?: string;
+                            zip?: string;
+                            city?: string;
+                            /** @description two letters, such as DE */
+                            country?: string;
+                            vatId?: string;
+                            email?: string;
+                            phone?: string;
+                            /** @description the customer's number here; the app gives it */
+                            number?: string;
+                            /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                            reference?: string;
+                        };
+                        /** @description a person, not a company */
+                        private?: boolean;
+                        /** @description a colleague who gets money back */
+                        staff?: boolean;
+                        lang: string;
+                        /** @description their number as a customer */
+                        customer?: number;
+                        /** @description their number as a supplier */
+                        supplier?: number;
+                        /** @description what differs from the usual terms */
+                        terms: {
+                            /** @description days to pay */
+                            days?: number;
+                            /** @description a discount for paying soon (Skonto): rate and days */
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            /** @description for one hour of work */
+                            rate?: number;
+                            /** @description zugferd: a PDF that software can read too, right for nearly everyone; xrechnung: data only, for authorities */
+                            format?: string;
+                        };
+                        taxNumber?: string;
+                        /** @description their accounts, the latest first */
+                        ibans: string[];
+                        /**
+                         * @description what their bills are usually for
+                         * @enum {string}
+                         */
+                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                        /** @enum {string} */
+                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                        /** @description where the CRM has them, such as company/12 */
+                        crm?: string;
+                        note?: string;
+                        gone?: boolean;
+                        at: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     closeInbox: {
         parameters: {
             query?: never;
@@ -2906,6 +3250,330 @@ export interface operations {
                         domain?: string;
                         /** @description a good name for one: an address the company has already, else the usual one */
                         name?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    confirmCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    change: {
+                        /** @description the company itself, as it stands on its letters */
+                        seller?: {
+                            name?: string;
+                            /** @description the person it goes to */
+                            contact?: string;
+                            /** @description a second line, such as a department */
+                            extra?: string;
+                            street?: string;
+                            zip?: string;
+                            city?: string;
+                            /** @description two letters, such as DE */
+                            country?: string;
+                            vatId?: string;
+                            email?: string;
+                            phone?: string;
+                            /** @description the customer's number here; the app gives it */
+                            number?: string;
+                            /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                            reference?: string;
+                            taxNumber?: string;
+                            /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                            register?: string;
+                            directors?: string;
+                            website?: string;
+                            bank?: string;
+                            iban?: string;
+                            bic?: string;
+                        };
+                        look?: {
+                            /** @description the colour of headlines, as #rrggbb */
+                            color?: string;
+                            /** @description the logo, an uploaded PNG or SVG by its number */
+                            logo?: number;
+                        };
+                        tax?: {
+                            /** @description a small business that adds no tax (§ 19 UStG) */
+                            small?: boolean;
+                            /**
+                             * @description the tax most sales have
+                             * @enum {string}
+                             */
+                            usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                            /** @description how often VAT is paid to the tax office: month, quarter or never */
+                            every?: string;
+                            /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
+                            paid?: boolean;
+                            /** @description one month more time for it (Dauerfristverlängerung) */
+                            later?: boolean;
+                        };
+                        /** @description what customers get when nothing else is agreed */
+                        terms?: {
+                            /** @description days to pay */
+                            days?: number;
+                            /** @description a discount for paying soon (Skonto): rate and days */
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            /** @description for one hour of work */
+                            rate?: number;
+                            /** @description zugferd: a PDF that software can read too, right for nearly everyone; xrechnung: data only, for authorities */
+                            format?: string;
+                        };
+                        /** @description days a quote is good for */
+                        quoteDays?: number;
+                        numbers?: {
+                            /** @description such as {YYYY}-{000} */
+                            invoice?: string;
+                            quote?: string;
+                            project?: string;
+                        };
+                        /** @description the letters to someone who does not pay, the friendly one first */
+                        reminders?: {
+                            /** @description days after the day it was due, or after the letter before */
+                            after: number;
+                            /** @description days the customer gets now */
+                            days: number;
+                            /** @description ask for interest and the flat 40 euros the law allows */
+                            interest?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            fee?: number;
+                        }[];
+                        advisor?: {
+                            name?: string;
+                            /** @description where a finished month goes */
+                            email?: string;
+                            /** @description the chart of accounts they use: 03 or 04 */
+                            chart?: string;
+                            /** @description their DATEV number (Beraternummer) */
+                            office?: number;
+                            /** @description our number there (Mandantennummer) */
+                            client?: number;
+                            /** @description the month the business year starts, 1 for January */
+                            start?: number;
+                        };
+                        alone?: {
+                            /** @description invoices of contracts go out by themselves */
+                            contracts?: boolean;
+                            /** @description the first, friendly reminder goes out by itself */
+                            reminders?: boolean;
+                            /** @description a complete month goes to the tax advisor by itself */
+                            months?: boolean;
+                        };
+                        /** @description how the company ends its mails, such as Viele Grüße, Mia Sommer */
+                        greeting?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        company: {
+                            /** @description the company itself, as it stands on its letters */
+                            seller: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                                taxNumber?: string;
+                                /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                                register?: string;
+                                directors?: string;
+                                website?: string;
+                                bank?: string;
+                                iban?: string;
+                                bic?: string;
+                            };
+                            look: {
+                                /** @description the colour of headlines, as #rrggbb */
+                                color?: string;
+                                /** @description the logo, an uploaded PNG or SVG by its number */
+                                logo?: number;
+                            };
+                            tax: {
+                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                small?: boolean;
+                                /**
+                                 * @description the tax most sales have
+                                 * @enum {string}
+                                 */
+                                usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description how often VAT is paid to the tax office: month, quarter or never */
+                                every?: string;
+                                /** @description VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung) */
+                                paid?: boolean;
+                                /** @description one month more time for it (Dauerfristverlängerung) */
+                                later?: boolean;
+                            };
+                            /** @description what customers get when nothing else is agreed */
+                            terms: {
+                                /** @description days to pay */
+                                days?: number;
+                                /** @description a discount for paying soon (Skonto): rate and days */
+                                early?: {
+                                    /** @description per cent, such as 19 */
+                                    rate?: number;
+                                    days?: number;
+                                };
+                                /** @description for one hour of work */
+                                rate?: number;
+                                /** @description zugferd: a PDF that software can read too, right for nearly everyone; xrechnung: data only, for authorities */
+                                format?: string;
+                            };
+                            /** @description days a quote is good for */
+                            quoteDays: number;
+                            numbers: {
+                                /** @description such as {YYYY}-{000} */
+                                invoice: string;
+                                quote: string;
+                                project: string;
+                            };
+                            /** @description the letters to someone who does not pay, the friendly one first */
+                            reminders: {
+                                /** @description days after the day it was due, or after the letter before */
+                                after: number;
+                                /** @description days the customer gets now */
+                                days: number;
+                                /** @description ask for interest and the flat 40 euros the law allows */
+                                interest?: boolean;
+                                /** @description euros, such as 1200.50 */
+                                fee?: number;
+                            }[];
+                            advisor: {
+                                name?: string;
+                                /** @description where a finished month goes */
+                                email?: string;
+                                /** @description the chart of accounts they use: 03 or 04 */
+                                chart?: string;
+                                /** @description their DATEV number (Beraternummer) */
+                                office?: number;
+                                /** @description our number there (Mandantennummer) */
+                                client?: number;
+                                /** @description the month the business year starts, 1 for January */
+                                start?: number;
+                            };
+                            alone: {
+                                /** @description invoices of contracts go out by themselves */
+                                contracts?: boolean;
+                                /** @description the first, friendly reminder goes out by itself */
+                                reminders?: boolean;
+                                /** @description a complete month goes to the tax advisor by itself */
+                                months?: boolean;
+                            };
+                            /** @description how the company ends its mails, such as Viele Grüße, Mia Sommer */
+                            greeting: string;
+                        };
+                        /** @description what is missing before an invoice may go out */
+                        gaps: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                        /** @description the numbers the next papers get */
+                        next: {
+                            /** @description such as {YYYY}-{000} */
+                            invoice: string;
+                            quote: string;
+                            project: string;
+                        };
+                        /** @description mail can be sent from here */
+                        mail: boolean;
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
                     };
                 };
             };
