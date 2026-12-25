@@ -371,6 +371,9 @@ func TestContractsAndProjects(t *testing.T) {
 
 	v := do[ProjectView](o, "saveProject", `{"change":{"name":"Hotel am Markt","customer":{"name":"Hotel am Markt","street":"Markt 2","zip":"50667","city":"Köln","email":"info@hotel.example"},"rate":68,"minutes":2400,"activities":["Werkstatt","Montage"]}}`)
 	id := num(v.Project.ID)
+	if _, err := o.R.Run(o.ctx, "billProject", json.RawMessage(`{"project":`+id+`}`)); err == nil || !strings.Contains(err.Error(), "Nobody has booked time") {
+		t.Fatal(err)
+	}
 	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-25","minutes":450,"activity":"Werkstatt"}`)
 	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":240,"activity":"Montage","person":"Jonas"}`)
 	w := do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":60,"activity":"Werkstatt","free":true}`)

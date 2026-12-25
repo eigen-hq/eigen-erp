@@ -136,6 +136,9 @@ func TestHoursFromElsewhere(t *testing.T) {
 	if len(marks) != 1 || !slices.Equal(marks[0].IDs, []string{"t7f3"}) || marks[0].Invoice.Number != d.Document.Number || !strings.HasSuffix(marks[0].Invoice.URL, "/income/"+num(d.Document.ID)) || marks[0].Release {
 		t.Fatalf("%+v", marks)
 	}
+	if _, err := o.R.Run(o.ctx, "billProject", json.RawMessage(`{"project":`+num(id)+`}`)); err == nil || !strings.Contains(err.Error(), "about 1.5 h, and only confirmed ones") {
+		t.Fatal(err)
+	}
 	do[Cancelled](o, "cancelInvoice", `{"id":`+num(d.Document.ID)+`}`)
 	tell()
 	if len(marks) != 2 || !marks[1].Release {

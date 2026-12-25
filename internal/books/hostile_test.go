@@ -660,6 +660,9 @@ func TestYesIsToThePaperOnTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := o.card("sendDocument")
+	if !strings.HasPrefix(noNBSP(c.Title), "Rechnung an Café Lindgren über 1.190,00 € an anna@lindgren.example verschicken") {
+		t.Errorf("the card asks %q", c.Title)
+	}
 	if _, err := o.ai("updateDocument", `{"id":`+num(i.Document.ID)+`,"change":{"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1}]}}`); err != nil {
 		t.Fatal(err)
 	}

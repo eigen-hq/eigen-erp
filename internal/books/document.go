@@ -460,18 +460,9 @@ func (b *Books) documentOps() {
 			}
 			return b.view(ctx, d.ID)
 		})
-	card := func(de, en string) op.Option[sendIn] {
-		return op.Card(func(ctx context.Context, in sendIn) (string, string) {
-			d, err := b.document(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text(fmt.Sprintf(de, b.nameIn(d, "de")), fmt.Sprintf(en, b.nameIn(d, "en"))).Both(), ref("document", d.ID)
-		})
-	}
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
-		b.send, card("%s verschicken", "Send %s"))
+		b.send, op.Card(b.toSend))
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: text("Papier ausgestellt", "Issued a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
@@ -479,7 +470,17 @@ func (b *Books) documentOps() {
 				return DocumentView{}, err
 			}
 			return b.view(ctx, in.ID)
-		}, card("%s ausstellen", "Issue %s"))
+		}, op.Card(func(ctx context.Context, in sendIn) (string, string) {
+			d, err := b.document(ctx, in.ID)
+			if err == nil {
+				d, _, _, err = b.whole(ctx, d)
+			}
+			if err != nil {
+				return "", ""
+			}
+			what := b.offered(d)
+			return text(what.De+" ausstellen", "Issue "+what.En).Both(), ref("document", d.ID)
+		}))
 	op.Add(b.R, op.Op{Name: "cancelInvoice", Kind: op.Final, Lasting: "Eine Stornorechnung bleibt in den Büchern.", Title: text("Rechnung storniert", "Cancelled an invoice"),
 		About: "Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct; what the customer paid already counts for that one, otherwise it goes back to them."},
 		b.cancel, op.Card(func(ctx context.Context, in cancelIn) (string, string) {
@@ -520,6 +521,24 @@ func (b *Books) documentOps() {
 			}
 			return text(b.nameIn(d, "de")+" aufgeben?", "Give up on "+b.nameIn(d, "en")+"?").Both(), ref("document", d.ID)
 		}))
+}
+
+// toSend is the question before a paper goes out: for whom, how much and where to, so that whoever reads
+// only this knows what the yes is for.
+func (b *Books) toSend(ctx context.Context, in sendIn) (string, string) {
+	d, err := b.document(ctx, in.ID)
+	if err != nil {
+		return "", ""
+	}
+	d, c, p, err := b.whole(ctx, d)
+	if err != nil {
+		return "", ""
+	}
+	what := b.offered(d)
+	if to := cmp.Or(strings.TrimSpace(in.To), b.letter(c, p, d).To); to != "" {
+		what = text(what.De+" an "+to, what.En+" to "+to)
+	}
+	return text(what.De+" verschicken", "Send "+what.En).Both(), ref("document", d.ID)
 }
 
 func notOpen() error {

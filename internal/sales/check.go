@@ -37,6 +37,11 @@ func (d Doc) Authority() []Gap {
 func (d Doc) Gaps() []Gap {
 	var g []Gap
 	add := func(name, where string, line int) { g = append(g, Gap{name, where, line}) }
+	once := func(name, where string) {
+		if !slices.ContainsFunc(g, func(o Gap) bool { return o.Name == name }) {
+			add(name, where, 0)
+		}
+	}
 	t := d.Totals()
 	invoice := d.Kind != Quote
 	if d.Seller.Name == "" || d.Seller.Street == "" || d.Seller.City == "" {
@@ -75,8 +80,17 @@ func (d Doc) Gaps() []Gap {
 		if tr.Key == vat.SmallTrade {
 			small++
 		}
-		if invoice && d.Buyer.VatID == "" && (tr.Key == vat.EUService || tr.Key == vat.EUGoods) {
-			add("buyer-vat-id", "customer", i+1)
+		// § 14a UStG wants both VAT IDs on what goes to a business in the EU, the norm (BR-G-02, BR-AE-02) ours
+		// on an export and theirs where the customer pays the tax.
+		eu := tr.Key == vat.EUService || tr.Key == vat.EUGoods
+		if invoice && d.Seller.VatID == "" && (eu || tr.Key == vat.Export) {
+			once("seller-vat-id", "company")
+		}
+		if invoice && d.Buyer.VatID == "" && eu {
+			once("buyer-vat-id", "customer")
+		}
+		if invoice && d.Buyer.VatID == "" && tr.Key == vat.Reverse {
+			once("buyer-vat-id-reverse", "customer")
 		}
 		if d.Kind == Invoice && l.Optional {
 			add("line-optional", "document", i+1)

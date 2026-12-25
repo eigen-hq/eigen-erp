@@ -245,7 +245,9 @@ func (b *Books) retitle(c store.Changed) {
 		ID    int64  `json:"id"`
 		Title string `json:"title"`
 		Paper int64  `json:"paper"`
-	}](ctx, b.DB, `SELECT p.id, p.title, d.id AS paper FROM proposal p JOIN document d ON p.ref='document/'||d.id WHERE p.op='sendDocument' AND p.kind='document' AND p.state IN ('open','later') AND d.state='draft'`)
+		Kind  string `json:"kind"`
+		To    string `json:"to"`
+	}](ctx, b.DB, `SELECT p.id, p.title, p.kind, coalesce(json_extract(p.input,'$.to'),'') AS "to", d.id AS paper FROM proposal p JOIN document d ON p.ref='document/'||d.id WHERE p.op='sendDocument' AND p.kind IN ('document','sendDocument') AND p.state IN ('open','later') AND d.state='draft'`)
 	if err != nil || len(cards) == 0 {
 		return
 	}
@@ -255,7 +257,11 @@ func (b *Books) retitle(c store.Changed) {
 			if err == nil {
 				d, _, _, err = b.whole(ctx, d)
 			}
-			if title := b.offered(d).Both(); err == nil && title != x.Title {
+			title := b.offered(d).Both()
+			if x.Kind == "sendDocument" && err == nil {
+				title, _ = b.toSend(ctx, sendIn{ID: x.Paper, To: x.To})
+			}
+			if err == nil && title != "" && title != x.Title {
 				_, _, err = b.DB.Exec(ctx, `UPDATE proposal SET title=? WHERE id=?`, title, x.ID)
 			}
 			if err != nil {

@@ -4,6 +4,7 @@
 package sales
 
 import (
+	"encoding/json"
 	"slices"
 	"sort"
 	"strconv"
@@ -71,7 +72,7 @@ type Line struct {
 	Title string `json:"title"`
 	Text  string `json:"text,omitempty"`
 	// Qty in thousandths, Unit one of Units.
-	Qty   amount.Qty   `json:"qty"`
+	Qty   amount.Qty   `json:"qty" jsonschema:"left out: 1"`
 	Unit  string       `json:"unit" jsonschema:"piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person"`
 	Price amount.Cents `json:"price" jsonschema:"for one, without tax, in euros"`
 	// Discount on this line.
@@ -81,6 +82,15 @@ type Line struct {
 	Optional bool `json:"optional,omitempty" jsonschema:"offered but not counted, on quotes only"`
 	// Bill is the company's own bill this line passes on. It stands nowhere on the paper.
 	Bill int64 `json:"bill,omitempty" jsonschema:"on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes"`
+}
+
+// UnmarshalJSON reads it. Whoever names a price and no quantity means one.
+func (l *Line) UnmarshalJSON(b []byte) error {
+	type line Line
+	x := line{Qty: amount.One}
+	err := json.Unmarshal(b, &x)
+	*l = Line(x)
+	return err
 }
 
 // Net is what the line comes to, without tax.

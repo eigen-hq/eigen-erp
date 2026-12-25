@@ -540,7 +540,7 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 			return whole, nil // it is waiting already
 		}
 		if left <= 0 {
-			return 0, nothingToBill()
+			return 0, b.nothingToBill(ctx, p)
 		}
 		d.Lines = []sales.Line{{Title: p.Name, Text: p.About, Qty: amount.One, Unit: "flat", Price: left}}
 	default:
@@ -554,7 +554,7 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 			}
 		}
 		if len(list) == 0 && len(bought) == 0 {
-			return 0, nothingToBill()
+			return 0, b.nothingToBill(ctx, p)
 		}
 		if len(list) == 0 {
 			d.From, d.To = bought[0].Day, bought[len(bought)-1].Day
@@ -618,8 +618,21 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 	return id, err
 }
 
-func nothingToBill() error {
-	return fault.New(409, "nothing-to-bill", "Hier ist gerade nichts abzurechnen. | Alles, was gebucht ist, steht schon auf einer Rechnung. | Sobald neue Stunden bestätigt sind, geht es hier weiter.", "There is nothing to bill here right now. | Everything booked is on an invoice already. | Once new hours are confirmed, it goes on from here.")
+// nothingToBill says why: nobody booked anything, somebody has not confirmed it yet, or all of it is out.
+func (b *Books) nothingToBill(ctx context.Context, p Project) error {
+	n, err := store.One[struct {
+		All  int `json:"all"`
+		Open int `json:"open"`
+	}](ctx, b.DB, `SELECT count(*) AS "all", coalesce(sum(minutes) FILTER (WHERE billable AND NOT approved AND document IS NULL),0) AS open FROM worked WHERE project=?`, p.ID)
+	switch {
+	case err != nil:
+		return err
+	case p.Billing != "fixed" && n.Open > 0:
+		return fault.New(409, "nothing-to-bill", "Die Stunden sind noch nicht bestätigt. | Es geht um "+amount.Group(hours(n.Open).Decimal(), "de")+" Std., und auf eine Rechnung kommen nur bestätigte. | Bestätigt sie dort, wo sie gebucht sind, dann geht es hier weiter.", "The hours are not confirmed yet. | It is about "+amount.Group(hours(n.Open).Decimal(), "en")+" h, and only confirmed ones go on an invoice. | Confirm them where they are booked, then it goes on from here.")
+	case p.Billing != "fixed" && n.All == 0:
+		return fault.New(409, "nothing-to-bill", "Hier ist noch nichts abzurechnen. | Auf dieses Projekt hat noch niemand Zeit gebucht. | Buch die erste Zeit, oder schreib eine Rechnung über einen festen Betrag.", "There is nothing to bill here yet. | Nobody has booked time on this project. | Book the first time, or write an invoice for a fixed sum.")
+	}
+	return fault.New(409, "nothing-to-bill", "Hier ist gerade nichts abzurechnen. | Alles steht schon auf einer Rechnung. | Sobald etwas dazukommt, geht es hier weiter.", "There is nothing to bill here right now. | Everything is on an invoice already. | Once something is added, it goes on from here.")
 }
 
 // The cell's app for working time is reached through its tools, whichever app it is. It offers
