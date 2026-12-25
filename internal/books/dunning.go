@@ -209,9 +209,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 		return v, err
 	}
 	for _, d := range docs {
-		if v.Mail.Text, err = b.linked(ctx, c, d, v.Mail.Text); err != nil {
-			return v, err
-		}
+		v.Mail.Text = b.linked(c, d, v.Mail.Text)
 	}
 	pdf, err := v.Letter.Letter(b.look(ctx, c))
 	if err != nil {
@@ -227,7 +225,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	}
 	ctx = firm(ctx)
 	if err := b.mail(ctx, about, v.Mail, f.ID, docs[0].PDF); err != nil {
-		return v, unsent(v.Name, v.Name, err)
+		return v, unsent(v.Name, v.Name, v.Mail.To, err)
 	}
 	v.Sent = true
 	store.Note(ctx, ref("document", docs[0].ID), v.Name+", "+v.Letter.Buyer.Name)

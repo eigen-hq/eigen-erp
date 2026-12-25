@@ -108,6 +108,9 @@ func (b *Books) mail(ctx context.Context, about Sent, m Mail, attach ...int64) e
 		"files": files, "tries": max(1, about.Tries), "at": b.stamp()}); err != nil {
 		slog.Warn("a mail went out and was not kept", "about", about.Ref, "error", err)
 	}
+	if err := b.openLinked(ctx, c, about, m.Text); err != nil {
+		slog.Error("the page a mail speaks of is not open", "about", about.Ref, "error", err)
+	}
 	if err := b.Desk.Drop(ctx, about.Ref, "returned"); err != nil {
 		slog.Warn("returned", "error", err)
 	}
@@ -356,7 +359,7 @@ func (b *Books) repeat(ctx context.Context, l []Sent, to string) error {
 			return err
 		}
 		if err := b.mail(ctx, Sent{Ref: p.Ref, Also: p.Also, Kind: p.Kind, Name: name, Tries: p.Tries}, Mail{To: to, Subject: p.Subject, Text: said}, p.Files...); err != nil {
-			return unsent("Die Mail", "The mail", err)
+			return unsent("Die Mail", "The mail", to, err)
 		}
 		if err := b.DB.Update(ctx, "post", p.ID, store.Set{"again": true}); err != nil {
 			return err
@@ -411,9 +414,7 @@ func (b *Books) alive(ctx context.Context, p Sent) (string, error) {
 		for t := range n {
 			s = strings.ReplaceAll(s, "/p/"+b.token(id, t), "/p/"+b.token(id, n))
 		}
-		if s, err = b.linked(ctx, c, d, s); err != nil {
-			return s, err
-		}
+		s = b.linked(c, d, s)
 	}
 	return s, nil
 }

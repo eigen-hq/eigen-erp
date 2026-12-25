@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/mail"
 )
 
@@ -53,6 +54,43 @@ func TestMailInTheCompanysName(t *testing.T) {
 	v := o.paper(d.ID)
 	if len(v.Mails) != 2 || v.Mails[0].Kind != mailPaper || v.Mails[0].To != "anna@lindgren.example" || !strings.Contains(v.Mails[0].Text, d.Number) {
 		t.Fatalf("%+v", v.Mails)
+	}
+}
+
+// What the mail server does not take was not sent: the log does not say so, the customer's page stays shut, and
+// the person hears which address to look at.
+func TestRefusedIsNotSent(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	do[any](o, "updateCompany", `{"change":{"online":{"links":"on"}}}`)
+	send := o.Post
+	refuse := func(context.Context, mail.Who, mail.Out) error {
+		return fault.New(502, "mail-refused", "Nein. | | ", "No. | | ")
+	}
+	said := func(op string) int { return one[int](o, `SELECT count(*) FROM kit_act WHERE op=?`, op) }
+	d := do[DocumentView](o, "createDocument", `{"kind":"invoice","customer":`+cafe+`,"lines":[{"title":"Regal","qty":1,"unit":"piece","price":1000}],"from":"2026-03-01"}`)
+	for _, x := range []struct {
+		op, in string
+		before func()
+	}{
+		{"sendDocument", `{"id":` + num(d.ID) + `}`, func() {}},
+		{"sendReminder", `{"documents":[` + num(d.ID) + `]}`, func() { o.day(2026, time.April, 20) }},
+		{"handOverMonth", `{"month":"2026-03"}`, func() {}},
+	} {
+		x.before()
+		o.Post = refuse
+		_, err := o.R.Run(o.ctx, x.op, []byte(x.in))
+		if f := fault.Of(err); f == nil || f.Code != "address-refused" || said(x.op) != 0 {
+			t.Fatalf("%s: %v, and the log has %d", x.op, err, said(x.op))
+		}
+		if x.op == "sendDocument" && (said("issueDocument") != 1 || one[int](o, `SELECT count(*) FROM link`) != 0 || o.paper(d.ID).SentAt != "") {
+			t.Fatalf("%+v", o.paper(d.ID))
+		}
+		o.Post = send
+		do[any](o, x.op, x.in)
+		if said(x.op) != 1 || one[int](o, `SELECT count(*) FROM link`) != 1 {
+			t.Fatalf("%s: the log has %d, and %d pages are open", x.op, said(x.op), one[int](o, `SELECT count(*) FROM link`))
+		}
 	}
 }
 

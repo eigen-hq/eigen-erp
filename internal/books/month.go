@@ -919,7 +919,7 @@ func (b *Books) closeMonths(ctx context.Context) error {
 	if today.Day() < 2 || c.Advisor.Email == "" {
 		return nil
 	}
-	name := months(sales.On(today.Year(), today.Month(), 1), -1).Format("2006-01")
+	name := outlook.Later(sales.On(today.Year(), today.Month(), 1), -1).Format("2006-01")
 	v, err := b.month(ctx, name)
 	if err != nil || v.HandedAt != "" || v.Papers+v.Bills+v.Entries == 0 {
 		return err
