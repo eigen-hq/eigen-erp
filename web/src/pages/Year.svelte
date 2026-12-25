@@ -123,7 +123,7 @@
     width: 10px;
     height: 10px;
     border-radius: 3px;
-    background: color-mix(in oklch, var(--viz) 50%, transparent);
+    background: color-mix(in oklch, var(--viz) 46%, transparent);
   }
   dt .i {
     background: linear-gradient(var(--vz1), var(--vz3));

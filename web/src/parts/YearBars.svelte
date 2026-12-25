@@ -115,7 +115,7 @@
     flex: 1;
     height: max(2px, calc(var(--h) * 100%));
     border-radius: 4px 4px 0 0;
-    background: color-mix(in oklch, var(--viz) 50%, transparent);
+    background: color-mix(in oklch, var(--viz) 46%, transparent);
     transform-origin: bottom;
   }
   .pair i.i {
