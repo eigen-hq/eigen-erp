@@ -125,6 +125,11 @@ func (s *Stage) Assistant(username string) *Caller {
 	return &Caller{s: s, Name: username + "'s assistant", http: noRedirect(nil), token: s.Identity.Token(username, nil)}
 }
 
+// Waiting is the platform asking what waits for a person who is not here (mcp.waiting in cell.yaml).
+func (s *Stage) Waiting(username string) *Caller {
+	return &Caller{s: s, Name: "what waits for " + username, http: noRedirect(nil), token: s.Identity.Token(username, map[string]any{"aud": client + "/waiting"})}
+}
+
 // Token comes over the gateway with this token instead.
 func (s *Stage) Token(token string) *Caller {
 	return &Caller{s: s, Name: "a token", http: noRedirect(nil), token: token}
