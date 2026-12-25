@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -37,15 +36,7 @@ import (
 )
 
 // TestMain answers as the process that reads PDFs, which starts this same program again.
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == scan.Command {
-		if err := scan.Main(os.Stdin, os.Stdout); err != nil {
-			os.Exit(1)
-		}
-		return
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { scan.Test(m) }
 
 // office is a whole app on a clock of its own.
 type office struct {

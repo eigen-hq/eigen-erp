@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addFile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a file
+         * @description Brings a file in from outside, such as a price list, a list of contacts or a paper to attach: with its content, or from a link. It answers the file's number, which the calls that take a file want. By itself nothing is done with it.
+         */
+        post: operations["addFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/addRoutine": {
         parameters: {
             query?: never;
@@ -944,6 +964,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/getFile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a file
+         * @description What stands in a file here, as text: a PDF, Word, Excel, a presentation, a list. A long one comes in parts. For what a paper of ours or of somebody else really says, such as a price.
+         */
+        post: operations["getFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/getFollowUp": {
         parameters: {
             query?: never;
@@ -1435,7 +1475,7 @@ export interface paths {
         put?: never;
         /**
          * See quotes and invoices
-         * @description Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words.
+         * @description Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late, and in sums what all of them come to. Narrow it by kind, state, customer, project, days or words.
          */
         post: operations["listDocuments"];
         delete?: never;
@@ -1455,7 +1495,7 @@ export interface paths {
         put?: never;
         /**
          * See the account
-         * @description The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for.
+         * @description The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to; sums say what came in and went out. state open are those nobody has explained yet; missing are payments we have no paper for.
          */
         post: operations["listEntries"];
         delete?: never;
@@ -1475,7 +1515,7 @@ export interface paths {
         put?: never;
         /**
          * See expenses
-         * @description Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid. Narrow it by state, supplier, project, category, days or words.
+         * @description Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid, and in sums what all of them come to. Narrow it by state, supplier, project, category, days or words.
          */
         post: operations["listExpenses"];
         delete?: never;
@@ -1695,7 +1735,7 @@ export interface paths {
         put?: never;
         /**
          * See prepared work
-         * @description Lists the prepared steps that wait for a decision, most important first: each with what it would do, why, and what happens without it.
+         * @description Lists the prepared steps that wait for a decision, most important first: each with why, and what happens without it. What exactly it would do, such as the text of a mail, is in getProposal.
          */
         post: operations["listProposals"];
         delete?: never;
@@ -2635,7 +2675,7 @@ export interface paths {
         put?: never;
         /**
          * Undo
-         * @description Takes back one act from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too.
+         * @description Takes back one act, by the number in undo of the answer to it, or from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too.
          */
         post: operations["undo"];
         delete?: never;
@@ -4203,6 +4243,58 @@ export interface operations {
                             /** @description their mailbox was full, and it goes out once more by itself the next day */
                             soon?: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    addFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description with its ending, such as Price list 2027.pdf. With link it may be left out */
+                    name?: string;
+                    /** @description what is in it, for plain text: csv, vcf, txt, md */
+                    text?: string;
+                    /** @description what is in it as base64, for any other kind, up to 5 MB */
+                    data?: string;
+                    /** @description instead: where it lies on the internet, open to everybody, up to 20 MB */
+                    link?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: {
+                            id: number;
+                            sha256: string;
+                            name: string;
+                            mime: string;
+                            size: number;
+                            at: string;
+                        };
+                        says: string;
                     };
                 };
             };
@@ -11946,7 +12038,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description the number of the act, from listLog */
+                    /** @description the number of the act: undo in the answer to it, or from listLog */
                     act: number;
                 };
             };
@@ -13342,6 +13434,59 @@ export interface operations {
                         years: number[];
                         /** @description this person may make and download one; only admins do */
                         may: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the file's number */
+                    id: number;
+                    /** @description to read on: more from the answer before */
+                    after?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: {
+                            id: number;
+                            sha256: string;
+                            name: string;
+                            mime: string;
+                            size: number;
+                            at: string;
+                        };
+                        /** @description where the person opens it */
+                        url: string;
+                        text: string;
+                        /** @description it goes on: call again with after set to this */
+                        more?: number;
+                        says?: string;
                     };
                 };
             };
@@ -16630,12 +16775,16 @@ export interface operations {
                 "application/json": {
                     /** @description only what was about this thing, such as company/12 */
                     ref?: string;
+                    /** @description only what this colleague did: a name or me; nobody: what the app did by itself */
+                    by?: string;
+                    /** @description only from this day or time on */
+                    since?: string;
+                    /** @description only up to this day, the day included, or this time */
+                    until?: string;
                     /** @description only what came in this way: page, chat, assistant, auto or rule */
                     via?: string;
                     /** @description only acts older than this one, to read on */
                     before?: number;
-                    /** @description only acts from this time on (UTC, RFC 3339) */
-                    since?: string;
                     /** @description how many, 50 when left out, at most 1000 */
                     limit?: number;
                 };
@@ -20475,6 +20624,10 @@ export interface operations {
                     files?: number[];
                     /** @description what the person looks at, such as company/12 */
                     ref?: string;
+                    /** @description when that is a card: the fields they have changed on it and not sent yet */
+                    changed?: {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -20559,6 +20712,10 @@ export interface operations {
                     files?: number[];
                     /** @description what the person looked at, such as company/12 */
                     ref?: string;
+                    /** @description when that is a card: the fields they had changed on it and not sent yet */
+                    changed?: {
+                        [key: string]: unknown;
+                    };
                     /** @description it was on its way through say when the network went, so it may have arrived */
                     tried?: boolean;
                 };
@@ -22562,7 +22719,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description the number of the act, from listLog */
+                    /** @description the number of the act: undo in the answer to it, or from listLog */
                     act: number;
                 };
             };

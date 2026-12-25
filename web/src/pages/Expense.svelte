@@ -335,7 +335,7 @@
     color: var(--t2);
     font-weight: 500;
   }
-  @media (max-width: 520px) {
+  @media (max-width: 32.5em) {
     .amount {
       grid-column: 1 / -1;
     }

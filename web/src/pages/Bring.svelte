@@ -494,7 +494,7 @@
     line-height: 1.5;
     list-style: disc;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 40em) {
     .end {
       flex: 1 0 100%;
       justify-content: flex-start;

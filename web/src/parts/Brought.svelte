@@ -86,7 +86,7 @@
   .note :global(svg) {
     margin-top: 3px;
   }
-  @media (max-width: 520px) {
+  @media (max-width: 32.5em) {
     dl > div {
       grid-template-columns: minmax(0, 1fr);
     }

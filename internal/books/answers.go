@@ -378,7 +378,7 @@ func (b *Books) next(ctx context.Context, d Document, r Reply, m meant) error {
 			text("Es bleibt alles, wie es ist.", "Everything stays as it is."))
 	}
 	if m.Answer != "" {
-		in["text"] = m.Answer
+		in["text"] = b.bare(ctx, m.Answer)
 		why = text(came.De+" Ich habe eine Antwort vorbereitet.", came.En+" I have prepared an answer.")
 		if strings.Contains(m.Answer, blankMark) {
 			why = text(came.De+" Ich habe eine Antwort vorbereitet. Was ich nicht weiß, steht in Klammern.", came.En+" I have prepared an answer. What I do not know stands in brackets.")

@@ -488,7 +488,7 @@ func (b *Books) documentOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"), Does: text("Papier verschicken", "Send a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
-		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }))
+		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }), b.ownWords())
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: issuedTitle, Does: text("Papier ausstellen", "Issue a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
@@ -981,17 +981,6 @@ func (b *Books) owed(d Document, money string) string {
 		s = text(s.De+" Sie ersetzt die Rechnung "+d.Doc.Refers+".", s.En+" It replaces invoice "+d.Doc.Refers+".")
 	}
 	return s.In(l) + "\n\n" + thanks.In(l)
-}
-
-func (b *Books) goodbye(c Company, lang string) string {
-	if c.Greeting != "" {
-		return c.Greeting
-	}
-	name := c.Seller.Name
-	if c.Seller.Contact != "" {
-		name = c.Seller.Contact + "\n" + name
-	}
-	return text("Freundliche Grüße\n", "Kind regards\n").In(lang) + name
 }
 
 type sendIn struct {

@@ -72,6 +72,15 @@ func TestBelowTheQuestion(t *testing.T) {
 		t.Errorf("%d transfers after the yes", n)
 	}
 
+	// The account is there before every transfer, also one that money went to before.
+	for _, name := range []string{"Glas Kern", "Lack Meier"} {
+		do[ExpenseView](o, "createExpense", `{"supplier":{"name":"`+name+`"},"date":"2026-03-01","due":"2026-03-04","gross":100,"category":"goods","how":"transfer","iban":"`+third+`"}`)
+	}
+	o.job(o.payDue)
+	if c := o.card("payments"); !strings.Contains(c.Why, "Glas Kern ("+spaced(third)+"), Lack Meier ("+spaced(third)+").") {
+		t.Error(c.Why)
+	}
+
 	twin := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Papier Union"},"number":"P-1","date":"2026-03-01","gross":119,"category":"office","tax":"19","how":"card"}`)
 	twin = do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Papier Union"},"number":"P-1","date":"2026-03-01","gross":119,"category":"office","tax":"19","how":"card"}`)
 	odd := `{"id":` + num(twin.ID) + `}`

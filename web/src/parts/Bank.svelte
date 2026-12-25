@@ -13,7 +13,7 @@
   const x = $derived(ready[Math.min(at, ready.length - 1)]);
   const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
   const doing = new Doing();
-  const phone = matchMedia("(pointer: coarse) and (max-width: 640px)").matches;
+  const phone = matchMedia("(pointer: coarse) and (max-width: 40em)").matches;
   const copy = async (what: string, s: string) => (await navigator.clipboard.writeText(s), tell(t(`${what} kopiert.`, `Copied: ${what}.`)));
   let code = $state<HTMLElement>();
   /** The code as a picture: banking apps take one from the photos of the same phone. */

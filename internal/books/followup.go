@@ -32,7 +32,7 @@ func (b *Books) askOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"), Does: text("Nach einem Angebot fragen", "Ask about a quote"),
 		About: "Mails a customer a kind question about a quote they have not answered, with the quote and the link to it once more. Leave out subject and text for the usual ones. A rule prepares this once for each quote after a week; use it earlier when the person wants to."},
-		b.sendFollowUp, asks(b.askFollowUp), reads(b, b.readFollowUp), op.Try(func(ctx context.Context, in sendIn) error {
+		b.sendFollowUp, b.ownWords(), asks(b.askFollowUp), reads(b, b.readFollowUp), op.Try(func(ctx context.Context, in sendIn) error {
 			_, _, err := b.canAsk(ctx, in)
 			return err
 		}))

@@ -84,7 +84,7 @@ func (b *Books) letterOps() {
 		})
 	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Rare: true, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"), Does: text("Auftrag bestätigen", "Confirm an order"),
 		About: "Mails a customer the written confirmation of their order (Auftragsbestätigung): what they took of an accepted quote, with prices, as a PDF. Whoever accepted on their own page got one already. Leave out subject and text for the usual ones."},
-		b.confirmOrder, asks(b.askOrder), reads(b, b.readOrder), op.Try(func(ctx context.Context, in sendIn) error {
+		b.confirmOrder, b.ownWords(), asks(b.askOrder), reads(b, b.readOrder), op.Try(func(ctx context.Context, in sendIn) error {
 			_, _, _, _, err := b.canConfirm(ctx, in)
 			return err
 		}))

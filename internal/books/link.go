@@ -22,6 +22,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
+	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -664,6 +665,7 @@ func (b *Books) linkOps() {
 			_, _, _, err := b.answer(ctx, in)
 			return cmp.Or(err, b.canMail())
 		}),
+		op.Right(func(ctx context.Context, in answerIn) answerIn { in.Text = b.bare(ctx, in.Text); return in }),
 		op.Card(func(ctx context.Context, in answerIn) (string, string) {
 			d, err := store.One[Document](ctx, b.DB, documentCols+`WHERE id=(SELECT document FROM reply WHERE id=?)`, in.Reply)
 			if err != nil {
@@ -707,7 +709,7 @@ func (b *Books) answer(ctx context.Context, in answerIn) (d Document, r Reply, m
 	if strings.Contains(in.Text, blankMark) {
 		return d, r, m, fault.Bad("In der Antwort ist noch eine Lücke. | Was in Klammern steht, wusste ich nicht. | Füll es aus oder nimm den Satz heraus.", "There is still a gap in the answer. | I did not know what stands in brackets. | Fill it in, or take the sentence out.")
 	}
-	l := d.Doc.Lang
+	l := cmp.Or(mail.Tongue(in.Text), d.Doc.Lang)
 	quoted := "> " + strings.ReplaceAll(r.Text, "\n", "\n> ")
 	m = Mail{To: cmp.Or(strings.TrimSpace(in.To), r.SentTo), Subject: text("Ihre Frage zu "+paper.NameOf(d.Kind, d.Step, l)+" "+d.Number, "Your question about "+strings.ToLower(paper.NameOf(d.Kind, d.Step, l))+" "+d.Number).In(l),
 		Text: text("Guten Tag ", "Hello ").In(l) + r.Name + ",\n\n" + in.Text + "\n\n" + b.goodbye(c, l) + "\n\n" + text("Ihre Frage vom "+b.moment(r.At, l)+":", "Your question of "+b.moment(r.At, l)+":").In(l) + "\n" + quoted}
