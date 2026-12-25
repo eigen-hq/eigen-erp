@@ -125,6 +125,9 @@ func (b *Books) contractOps() {
 				} else {
 					err = b.DB.Update(ctx, "contract", in.ID, s)
 				}
+				if err == nil && byAI(ctx) {
+					err = b.unsure(ctx, c.Partner, true)
+				}
 				store.Note(ctx, ref("contract", in.ID), c.Name+", "+p.Name)
 				return err
 			})
@@ -192,7 +195,7 @@ func (b *Books) billContracts(ctx context.Context) error {
 				return err
 			}
 			x.Next = next.String()
-			if c.Alone.Contracts {
+			if c.Alone.Contracts && b.mayAlone(ctx, x.Partner) {
 				ctx := store.Begin(ctx, &store.Act{Op: "sendDocument", Title: text("Papier verschickt", "Sent a paper"), Counter: "cancelInvoice"})
 				if _, err := b.send(ctx, sendIn{ID: id}); err == nil {
 					continue

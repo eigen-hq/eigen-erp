@@ -509,7 +509,7 @@ func TestDemo(t *testing.T) {
 	for _, p := range o.cards() {
 		kinds[p.Kind] = true
 	}
-	for _, k := range []string{"expense", "payments", "reminder", "month", "entry", "document", "alone"} {
+	for _, k := range []string{"account", "payments", "reminder", "month", "entry", "document", "alone"} {
 		if !kinds[k] {
 			t.Errorf("no card of the kind %s: %v", k, kinds)
 		}

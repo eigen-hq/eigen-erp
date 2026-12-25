@@ -1,6 +1,7 @@
 // How prepared steps look, one card for each thing the agent prepares.
 import { cards } from "@cell/app";
-import Alone from "./Alone.svelte";
+import Account from "./Account.svelte";
+import Company from "./Company.svelte";
 import Doc from "./Doc.svelte";
 import Entry from "./Entry.svelte";
 import Expense from "./Expense.svelte";
@@ -19,8 +20,11 @@ cards({
   expense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   acceptExpense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   unread: { card: Unread, yes: { de: "Eintragen", en: "Enter it" }, did: { de: "Eingetragen.", en: "Entered." } },
+  acceptAccount: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
+  changeAccount: { card: Account, yes: { de: "Ja, umstellen", en: "Yes, switch" }, did: { de: "Künftig geht das Geld dorthin.", en: "The money goes there from now on." } },
   preparePayments: { card: Payments, yes: { de: "Vorbereiten", en: "Prepare them" }, did: { de: "Bereit für die Bank.", en: "Ready for the bank." } },
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." } },
-  updateCompany: { card: Alone, yes: { de: "Ja, mach das", en: "Yes, do that" }, did: { de: "Gut, das nehme ich dir ab.", en: "Good, I will take care of that." } },
+  alone: { card: Company, yes: { de: "Ja, mach das", en: "Yes, do that" }, did: { de: "Gut, das nehme ich dir ab.", en: "Good, I will take care of that." } },
+  confirmCompany: { card: Company, yes: { de: "Ja, so ändern", en: "Yes, change it" }, did: { de: "Ist geändert.", en: "It is changed." } },
 });

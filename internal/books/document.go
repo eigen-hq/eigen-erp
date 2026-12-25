@@ -795,6 +795,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
 		return DocumentView{}, err
 	}
+	if err := b.agreed(ctx, d.Partner); err != nil {
+		return DocumentView{}, err
+	}
 	return b.view(ctx, d.ID)
 }
 

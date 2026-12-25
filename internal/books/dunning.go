@@ -185,6 +185,9 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	v.Sent = true
 	store.Note(ctx, ref("document", docs[0].ID), v.Name+", "+v.Letter.Buyer.Name)
 	return v, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if err := b.agreed(ctx, docs[0].Partner); err != nil {
+			return err
+		}
 		for _, d := range docs {
 			n, err := store.One[int](ctx, b.DB, `SELECT count(*)+1 FROM reminder WHERE document=?`, d.ID)
 			if err != nil {
@@ -276,7 +279,7 @@ func (b *Books) chase(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" {
+		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) {
 			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
 			if _, err := b.remind(ctx, in); err != nil {
 				return err

@@ -193,7 +193,7 @@ func (b *Books) partnerOps() {
 		New     bool    `json:"new"`
 	}
 	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
-		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Drafts for them follow; issued papers stay as they are."},
+		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Drafts for them follow; issued papers stay as they are."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
@@ -219,7 +219,12 @@ func (b *Books) partnerOps() {
 				if err != nil {
 					return err
 				}
-				out.Partner, err = b.savePartner(ctx, old.ID, info)
+				if byAI(ctx) && old.ID != 0 && old.moves(info) {
+					return needsYes("changeAccount")
+				}
+				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.Party.Email != info.Party.Email {
+					err = b.unsure(ctx, old.ID, true)
+				}
 				return err
 			})
 			return out, err
@@ -238,6 +243,9 @@ func (b *Books) partnerOps() {
 			gone, err := b.partner(ctx, in.Gone)
 			if err != nil || keep.ID == gone.ID {
 				return keep, err
+			}
+			if byAI(ctx) && len(keep.IBANs) > 0 {
+				gone.IBANs = nil // a bill that names one of them asks first
 			}
 			store.Note(ctx, ref("partner", keep.ID), keep.Name)
 			err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {

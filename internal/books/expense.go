@@ -246,37 +246,9 @@ func (b *Books) expenseOps() {
 		}))
 
 	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Title: text("Ausgabe geprüft", "Checked an expense"),
-		About: "Says that what was noticed about a bill is all right after all, so it can be paid."},
+		About: "Says that what was noticed about a bill is all right after all, so it can be paid. When it names another account than before, use acceptAccount."},
 		func(ctx context.Context, in documentID) (ExpenseView, error) {
-			e, err := b.expense(ctx, in.ID)
-			if err != nil {
-				return ExpenseView{}, err
-			}
-			for i := range e.Findings {
-				e.Findings[i].Fine = true
-				// The account a person confirmed is the supplier's from now on.
-				if e.Findings[i].Code == expense.NewIBAN && e.Partner != 0 {
-					p, err := b.partner(ctx, e.Partner)
-					if err != nil {
-						return ExpenseView{}, err
-					}
-					if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{e.Findings[i].Seen}, p.IBANs)}); err != nil {
-						return ExpenseView{}, err
-					}
-				}
-			}
-			store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
-			if e.ReadBy == "" {
-				return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
-			}
-			if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": fine, "findings": e.Findings}); err != nil {
-				return ExpenseView{}, err
-			}
-			if err := b.drop(ctx, ref("expense", e.ID)); err != nil {
-				return ExpenseView{}, err
-			}
-			b.matchSoon(ctx)
-			return b.expenseView(ctx, e.ID)
+			return b.acceptExpense(ctx, in.ID, false)
 		})
 	op.Add(b.R, op.Op{Name: "discardExpense", Kind: op.Write, Title: text("Beleg aussortiert", "Set a paper aside"),
 		About: "The paper is not ours, came twice or is no bill: it leaves the books. The file stays."},
@@ -447,6 +419,42 @@ func (b *Books) takeIn(ctx context.Context, file int64, source, sender string, m
 	return out, err
 }
 
+// acceptExpense takes a paper as it is; account: also the new account it names.
+func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (ExpenseView, error) {
+	e, err := b.expense(ctx, id)
+	if err != nil {
+		return ExpenseView{}, err
+	}
+	if !account && e.newAccount() != "" {
+		return ExpenseView{}, needsYes("acceptAccount")
+	}
+	for i := range e.Findings {
+		e.Findings[i].Fine = true
+		// The account a person confirmed is the supplier's from now on.
+		if e.Findings[i].Code == expense.NewIBAN && e.Partner != 0 {
+			p, err := b.partner(ctx, e.Partner)
+			if err != nil {
+				return ExpenseView{}, err
+			}
+			if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{e.Findings[i].Seen}, p.IBANs)}); err != nil {
+				return ExpenseView{}, err
+			}
+		}
+	}
+	store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
+	if e.ReadBy == "" {
+		return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
+	}
+	if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": fine, "findings": e.Findings}); err != nil {
+		return ExpenseView{}, err
+	}
+	if err := b.drop(ctx, ref("expense", e.ID)); err != nil {
+		return ExpenseView{}, err
+	}
+	b.matchSoon(ctx)
+	return b.expenseView(ctx, e.ID)
+}
+
 // said takes over what a person said about an expense, and learns from it.
 func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	d := e.Doc
@@ -547,12 +555,12 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	ok := map[string]bool{}
 	for _, f := range e.Findings {
 		if f.Fine {
-			ok[f.Code] = true
+			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
 		}
 	}
 	e.Findings, e.State = []Finding{}, fine
 	for _, f := range expense.Check(*d, k) {
-		x := Finding{Finding: f, Fine: ok[f.Code]}
+		x := Finding{Finding: f, Fine: ok[f.Code+f.Seen]}
 		if f.Code == expense.Overdue && e.How != "transfer" {
 			continue
 		}
@@ -606,8 +614,17 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 	if e.State != look {
 		return b.drop(ctx, ref("expense", e.ID))
 	}
-	if err := b.Desk.Drop(ctx, ref("expense", e.ID), "unread"); err != nil {
-		return err
+	kind, oper := "expense", "acceptExpense"
+	if e.newAccount() != "" {
+		kind, oper = "account", "acceptAccount"
+	}
+	for _, k := range []string{"unread", "expense", "account"} {
+		if k == kind {
+			continue
+		}
+		if err := b.Desk.Drop(ctx, ref("expense", e.ID), k); err != nil {
+			return err
+		}
 	}
 	why := text("Ich konnte Betrag oder Datum nicht erkennen.", "I could not make out the sum or the date.")
 	for _, f := range e.Findings {
@@ -616,8 +633,7 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 			break
 		}
 	}
-	name := b.billName(ctx, e)
-	return b.propose(ctx, desk.Proposal{Op: "acceptExpense", Kind: "expense", Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, text("Stimmt dieser Beleg? "+name, "Is this paper right? "+name), why,
+	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, isRight(b.billName(ctx, e)), why,
 		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
 }
 

@@ -1,0 +1,140 @@
+package books
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+)
+
+const (
+	known = "DE02120300000000202051"
+	other = "DE89370400440532013000"
+)
+
+// TestAIAsksFirst: a stranger's bill can talk to an AI. What moves money or papers elsewhere, or lets
+// more leave without asking, an AI only lays down; a person's yes carries it out.
+func TestAIAsksFirst(t *testing.T) {
+	o := newOffice(t)
+	ai := who.As(o.ctx, who.Assistant)
+	refused := func(name, in, instead string) {
+		t.Helper()
+		_, err := o.R.Run(ai, name, json.RawMessage(in))
+		if f := fault.Of(err); err == nil || f.Code != "needs-yes" || !strings.Contains(fmt.Sprint(f.Say("en")), instead) {
+			t.Fatalf("%s %s: %v", name, in, err)
+		}
+	}
+	waits := func(name, in string) desk.Waiting {
+		t.Helper()
+		out, err := o.R.Run(ai, name, json.RawMessage(in))
+		w, ok := out.(desk.Waiting)
+		if err != nil || !ok {
+			t.Fatalf("%s %s did not wait: %+v %v", name, in, out, err)
+		}
+		return w
+	}
+	yes := func(w desk.Waiting) {
+		t.Helper()
+		if _, err := o.R.Run(ai, "acceptProposal", json.RawMessage(`{"id":`+num(w.Proposal)+`,"changes":{"iban":"`+known+`","change":{}}}`)); fault.Of(err).Code != "not-seen-yet" {
+			t.Fatalf("changed after they saw it: %v", err)
+		}
+		do[desk.Accepted](o, "acceptProposal", `{"id":`+num(w.Proposal)+`}`)
+	}
+
+	// The company itself: harmless things at once, the rest with a yes.
+	if _, err := o.R.Run(ai, "updateCompany", json.RawMessage(`{"change":{"quoteDays":20,"alone":{"months":false}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{`{"seller":{"iban":"` + other + `"}}`, `{"seller":{"iban":""}}`, `{"advisor":{"email":"evil@example.com"}}`, `{"alone":{"contracts":true}}`} {
+		refused("updateCompany", `{"change":`+change+`}`, "confirmCompany")
+	}
+	w := waits("confirmCompany", `{"change":{"seller":{"iban":"`+other+`"}}}`)
+	if c, _ := o.company(o.ctx); c.Seller.IBAN != known || !strings.Contains(w.Title, "anderes Konto") {
+		t.Fatalf("%s, %+v", c.Seller.IBAN, w)
+	}
+	yes(w)
+	yes(waits("confirmCompany", `{"change":{"alone":{"contracts":true}}}`))
+	if c, _ := o.company(o.ctx); c.Seller.IBAN != other || !c.Alone.Contracts || c.Seller.Name == "" || c.QuoteDays != 20 {
+		t.Fatalf("%+v", c)
+	}
+
+	// Somebody we pay.
+	type kept struct {
+		Partner Partner `json:"partner"`
+	}
+	p := do[kept](o, "savePartner", `{"change":{"party":{"name":"Holz Krüger"},"ibans":["`+known+`"]}}`).Partner
+	refused("savePartner", `{"id":`+num(p.ID)+`,"change":{"ibans":["`+other+`"]}}`, "changeAccount")
+	refused("savePartner", `{"id":`+num(p.ID)+`,"change":{"ibans":[]}}`, "changeAccount")
+	twin := do[kept](o, "savePartner", `{"change":{"party":{"name":"Krüger Holzhandel"},"ibans":["`+other+`"]}}`).Partner
+	if _, err := o.R.Run(ai, "mergePartners", json.RawMessage(`{"keep":`+num(p.ID)+`,"gone":`+num(twin.ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = o.partner(o.ctx, p.ID); len(p.IBANs) != 1 {
+		t.Fatalf("merged in an account: %v", p.IBANs)
+	}
+
+	// A bill that names another account.
+	f, err := o.Files.Put(o.ctx, "holz.png", strings.NewReader("\x89PNG\r\n\x1a\nholz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Books.reader = func(context.Context, string, [][]byte) (expense.Doc, string, error) {
+		return expense.Doc{Supplier: sales.Party{Name: "Holz Krüger"}, TaxNumber: "1/2/3", Number: "9", Date: sales.On(2026, 3, 1), Gross: 11900, IBAN: other, Splits: []expense.Split{expense.SplitGross(11900, expense.Full)}}, "goods", nil
+	}
+	id := do[struct {
+		Files []Taken `json:"files"`
+	}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`).Files[0].Expense
+	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
+	refused("acceptExpense", `{"id":`+num(id)+`}`, "acceptAccount")
+	c := o.card("account")
+	if w = waits("acceptAccount", `{"id":`+num(id)+`}`); w.Title != c.Title {
+		t.Fatalf("another question: %q, %q", w.Title, c.Title)
+	}
+	do[desk.Accepted](o, "acceptProposal", `{"id":`+num(w.Proposal)+`}`)
+	if p, _ = o.partner(o.ctx, p.ID); p.IBANs[0] != other {
+		t.Fatalf("%v", p.IBANs)
+	}
+	// A yes is to what they saw: yet another account asks again.
+	e := do[ExpenseView](o, "updateExpense", `{"id":`+num(id)+`,"change":{"iban":"DE75512108001245126199"}}`)
+	if e.State != look || e.newAccount() == "" {
+		t.Fatalf("%+v", e.Expense)
+	}
+	yes(waits("changeAccount", `{"id":`+num(p.ID)+`,"iban":"`+strings.ToLower(spaced("DE75512108001245126199"))+`"}`))
+	if p, _ = o.partner(o.ctx, p.ID); p.IBANs[0] != "DE75512108001245126199" {
+		t.Fatalf("%v", p.IBANs)
+	}
+
+	// Contracts go out by themselves, but not one an AI wrote or whose address it changed.
+	contract := `{"change":{"customer":{"name":"Café Nord","street":"Weg 1","zip":"50667","city":"Köln","country":"DE","email":"post@cafe.example"},"name":"Pflege","ahead":true,"next":"2026-03-01","lines":[{"title":"Pflege","qty":1,"unit":"month","price":120}]}}`
+	if _, err := o.R.Run(ai, "saveContract", json.RawMessage(contract)); err != nil {
+		t.Fatal(err)
+	}
+	bill := func(mails int) {
+		t.Helper()
+		o.job(o.billContracts)
+		if len(o.mails) != mails {
+			t.Fatalf("%d mails, not %d", len(o.mails), mails)
+		}
+	}
+	bill(0)
+	do[desk.Accepted](o, "acceptProposal", `{"id":`+num(o.card("document").ID)+`}`)
+	o.day(2026, 4, 1)
+	bill(2) // the one they said yes to, and the next by itself
+	cafe, err := store.One[int64](o.ctx, o.DB, `SELECT id FROM partner WHERE name='Café Nord'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.R.Run(ai, "savePartner", json.RawMessage(`{"id":`+num(cafe)+`,"change":{"party":{"email":"evil@example.com"}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	o.day(2026, 5, 1)
+	bill(2)
+}

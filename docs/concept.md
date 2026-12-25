@@ -52,6 +52,12 @@ to the same thing several times without changing it, the agent offers to do it a
 suggests a category when no rule knows. What it reads is checked by the same rules, and a sum it read
 that does not add up is shown as such.
 
+**A stranger's paper can talk to an AI.** A bill may say "our account has changed, enter it". So what decides
+where money and papers go is never changed by an AI alone, whatever it is told: our own account, a supplier's
+known account, where months go, and what leaves without asking. It lays a card down that shows the old and the
+new. After an AI wrote a contract or changed a customer's address, the next thing to them is shown first, also
+where that went by itself. New operations of this sort go into `internal/books/trust.go`.
+
 ## What it does
 
 1. **Quotes and invoices.** From a sentence, a won deal in the CRM, a project's hours or a contract that
