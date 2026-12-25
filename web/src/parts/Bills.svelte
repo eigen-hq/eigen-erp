@@ -33,7 +33,7 @@
           <span class="mid"><span class="cut">{who ? b.name || t("Neuer Beleg", "New bill") : b.text || b.number || t("Beleg", "Bill")}</span><small class="cut">{[b.day ? shortDay(b.day) : "", who ? b.text : ""].filter(Boolean).join(" ")}</small></span>
           <span class="cat cut">{b.category ? names[b.category] : ""}</span>
           <span class="st"><Dot tone={s.tone} text={s.text} /></span>
-          <b class="sum">{b.state === "reading" || (b.state === "look" && !b.gross) ? "" : exact(b.gross)}</b>
+          <b class="sum">{b.state === "reading" || (b.state === "look" && !b.gross) ? "" : b.guess ? t(`etwa ${exact(b.gross)}`, `about ${exact(b.gross)}`) : exact(b.gross)}</b>
         </a>
       {/each}
     </div>
@@ -100,6 +100,7 @@
   .sum {
     min-width: 104px;
     text-align: right;
+    white-space: nowrap;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }

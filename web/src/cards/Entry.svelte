@@ -7,7 +7,7 @@
   const d = data(() => api.getEntry({ id: input.entry }), ["entry", "payment"]);
   const e = $derived(d.value?.entry);
   const papers = $derived((input.papers ?? []).map((p: { ref: string; sum?: number }) => ({ ...p, c: d.value?.candidates.find((c) => c.ref === p.ref) })));
-  const left = $derived(papers.reduce((s: number, p: any) => s + (p.c ? p.c.rest - (p.sum ?? p.c.rest) : 0), 0));
+  const left = $derived(papers.reduce((s: number, p: any) => s + (p.c && !p.c.printed ? p.c.rest - (p.sum ?? p.c.rest) : 0), 0));
 </script>
 
 {#if e}
@@ -21,7 +21,7 @@
     <div class="arm" aria-hidden="true"><Icon name="arrow" size={18} /></div>
     <div class="ps">
       {#each papers as p (p.ref)}
-        <a class="end leaf" href={pageOf(p.ref)}><span>{p.ref.startsWith("document") ? t("Rechnung", "Invoice") : t("Beleg", "Bill")} {p.c?.text}</span><b class="t-num">{exact(p.c?.rest ?? p.sum ?? 0)}</b><span>{p.c?.name}</span></a>
+        <a class="end leaf" href={pageOf(p.ref)}><span>{p.ref.startsWith("document") ? t("Rechnung", "Invoice") : t("Beleg", "Bill")} {p.c?.text}</span><b class="t-num">{p.c?.printed ?? exact(p.c?.rest ?? p.sum ?? 0)}</b><span>{p.c?.name}</span>{#if p.c?.printed && p.c.rest}<span>{t(`etwa ${exact(p.c.rest)}`, `about ${exact(p.c.rest)}`)}</span>{/if}</a>
       {/each}
     </div>
   </div>

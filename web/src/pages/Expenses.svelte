@@ -12,6 +12,7 @@
   import Drop from "../parts/Drop.svelte";
   import Inbox from "../parts/Inbox.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
+  import TripSheet from "../parts/TripSheet.svelte";
 
   const read = data(() => api.listExpenses({}), ["expense", "payment", "partner"]);
   const pay = data(() => api.listPayables(), ["expense", "payment", "transfer", "document"]);
@@ -31,17 +32,18 @@
         key: "p" + i,
         label: label[i]!,
         tone: i ? ("" as const) : ("warn" as const),
-        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
+        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
       }))
       .filter((l) => l.blocks.length);
   });
   const doing = new Doing();
   const prepare = () =>
     doing.do(async () => {
-      await api.preparePayments({ refs: due.filter((p) => p.iban).map((p) => p.ref) });
+      await api.preparePayments({ refs: due.filter((p) => p.iban && !p.printed).map((p) => p.ref) });
       requestAnimationFrame(() => document.getElementById("pay")?.scrollIntoView({ block: "center", behavior: "smooth" }));
     });
 
+  let trip = $state(false);
   let pick = $state("all"), q = $state(""), kind = $state(""), month = $state("");
   const filters: [string, string][] = [
     ["all", t("Alle", "All")],
@@ -70,6 +72,7 @@
     <h1 class="headline">
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(due.reduce((s, p) => s + p.sum, 0))} sind zu zahlen.`, `${about(due.reduce((s, p) => s + p.sum, 0))} to pay.`)}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
+    <div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
     <Drop title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
@@ -96,9 +99,13 @@
       {/if}
     </section>
   {/if}
+  {#if trip}<TripSheet onclose={() => (trip = false)} />{/if}
 </div>
 
 <style>
+  .head .acts {
+    margin-top: 12px;
+  }
   .bar {
     display: flex;
     flex-wrap: wrap;

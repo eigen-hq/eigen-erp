@@ -2,9 +2,11 @@
   // An e-invoice is data and brings no picture of itself. This is what it
   // says, set as a paper, so that a person can read it like any other bill.
   import { t } from "@cell/app";
-  import { exact, onPaper, type Expense } from "../lib.ts";
+  import { inCoin, onPaper, type Expense } from "../lib.ts";
   let { e }: { e: Expense } = $props();
-  const d = $derived(e.doc);
+  // What is printed, in the currency of the paper.
+  const d = $derived(e.doc.foreign ? { ...e.doc, gross: e.doc.foreign.gross, splits: e.doc.foreign.splits ?? [] } : e.doc);
+  const exact = (n: number) => inCoin(n, d.currency || "EUR");
   const s = $derived(d.supplier);
   const say = (x: string | undefined) => onPaper(x, t("de", "en"));
   const facts = $derived(
