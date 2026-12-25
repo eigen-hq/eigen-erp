@@ -584,6 +584,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fileVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Noted the VAT as reported
+         * @description Notes that a person reported the VAT of a month or a quarter to the tax office, with the numbers as they stand. Only when they said so. It does not report anything itself. Should something come in later that changes the numbers, the app says so.
+         */
+        post: operations["fileVat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/getAct": {
         parameters: {
             query?: never;
@@ -958,6 +978,26 @@ export interface paths {
          * @description How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person.
          */
         post: operations["getToday"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the VAT return
+         * @description The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). The app does not send it: a person does, or the tax advisor.
+         */
+        post: operations["getVat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2118,6 +2158,26 @@ export interface paths {
          * @description An open invoice will not be paid any more: it leaves the open ones, and the tax advisor gets the booking that brings the tax back. When money comes after all, it is matched like any other.
          */
         post: operations["writeOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writeVatFile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Made the file for ELSTER
+         * @description Makes the file that fills in the advance VAT return at ELSTER: a person signs in there, opens the form, uploads it, checks the numbers and sends it. The upload alone reports nothing. With the tax number of the company, which each Land writes another way.
+         */
+        post: operations["writeVatFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6882,6 +6942,8 @@ export interface operations {
                             paid?: boolean;
                             /** @description one month more time for it (Dauerfristverlängerung) */
                             later?: boolean;
+                            /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                            land?: string;
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -7010,6 +7072,8 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -9883,6 +9947,119 @@ export interface operations {
             };
         };
     };
+    fileVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description such as 2026-11 or 2026-Q4 */
+                    period: string;
+                    /** @description what was to be paid when they looked, so that nothing else is noted when it has changed since */
+                    due?: null | number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     getAct: {
         parameters: {
             query?: never;
@@ -10004,6 +10181,8 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -12468,6 +12647,119 @@ export interface operations {
             };
         };
     };
+    getVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description a month such as 2026-11 or a quarter such as 2026-Q4; empty: the one whose turn it is */
+                    period?: string;
+                    /** @description the number of a field, to see the papers behind it */
+                    box?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     getYear: {
         parameters: {
             query?: never;
@@ -13260,6 +13552,8 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -17757,6 +18051,8 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -18266,6 +18562,8 @@ export interface operations {
                             paid?: boolean;
                             /** @description one month more time for it (Dauerfristverlängerung) */
                             later?: boolean;
+                            /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                            land?: string;
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -18394,6 +18692,8 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -21464,6 +21764,49 @@ export interface operations {
                             /** @description their mailbox was full, and it goes out once more by itself the next day */
                             soon?: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    writeVatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description a month such as 2026-11 or a quarter such as 2026-Q4; empty: the one whose turn it is */
+                    period?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        sha256: string;
+                        name: string;
+                        mime: string;
+                        size: number;
+                        at: string;
                     };
                 };
             };

@@ -59,7 +59,7 @@ const (
 func changes(names bool) string {
 	s := `SELECT c.id FROM kit_change c JOIN kit_act a ON a.id=c.act WHERE c.tbl='document' AND c.rid IN (` + docs + `) OR c.tbl='expense' AND (c.rid IN (` + bills + `) OR c.rid IN (` + dropped + `))
 	  OR c.tbl='entry' AND c.rid IN (` + moves + `) OR c.tbl='payment' AND c.rid IN (` + pays + `) OR c.tbl='loss' AND c.rid IN (` + losses + `)
-	  OR substr(a.at,1,10)` + within + ` AND (c.tbl IN ('setting','account','month','reminder','lost_paper','howto') OR c.tbl='payment' AND c.kind='d'
+	  OR substr(a.at,1,10)` + within + ` AND (c.tbl IN ('setting','account','month','reminder','lost_paper','howto','vat_return') OR c.tbl='payment' AND c.kind='d'
 	    OR c.tbl='partner' AND c.rid IN (` + people + `) OR c.tbl='contract' AND c.rid IN (` + contracts + `))`
 	if names {
 		s += ` OR c.tbl='worked' AND (c.rid IN (` + timeSpent + `) OR c.kind='d' AND substr(a.at,1,10)` + within + `)`
@@ -339,11 +339,11 @@ func (x *pack) sheets() []sheet {
 }
 
 var tableNames = map[string]string{"document": "Ausgangsbelege", "expense": "Eingangsbelege", "entry": "Kontobewegungen", "payment": "Zahlungen", "loss": "Ausfaelle", "contract": "Vertraege", "partner": "Kontakte", "account": "Konten", "month": "Uebergaben",
-	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege", "reply": "Antworten"}
+	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege", "reply": "Antworten", "vat_return": "Umsatzsteuermeldungen"}
 
 var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Faellig", "net": "Netto", "gross": "Brutto", "paid": "Bezahlt", "number": "Belegnummer", "partner": "Kontakt", "project": "Projekt", "merged": "Schlussrechnung", "replaces": "Ersetzt", "carried": "Uebernommen", "step": "Schritt", "handed": "Uebergeben_mit", "purpose": "Zweck",
 	"sum": "Betrag", "early": "Skonto", "how": "Zahlweg", "name": "Name", "balance": "Kontostand", "balance_day": "Stand_vom", "sent_at": "Verschickt", "sent_to": "Verschickt_an", "issued_at": "Ausgestellt", "why": "Zuordnung", "person": "Person", "minutes": "Minuten", "note": "Notiz", "title": "Betreff",
-	"customer": "Kundennummer", "supplier": "Lieferantennummer", "category": "Kostenart", "sha": "SHA256", "iban": "IBAN", "level": "Stufe", "until": "Frist", "sender": "Absender", "source": "Eingang", "read_by": "Gelesen"}
+	"customer": "Kundennummer", "supplier": "Lieferantennummer", "category": "Kostenart", "sha": "SHA256", "iban": "IBAN", "level": "Stufe", "until": "Frist", "sender": "Absender", "source": "Eingang", "read_by": "Gelesen", "period": "Zeitraum", "first": "Von", "last": "Bis", "lines": "Gemeldete_Zahlen"}
 
 var stateNames = map[string]string{"draft": "Entwurf", "open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", merged: "in der Schlussrechnung", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt",
 	"ok": "geprüft", "look": "wartet auf Durchsicht", "reading": "wird gelesen", "gone": "verworfen", "done": "erledigt", "on": "läuft", "paused": "ruht", "ended": "beendet"}

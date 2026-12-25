@@ -92,19 +92,8 @@ func monthName(m, lang string) string {
 	return from.Format("January 2006")
 }
 
-// taxPaid is the tax in a payment y on a document d. It counts once the money is there where the company
-// pays tax that way, and always for what was paid before the work was done (§ 13 UStG).
-const taxPaid = `CAST(round(1.0*y.sum*(d.gross-d.net)/nullif(d.gross,0)) AS INTEGER) * CASE WHEN d.gross<0 THEN -1 ELSE 1 END`
-
-// givenUp adds up what was given up of invoices: it was no income after all, and its tax comes back,
-// unless it was never due.
-const givenUp = `coalesce(sum(CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER)),0) AS net,
-	coalesce(sum(CASE WHEN d.step<>'part' THEN l.sum-CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER) END),0) AS tax FROM loss l JOIN document d ON d.id=l.document`
-
-type given struct {
-	Net amount.Cents `json:"net"`
-	Tax amount.Cents `json:"tax"`
-}
+// givenUp adds up what was given up of invoices: it was no income after all.
+const givenUp = `coalesce(sum(CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER)),0) AS net FROM loss l JOIN document d ON d.id=l.document`
 
 // month works out how a month stands.
 func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
@@ -133,26 +122,20 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 	for _, d := range docs {
 		v.In += d.Net
 		v.Papers++
-		if !c.Tax.Paid && d.Step != sales.Part {
-			v.Tax += d.Gross - d.Net
-		}
 		if d.Handed == "" {
 			v.Fresh++
 		}
 	}
-	t, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(`+taxPaid+`),0) FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part') AND y.day BETWEEN ? AND ?`, c.Tax.Paid, from.String(), to.String())
+	tax, err := b.taxedBetween(ctx, c, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
-	v.Tax += t
-	gone, err := store.One[given](ctx, b.DB, `SELECT `+givenUp+` WHERE l.day BETWEEN ? AND ?`, from.String(), to.String())
+	v.Tax = taxOf(c, tax)
+	gone, err := store.One[amount.Cents](ctx, b.DB, `SELECT `+givenUp+` WHERE l.day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
-	v.In -= gone.Net
-	if !c.Tax.Paid {
-		v.Tax -= gone.Tax
-	}
+	v.In -= gone
 	bills, err := store.All[Expense](ctx, b.DB, expenseCols+`WHERE state='ok' AND day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
@@ -166,9 +149,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		for _, s := range e.Doc.Splits {
 			costs[s.Category] += sign * s.Net
 			v.Out += sign * s.Net
-			if !c.Tax.Small {
-				v.Tax -= sign * s.Vat
-			} else {
+			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
 				costs[s.Category] += sign * s.Vat
 				v.Out += sign * s.Vat
 			}

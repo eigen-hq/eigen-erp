@@ -33,7 +33,7 @@ What a person can do on a page, their own assistant can do over MCP, and an app 
 (`POST /api/<operation>`, described at `/api/openapi.json`): there is one list of operations behind all three.
 
 It is made for companies in Germany: German tax, German formats, pages in German and English. It
-does not do stock or production, payroll, or tax returns.
+does not do stock or production, payroll, or the tax return for the year.
 
 ## Try it
 

@@ -97,7 +97,10 @@ who book their hours and hand in receipts without seeing everybody's money.
    is there, otherwise here. What was bought for the customer goes on the invoice too, once and with or without
    something on top, and a list of the hours goes along. How it was done the last time holds for the next.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
-   and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
+   and papers in DATEV's format. The advisor can look for themselves as a guest of the cell. Without one the
+   advance VAT return is here: the sum, until when, and a file that fills in the form at ELSTER. A person signs in
+   there and sends it. What comes in later and changes a month that was reported is said at once; a bill that is
+   only late counts with the month it is here, so nothing has to be corrected.
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
@@ -123,8 +126,8 @@ banking app needs, the files, and whether it is paid. It looks like the company'
 
 ## What it is not
 
-No ledger, no balance sheet, no tax return: the tax advisor does that, and hands-on bookkeeping
-programs do it better. No warehouse, no production. No payroll (HR hands over to it). No customer
+No ledger, no balance sheet, no tax return for the year: the tax advisor does that, and hands-on bookkeeping
+programs do it better. Nothing is sent to the tax office from here: that takes the company's own certificate. No warehouse, no production. No payroll (HR hands over to it). No customer
 history (the CRM has it). Each of these is reached through its app, not rebuilt.
 
 ## The screens
@@ -136,7 +139,7 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Money out | What do we spend, and what do we have to pay? | Where the money goes, and the next payments |
 | Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
 | Account | What happened on the bank account? | Each movement next to its paper |
-| Months | Is the tax advisor served? | A folder per month |
+| Months | Is the tax advisor served, or the tax office? | A folder per month |
 | Year | How is the business going? | What came in beside what went out, month by month |
 
 ## Rules of the law that shape it

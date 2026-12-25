@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/dunning"
+	"github.com/eigen-hq/eigen-erp/internal/elster"
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -50,6 +52,8 @@ type Tax struct {
 	// Paid is right for small companies the tax office allowed it (Ist-Versteuerung).
 	Paid  bool `json:"paid,omitempty" jsonschema:"VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung)"`
 	Later bool `json:"later,omitempty" jsonschema:"one month more time for it (Dauerfristverlängerung)"`
+	// Land says how to read the tax number, where the address does not say it already.
+	Land string `json:"land,omitempty" jsonschema:"the Land the tax office is in, such as BE or NW; only when it is another one than that of the address"`
 }
 
 // Terms is what is agreed about paying.
@@ -271,6 +275,9 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 				return err
 			}
 		}
+		if old.Advisor.Email != c.Advisor.Email || old.Tax != c.Tax {
+			return b.Jobs.Add(ctx, "who-reports", "", struct{}{}, time.Time{})
+		}
 		return nil
 	})
 	if err != nil {
@@ -307,6 +314,9 @@ func (c *Company) check() error {
 	}
 	if c.Tax.Small {
 		c.Tax.Every = "never"
+	}
+	if c.Tax.Land != "" && !elster.Known(c.Tax.Land) {
+		c.Tax.Land = ""
 	}
 	return nil
 }

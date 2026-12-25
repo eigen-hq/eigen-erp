@@ -401,7 +401,7 @@ func TestMonth(t *testing.T) {
 	o.refused("handOverMonth", `{"month":"2026-03"}`, "month-running")
 	o.day(2026, 4, 3)
 	v := do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
-	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-3040 {
+	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-380-3040 { // less the tax on the discount
 		t.Fatalf("%+v", v)
 	}
 	id, _ := refID(v.Gaps[0].Ref, "entry")

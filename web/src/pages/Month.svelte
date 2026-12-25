@@ -10,12 +10,17 @@
   import Drop from "../parts/Drop.svelte";
   import Folder from "../parts/Folder.svelte";
   import MailSheet from "../parts/MailSheet.svelte";
+  import Vat from "../parts/Vat.svelte";
   let { month }: { month: string } = $props();
   const read = data(() => api.getMonth({ month }), ["month", "document", "expense", "entry", "payment", "lost_paper"]);
   const m = $derived(read.value);
+  const tax = data(() => api.getVat({ period: month }), ["vat_return", "document", "expense", "payment", "setting", "loss"]);
+  const vat = $derived(tax.value && ["open", "filed", "changed"].includes(tax.value.state) ? tax.value : undefined);
   const name = $derived(named(month + "-15")), bare = $derived(name.replace(/ \d{4}$/, ""));
   const top = $derived(Math.max(1, m?.in ?? 0, m?.out ?? 0));
   const papers = $derived(m ? [m.papers && plural(m.papers, ["Rechnung", "Rechnungen"], ["invoice", "invoices"]), m.bills && plural(m.bills, ["Beleg", "Belege"], ["bill", "bills"]), m.entries && plural(m.entries, ["Bewegung", "Bewegungen"], ["movement", "movements"])].filter(Boolean).join(", ") : "");
+  /** Nobody else reports it, so it is what this page is about. */
+  const first = $derived(!!vat?.self && vat.state !== "filed");
   let sheet = $state(false);
   const doing = new Doing();
   const self = () => doing.do(async () => (await api.handOverMonth({ month, self: true }), tell(t("Die Dateien liegen unten bereit.", "The files are ready below."), { undo: true })));
@@ -40,7 +45,7 @@
           {:else}{papers}.{/if}
         </p>
         <div class="acts">
-          {#if m.state !== "running" && (m.state !== "handed" || m.fresh > 0)}<button class={["b l", !m.gaps.length && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
+          {#if m.state !== "running" && (m.state !== "handed" || m.fresh > 0)}<button class={["b l", !m.gaps.length && !first && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
           {#if m.state !== "handed" && m.state !== "running"}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Nur die Dateien erstellen", "Only make the files"), hint: t("Wenn du sie selbst übergeben willst.", "If you want to hand them over yourself."), press: () => void self() }]}><Icon name="dots" size={16} /></Menu>{/if}
         </div>
       </div>
@@ -58,6 +63,8 @@
       </section>
     {/if}
 
+    {#if vat && first}<Vat v={vat} />{/if}
+
     <div class="grid2">
       <section class="card">
         <p class="ct">{t("Rein und raus, ohne Umsatzsteuer", "In and out, without VAT")}</p>
@@ -66,10 +73,12 @@
           <dt>{t("Ausgegeben", "Spent")}</dt><dd><i style:--w={m.out / top}></i><b>{exact(m.out)}</b></dd>
         </dl>
         <p class="left"><span>{m.in >= m.out ? t("Bleibt übrig", "Left over") : t("Mehr ausgegeben als eingenommen", "Spent more than earned")}</span><b class="t-num">{exact(Math.abs(m.in - m.out))}</b></p>
-        <p class="left small"><span>{m.tax >= 0 ? t("Umsatzsteuer ans Finanzamt", "VAT to the tax office") : t("Umsatzsteuer zurück", "VAT back")}</span><b>{exact(Math.abs(m.tax))}</b></p>
+        {#if vat?.period !== month}<p class="left small"><span>{m.tax >= 0 ? m.state === "running" ? t("Umsatzsteuer bisher", "VAT so far") : t("Umsatzsteuer ans Finanzamt", "VAT to the tax office") : t("Umsatzsteuer zurück", "VAT back")}</span><b>{exact(Math.abs(m.tax))}</b></p>{/if}
       </section>
       {#if m.costs.length}<section class="card"><p class="ct">{t("Wofür", "What for")}</p><Bars costs={m.costs.filter((c) => c.sum > 0)} /></section>{/if}
     </div>
+
+    {#if vat && !first}<Vat v={vat} />{/if}
 
     {#if m.files.length}
       <section class="card"><p class="ct">{t("Was übergeben wurde", "What was handed over")}</p><div class="rows">{#each m.files as f (f.id)}<a class="row" href={fileURL(f.id)} download><Icon name="files" size={16} /><span class="mid cut">{f.name}<small>{size(f.size)}</small></span></a>{/each}</div></section>

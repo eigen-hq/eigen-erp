@@ -141,10 +141,9 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 	docs, err := store.All[struct {
 		Month  string       `json:"month"`
 		Net    amount.Cents `json:"net"`
-		Tax    amount.Cents `json:"tax"`
 		Papers int          `json:"papers"`
 		Fresh  int          `json:"fresh"`
-	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, coalesce(sum(CASE WHEN step<>'part' THEN gross-net END),0) AS tax, count(*) AS papers, sum(handed='') AS fresh
+	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, count(*) AS papers, sum(handed='') AS fresh
 		FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
@@ -153,33 +152,16 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 		s := at(d.Month)
 		s.In, s.Papers = d.Net, d.Papers
 		s.Fresh += d.Fresh
-		if !c.Tax.Paid {
-			s.Tax += d.Tax
-		}
-	}
-	paid, err := store.All[struct {
-		Month string       `json:"month"`
-		Tax   amount.Cents `json:"tax"`
-	}](ctx, b.DB, `SELECT substr(y.day,1,7) AS month, coalesce(sum(`+taxPaid+`),0) AS tax
-		FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part') AND y.day BETWEEN ? AND ? GROUP BY 1`, c.Tax.Paid, from, to)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range paid {
-		at(p.Month).Tax += p.Tax
 	}
 	gone, err := store.All[struct {
-		Month string `json:"month"`
-		given
+		Month string       `json:"month"`
+		Net   amount.Cents `json:"net"`
 	}](ctx, b.DB, `SELECT substr(l.day,1,7) AS month, `+givenUp+` WHERE l.day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range gone {
-		s := at(g.Month)
-		if s.In -= g.Net; !c.Tax.Paid {
-			s.Tax -= g.Tax
-		}
+		at(g.Month).In -= g.Net
 	}
 	bills, err := store.All[struct {
 		Month string `json:"month"`
@@ -207,11 +189,10 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 	for _, p := range parts {
 		s := at(p.Month)
 		if c.Tax.Small { // no tax comes back, so it is a cost like the rest
-			p.Net, p.Vat = p.Net+p.Vat, 0
+			p.Net += p.Vat
 		}
 		s.costs[p.Category] += p.Net
 		s.Out += p.Net
-		s.Tax -= p.Vat
 	}
 	plain, err := store.All[struct {
 		Month   string       `json:"month"`
@@ -299,6 +280,14 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 	if err != nil {
 		return out, err
 	}
+	taxes, err := b.taxedBetween(ctx, c, from, to)
+	if err != nil {
+		return out, err
+	}
+	tax := map[string][]taxed{}
+	for _, t := range taxes {
+		tax[t.Day[:7]] = append(tax[t.Day[:7]], t)
+	}
 	missing, err := b.monthMissing(ctx, from, to)
 	if err != nil {
 		return out, err
@@ -325,6 +314,7 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 		if s := sums[name]; s != nil {
 			m = s.Month
 		}
+		m.Tax = taxOf(c, tax[name])
 		m.HandedAt, m.SentTo, m.Missing = handed[name].HandedAt, handed[name].SentTo, missing[name]
 		over := end.Before(today.Time)
 		for _, a := range banks {

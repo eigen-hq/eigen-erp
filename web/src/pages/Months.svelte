@@ -1,10 +1,10 @@
 <script lang="ts">
   // Every month a folder. It closes once the tax advisor has it.
-  import { data, month as named, t } from "@cell/app";
+  import { data, day, daysTo, month as named, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, type Month } from "../lib.ts";
+  import { about, api, exact, lastMonth, type Month } from "../lib.ts";
   import Folder from "../parts/Folder.svelte";
   const read = data(() => api.listMonths(), ["month", "document", "expense", "entry", "payment"]);
   // How the business is going stands above the folders, and opens the whole
@@ -17,6 +17,11 @@
   const most = $derived(Math.max(1, ...(now.value?.months ?? []).flatMap((m) => [m.in, m.out])));
   const all = $derived(read.value?.months ?? []);
   const ready = $derived(all.filter((m) => m.state === "ready")), gaps = $derived(all.filter((m) => m.state === "gaps"));
+  // Without a tax advisor the VAT is the thing to do here.
+  const tax = data(() => api.getVat({}), ["vat_return", "document", "expense", "payment", "setting", "loss"]);
+  const self = $derived(!!tax.value?.self);
+  const vat = $derived(tax.value?.self && (tax.value.state === "open" || tax.value.state === "changed") && all.some((m) => m.month === lastMonth(tax.value!.period)) ? tax.value : undefined);
+  const by = $derived(vat?.until ? day(vat.until).replace(/,? \d{4}$/, "") : "");
   const name = (m: Month) => named(m.month + "-15");
   const years = $derived([...Map.groupBy(all, (m) => m.month.slice(0, 4))]);
 </script>
@@ -25,6 +30,8 @@
   <header class="head">
     <h1 class="headline">
       {#if !read.value}&nbsp;
+      {:else if vat}{t(`Die Umsatzsteuer für ${vat.name.replace(/ \d{4}$/, "")} ist zu melden.`, `The VAT for ${vat.name.replace(/ \d{4}$/, "")} has to be reported.`)}
+      {:else if ready.length && self}{t(ready.length === 1 ? `${name(ready[0]!)} ist vollständig.` : `${ready.length} Monate sind vollständig.`, ready.length === 1 ? `${name(ready[0]!)} is complete.` : `${ready.length} months are complete.`)}
       {:else if ready.length}{t(ready.length === 1 ? `${name(ready[0]!)} ist fertig für die Steuerberatung.` : `${ready.length} Monate sind fertig für die Steuerberatung.`, ready.length === 1 ? `${name(ready[0]!)} is ready for the tax advisor.` : `${ready.length} months are ready for the tax advisor.`)}
       {:else if gaps.length}{t(`In ${name(gaps[0]!)} fehlt noch etwas.`, `Something is missing in ${name(gaps[0]!)}.`)}
       {:else if all.some((m) => m.state === "handed")}{t("Alles ist übergeben.", "Everything is handed over.")}
@@ -35,6 +42,12 @@
   {:else if !read.value}<div class="wait" style:height="240px"></div>
   {:else if !all.length}<section class="card"><Empty mood="think" title={t("Noch ist kein Monat da.", "No month yet.")} text={t("Mit der ersten Rechnung oder dem ersten Beleg lege ich den Ordner an.", "With the first invoice or bill I start the folder.")} /></section>
   {:else}
+    {#if vat}
+      <a class="card year vat" href="/months/{lastMonth(vat.period)}">
+        <span class="says"><b class="t-title">{vat.due < 0 ? t(`${exact(-vat.due)} kommen vom Finanzamt zurück`, `${exact(-vat.due)} come back from the tax office`) : t(`${exact(vat.due)} ans Finanzamt`, `${exact(vat.due)} to the tax office`)}</b><span class="t2 small">{vat.state === "changed" ? t("Seit eurer Meldung kam etwas dazu, das die Zahlen ändert.", "Something has come in since you reported it that changes the numbers.") : daysTo(vat.until!) < 0 ? t(`War bis zum ${by} fällig. Die Datei für ELSTER liegt bereit.`, `Was due by ${by}. The file for ELSTER is ready.`) : t(`Bis zum ${by}. Die Datei für ELSTER liegt bereit.`, `By ${by}. The file for ELSTER is ready.`)}</span></span>
+        <Icon name="arrow" size={16} />
+      </a>
+    {/if}
     {#if now.value && (now.value.in || now.value.out)}
       <a class="card year" href="/years/{now.value.year}">
         <span class="says"><b class="t-title">{now.value.says}</b><span class="t2 small">{t("Beste Kunden, größte Ausgaben und die Daten fürs Finanzamt", "Best customers, biggest costs and the data for the tax office")}</span></span>
@@ -77,6 +90,9 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
     height: 56px;
     border-bottom: 1px solid var(--hl3);
+  }
+  .vat {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .mini span {
     display: flex;

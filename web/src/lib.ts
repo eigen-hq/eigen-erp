@@ -134,6 +134,9 @@ export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */
 
 /** Where something is shown. */
+/** The month a stretch ends with: 2026-12 of 2026-Q4. */
+export const lastMonth = (period: string) => period.replace(/Q(\d)$/, (_, q) => String(+q * 3).padStart(2, "0"));
+
 export const pageOf = (ref: string): string | undefined => {
   const [kind, id] = ref.split("/");
   switch (kind) {
@@ -149,6 +152,8 @@ export const pageOf = (ref: string): string | undefined => {
       return "/account?entry=" + id;
     case "month":
       return "/months/" + id;
+    case "vat":
+      return "/months/" + lastMonth(id!);
     case "contract":
       return "/regular";
     case "payments":
@@ -162,7 +167,7 @@ export const pageOf = (ref: string): string | undefined => {
 };
 things(pageOf);
 
-export const iconOf: Record<string, IconName> = { document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", alone: "ai" };
+export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", alone: "ai" };
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);

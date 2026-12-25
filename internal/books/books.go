@@ -106,6 +106,7 @@ func New(k *app.Kit) *Books {
 	b.projectOps()
 	b.priceOps()
 	b.monthOps()
+	b.taxOps()
 	b.yearOps()
 	b.exportOps()
 	b.howtoOps()

@@ -15,6 +15,7 @@ import Reminder from "./Reminder.svelte";
 import Reply from "./Reply.svelte";
 import Returned from "./Returned.svelte";
 import Unread from "./Unread.svelte";
+import Vat from "./Vat.svelte";
 
 const send = { de: "Senden", en: "Send" }, sent = { de: "Ist unterwegs.", en: "It is on its way." };
 const seen = { card: Reply, yes: { de: "Alles klar", en: "All right" }, did: { de: "Ist erledigt.", en: "That is done." } };
@@ -35,6 +36,7 @@ cards({
   chooseAccount: { card: Choose, yes: { de: "Dorthin zahlen", en: "Pay there" }, did: { de: "Gut, dorthin geht das Geld.", en: "Good, the money goes there." } },
   preparePayments: { card: Payments, yes: { de: "Vorbereiten", en: "Prepare them" }, did: { de: "Bereit für die Bank.", en: "Ready for the bank." } },
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
+  fileVat: { card: Vat, yes: { de: "Ist gemeldet", en: "It is reported" }, did: { de: "Notiert. Kommt noch etwas dazu, sage ich Bescheid.", en: "Noted. If something else comes in, I tell you." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." } },
   alone: { card: Company, yes: { de: "Ja, mach das", en: "Yes, do that" }, did: { de: "Gut, das nehme ich dir ab.", en: "Good, I will take care of that." } },
   accepted: seen,

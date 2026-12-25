@@ -127,6 +127,27 @@ test("the month goes to the tax advisor with its files", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
 });
 
+test("without a tax advisor the VAT is there to be reported, with a file for ELSTER", async ({ page }) => {
+  const firm = (email: string) => page.request.post("/api/updateCompany", { data: { change: { advisor: { email } } } });
+  await firm("");
+  await page.goto("/months");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Die Umsatzsteuer für \S+ ist zu melden\.$/);
+  await page.getByRole("link", { name: /ans Finanzamt/ }).click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Datei laden" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^Umsatzsteuer \S+ \d{4}\.xml$/);
+  await page.getByText("Die Zahlen im Einzelnen").click();
+  await page.getByRole("button", { name: /^Umsätze zu 19 %/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Hotel am Markt GmbH");
+  await page.keyboard.press("Escape");
+  // The same on the stack: the yes there says that a person has sent it.
+  await card(page, /^Umsatzsteuer für .+ melden/);
+  await page.getByRole("button", { name: "Ist gemeldet" }).click();
+  await expect(undo(page)).toBeVisible();
+  await page.goto("/months");
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Umsatzsteuer/);
+  await firm("kern@kanzlei-kern.example");
+});
+
 test("the year opens to what is behind it, and packs everything for the tax office", async ({ page }) => {
   await page.goto("/months");
   await page.locator('main a[href^="/years/"]').first().click();

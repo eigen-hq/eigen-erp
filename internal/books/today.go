@@ -9,6 +9,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/bank"
 	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -309,43 +310,34 @@ func (b *Books) arriving(ctx context.Context) (map[string]amount.Cents, error) {
 	return out, err
 }
 
-// taxDue is the VAT that will go to the tax office, by the tenth of the month after.
+// taxDue is the VAT that will go to the tax office, on the day of each return.
 func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]outlook.Item, error) {
-	if c.Tax.Small || c.Tax.Every == "never" {
+	if c.taxStep() == 0 || c.Tax.Small {
 		return nil, nil
 	}
-	step := 1
-	if c.Tax.Every == "quarter" {
-		step = 3
+	var periods []taxPeriod
+	for p := c.taxPeriod(months(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
+		if due := c.taxDay(p); due.After(today.Time) && !due.After(end.Time) {
+			periods = append(periods, p)
+		}
+	}
+	if len(periods) == 0 {
+		return nil, nil
+	}
+	list, err := b.taxedBetween(ctx, c, periods[0].From.String(), periods[len(periods)-1].To.String())
+	if err != nil {
+		return nil, err
 	}
 	var out []outlook.Item
-	first := sales.On(today.Year(), today.Month(), 1)
-	for i := -5; i <= 1; i++ {
-		start := months(first, i)
-		if int(start.Month()-1)%step != 0 {
-			continue
-		}
-		due := months(start, step).Plus(9)
-		if c.Tax.Later {
-			due = months(due, 1)
-		}
-		if !due.After(today.Time) || due.After(end.Time) {
-			continue
-		}
-		var sum amount.Cents
-		for n := range step {
-			m := months(start, n)
-			if m.After(today.Time) {
-				break
+	for _, p := range periods {
+		var amounts []vat.Amount
+		for _, t := range list {
+			if t.Day >= p.From.String() && t.Day <= p.To.String() {
+				amounts = append(amounts, t.Amount)
 			}
-			v, err := b.month(ctx, m.Format("2006-01"))
-			if err != nil {
-				return nil, err
-			}
-			sum += v.Tax
 		}
-		if sum != 0 {
-			out = append(out, outlook.Item{Day: due, Sum: -sum, Name: text("Umsatzsteuer", "VAT").In(b.lang(ctx)), Kind: "tax"})
+		if _, sum := vat.Fill(amounts, "de"); sum != 0 {
+			out = append(out, outlook.Item{Day: c.taxDay(p), Sum: -sum, Name: text("Umsatzsteuer", "VAT").In(b.lang(ctx)), Kind: "tax"})
 		}
 	}
 	return out, nil
