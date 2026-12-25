@@ -85,7 +85,7 @@ type Contact struct {
 }
 
 // contacts are the people with a mail address the CRM knows at a customer, for a paper that has
-// nowhere to go yet.
+// nowhere to go yet: those who work there today, the one last in touch first, as the CRM gives them.
 func (b *Books) contacts(ctx context.Context, p Partner) []Contact {
 	id, linked := strings.CutPrefix(p.CRM, "company/")
 	if !linked || p.Party.Email != "" {
@@ -112,6 +112,7 @@ func (b *Books) contacts(ctx context.Context, p Partner) []Contact {
 			Name  string   `json:"name"`
 			Role  string   `json:"role"`
 			Mails []string `json:"mails"`
+			Left  string   `json:"left"`
 		} `json:"people"`
 	}
 	if err := b.Cell.Use(ctx, strings.TrimSuffix(t, "findCompanies")+"getCompany", map[string]any{"id": n}, &out); err != nil {
@@ -120,7 +121,7 @@ func (b *Books) contacts(ctx context.Context, p Partner) []Contact {
 	}
 	var l []Contact
 	for _, x := range out.People {
-		if len(x.Mails) > 0 {
+		if len(x.Mails) > 0 && x.Left == "" {
 			l = append(l, Contact{x.Name, x.Role, x.Mails[0]})
 		}
 	}
@@ -153,7 +154,7 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 				fits = []crmCompany{c}
 				break
 			}
-			if expense.Same(c.Name, party.Name) {
+			if expense.Means(party.Name, c.Name, c.City) {
 				fits = append(fits, c)
 			}
 		}

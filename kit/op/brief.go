@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/store"
@@ -32,16 +33,25 @@ func Short[O any](f func(ctx context.Context, out O) any) func(ctx context.Conte
 // person it works for, with times as the company's clocks show them, and with the number that takes it back.
 func (r *Registry) Tell(ctx context.Context, name string, raw json.RawMessage) (out any, text []byte, err error) {
 	var act *store.Act // what it writes down, once it really does something: a card that waits is none
-	if out, err = r.Run(context.WithValue(ctx, actKey{}, &act), name, raw); err != nil {
+	var heard []string
+	if out, err = r.Run(context.WithValue(context.WithValue(ctx, actKey{}, &act), heardKey{}, &heard), name, raw); err != nil {
 		return out, nil, err
 	}
 	text, err = r.Read(ctx, name, r.leaf(name, raw, out))
-	if err == nil && act.Undoable() && bytes.HasPrefix(text, []byte("{")) {
-		sep := ","
-		if string(text) == "{}" {
-			sep = ""
+	add := func(name string, v any) {
+		if raw, e := json.Marshal(v); err == nil && e == nil && bytes.HasPrefix(text, []byte("{")) {
+			sep := ","
+			if string(text) == "{}" {
+				sep = ""
+			}
+			text = append(text[:len(text)-1:len(text)-1], fmt.Sprintf(`%s%q:%s}`, sep, name, raw)...)
 		}
-		text = append(text[:len(text)-1:len(text)-1], fmt.Sprintf(`%s"undo":%d}`, sep, act.ID())...)
+	}
+	if len(heard) > 0 {
+		add("amountsRead", heard)
+	}
+	if act.Undoable() {
+		add("undo", act.ID())
 	}
 	return out, text, err
 }
@@ -63,6 +73,11 @@ func (r *Registry) leaf(name string, raw json.RawMessage, out any) any {
 		File  string `json:"file"`
 		Says  string `json:"says"`
 	}{s, len(s.Rows), r.URL + "/to/table/" + name + "?in=" + url.QueryEscape(string(raw)), "file is the whole table as an Excel file: give the person that link."}
+	if slices.ContainsFunc(s.Rows, func(r []any) bool {
+		return slices.ContainsFunc(r, func(v any) bool { _, ok := v.(table.Amount); return ok })
+	}) {
+		t.Says = "Amounts here are in euros, not in cents. " + t.Says
+	}
 	if len(s.Rows) > glance {
 		t.Rows, t.Says = s.Rows[:glance], fmt.Sprintf("Only the first %d of %d rows. ", glance, len(s.Rows))+t.Says
 	}

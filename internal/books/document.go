@@ -488,7 +488,11 @@ func (b *Books) documentOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"), Does: text("Papier verschicken", "Send a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
-		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }), b.ownWords())
+		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }),
+		op.Right(func(ctx context.Context, in sendIn) sendIn {
+			in.Text, in.To = b.signed(ctx, in.Text), b.whereTo(ctx, in)
+			return in
+		}))
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: issuedTitle, Does: text("Papier ausstellen", "Issue a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
@@ -1022,6 +1026,22 @@ func (b *Books) canGo(ctx context.Context, c Company, p Partner, d Document, to 
 		return noAddress(d.Doc.Buyer.Name)
 	}
 	return nil
+}
+
+// whereTo is the address a paper goes to when an AI names none and the customer has none here: of whom the CRM
+// knows there, the one we were last in touch with. It stands on the card before anybody says yes, with the others
+// beside it.
+func (b *Books) whereTo(ctx context.Context, in sendIn) string {
+	d, err := b.document(ctx, in.ID)
+	if in.To != "" || err != nil || d.Partner == 0 || d.SentTo != "" {
+		return in.To
+	}
+	if p, err := b.partner(ctx, d.Partner); err == nil {
+		if l := b.contacts(ctx, p); len(l) > 0 {
+			return l[0].Email
+		}
+	}
+	return in.To
 }
 
 // complete keeps an AI from asking for a yes that then does nothing: it hears what is missing instead.

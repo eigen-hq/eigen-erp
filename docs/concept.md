@@ -164,7 +164,9 @@ gives out, or a table somebody kept: customers, suppliers, prices, invoices that
 There is one search (`internal/books/find.go`, `web/src/find.ts`): every word has to stand somewhere in what the row shows,
 in any order, with or without capitals and accents, and a sum is found by how it begins. Pages, the table for Excel and
 an assistant give the same rows for the same words; a test holds both sides to it. Every list goes to Excel as it
-stands, with the columns people sort by.
+stands, with the columns people sort by. Who does not know which list a thing is on asks the line at the bottom, or the
+cell's own search: `search` (`internal/books/search.go`) goes over all of them, a few of each, and knows what people call
+a thing and how it stands ("offene Rechnungen Weber").
 
 ## The customer's page
 

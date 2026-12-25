@@ -285,7 +285,7 @@ func isWeb(s string) bool { return webLike.MatchString(s) }
 var (
 	crushed = regexp.MustCompile(`(?i)^\d[.,]\d+E\+?\d+$`) // 4,93012E+11: a spreadsheet lost the rest
 	// Two in one cell: "08031 1234 od. 0171 5550123", "08031 1234 / 0171 5550123", "Tel 08031 1234 Fax 08031 1235".
-	between = regexp.MustCompile(`(?i)[;,|\n&]|\b(?:oder|od|bzw|und|or|and)\b\.?|\su\.`)
+	between = regexp.MustCompile(`(?i)[;,|\n&]|:::|\b(?:oder|od|bzw|und|or|and)\b\.?|\su\.`)
 	another = regexp.MustCompile(`(\d)\s*/\s*(\+|00?[1-9])`)
 	called  = regexp.MustCompile(`(?i)\b(?:tele?fax|fax|telefon|tel|fon|phone|mobile?|handy|cell|privat|priv|gesch(?:äftlich)?|dienstl(?:ich)?|büro|office)\b`)
 	faxed   = regexp.MustCompile(`(?i)^\s*(?:tele?)?fax`)

@@ -20,6 +20,16 @@ test("the pages search as the server does: any order, any case, with or without 
     await expect(page.locator("details .mv").filter({ hasNotText: name! })).toHaveCount(0);
     await expect(page.locator("details .mv").first()).toContainText(name!);
   }
+  // The line finds everything, whatever list it is on, and opens it.
+  const line = page.getByRole("textbox", { name: "Frag, erzähl oder such etwas" });
+  await line.fill("Beleg Beschlaege");
+  await page.getByRole("option", { name: /Beschläge Nord GmbH/ }).first().click();
+  await expect(page).toHaveURL(/\/expenses\/\d+$/);
+  await line.fill("Vertrag Holzböden");
+  await page.getByRole("option", { name: /Pflege der Holzböden/ }).click();
+  await expect(page.getByRole("dialog", { name: "Pflege der Holzböden" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/regular$/);
 });
 
 test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
@@ -116,10 +126,11 @@ test("a customer only the CRM knows gets an invoice, sent to someone it knows th
   await page.getByLabel("Zeile 1: Preis").fill("1850");
   await page.keyboard.press("Tab");
   await page.getByRole("button", { name: "Ansehen und senden" }).click();
-  await page.getByRole("button", { name: /Ines Rahn/ }).click();
-  await expect(page.getByLabel("An", { exact: true })).toHaveValue("rahn@hofgut-birkenau.example");
+  await expect(page.getByLabel("An", { exact: true })).toHaveValue("rahn@hofgut-birkenau.example"); // the first one is taken
+  await page.getByRole("button", { name: /Paul Birk/ }).click();
+  await expect(page.getByLabel("An", { exact: true })).toHaveValue("birk@hofgut-birkenau.example");
   await page.getByRole("button", { name: "Senden", exact: true }).click();
-  await expect(page.getByText("Ist unterwegs an rahn@hofgut-birkenau.example.")).toBeVisible();
+  await expect(page.getByText("Ist unterwegs an birk@hofgut-birkenau.example.")).toBeVisible();
 });
 
 test("hours on a project become an invoice", async ({ page }) => {

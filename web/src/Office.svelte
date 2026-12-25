@@ -4,7 +4,7 @@
   import Frame from "@cell/app/Frame.svelte";
   import Pages from "@cell/app/Pages.svelte";
   import { name } from "./brand.ts";
-  import { api, called, eur, monthOf } from "./lib.ts";
+  import { api, iconOf, monthOf, pageOf } from "./lib.ts";
   import Today from "./pages/Today.svelte";
 
   let { me }: { me: Me } = $props();
@@ -72,12 +72,10 @@
   ]);
 
   async function find(q: string): Promise<Hit[]> {
-    const [people, papers, projects] = await Promise.all([api.listPartners({ text: q, limit: 4 }), api.listDocuments({ text: q }), api.listProjects({ text: q })]);
-    return [
-      ...people.partners.map((p) => ({ title: p.name, sub: p.city, href: "/people/" + p.id, company: true })),
-      ...projects.projects.slice(0, 2).map((p) => ({ title: p.name, sub: t("Projekt", "Project"), href: "/projects/" + p.id, icon: "todo" as const })),
-      ...papers.papers.slice(0, 4).map((p) => ({ title: `${called(p)}, ${p.name}`, sub: [p.title, eur(p.gross)].filter(Boolean).join(", "), href: "/income/" + p.id, icon: "files" as const })),
-    ].slice(0, 7);
+    return (await api.search({ text: q, limit: 6 })).found.map((h) => {
+      const kind = h.ref.split("/")[0]!;
+      return { href: pageOf(h.ref)!, title: h.title, sub: h.text, ...(kind === "partner" ? { company: true } : { icon: iconOf[kind] }) };
+    });
   }
   /** What a file given to the line is good for here, before anyone has to say so. */
   const offer = (f: Uploaded): Hit | undefined =>

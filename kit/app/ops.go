@@ -125,7 +125,12 @@ func (k *Kit) operations() {
 						out.More = true
 						return out, nil
 					}
-					if e.Lasting == "" && e.Counter == "" && e.Undone == 0 { // the page offers no way back that leads nowhere
+					if e.Undone != 0 && e.UndoOf == 0 {
+						if e.Left, err = k.DB.Left(ctx, e.ID); err != nil {
+							return out, err
+						}
+					}
+					if e.Lasting == "" && e.Counter == "" && (e.Undone == 0 || e.Left) { // the page offers no way back that leads nowhere
 						root, err := k.root(ctx, e)
 						if err == nil {
 							err = k.mayUndo(ctx, e, root)

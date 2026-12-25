@@ -2424,6 +2424,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search everywhere
+         * @description Finds anything in the books by a few words: contacts, projects, quotes, invoices, bills, contracts and movements on the account, a few of each. For all of one kind, or sums, take its list.
+         */
+        post: operations["search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sendAgain": {
         parameters: {
             query?: never;
@@ -16836,6 +16856,8 @@ export interface operations {
                             undoOf?: number;
                             /** @description the act that took it back */
                             undone?: number;
+                            /** @description it was taken back in part: some of what it added had to stay. Undo it again once what came to that is gone */
+                            left?: boolean;
                             /** @description why it cannot be undone */
                             lasting?: string;
                             /** @description the operation that takes it back instead of undo */
@@ -20759,6 +20781,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description words that all have to fit: names, numbers, what it is for, the beginning of a sum, also what it is and how it stands, such as open invoices Weber */
+                    text: string;
+                    /** @description how many at most, 10 when left out */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        found: {
+                            /** @description what it is and its id, such as document/12 */
+                            ref: string;
+                            title: string;
+                            /** @description the most important about it in one line */
+                            text?: string;
+                            /** @description where it opens */
+                            url: string;
+                            day?: string;
+                            /** @description what it comes to, with tax; of a contract each time, without */
+                            sum?: number;
+                        }[];
+                        /** @description there is more: narrow it */
+                        more?: boolean;
+                    };
+                };
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // What is billed again and again, each with a ring that closes until the
   // next invoice goes out.
-  import { data, day, daysTo, Doing, t } from "@cell/app";
+  import { at, data, day, daysTo, Doing, go, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
@@ -14,6 +14,13 @@
   const on = $derived(all.filter((c) => c.state !== "ended")), over = $derived(all.filter((c) => c.state === "ended"));
   const monthly = $derived(on.filter((c) => c.state === "on").reduce((s, c) => s + c.net / c.months, 0));
   let sheet = $state<Contract | "new">();
+  // A link leads to one of them: /regular?contract=3.
+  const asked = $derived(Number(at.query.get("contract")) || 0);
+  $effect(() => {
+    const c = all.find((x) => x.id === asked);
+    if (c) sheet = c;
+  });
+  const shut = () => ((sheet = undefined), asked ? void go("/regular", true) : undefined);
   const part = (c: Contract) => Math.max(0.02, Math.min(1, 1 - daysTo(c.next) / (c.months * 30.44)));
   const often = (n: number) => (n === 1 ? t("jeden Monat", "every month") : n === 3 ? t("jedes Vierteljahr", "every quarter") : n === 6 ? t("jedes halbe Jahr", "every half year") : t("jedes Jahr", "every year"));
   const doing = new Doing();
@@ -44,7 +51,7 @@
     {#if over.length}<details class="card"><summary>{t("Beendet", "Ended")} <span class="mute">{over.length}</span></summary><div class="rows">{#each over as c (c.id)}<button class="row" onclick={() => (sheet = c)}><span class="mid">{c.name}<small>{c.who}</small></span><b>{exact(c.net)}</b></button>{/each}</div></details>{/if}
   {/if}
 </div>
-{#if sheet}<ContractSheet c={sheet === "new" ? undefined : sheet} onclose={() => (sheet = undefined)} />{/if}
+{#if sheet}<ContractSheet c={sheet === "new" ? undefined : sheet} onclose={shut} />{/if}
 
 <style>
   .top {

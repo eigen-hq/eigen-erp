@@ -2,11 +2,14 @@ package books
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -36,6 +39,7 @@ func TestCustomersFromTheCRM(t *testing.T) {
 		Name  string   `json:"name"`
 		Role  string   `json:"role,omitempty"`
 		Mails []string `json:"mails,omitempty"`
+		Left  string   `json:"left,omitempty"`
 	}
 	type whole struct {
 		Company company  `json:"company"`
@@ -61,7 +65,11 @@ func TestCustomersFromTheCRM(t *testing.T) {
 	mcp.AddTool(s, &mcp.Tool{Name: "crm_getCompany"}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		ID int64 `json:"id"`
 	}) (*mcp.CallToolResult, whole, error) {
-		return nil, whole{all[in.ID-12], []person{{"Nora Nord", "Inhaberin", []string{"nora@nord.example"}}, {Name: "Ohne Adresse"}}}, nil
+		people := []person{{Name: "Nora Nord", Role: "Inhaberin", Mails: []string{"nora@nord.example"}}, {Name: "Ohne Adresse"}}
+		if in.ID == 14 {
+			people = append([]person{{Name: "Tom Alt", Mails: []string{"alt@nord.example"}}, {Name: "Früher Da", Mails: []string{"da@nord.example"}, Left: "2025-12-31"}}, people...)
+		}
+		return nil, whole{all[in.ID-12], people}, nil
 	})
 	o := newOffice(t)
 	o.others(s)
@@ -106,6 +114,27 @@ func TestCustomersFromTheCRM(t *testing.T) {
 	}](o, "listContacts", `{"partner":`+num(x.Document.Partner)+`}`)
 	if len(w.Contacts) != 1 || w.Contacts[0] != (Contact{"Nora Nord", "Inhaberin", "nora@nord.example"}) {
 		t.Fatalf("%+v", w)
+	}
+	// An AI that names no address asks with hers, for a person to see before their yes.
+	ai := who.As(o.ctx, who.Assistant)
+	out, err := o.R.Run(ai, "sendDocument", json.RawMessage(`{"id":`+num(x.Document.ID)+`}`))
+	card, ok := out.(desk.Waiting)
+	if err != nil || !ok || one[string](o, `SELECT coalesce(input->>'$.to','') FROM proposal WHERE id=?`, card.Proposal) != "nora@nord.example" || !strings.Contains(one[string](o, `SELECT title FROM proposal WHERE id=?`, card.Proposal), "nora@nord.example") {
+		t.Fatalf("%+v %v", out, err)
+	}
+	// Whoever left there is asked no more, and a name with more to it is somebody else.
+	altona := draft("Bäckerei Nord Filiale Altona")
+	if altona.Document.Partner == x.Document.Partner || altona.Document.Doc.Buyer.Zip != "22765" {
+		t.Fatalf("%+v", altona.Document.Doc.Buyer)
+	}
+	w = do[struct {
+		Contacts []Contact `json:"contacts"`
+	}](o, "listContacts", `{"partner":`+num(altona.Document.Partner)+`}`)
+	if len(w.Contacts) != 2 || w.Contacts[0].Name != "Tom Alt" {
+		t.Fatalf("%+v", w)
+	}
+	if v := do[DocumentView](o, "sendDocument", `{"id":`+num(x.Document.ID)+`,"to":"nora@nord.example"}`); v.Document.SentTo != "nora@nord.example" {
+		t.Fatalf("%+v", v.Document)
 	}
 }
 

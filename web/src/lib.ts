@@ -193,7 +193,7 @@ export const pageOf = (ref: string): string | undefined => {
     case "year":
       return "/years/" + id;
     case "contract":
-      return "/regular";
+      return "/regular?contract=" + id;
     case "payments":
       return "/expenses";
     case "transfers":

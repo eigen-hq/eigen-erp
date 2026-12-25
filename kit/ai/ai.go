@@ -315,6 +315,9 @@ func away(err error) *fault.Fault {
 		"I cannot think right now. | The AI model does not answer. Nothing is lost. | I try again by myself; a minute usually helps.").With(err).After(3 * time.Minute)
 }
 
+// Unheard is the code where the speech model says no to a recording and would say so again.
+const Unheard = "unheard"
+
 // deaf is what a person reads when the speech model does not answer. It is a big one: where the
 // machine has no room for it, it does not run, and everything typed works all the same.
 func deaf(err error) *fault.Fault {
@@ -632,7 +635,13 @@ func (c *Client) Hear(ctx context.Context, name string, audio io.Reader) (string
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if res.StatusCode != 200 {
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		return "", fault.New(422, Unheard,
+			"Diese Aufnahme kann ich nicht aufschreiben. | Sie ist zu lang, oder es ist ein Format, das ich nicht kenne. | Schick sie in kürzeren Stücken, oder erzähl mir kurz, worum es ging.",
+			"I cannot write this recording down. | It is too long, or in a format I do not know. | Send it in shorter pieces, or tell me in a few words what it was about.").With(fmt.Errorf("speech answered %d: %.500s", res.StatusCode, raw))
+	default:
 		return "", deaf(fmt.Errorf("speech answered %d: %.500s", res.StatusCode, raw))
 	}
 	var out struct {

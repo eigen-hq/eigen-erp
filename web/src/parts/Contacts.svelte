@@ -3,8 +3,17 @@
   import { data, t } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import { api } from "../lib.ts";
-  let { partner, picked, pick }: { partner: number; picked: string; pick: (email: string) => void } = $props();
+  let { partner, picked, pick, first = false }: { partner: number; picked: string; pick: (email: string) => void; first?: boolean } = $props();
   const l = data(() => api.listContacts({ partner }));
+  // Whom we were last in touch with stands first and is taken, for everyone to see, until somebody picks another.
+  let took = false;
+  $effect(() => {
+    const c = l.value?.contacts;
+    if (first && !took && c?.length && !picked) {
+      took = true;
+      pick(c[0]!.email);
+    }
+  });
 </script>
 
 {#if l.value?.contacts.length}

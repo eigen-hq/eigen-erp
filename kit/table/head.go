@@ -107,6 +107,68 @@ func (t Table) Head(cols Columns) Head {
 	return h
 }
 
+// Flat makes one row of names of two: where "Contact" stands over "Name", "Phone" and "Mail", as cells
+// joined in a spreadsheet, the lower row becomes Contact Name, Contact Phone and Contact Mail.
+func (t Table) Flat(cols Columns) Table {
+	names := cols.names()
+	h := t.Head(cols)
+	for _, i := range []int{h.Row, h.Row - 1} {
+		if i < 0 || i+1 >= len(t.Rows) {
+			continue
+		}
+		if one, ok := stacked(t.Rows[i], t.Rows[i+1], names); ok {
+			t.Rows = slices.Clone(t.Rows)
+			t.Rows[i], t.Rows[i+1] = make([]string, len(t.Rows[i])), one
+			return t
+		}
+	}
+	return t
+}
+
+var fullYear = regexp.MustCompile(`^(?:19|20)\d\d(?:$|\s*\()`)
+
+// stacked puts two rows of names together. ok is false where they are no such rows: each cell of the lower
+// one has to stand below a name that reaches over several columns, and both have names one knows. A title
+// over the whole table is none.
+func stacked(top, low []string, names map[string]spot) (out []string, ok bool) {
+	at := func(r []string, j int) string {
+		if j < len(r) {
+			return strings.TrimSpace(r[j])
+		}
+		return ""
+	}
+	over, below, ups, known, above := "", 0, 0, false, false
+	for j := range max(len(top), len(low)) {
+		up, down := at(top, j), at(low, j)
+		if up != "" {
+			over = up
+			ups++
+			if _, _, ok := match(up, names); ok {
+				above = true
+			}
+		}
+		if down == "" {
+			out = append(out, up)
+			continue
+		}
+		if up != "" && at(top, j+1) != "" || over == "" || len(down) > 30 || strings.ContainsAny(down, "0123456789@") && !fullYear.MatchString(down) {
+			return nil, false
+		}
+		if up == "" {
+			below++
+		}
+		name := over + " " + down
+		_, _, whole := match(name, names)
+		if _, _, alone := match(down, names); alone {
+			if known = true; !whole {
+				name = down
+			}
+		}
+		out = append(out, name)
+	}
+	return out, below > 0 && known && above && ups > 1
+}
+
 // look finds a missing column by its values: one full of mail addresses is the mail. Only kinds one
 // can tell by sight, and only where one column can be it: a day may be any day.
 func (t Table) look(h *Head, cols Columns) {
@@ -194,6 +256,9 @@ func match(cell string, names map[string]spot) (s spot, loose int, ok bool) {
 	short := aside(single)
 	for i, w := range []string{cell, bare, single, short} {
 		if s, ok = names[heading(w)]; ok {
+			if n := numbers.FindString(bare); i > 1 && len(n) == 1 && n > "1" { // Name 2 comes after Name 1, whatever else it is called
+				s.rank += 1000 * int(n[0]-'0')
+			}
 			return s, i, true
 		}
 	}

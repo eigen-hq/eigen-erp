@@ -217,7 +217,7 @@ func TestSayLater(t *testing.T) {
 	}
 	// A recording is written down here; other files stay files.
 	var files []int64
-	for _, name := range []string{"Aufnahme.webm", "Beleg.txt"} {
+	for _, name := range []string{"Aufnahme.webm", "Termin Astra.m4a", "Hauptversammlung.mp3", "Beleg.txt"} {
 		f, err := k.Files.Put(ann, name, strings.NewReader("from the phone"))
 		if err != nil {
 			t.Fatal(err)
@@ -227,7 +227,7 @@ func TestSayLater(t *testing.T) {
 	say(time.Hour, map[string]any{"text": "", "files": files})
 	select {
 	case q := <-asked:
-		if !strings.Contains(q, "Das Dach ist fertig.") || strings.Contains(q, "Aufnahme.webm") || !strings.Contains(q, "Beleg.txt") {
+		if !strings.Contains(q, "Das Dach ist fertig.") || strings.Contains(q, "Aufnahme.webm") || !strings.Contains(q, "Aufnahme „Termin Astra.m4a“, aufgeschrieben: Das Dach ist fertig.") || !strings.Contains(q, "(Hauptversammlung.mp3: Diese Aufnahme kann ich nicht aufschreiben.") || !strings.Contains(q, "Beleg.txt") {
 			t.Fatal(q)
 		}
 	case <-time.After(5 * time.Second):
@@ -240,6 +240,9 @@ type listens struct{ heard }
 
 func (l listens) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.HasSuffix(r.URL.Path, "/audio/transcriptions") {
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "Hauptversammlung.mp3") {
+			return &http.Response{StatusCode: 413, Body: io.NopCloser(strings.NewReader("too long")), Request: r}, nil
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"text":"Das Dach ist fertig."}`)), Request: r}, nil
 	}
 	return l.heard.RoundTrip(r)

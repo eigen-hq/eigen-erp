@@ -5,12 +5,15 @@
 // room for.
 import { asFault, Fault, hear, upload } from "./api.ts";
 import { here } from "./me.svelte.ts";
-import { tell } from "./say.svelte.ts";
+import { tell, wrong } from "./say.svelte.ts";
 import { talk } from "./talk.svelte.ts";
 import { t } from "./words.ts";
 
-/** Whether a file is such a recording, by its name. */
-export const spoken = (name: string) => /^(Aufnahme|Recording)\.\w+$/.test(name);
+/** Whether a file is a recording, by its name: such a one, or what a phone or a messenger made. The server knows them the same way (kit/app/later.go). */
+export const spoken = (name: string) => /^(Aufnahme|Recording)\.\w+$|\.(m4a|mp3|wav|ogg|oga|opus|aac|flac|amr)$/i.test(name);
+
+/** How long one may speak at a time. */
+const longest = 60 * 60_000;
 
 export const canSpeak = "mediaDevices" in navigator && "MediaRecorder" in globalThis;
 const why = (name: string) =>
@@ -48,42 +51,74 @@ export async function listen(about = talk.ref.split("/")[0]!): Promise<Listening
     const [error = "", detail = "", next = ""] = why(e instanceof DOMException ? e.name : "").split(" | ");
     throw new Fault({ error, detail, next, code: "input" });
   });
-  const audio = new AudioContext(), see = audio.createAnalyser(), rec = new MediaRecorder(stream), parts: Blob[] = [];
-  see.fftSize = 512;
+  const audio = new AudioContext(), see = audio.createAnalyser(), buf = new Uint8Array(512);
+  see.fftSize = buf.length;
   audio.createMediaStreamSource(stream).connect(see);
-  const buf = new Uint8Array(see.fftSize);
-  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-  const over = new Promise<void>((r) => (rec.onstop = () => r()));
-  rec.start(250);
+  const level = () => (see.getByteTimeDomainData(buf), Math.min(1, Math.sqrt(buf.reduce((a, x) => a + ((x - 128) / 128) ** 2, 0) / buf.length) * 5));
+
+  // A long talk goes in pieces, each written down while the next is recorded: no speech model takes an hour at once.
+  type Missed = { why: Fault; sound: Blob; seconds: number };
+  const pieces: Promise<string | Missed>[] = [], began = Date.now();
+  let rec!: MediaRecorder, from = 0, quiet = 0, off = false;
+  function piece() {
+    const r = new MediaRecorder(stream), parts: Blob[] = [], at = Date.now();
+    r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    pieces.push(
+      new Promise((done) => {
+        r.onstop = () => {
+          const sound = new Blob(parts, { type: r.mimeType || "audio/webm" }), seconds = Math.round((Date.now() - at) / 1000);
+          done(off || !parts.length ? "" : hear(sound).catch((e: unknown) => ({ why: asFault(e), sound, seconds })));
+        };
+      }),
+    );
+    r.start(250);
+    [rec, from, quiet] = [r, at, 0];
+  }
+  piece();
+  // A phone that goes dark stops listening.
+  const awake = navigator.wakeLock?.request("screen").catch(() => undefined);
+  const watch = setInterval(() => {
+    const now = Date.now();
+    quiet = level() < 0.05 ? quiet + 1 : 0;
+    if (now - began > longest) {
+      end();
+      tell(t("Eine Stunde habe ich mitgehört, mehr passt nicht in eine Aufnahme. Tipp auf Fertig, dann steht alles da.", "I have listened for an hour, and one recording holds no more. Press Done and it is all there."));
+    } else if (rec.state === "recording" && (now - from > 5 * 60_000 || (now - from > 4 * 60_000 && quiet > 3))) {
+      const last = rec; // between two sentences, when there is a pause
+      piece();
+      last.stop();
+    }
+  }, 100);
   const end = () => {
+    clearInterval(watch);
     if (rec.state !== "inactive") rec.stop();
     stream.getTracks().forEach((x) => x.stop());
-    void audio.close();
+    if (audio.state !== "closed") void audio.close();
+    void awake?.then((x) => x?.release());
   };
-  const limit = setTimeout(end, 5 * 60_000), began = Date.now();
   return {
-    level() {
-      see.getByteTimeDomainData(buf);
-      return Math.min(1, Math.sqrt(buf.reduce((a, x) => a + ((x - 128) / 128) ** 2, 0) / buf.length) * 5);
-    },
+    level: () => (audio.state === "closed" ? 0 : level()),
     async stop(keep) {
-      clearTimeout(limit);
       end();
-      const seconds = Math.round((Date.now() - began) / 1000);
-      await over;
-      const sound = new Blob(parts, { type: rec.mimeType || "audio/webm" });
-      return hear(sound).catch(async (e: unknown) => {
-        const { message, code, detail, raw } = asFault(e);
-        if (code !== "away" && code !== "speech-away") throw e;
-        const file = new File([sound], `${t("Aufnahme", "Recording")}.${sound.type.includes("mp4") ? "m4a" : "webm"}`, { type: sound.type });
-        if (keep) return keep({ id: (await upload(file)).id, seconds }), "";
-        await talk.take([file]);
-        if (code === "away") return "";
-        throw new Fault({ error: message, code, detail, raw, next: t("Tipp es kurz ein. Oder schick die Aufnahme aus der Zeile ab, dann höre ich sie an, sobald es wieder geht.", "Type it in a few words. Or send the recording from the line, and I will listen to it as soon as I can again.") });
-      });
+      const all = await Promise.all(pieces), said = all.filter((x) => typeof x === "string" && x).join(" "), missed = all.filter((x) => typeof x !== "string");
+      const first = missed.find((x) => x.why.code !== "away" && x.why.code !== "speech-away") ?? missed[0];
+      if (!first) return said;
+      const { message, code, detail, raw } = first.why;
+      if (code !== "away" && code !== "speech-away" && !said) throw first.why;
+      const files = missed.map(({ sound }) => new File([sound], `${t("Aufnahme", "Recording")}.${sound.type.includes("mp4") ? "m4a" : "webm"}`, { type: sound.type }));
+      if (keep) {
+        for (const [i, x] of files.entries()) keep({ id: (await upload(x)).id, seconds: missed[i]!.seconds });
+        return said;
+      }
+      await talk.take(files);
+      if (code === "away") return said;
+      const fault = new Fault({ error: message, code, detail, raw, next: t("Tipp es kurz ein. Oder schick die Aufnahme aus der Zeile ab, dann höre ich sie an, sobald es wieder geht.", "Type it in a few words. Or send the recording from the line, and I will listen to it as soon as I can again.") });
+      if (!said) throw fault;
+      wrong(fault); // what I did understand stays
+      return said;
     },
     cancel() {
-      clearTimeout(limit);
+      off = true;
       end();
     },
   };

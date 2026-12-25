@@ -41,7 +41,12 @@ type DB struct {
 	logged map[string]table
 	// derived are the acts that only work out what is already there.
 	derived []string
-	copy    *time.Timer // makes the copy at rest anew after something was forgotten
+	// Rests finds the acts that worked something out from these rows and from no others, in order. An undo that
+	// takes the rows away takes back what these acts changed elsewhere, where nobody has changed it since.
+	Rests func(ctx context.Context, table string, rows []int64) (acts []int64, err error)
+	// loose are the tables whose rows hold nothing in an undo.
+	loose []string
+	copy  *time.Timer // makes the copy at rest anew after something was forgotten
 }
 
 // Changed is what one write touched, for live pages and the index.

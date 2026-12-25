@@ -610,7 +610,8 @@ func (d *Desk) answered(ctx context.Context, o *op.Op, in json.RawMessage, inste
 		d.mu.Lock()
 		busy := d.busy[p.ID] // it is this one that was said yes to
 		d.mu.Unlock()
-		if busy || p.ID != instead && !o.Same(ctx, p.Input, in) || !d.sees(ctx, p) {
+		named := p.ID == instead && (p.Ref == "" || p.Ref == o.Of(ctx, in)) // a number mistaken for another takes no other customer's card away
+		if busy || !named && !o.Same(ctx, p.Input, in) || !d.sees(ctx, p) {
 			continue
 		}
 		if err := d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"state": "gone", "decided_at": store.Now()}); err != nil {
@@ -643,6 +644,11 @@ func (d *Desk) lay(ctx context.Context, p Proposal, named int64) (_ Proposal, go
 			return p, nil, nil, fault.New(409, "decided",
 				"Darüber ist schon entschieden. | An die Stelle dieser Karte kann nichts mehr treten. | Leg es ohne sie neu hin.",
 				"This has been decided already. | Nothing can take the place of card "+fmt.Sprint(named)+" any more: it is "+string(o.State)+". | If it is still needed, call this again without instead.").Then("getProposal")
+		} else if o.Op != p.Op || o.Ref != "" && p.Ref != "" && o.Ref != p.Ref {
+			de, en := words.Read(o.Title, "de"), words.Read(o.Title, "en")
+			return p, nil, nil, fault.New(409, "another-card",
+				"Diese Karte ist für etwas anderes. | Auf ihr steht „"+de+"“, und sie bleibt liegen. | Leg das Neue ohne sie hin.",
+				"Card "+fmt.Sprint(named)+" is about something else. | It says “"+en+"”, and it stays. | Call this again without instead, or with the number of the card it is to replace.").Then("listProposals")
 		}
 	}
 	err = d.r.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {

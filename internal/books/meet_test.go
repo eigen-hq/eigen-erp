@@ -19,6 +19,7 @@ func TestWhoGetsThePaper(t *testing.T) {
 	nils, _ := to(`{"name":"E2E Kunde Nils","street":"Weg 1","zip":"50667","city":"Köln","email":"nils@kunde.example"}`)
 	koeln, _ := to(`{"name":"Hotel Adler Köln GmbH","street":"Domplatz 1","zip":"50667","city":"Köln"}`)
 	peter, _ := to(`{"name":"Peter Müller","street":"Ring 5","zip":"50667","city":"Köln"}`)
+	weber, _ := to(`{"name":"Weber GmbH","street":"Hof 2","zip":"10115","city":"Berlin","contact":"Lisa Weber"}`)
 	for _, c := range []struct {
 		customer string
 		id       int64 // 0: somebody new
@@ -34,6 +35,9 @@ func TestWhoGetsThePaper(t *testing.T) {
 		{`{"name":"Hotel Adler Bonn GmbH","street":"Markt 2","zip":"53111","city":"Bonn"}`, 0, "Hotel Adler Bonn GmbH, Bonn"},
 		{`{"name":"peter mueller","street":"Ring 5","zip":"50667","city":"Köln"}`, peter, "Peter Müller, Köln"},
 		{`{"name":"Peter Müller","street":"Seestraße 3","zip":"80331","city":"München"}`, 0, "Peter Müller, München"},
+		{`{"name":"Weber Berlin"}`, weber, "Weber GmbH, Berlin"},
+		{`{"name":"Lisa Weber"}`, weber, "Weber GmbH, Berlin"},
+		{`{"name":"Weber Gartenbau"}`, 0, "Weber Gartenbau, "}, // more than we know of anybody: not the Weber we know
 	} {
 		n := one[int64](o, `SELECT max(id) FROM partner`)
 		id, buyer := to(c.customer)
@@ -51,6 +55,10 @@ func TestWhoGetsThePaper(t *testing.T) {
 		if f := fault.Of(err); f == nil || f.Code != "which-partner" || !strings.Contains(f.Says.De, " oder ") || !strings.Contains(f.Says.De, " in ") {
 			t.Errorf("%s %s: %v", x[0], x[1], err)
 		}
+	}
+	_, err := o.R.Run(o.ctx, "getPartner", []byte(`{"name":"Weber Tiefbau"}`))
+	if f := fault.Of(err); f == nil || f.Code != "no-partner" || !strings.Contains(f.Says.De, "Weber GmbH") {
+		t.Errorf("who has a name like it: %v", err)
 	}
 	// A bill never waits for such a question: it comes from any branch, and from somebody new when unclear.
 	bill := func(supplier string) int64 {

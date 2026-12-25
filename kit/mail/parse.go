@@ -50,14 +50,16 @@ type Invite struct {
 
 // Mail is a mail taken apart.
 type Mail struct {
-	ID         string    `json:"id"`
-	InReplyTo  []string  `json:"inReplyTo,omitempty"`
-	References []string  `json:"references,omitempty"`
-	From       Who       `json:"from"`
-	To         []Who     `json:"to"`
-	Cc         []Who     `json:"cc,omitempty"`
-	At         time.Time `json:"at"`
-	Subject    string    `json:"subject"`
+	ID         string   `json:"id"`
+	InReplyTo  []string `json:"inReplyTo,omitempty"`
+	References []string `json:"references,omitempty"`
+	From       Who      `json:"from"`
+	To         []Who    `json:"to"`
+	Cc         []Who    `json:"cc,omitempty"`
+	// ReplyTo is where an answer goes, when not to From: to whoever filled in the form a website sends.
+	ReplyTo []Who     `json:"replyTo,omitempty"`
+	At      time.Time `json:"at"`
+	Subject string    `json:"subject"`
 	// Text is what the sender wrote this time: without the quote and the signature below.
 	Text      string       `json:"text"`
 	Signature string       `json:"signature,omitempty"`
@@ -169,6 +171,9 @@ func Parse(raw []byte) (Mail, error) {
 	m.Subject = line(m.Subject, maxLine)
 	m.At, _ = h.Date()
 	m.To, m.Cc = whos(&h, "To"), whos(&h, "Cc")
+	if to := whos(&h, "Reply-To"); len(to) > 0 {
+		m.ReplyTo = to
+	}
 	if from := whos(&h, "From"); len(from) > 0 {
 		m.From = from[0]
 	}

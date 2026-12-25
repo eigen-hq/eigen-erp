@@ -130,6 +130,7 @@ type Entry struct {
 	Via     string `json:"via" jsonschema:"page: the person did it here; chat: the agent, for the person; assistant: the person's own assistant or another app; auto: the agent by itself; rule: a fixed rule"`
 	UndoOf  int64  `json:"undoOf,omitempty" db:"undo_of"`
 	Undone  int64  `json:"undone,omitempty" jsonschema:"the act that took it back"`
+	Left    bool   `json:"left,omitempty" db:"-" jsonschema:"it was taken back in part: some of what it added had to stay. Undo it again once what came to that is gone"`
 	Lasting string `json:"lasting,omitempty" jsonschema:"why it cannot be undone"`
 	Counter string `json:"counter,omitempty" jsonschema:"the operation that takes it back instead of undo"`
 }
@@ -201,6 +202,10 @@ type Undone struct {
 // That goes along when an undo takes back what it rests on; anything else that is new holds it.
 func (d *DB) Derives(ops ...string) { d.derived = append(d.derived, ops...) }
 
+// Loose names tables whose rows hold nothing when what they hang on is taken back, such as whom a
+// draft would go to. They go with it.
+func (d *DB) Loose(tables ...string) { d.loose = append(d.loose, tables...) }
+
 // Undo takes an act back: what it added goes, what it changed or removed
 // returns. What somebody changed again since then stays as they left it, and
 // so does what it added where something new hangs on it since.
@@ -212,11 +217,6 @@ func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 	}
 	if e.Lasting != "" || e.Counter != "" {
 		return u, lasting(e.Lasting, e.Counter)
-	}
-	if e.Undone != 0 {
-		return u, fault.New(409, "undone-already",
-			"Das ist schon zurückgenommen. | | ",
-			"This is already taken back. | | ")
 	}
 	a := Current(ctx)
 	if a == nil {
@@ -236,9 +236,26 @@ func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 		if err != nil {
 			return err
 		}
+		if e.Undone != 0 { // once more: what had to stay the first time, such as after a newer list went
+			if changes, err = d.left(ctx, changes); err != nil {
+				return err
+			}
+			if len(changes) == 0 {
+				return fault.New(409, "undone-already",
+					"Das ist schon zurückgenommen. | | ",
+					"This is already taken back. | | ")
+			}
+		}
 		held, names, n, err := d.held(ctx, act, changes)
 		if err != nil {
 			return err
+		}
+		if e.Undone == 0 {
+			more, err := d.workedOut(ctx, act, changes, held)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, more...) // the newest go back first
 		}
 		for i := len(changes) - 1; i >= 0; i-- {
 			c, done := changes[i], false
@@ -302,6 +319,73 @@ func lasting(why, counter string) *fault.Fault {
 	return fault.New(409, "lasting", "Das lässt sich nicht zurücknehmen. | "+de+" | "+next.De, "This cannot be taken back. | "+en+" | "+next.En).Then(counter)
 }
 
+// workedOut are the changes the app made to what was there before because of something that goes now, such as
+// the amount of a deal it read out of a note.
+func (d *DB) workedOut(ctx context.Context, act int64, changes []Change, held map[row]bool) (out []Change, err error) {
+	if d.Rests == nil {
+		return nil, nil
+	}
+	goes, of := map[row]bool{}, map[string][]int64{}
+	for _, c := range changes {
+		if r := (row{c.Table, c.Row}); c.Kind == "i" && !held[r] {
+			goes[r], of[c.Table] = true, append(of[c.Table], c.Row)
+		}
+	}
+	for _, t := range slices.Sorted(maps.Keys(of)) {
+		acts, err := d.Rests(ctx, t, of[t])
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range acts {
+			cs, err := d.Changes(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			for _, c := range cs {
+				if c.Kind == "u" && id != act && !goes[row{c.Table, c.Row}] {
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// Left says whether something an act added is still there after the act was taken back.
+func (d *DB) Left(ctx context.Context, act int64) (bool, error) {
+	cs, err := All[Change](ctx, d, `SELECT tbl, rid, kind FROM kit_change WHERE act=? AND kind='i'`, act)
+	if err == nil {
+		cs, err = d.left(ctx, cs)
+	}
+	return len(cs) > 0, err
+}
+
+// left are the rows an act added that are still there.
+func (d *DB) left(ctx context.Context, changes []Change) (out []Change, err error) {
+	of := map[string][]int64{}
+	for _, c := range changes {
+		if c.Kind == "i" && len(d.logged[c.Table].cols) > 0 {
+			of[c.Table] = append(of[c.Table], c.Row)
+		}
+	}
+	here := map[row]bool{}
+	for t, ids := range of {
+		still, err := All[int64](ctx, d, fmt.Sprintf(`SELECT rowid FROM %q WHERE rowid IN (SELECT value FROM json_each(?))`, t), listed(ids))
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range still {
+			here[row{t, id}] = true
+		}
+	}
+	for _, c := range changes {
+		if c.Kind == "i" && here[row{c.Table, c.Row}] {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 type row struct {
 	tbl string
 	id  int64
@@ -352,6 +436,9 @@ func (d *DB) held(ctx context.Context, act int64, changes []Change) (held map[ro
 	for look := own; len(look) > 0; {
 		next := map[string][]int64{}
 		for _, child := range slices.Sorted(maps.Keys(d.logged)) {
+			if slices.Contains(d.loose, child) {
+				continue
+			}
 			for _, f := range d.logged[child].refs {
 				if len(look[f.Table]) == 0 {
 					continue

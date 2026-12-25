@@ -515,14 +515,21 @@ func Same(a, b string) bool {
 	if strings.Join(x, "") == strings.Join(y, "") {
 		return true
 	}
-	long := false
-	for _, w := range x {
-		long = long || len(w) > 3
-		if !slices.ContainsFunc(y, func(v string) bool {
+	return stand(x, y) && slices.ContainsFunc(x, func(w string) bool { return len(w) > 3 })
+}
+
+// Means says whether somebody who says a name can mean the one who is called so: they may leave words out, and
+// add only what is known of them, such as the town. "Müller" and "Müller Köln" can be the "Bäckerei Müller" in
+// Köln. "Müller Gartenbau" never is: that is somebody we do not know yet, and must not get what is theirs.
+func Means(said, name string, more ...string) bool {
+	return Same(said, name) && stand(words(said), words(name+" "+strings.Join(more, " ")))
+}
+
+// stand says whether each of some words is among others, written out or not.
+func stand(some, others []string) bool {
+	return !slices.ContainsFunc(some, func(w string) bool {
+		return !slices.ContainsFunc(others, func(v string) bool {
 			return w == v || len(w) > 4 && strings.HasPrefix(v, w) || len(v) > 4 && strings.HasPrefix(w, v)
-		}) {
-			return false
-		}
-	}
-	return long
+		})
+	})
 }

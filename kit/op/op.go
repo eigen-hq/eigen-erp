@@ -242,6 +242,15 @@ func Again[I any](f func(ctx context.Context, waits, now I) bool) Option[I] {
 // Several says whether calls of it about the same thing can wait side by side.
 func (o *Op) Several() bool { return o != nil && o.again != nil }
 
+// Of is the thing a call is about, such as company/12, "" where its card says none.
+func (o *Op) Of(ctx context.Context, in json.RawMessage) string {
+	if o == nil || o.card == nil {
+		return ""
+	}
+	_, ref := o.card(ctx, in)
+	return ref
+}
+
 // Same says whether now takes the place of a call that waits.
 func (o *Op) Same(ctx context.Context, waits, now json.RawMessage) bool {
 	return !o.Several() || o.again(ctx, waits, now)
@@ -360,6 +369,21 @@ func badInput(name string, err error) *fault.Fault {
 	return fault.New(400, "input",
 		"Das konnte ich so nicht annehmen. | Eine Angabe fehlt oder passt nicht. | Sieh die Angaben noch einmal durch.",
 		"I could not take this as it is. | Something is missing or does not fit. | Look the entries over once more.").With(fmt.Errorf("%s: %w", name, err))
+}
+
+// takes names the fields, so that a model that guessed one finds the right one without asking again.
+func (o *Op) takes() string {
+	if len(o.In.Properties) == 0 {
+		return "nothing"
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(o.In.Properties)) {
+		if slices.Contains(o.In.Required, k) {
+			k += " (required)"
+		}
+		out = append(out, k)
+	}
+	return strings.Join(out, ", ")
 }
 
 // All answers every operation, by name.
@@ -574,7 +598,7 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (_ 
 		return nil, err
 	}
 	if err := o.check.Validate(v); err != nil {
-		return nil, badInput(name, err)
+		return nil, badInput(name, fmt.Errorf("%w; it takes %s", err, o.takes()))
 	}
 	if o.may != nil && !itself(ctx) {
 		if err := o.may(ctx, raw); err != nil {

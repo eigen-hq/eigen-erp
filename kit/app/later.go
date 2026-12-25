@@ -10,9 +10,11 @@ import (
 	"maps"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/op"
@@ -203,7 +205,12 @@ func (k *Kit) sayingLater() {
 	})
 }
 
-// writeDown turns recordings among the files into words: without a network nobody could.
+// recording says whether a file is something spoken: ours, as voice.ts names them, or one a phone or a messenger
+// made. The page knows them the same way (spoken in voice.ts).
+var recording = regexp.MustCompile(`(?i)^(Aufnahme|Recording)\.\w+$|\.(m4a|mp3|wav|ogg|oga|opus|aac|flac|amr)$`)
+
+// writeDown turns recordings among the files into words. One nobody can write down stays a file, and the
+// agent says so.
 func (k *Kit) writeDown(ctx context.Context, in said) (said, error) {
 	var files []int64
 	for _, id := range in.Files {
@@ -211,13 +218,23 @@ func (k *Kit) writeDown(ctx context.Context, in said) (said, error) {
 		if err != nil {
 			return in, err
 		}
-		if name, _, _ := strings.Cut(f.Name, "."); name != "Aufnahme" && name != "Recording" || k.AI.Speech == "" { // as voice.ts names them
+		if !recording.MatchString(f.Name) || k.AI.Speech == "" {
 			files = append(files, id)
 			continue
 		}
 		text, err := k.Hear(ctx, id)
+		var no *fault.Fault
+		if errors.As(err, &no) && no.Code == ai.Unheard {
+			files = append(files, id)
+			why := no.Say(who.From(ctx).Lang)
+			in.Text = strings.TrimSpace(in.Text + "\n(" + f.Name + ": " + why.Error + " " + why.Detail + ")")
+			continue
+		}
 		if err != nil {
 			return in, err
+		}
+		if name, _, _ := strings.Cut(f.Name, "."); name != "Aufnahme" && name != "Recording" { // others may speak in it too
+			text = words.T{De: "Aufnahme „" + f.Name + "“, aufgeschrieben: ", En: "Recording “" + f.Name + "”, written down: "}.In(who.From(ctx).Lang) + text
 		}
 		in.Text = strings.TrimSpace(in.Text + "\n" + text)
 	}
