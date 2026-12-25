@@ -20,6 +20,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/sales/salestest"
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -175,6 +176,54 @@ func TestCentDoesNotSteerRefund(t *testing.T) {
 		if p.IBAN == evil {
 			t.Errorf("one cent from another account and the refund of %s goes there", p.Sum.Decimal())
 		}
+	}
+}
+
+// What the mail server calls forged is nobody's bill and nobody's answer before a person has looked.
+func TestForgedMailWaitsForAPerson(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	i, robot := o.invoice(cafe), who.With(o.ctx, who.App(who.Rule, "de"))
+	if err := o.fromMail(robot, "rechnung@sommer.example", mail.Mail{ID: "f1@x", Forged: true, From: mail.Who{Address: "info@brandt.example"}, Files: []mail.Attachment{{Name: "r.xml", Data: o.xml(bill(nil))}}}); err != nil {
+		t.Fatal(err)
+	}
+	o.readAll()
+	e := o.lastBill()
+	if e.State != look || e.Partner != 0 || len(o.payablesNow()) != 0 || len(e.Findings) == 0 || e.Findings[0].Code != Forged {
+		t.Errorf("a forged bill is %s, of %d, with %+v, and %d are to be paid", e.State, e.Partner, e.Findings, len(o.payablesNow()))
+	}
+	if v := do[ExpenseView](o, "acceptExpense", `{"id":`+num(e.ID)+`}`); v.State != fine || v.Partner == 0 || len(o.payablesNow()) != 1 {
+		t.Errorf("after a person's yes it is %s, of %d, with %+v", v.State, v.Partner, v.Findings)
+	}
+
+	o.asker = func(context.Context, *ai.Client, ai.Req) (meant, error) {
+		t.Error("the model was asked about a forged mail")
+		return meant{Means: meansPaid}, nil
+	}
+	if err := o.wrote(robot, Sent{Ref: ref("document", i.ID)}, mail.Mail{ID: "f2@x", Forged: true, From: mail.Who{Address: "anna@lindgren.example"}, Subject: "Re: " + i.Number, Text: "Ist bezahlt."}); err != nil {
+		t.Fatal(err)
+	}
+	c := o.card("question")
+	if quiet, _, err := o.talking(o.ctx); err != nil || quiet[ref("document", i.ID)] || !strings.Contains(c.Title, "wirklich Café Lindgren") {
+		t.Errorf("a forged answer keeps reminders back: %v, or its card says %q (%v)", quiet, c.Title, err)
+	}
+}
+
+// A bill that is too big to take in is on the stack once, with the mailbox it still lies in.
+func TestTooBigABillIsTold(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	m := mail.Mail{ID: "big@x", Subject: "Rechnung 7", From: mail.Who{Address: "info@brandt.example"}, Files: []mail.Attachment{{Name: "r.pdf", Data: make([]byte, 21<<20)}}}
+	for range 2 {
+		if err := o.fromMail(who.With(o.ctx, who.App(who.Rule, "de")), "rechnung@sommer.example", m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := o.card("unread"); len(o.cards()) != 1 || !strings.Contains(c.Title, "info@brandt.example") || !strings.Contains(c.Why, "„Rechnung 7“") || !strings.Contains(c.Why, "rechnung@sommer.example") {
+		t.Errorf("%d cards, %q, %q", len(o.cards()), c.Title, c.Why)
+	}
+	if e := do[ExpenseView](o, "updateExpense", `{"id":`+num(o.lastBill().ID)+`,"change":{"gross":119,"supplier":{"name":"Brandt"},"date":"2026-03-01"}}`); e.State != fine {
+		t.Errorf("after typing it in it is %s with %+v", e.State, e.Findings)
 	}
 }
 

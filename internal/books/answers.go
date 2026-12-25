@@ -232,9 +232,12 @@ func (b *Books) wrote(ctx context.Context, on Sent, m mail.Mail) error {
 		if err := b.saw(ctx, m); err != nil {
 			return err
 		}
-		n, err := b.DB.Insert(ctx, "reply", store.Set{"document": id, "kind": wroteMail, "name": in.Name, "text": in.Text, "sent_to": in.Mail, "mail": m.ID, "subject": oneLine(m.Subject, 200), "files": files, "at": b.stamp()})
+		n, err := b.DB.Insert(ctx, "reply", store.Set{"document": id, "kind": wroteMail, "name": in.Name, "text": in.Text, "sent_to": in.Mail, "mail": m.ID, "subject": oneLine(m.Subject, 200), "files": files, "forged": m.Forged, "at": b.stamp()})
 		if err != nil {
 			return err
+		}
+		if m.Forged { // nothing happens because of it before a person has read it
+			return b.next(ctx, d, Reply{ID: n, Kind: wroteMail, Forged: true}, meant{Means: meansQuestion})
 		}
 		if err := b.spoke(ctx, d); err != nil {
 			return err
@@ -369,6 +372,11 @@ func (b *Books) next(ctx context.Context, d Document, r Reply, m meant) error {
 	}
 	in := map[string]any{"reply": r.ID, "document": d.ID}
 	why := text(came.De+" Deine Antwort geht als Mail.", came.En+" Your answer goes by mail.")
+	if r.Forged {
+		return b.propose(ctx, desk.Proposal{Op: "answerQuestion", Kind: "question", Ref: ref("reply", r.ID), Rank: 85}, in, text("Schreibt hier wirklich "+name+"? Es geht um "+what.De, "Is this really "+name+" writing? It is about "+what.En),
+			text("Euer Mailserver hat festgestellt, dass die Mail nicht von der Adresse kommt, die sie nennt. Frag im Zweifel dort nach, unter einer Nummer, die du schon kennst.", "Your mail server found that the mail does not come from the address it names. If in doubt ask them, at a number you already know."),
+			text("Es bleibt alles, wie es ist.", "Everything stays as it is."))
+	}
 	if m.Answer != "" {
 		in["text"] = m.Answer
 		why = text(came.De+" Ich habe eine Antwort vorbereitet.", came.En+" I have prepared an answer.")

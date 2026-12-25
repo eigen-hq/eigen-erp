@@ -71,6 +71,7 @@ type Reply struct {
 	Subject string            `json:"subject,omitempty"`
 	Means   string            `json:"means,omitempty" jsonschema:"how their mail was read: yes, no, paid, question, or nothing that needs an answer"`
 	Files   []sales.Enclosure `json:"files,omitempty" db:"files,json" jsonschema:"what they attached"`
+	Forged  bool              `json:"forged,omitempty" jsonschema:"the mail server found that their mail does not come from the address it names: it may be somebody else"`
 	At      string            `json:"at"`
 	// Note goes along when an AI reads it.
 	Note string `json:"note,omitempty" db:"-"`
@@ -245,7 +246,7 @@ func (b *Books) dayOf(stamp string) sales.Day {
 	return sales.DayOf(store.Parse(stamp).In(b.Config.Zone))
 }
 
-const replyCols = `SELECT id, kind, name, text, chosen, net, gross, sha256, terms, sent_to, answered_at, mail, subject, means, files, at FROM reply `
+const replyCols = `SELECT id, kind, name, text, chosen, net, gross, sha256, terms, sent_to, answered_at, mail, subject, means, files, forged, at FROM reply `
 
 func (b *Books) replies(ctx context.Context, document int64) ([]Reply, error) {
 	l, err := store.All[Reply](ctx, b.DB, replyCols+`WHERE document=? ORDER BY id`, document)

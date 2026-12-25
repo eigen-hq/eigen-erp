@@ -107,6 +107,9 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 		if errors.Is(err, scan.ErrLocked) {
 			return r, illegible{text("Die Datei ist mit einem Passwort geschützt.", "The file is locked with a password.")}
 		}
+		if errors.Is(err, scan.ErrHeavy) {
+			return r, illegible{text("Die Datei ist zu groß, um sie hier zu lesen.", "The file is too big to read it here.")}
+		}
 		if err != nil {
 			return r, illegible{text("Die Datei ist beschädigt oder kein richtiges PDF.", "The file is damaged or not a real PDF.")}
 		}

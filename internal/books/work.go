@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -263,6 +265,8 @@ func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address stri
 			err = b.cameBack(ctx, *m.Returned)
 		case on != nil:
 			err = b.wrote(ctx, *on, m)
+		case bills && raw.Cut:
+			err = b.left(ctx, address, m)
 		case bills:
 			err = b.fromMail(ctx, address, m)
 		}
@@ -308,15 +312,49 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 			continue // logos and signatures are no bills
 		}
 		f, err := b.Files.Put(ctx, a.Name, bytes.NewReader(a.Data))
-		if err != nil { // empty or too big: the mails after it are read all the same
+		if fault.Of(err).Code == "file-too-big" {
+			if err := b.left(ctx, address, m); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil { // empty: the mails after it are read all the same
 			slog.Warn("mail", "file", a.Name, "error", err)
 			continue
 		}
-		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, nil); err != nil {
+		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, store.Set{"forged": m.Forged}); err != nil {
 			slog.Warn("mail", "file", a.Name, "error", err)
 		}
 	}
 	return b.saw(ctx, m)
+}
+
+// left is for a mail that is too big to get its bill out: without a word nobody would know that there is one.
+func (b *Books) left(ctx context.Context, address string, m mail.Mail) error {
+	if seen, err := b.seen(ctx, m); err != nil || seen {
+		return err
+	}
+	ctx = store.Begin(ctx, &store.Act{Op: "takeIn", Title: text("Mail mit zu großem Anhang bemerkt", "Noticed a mail with too big a file")})
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		id, err := b.DB.Insert(ctx, "expense", store.Set{"state": reading, "doc": "{}", "source": address, "sender": m.From.Address, "forged": m.Forged, "at": b.stamp()})
+		if err != nil {
+			return err
+		}
+		e, err := b.expense(ctx, id)
+		if err != nil {
+			return err
+		}
+		about := ""
+		if m.Subject != "" {
+			about = " („" + short(m.Subject, 80) + "“)"
+		}
+		why := text("Der Anhang dieser Mail"+about+" ist zu groß für mich. Sie liegt noch in eurem Postfach "+address+". Trag ein, was auf der Rechnung steht, oder bitte um eine kleinere Datei.",
+			"The file in this mail"+strings.NewReplacer("„", "\"", "“", "\"").Replace(about)+" is too big for me. The mail is still in your mailbox "+address+". Enter what the bill says, or ask for a smaller file.")
+		if err := b.unread(ctx, e, expense.Finding{Code: Unread, Seen: why.Both()}, why); err != nil {
+			return err
+		}
+		return b.saw(ctx, m)
+	})
 }
 
 // Guide tells people's own assistants where to begin.

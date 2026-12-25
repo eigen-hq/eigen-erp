@@ -249,7 +249,7 @@ func (b *Books) matters(ctx context.Context, p Sent) (bool, error) {
 	if p.Kind != mailReminder && p.Kind != mailAsk {
 		return true, nil
 	}
-	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reply WHERE document=? AND at>?`, id, p.At)
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reply WHERE document=? AND forged=0 AND at>?`, id, p.At)
 	return n == 0, err
 }
 
@@ -276,8 +276,8 @@ func (b *Books) talking(ctx context.Context) (quiet, lost map[string]bool, err e
 		}
 	}
 	l, err := store.All[string](ctx, b.DB, `SELECT ref FROM proposal WHERE kind='pays' AND state IN ('open','later','failed')
-		UNION SELECT 'document/'||r.document FROM proposal p JOIN reply r ON p.ref='reply/'||r.id WHERE p.state IN ('open','later','failed')
-		UNION SELECT 'document/'||r.document FROM reply r WHERE r.kind='mail' AND r.means='' AND r.answered_at='' AND NOT EXISTS (SELECT 1 FROM proposal p WHERE p.ref='reply/'||r.id)`)
+		UNION SELECT 'document/'||r.document FROM proposal p JOIN reply r ON p.ref='reply/'||r.id AND r.forged=0 WHERE p.state IN ('open','later','failed')
+		UNION SELECT 'document/'||r.document FROM reply r WHERE r.kind='mail' AND r.means='' AND r.answered_at='' AND r.forged=0 AND NOT EXISTS (SELECT 1 FROM proposal p WHERE p.ref='reply/'||r.id)`)
 	for _, r := range l {
 		quiet[r] = true
 	}

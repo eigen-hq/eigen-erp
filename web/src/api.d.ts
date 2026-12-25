@@ -2921,6 +2921,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -3285,6 +3287,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -3986,6 +3990,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -4565,6 +4571,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -5066,6 +5074,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -5663,6 +5673,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -6163,6 +6175,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -6986,6 +7000,8 @@ export interface operations {
                                     name: string;
                                     made?: boolean;
                                 }[];
+                                /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                                forged?: boolean;
                                 at: string;
                                 note?: string;
                             }[];
@@ -7815,6 +7831,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -8749,6 +8767,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -9247,6 +9267,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -9822,6 +9844,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -10146,6 +10170,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -10552,6 +10578,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -12417,6 +12445,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -12762,6 +12792,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -15241,6 +15273,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -17848,6 +17882,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -20081,6 +20117,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -20582,6 +20620,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -22505,6 +22545,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -22832,6 +22874,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -23322,6 +23366,8 @@ export interface operations {
                         /** @description upload, hand, or the mail address it came to */
                         source?: string;
                         sender?: string;
+                        /** @description the mail server found that the mail it came with is not from the address it names */
+                        forged?: boolean;
                         /** @description data: it was an e-invoice; model; person */
                         readBy?: string;
                         note?: string;
@@ -23937,6 +23983,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -24442,6 +24490,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];
@@ -24998,6 +25048,8 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
                             at: string;
                             note?: string;
                         }[];

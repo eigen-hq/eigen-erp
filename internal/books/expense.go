@@ -48,13 +48,14 @@ type Expense struct {
 	Pages    []int64      `json:"pages" db:"pages,json" jsonschema:"pictures of its pages, by file"`
 	Source   string       `json:"source,omitempty" jsonschema:"upload, hand, or the mail address it came to"`
 	Sender   string       `json:"sender,omitempty"`
+	Forged   bool         `json:"forged,omitempty" jsonschema:"the mail server found that the mail it came with is not from the address it names"`
 	ReadBy   string       `json:"readBy,omitempty" db:"read_by" jsonschema:"data: it was an e-invoice; model; person"`
 	Note     string       `json:"note,omitempty"`
 	Handed   string       `json:"handed,omitempty"`
 	At       string       `json:"at"`
 }
 
-const expenseCols = `SELECT id, state, partner, project, number, day, due, gross, paid, how, person, doc, findings, file, sha, pages, source, sender, read_by, note, handed, at FROM expense `
+const expenseCols = `SELECT id, state, partner, project, number, day, due, gross, paid, how, person, doc, findings, file, sha, pages, source, sender, forged, read_by, note, handed, at FROM expense `
 
 // Finding is something about a paper someone should know.
 type Finding struct {
@@ -451,6 +452,8 @@ func (b *Books) billIn(ctx context.Context, e Expense, lang string) string {
 		if f, err := b.Files.Get(ctx, e.File); err == nil {
 			name = f.Name
 		}
+	} else if name == "" {
+		name = e.Sender
 	}
 	if p := printed(e.Doc, lang); p != "" && !e.Doc.Foreign.Final() {
 		name += ", " + p
@@ -566,6 +569,14 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 	if err := b.drop(ctx, ref("expense", e.ID)); err != nil {
 		return ExpenseView{}, err
 	}
+	if e.Forged && e.Partner == 0 { // now it is somebody's
+		if e, err = b.expense(ctx, e.ID); err != nil {
+			return ExpenseView{}, err
+		}
+		if err := b.judge(ctx, e, "", false); err != nil {
+			return ExpenseView{}, err
+		}
+	}
 	if err := b.dueAnew(ctx); err != nil {
 		return ExpenseView{}, err
 	}
@@ -640,13 +651,28 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	}
 	d := &e.Doc
 	k := expense.Known{Today: b.Today(), Name: c.Seller.Name, VatID: c.Seller.VatID}
+	ok := map[string]bool{}
+	for _, f := range e.Findings {
+		if f.Fine {
+			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
+		}
+	}
 	var p Partner
 	if d.Trip != nil { // it is from ourselves, and the money goes to the one who travelled
 		if k.Trip, err = b.sameTrip(ctx, e); err != nil {
 			return err
 		}
 	} else if d.Supplier.Name != "" && !d.Own(k) {
-		if e.Partner == 0 {
+		if e.Partner == 0 && e.Forged && !ok[Forged+e.Sender] {
+			// It is nobody's before a person says so. What we know of whom it names still tells what is odd.
+			old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: d.Supplier})
+			if err != nil {
+				return err
+			}
+			if !fresh {
+				p = old
+			}
+		} else if e.Partner == 0 {
 			s := d.Supplier
 			if old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
 				if old.Party.Email == "" && b.sells(ctx, old.ID) {
@@ -723,14 +749,12 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 		}
 		k.Before = makes(l, d.Before)
 	}
-	ok := map[string]bool{}
-	for _, f := range e.Findings {
-		if f.Fine {
-			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
-		}
-	}
 	e.Findings, e.State = []Finding{}, fine
-	for _, f := range expense.Check(*d, k) {
+	odd := expense.Check(*d, k)
+	if e.Forged {
+		odd = append([]expense.Finding{{Code: Forged, Seen: e.Sender, Stop: true}}, odd...)
+	}
+	for _, f := range odd {
 		x := Finding{Finding: f, Fine: ok[f.Code+f.Seen]}
 		if f.Code == expense.Overdue && e.How != "transfer" {
 			continue
@@ -926,6 +950,9 @@ func findingWords(f expense.Finding) words.T {
 		return say("Der Tag zum Bezahlen ist schon vorbei.", "The day to pay has passed.")
 	case expense.Future:
 		return say("Das Datum liegt in der Zukunft.", "The date is in the future.")
+	case Forged:
+		return say(fmt.Sprintf("Die Mail dazu nennt %s als Absender, kommt aber nicht von dort. Das hat euer Mailserver festgestellt. So arbeiten Betrüger. Ruf dort lieber kurz an, aber nicht unter der Nummer von dieser Rechnung.", f.Seen),
+			fmt.Sprintf("The mail with it names %s as its sender but does not come from there. Your mail server found that. Fraudsters work like that. Better call them, but not at the number on this bill.", f.Seen))
 	case Unread:
 		return say("Das konnte ich nicht lesen.", "I could not read this.")
 	case Waits:
@@ -951,6 +978,7 @@ func findingWords(f expense.Finding) words.T {
 // model, with the fault that keeps it.
 const (
 	Unread = "unread"
+	Forged = "forged"
 	Waits  = "waits"
 )
 
