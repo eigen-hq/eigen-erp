@@ -48,7 +48,7 @@ func TestYesIsForWhatWasSeen(t *testing.T) {
 			t.Fatal(err)
 		}
 		by = ""
-		yes := map[string]any{"id": p.ID}
+		yes := map[string]any{"id": p.ID, "title": "x"}
 		if x.changed {
 			yes["changes"] = map[string]any{"id": 2}
 		}

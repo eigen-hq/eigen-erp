@@ -47,6 +47,8 @@ type Changed struct {
 	Act    int64    `json:"act"`
 	Tables []string `json:"tables"`
 	Ref    string   `json:"ref,omitempty"`
+	// By is whose act it was; empty: the app's own.
+	By string `json:"-"`
 }
 
 // Now is the time as the database keeps it: UTC, to the millisecond, sortable as text.
@@ -166,7 +168,10 @@ func (d *DB) migrate(ctx context.Context, parts []Part) error {
 			}
 		}
 	}
-	return d.watch(ctx)
+	if err := d.watch(ctx); err != nil {
+		return err
+	}
+	return d.once(ctx)
 }
 
 // OnChange tells f about every committed write. f must not write itself.
@@ -308,7 +313,7 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 		heard := d.heard
 		d.mu.Unlock()
 		for _, h := range heard {
-			h(Changed{Act: id, Tables: tables, Ref: ref})
+			h(Changed{Act: id, Tables: tables, Ref: ref, By: who.From(ctx).Sub})
 		}
 	}
 	return nil
@@ -362,11 +367,5 @@ func (d *DB) Setting(ctx context.Context, key, def string) string {
 
 func (d *DB) SetSetting(ctx context.Context, key, value string) error {
 	_, _, err := d.Exec(ctx, `INSERT INTO kit_setting VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
-	return err
-}
-
-// Copy writes a complete copy of the database to a file, while the app runs (the backup hook).
-func (d *DB) Copy(ctx context.Context, to string) error {
-	_, err := d.read.ExecContext(ctx, `VACUUM INTO ?`, to)
 	return err
 }

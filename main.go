@@ -57,6 +57,7 @@ func main() {
 		Waiting:   func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return b.Waiting(ctx) },
 		Answers:   func(ctx context.Context, _ *app.Kit) mail.Who { return b.Answers(ctx) },
 		Calendar:  func(ctx context.Context, _ *app.Kit) ([]app.Entry, error) { return b.Calendar(ctx) },
+		Keep:      store.Keep{Log: -1}, // what the books say about a change stays with them
 		WorksWith: []string{"crm", "hr"},
 		Shortcuts: []app.Shortcut{
 			{Name: words.T{De: "Sagen, was ansteht", En: "Say what is up"}, URL: "/?say"},

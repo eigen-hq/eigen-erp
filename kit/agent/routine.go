@@ -394,9 +394,7 @@ func (o *order) tidy() error {
 	if o.Title == "" {
 		o.Title = o.Task
 	}
-	if t := []rune(o.Title); len(t) > 80 {
-		o.Title = strings.TrimSpace(string(t[:78])) + "…"
-	}
+	o.Title = store.Short(o.Title)
 	if o.MonthDay < 0 || o.MonthDay > 31 {
 		return fault.Bad("An welchem Tag im Monat? | Es gibt nur den 1. bis 31. | Nimm einen davon. Wo ein Monat kürzer ist, nehme ich seinen letzten Tag.", "On which day of the month? | There are only the 1st to the 31st. | Take one of them. Where a month is shorter I take its last day.")
 	}
@@ -528,7 +526,8 @@ func (r *routines) do(ctx context.Context, in job) error {
 	r.mu.Lock()
 	r.running[talk] = here
 	r.mu.Unlock()
-	said, err := r.work(under, o, talk, me)
+	said := ""
+	err = fault.Safely(func() (err error) { said, err = r.work(under, o, talk, me); return err })
 	r.mu.Lock()
 	mine := r.running[talk] == here
 	if mine {
@@ -560,7 +559,7 @@ func (r *routines) do(ctx context.Context, in job) error {
 				}
 			}
 		}
-		s := f.Say(me.Lang)
+		s := f.Tell(me.Lang, me.Admin)
 		if err := r.keep(ctx, talk, body{Msg: ai.Msg{Role: "note"}, Fault: &s}); err != nil {
 			return err
 		}

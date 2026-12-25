@@ -35,6 +35,8 @@ type Agent struct {
 	AI    *ai.Client
 	Hub   *live.Hub
 	Files *files.Files
+	// File finds a file the person in ctx may open; nil: any that is there.
+	File func(ctx context.Context, id int64) (files.File, error)
 	// App is the product's name, Company the company's.
 	App     string
 	Company func() string
@@ -87,6 +89,7 @@ type Talk struct {
 // body is a turn as it is kept: the message, and what the page needs beside it.
 type body struct {
 	ai.Msg
+	Ref   string      `json:"ref,omitempty"` // the page they were on when they wrote it
 	Steps []Step      `json:"steps,omitempty"`
 	Cards []int64     `json:"cards,omitempty"`
 	Fault *fault.Said `json:"fault,omitempty"`
@@ -103,13 +106,7 @@ type kept struct {
 // assistant's way to the agent; the agent itself does not call them.
 func (a *Agent) Register(d *desk.Desk) {
 	a.running = map[int64]*run{}
-	d.Spoke = func(ctx context.Context, talk int64) time.Time {
-		at, err := store.One[string](ctx, a.R.DB, `SELECT at FROM kit_turn WHERE talk=? AND role='user' ORDER BY id DESC LIMIT 1`, talk)
-		if err != nil {
-			return time.Time{}
-		}
-		return store.Parse(at)
-	}
+	d.Spoke = a.spoke
 	const own = "it is the conversation itself."
 	type sayIn struct {
 		Talk  int64   `json:"talk,omitempty" jsonschema:"the conversation to go on with; left out, a new one starts"`
@@ -180,6 +177,28 @@ func (a *Agent) kept(ctx context.Context, talk int64) ([]kept, error) {
 	return store.All[kept](ctx, a.R.DB, `SELECT id, role, body, at FROM kit_turn WHERE talk=? ORDER BY id`, talk)
 }
 
+// spoke is what the person last wrote, and which cards stood in the answer they had before them then.
+func (a *Agent) spoke(ctx context.Context, talk int64) (s desk.Said) {
+	all, err := a.kept(ctx, talk)
+	if err != nil {
+		return s
+	}
+	i := len(all) - 1
+	for i >= 0 && all[i].Role != "user" {
+		i--
+	}
+	for last := i; i >= 0 && all[i].Role == "user"; i-- { // two messages in a row are one word of theirs
+		if i == last {
+			s.At, s.Ref = store.Parse(all[i].At), all[i].Body.Ref
+		}
+		s.Text = all[i].Body.Text + "\n" + s.Text
+	}
+	for ; i >= 0 && all[i].Role != "user"; i-- {
+		s.Cards = append(s.Cards, all[i].Body.Cards...)
+	}
+	return s
+}
+
 // turns joins what the agent did and said between two messages of the person into one answer.
 func (a *Agent) turns(ctx context.Context, talk int64) ([]Turn, error) {
 	all, err := a.kept(ctx, talk)
@@ -200,7 +219,11 @@ func (a *Agent) turns(ctx context.Context, talk int64) ([]Turn, error) {
 			t.Text = strings.TrimSpace(t.Text + "\n\n" + k.Body.Text)
 		}
 		t.Steps = append(t.Steps, k.Body.Steps...)
-		t.Cards = append(t.Cards, k.Body.Cards...)
+		for _, c := range k.Body.Cards {
+			if !slices.Contains(t.Cards, c) {
+				t.Cards = append(t.Cards, c)
+			}
+		}
 		if k.Body.Fault != nil {
 			t.Fault = k.Body.Fault
 		}
@@ -218,6 +241,14 @@ func (a *Agent) keep(ctx context.Context, talk int64, b body) error {
 	return err
 }
 
+// file is a file the person in ctx may open.
+func (a *Agent) file(ctx context.Context, id int64) (files.File, error) {
+	if a.File != nil {
+		return a.File(ctx, id)
+	}
+	return a.Files.Get(ctx, id)
+}
+
 func (a *Agent) say(ctx context.Context, id int64, text string, fileIDs []int64, ref string) (Talk, error) {
 	text = strings.TrimSpace(text)
 	if text == "" && len(fileIDs) == 0 {
@@ -229,7 +260,7 @@ func (a *Agent) say(ctx context.Context, id int64, text string, fileIDs []int64,
 	me := who.From(ctx)
 	m := ai.Msg{Role: "user", Text: text}
 	for _, f := range fileIDs {
-		x, err := a.Files.Get(ctx, f)
+		x, err := a.file(ctx, f)
 		if err != nil {
 			return Talk{}, err
 		}
@@ -243,9 +274,7 @@ func (a *Agent) say(ctx context.Context, id int64, text string, fileIDs []int64,
 			if title == "" {
 				title = m.Files[0].Name
 			}
-			if r := []rune(title); len(r) > 80 {
-				title = strings.TrimSpace(string(r[:78])) + "…"
-			}
+			title = store.Short(title)
 			if id, err = a.R.DB.Insert(ctx, "kit_talk", store.Set{"sub": me.Sub, "title": title, "ref": ref, "at": store.Now(), "last_at": store.Now()}); err != nil {
 				return err
 			}
@@ -256,7 +285,7 @@ func (a *Agent) say(ctx context.Context, id int64, text string, fileIDs []int64,
 		if err := a.R.DB.Update(ctx, "kit_talk", id, store.Set{"last_at": store.Now()}); err != nil {
 			return err
 		}
-		return a.keep(ctx, id, body{Msg: m})
+		return a.keep(ctx, id, body{Msg: m, Ref: ref})
 	})
 	if err != nil {
 		return t, err
@@ -298,9 +327,9 @@ func (a *Agent) tell(me who.Person, talk int64, kind string, data map[string]any
 }
 
 func (a *Agent) answer(ctx context.Context, talk int64, me who.Person, ref string) {
-	err := a.turn(ctx, talk, me, ref)
+	err := fault.Safely(func() error { return a.turn(ctx, talk, me, ref) })
 	if err != nil && ctx.Err() == nil {
-		said := fault.Of(err).Say(me.Lang)
+		said := fault.Of(err).Tell(me.Lang, me.Admin)
 		slog.Error("talk", "talk", talk, "error", err)
 		if e := a.keep(context.WithoutCancel(ctx), talk, body{Msg: ai.Msg{Role: "note"}, Fault: &said}); e != nil {
 			slog.Error("talk", "error", e)
@@ -331,9 +360,15 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 				m.Files[j].Mime, m.Files[j].Data = "text/plain", []byte("[sent earlier]")
 				continue
 			}
-			x, data, err := a.Files.Read(ctx, f.ID)
-			if err != nil {
-				return err
+			x, err := a.file(ctx, f.ID)
+			var data []byte
+			if err == nil {
+				_, data, err = a.Files.Read(ctx, f.ID)
+			}
+			if err != nil { // deleted since, or no longer for them: the talk goes on without it
+				slog.Info("talk without a file", "talk", talk, "file", f.ID, "error", err)
+				m.Files[j].Mime, m.Files[j].Data = "text/plain", []byte("[This file is no longer here, or this person may not open it any more.]")
+				continue
 			}
 			m.Files[j].Data = data
 			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" {
@@ -468,7 +503,8 @@ const most = 24_000 // characters of a tool's answer the model reads
 
 // loop lets the model work until it answers without calling a tool.
 func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai.Tool, o others, rounds int, on func(string), keep func(body) error) error {
-	lang := who.From(ctx).Lang
+	me := who.From(ctx)
+	lang := me.Lang
 	for range rounds {
 		m, err := a.AI.Chat(ctx, ai.Req{What: what, Msgs: msgs, Tools: tools, On: on})
 		if err != nil {
@@ -505,11 +541,16 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 				if f.Status >= 500 {
 					slog.Error("tool", "op", c.Name, "error", err)
 				}
-				text, _ = json.Marshal(f.Say("en"))
+				text, _ = json.Marshal(f.Tell("en", me.Admin))
 			} else {
-				if w, ok := out.(desk.Waiting); ok {
-					b.Cards = []int64{w.Proposal}
+				switch x := out.(type) {
+				case desk.Waiting:
+					b.Cards = []int64{x.Proposal}
 					step.Title = words.T{De: "Vorbereitet, wartet auf dein Ja", En: "Prepared, waits for your yes"}.In(lang)
+				case desk.Proposal:
+					if x.Waits() { // what the agent looks at with them they see too, and can say yes to
+						b.Cards = []int64{x.ID}
+					}
 				}
 				if text, err = json.Marshal(out); err != nil {
 					return err

@@ -103,7 +103,7 @@ func (k *Kit) waiting() {
 				}
 				t := k.task(ref("proposal", cmp.Or(p.First, p.ID)), ref("proposal", p.ID), p.Title, about(p, me.Lang), s.Due, p.At)
 				if !s.Yes.Empty() {
-					t.Actions = append(t.Actions, Action{s.Yes.In(me.Lang), "acceptProposal", map[string]any{"id": p.ID}})
+					t.Actions = append(t.Actions, Action{s.Yes.In(me.Lang), "acceptProposal", map[string]any{"id": p.ID, "title": p.Title}})
 					if !s.No.Empty() {
 						t.Actions = append(t.Actions, Action{s.No.In(me.Lang), "declineProposal", map[string]any{"id": p.ID}})
 					}

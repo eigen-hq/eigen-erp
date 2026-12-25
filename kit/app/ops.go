@@ -77,7 +77,7 @@ func (k *Kit) operations() {
 		func(ctx context.Context, _ None) (Me, error) {
 			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != "", Team: k.Desk.Shared(ctx)}
 			if f := k.AI.Still(); f != nil {
-				s := f.Say(m.Person.Lang)
+				s := f.Tell(m.Person.Lang, m.Person.Admin)
 				m.Still = &s
 			}
 			if k.App.Features != nil {
@@ -125,33 +125,71 @@ func (k *Kit) operations() {
 	op.Add(k.R, op.Op{Name: "getAct", Kind: op.Read, Title: words.T{De: "Änderung im Einzelnen ansehen", En: "See one change in detail"},
 		About: "What one act changed, row by row, before and after."},
 		func(ctx context.Context, in actIn) (Changes, error) {
-			if err := k.mayAct(ctx, in.Act); err != nil {
+			_, root, err := k.act(ctx, in.Act)
+			if err != nil {
 				return Changes{}, err
+			}
+			if o := k.R.Get(root.Op); o != nil && o.Admin && !who.From(ctx).Admin { // what only an admin sets, only an admin reads
+				return Changes{}, o.For(who.From(ctx))
 			}
 			cs, err := k.DB.Changes(ctx, in.Act)
 			return Changes{cs}, err
 		})
 	op.Add(k.R, op.Op{Name: "undo", Kind: op.Write, Title: words.T{De: "Rückgängig", En: "Undo"},
 		About: "Takes back one act from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too."},
-		func(ctx context.Context, in actIn) (store.Undone, error) {
-			if err := k.mayAct(ctx, in.Act); err != nil {
-				return store.Undone{}, err
+		func(ctx context.Context, in actIn) (store.Undone, error) { return k.DB.Undo(ctx, in.Act) },
+		// Taking something back needs what doing it needs: the same rights, and the same yes.
+		op.May(func(ctx context.Context, in actIn) error {
+			_, root, err := k.act(ctx, in.Act)
+			if o := k.R.Get(root.Op); err == nil && o != nil {
+				err = o.For(who.From(ctx))
 			}
-			return k.DB.Undo(ctx, in.Act)
-		})
+			return err
+		}),
+		op.Asks("Taking back what a person decided", func(ctx context.Context, in actIn) bool {
+			e, root, err := k.act(ctx, in.Act)
+			o := k.R.Get(root.Op)
+			return err == nil && o != nil && o.MayWait() && who.Via(e.Via).Hand()
+		}),
+		op.Card(func(ctx context.Context, in actIn) (string, string) {
+			e, root, err := k.act(ctx, in.Act)
+			if err != nil {
+				return "", ""
+			}
+			t := words.T{De: "Zurücknehmen: " + root.TitleDe, En: "Take back: " + root.TitleEn}
+			if e.UndoOf != 0 {
+				t = words.T{De: "Doch wieder: " + root.TitleDe, En: "Bring back: " + root.TitleEn}
+			}
+			if e.Note != "" {
+				t.De, t.En = t.De+", "+words.Read(e.Note, "de"), t.En+", "+words.Read(e.Note, "en")
+			}
+			return t.Both(), ""
+		}))
 }
 
-// mayAct refuses an act this person has nothing to do with.
-func (k *Kit) mayAct(ctx context.Context, id int64) error {
-	if k.App.MayAct == nil {
-		return nil
+// act is an entry of the log this person may see, and the one it all began with: for something that was
+// taken back, or taken back again, what was done at first.
+func (k *Kit) act(ctx context.Context, id int64) (e, root store.Entry, err error) {
+	get := func(id int64) (store.Entry, error) {
+		es, err := k.DB.Log(ctx, store.LogQuery{Before: id + 1, Limit: 1}, who.From(ctx).Lang)
+		if err == nil && (len(es) == 0 || es[0].ID != id) {
+			err = fault.Missing("Diesen Eintrag", "This entry")
+		}
+		if err != nil {
+			return store.Entry{}, err
+		}
+		return es[0], nil
 	}
-	es, err := k.DB.Log(ctx, store.LogQuery{Before: id + 1, Limit: 1}, who.From(ctx).Lang)
-	if err != nil {
-		return err
+	if e, err = get(id); err != nil {
+		return e, root, err
 	}
-	if len(es) == 0 || es[0].ID != id || !k.App.MayAct(ctx, es[0]) {
-		return fault.Missing("Diesen Eintrag", "This entry")
+	if k.App.MayAct != nil && !k.App.MayAct(ctx, e) {
+		return store.Entry{}, root, fault.Missing("Diesen Eintrag", "This entry")
 	}
-	return nil
+	for root = e; root.UndoOf != 0; {
+		if root, err = get(root.UndoOf); err != nil {
+			return e, root, err
+		}
+	}
+	return e, root, nil
 }

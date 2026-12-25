@@ -69,10 +69,26 @@ func TestView(t *testing.T) {
 	if res, b := get("/api/files/1/pages/1?width=600"); res.Header.Get("Content-Type") != "image/jpeg" || !strings.HasPrefix(b, "\xff\xd8") {
 		t.Error(res.StatusCode, res.Header)
 	}
+	// The browser keeps a page, and asks each time whether it may still show it.
+	tag := ""
+	if res, _ := get("/api/files/1/pages/1?width=600"); !strings.Contains(res.Header.Get("Cache-Control"), "no-cache") {
+		t.Error(res.Header)
+	} else {
+		tag = res.Header.Get("ETag")
+	}
+	again := func() int {
+		return ask(k.Handler(), "GET", "/api/files/1/pages/1?width=600", "", "If-None-Match", tag).Code
+	}
+	if n := again(); n != 304 {
+		t.Error("it is sent again", n)
+	}
 	if res, b := get("/api/files/1/pages/2?width=600"); res.StatusCode != 404 || !strings.Contains(b, "no-page") {
 		t.Error(res.StatusCode, b)
 	}
 	open = false
+	if n := again(); n != 403 {
+		t.Error("who may no longer open it still gets it from the browser", n)
+	}
 	for _, path := range []string{"/api/files/1", "/api/files/1/pages", "/api/files/1/pages/1?width=600"} {
 		if res, b := get(path); res.StatusCode != 403 || !strings.Contains(b, "not-yours") {
 			t.Error(path, res.StatusCode, b)

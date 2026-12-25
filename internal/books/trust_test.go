@@ -49,7 +49,8 @@ func TestAIAsksFirst(t *testing.T) {
 	}
 	yes := func(w desk.Waiting) {
 		t.Helper()
-		if _, err := o.R.Run(ai, "acceptProposal", json.RawMessage(`{"id":`+num(w.Proposal)+`,"changes":{"iban":"`+known+`","change":{}}}`)); fault.Of(err).Code != "not-seen-yet" {
+		title, _ := json.Marshal(words.Read(w.Title, "de"))
+		if _, err := o.R.Run(ai, "acceptProposal", json.RawMessage(`{"id":`+num(w.Proposal)+`,"title":`+string(title)+`,"changes":{"iban":"`+known+`","change":{}}}`)); fault.Of(err).Code != "not-seen-yet" {
 			t.Fatalf("changed after they saw it: %v", err)
 		}
 		do[desk.Accepted](o, "acceptProposal", `{"id":`+num(w.Proposal)+`}`)

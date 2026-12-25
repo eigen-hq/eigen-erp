@@ -164,6 +164,11 @@ func (k *Kit) sayingLater() {
 			if strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 {
 				return struct{}{}, fault.Bad("Schreib mir kurz, worum es geht. | | ", "Tell me in a word what it is about. | | ")
 			}
+			for _, id := range in.Files {
+				if _, err := k.File(ctx, id); err != nil {
+					return struct{}{}, err
+				}
+			}
 			return struct{}{}, k.Jobs.Add(ctx, sayLater, random(), job{in, me.Sub, me.Lang, store.Time(op.At(ctx))}, time.Time{})
 		})
 	jobs.Handle(k.Jobs, sayLater, 2, 5, func(ctx context.Context, in job) error {
@@ -200,6 +205,9 @@ func (k *Kit) sayingLater() {
 func (k *Kit) writeDown(ctx context.Context, in said) (said, error) {
 	var files []int64
 	for _, id := range in.Files {
+		if _, err := k.File(ctx, id); err != nil {
+			return in, err
+		}
 		f, data, err := k.Files.Read(ctx, id)
 		if err != nil {
 			return in, err

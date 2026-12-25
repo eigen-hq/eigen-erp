@@ -133,7 +133,7 @@ func TestVisit(t *testing.T) {
 	// A visitor may not do what is an admin's, and their word sends nothing: it waits for someone here.
 	says(ask(h, "POST", "/ask/api/new", `{"text":"admin"}`), 403, "")
 	says(ask(h, "POST", "/ask/api/new", `{"text":"send"}`), 200, "")
-	if ps, err := k.Desk.Open(t.Context(), "anyone"); err != nil || len(ps) != 1 || ps[0].Op != "sendNote" {
+	if ps, err := k.Desk.Open(t.Context(), "demo"); err != nil || len(ps) != 1 || ps[0].Op != "sendNote" {
 		t.Errorf("cards: %+v %v", ps, err)
 	}
 

@@ -115,8 +115,7 @@ type row struct {
 
 // Run works until the context ends, then waits for what is under way.
 func (r *Runner) Run(ctx context.Context) error {
-	// What a restart cut off starts again.
-	if _, _, err := r.db.Exec(ctx, `UPDATE OR REPLACE kit_job SET state='waiting' WHERE state='running'`); err != nil {
+	if err := r.resume(ctx); err != nil {
 		return err
 	}
 	tick := time.NewTicker(5 * time.Second)
@@ -128,13 +127,45 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+			// Stopped on purpose: no fault of what is under way, also where it does not end in time.
+			_, _, err := r.db.Exec(context.WithoutCancel(ctx), `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE state='running'`)
 			r.busy.Wait()
-			return nil
+			return err
 		case <-tick.C:
 		case <-r.wake:
 		}
 	}
 }
+
+// resume takes up what was under way when the program ended without being asked to. The job may be the
+// cause, such as a file that takes all the memory: it gets a few more tries, further and further apart.
+func (r *Runner) resume(ctx context.Context) error {
+	cut, err := store.All[row](ctx, r.db, `SELECT id, kind, key, payload, tries, at FROM kit_job WHERE state='running'`)
+	if err != nil {
+		return err
+	}
+	for _, j := range cut {
+		if j.Tries >= max(r.kinds[j.Kind].tries, 3) {
+			slog.Error("job given up", "kind", j.Kind, "key", j.Key, "error", cutOff)
+			_, _, err = r.db.Exec(ctx, `UPDATE kit_job SET state='failed', error=? WHERE id=?`, cutOff, j.ID)
+		} else {
+			at := time.Now()
+			if j.Tries > 1 {
+				at = at.Add(wait(j.Tries - 1))
+			}
+			_, _, err = r.db.Exec(ctx, `UPDATE OR REPLACE kit_job SET state='waiting', run_at=? WHERE id=?`, store.Time(at), j.ID)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const cutOff = "the program ended each time while it did this"
+
+// wait is how long after so many tries the next one comes.
+func wait(tries int) time.Duration { return time.Duration(1<<min(tries, 6)) * 30 * time.Second }
 
 func (r *Runner) ctx(ctx context.Context) context.Context {
 	return who.With(ctx, who.App(who.Rule, r.Lang()))
@@ -160,7 +191,7 @@ func (r *Runner) due(ctx context.Context) {
 		r.busy.Add(1)
 		go func() {
 			defer r.busy.Done()
-			if err := safely(func() error { return c.run(r.ctx(ctx)) }); err != nil && ctx.Err() == nil {
+			if err := fault.Safely(func() error { return c.run(r.ctx(ctx)) }); err != nil && ctx.Err() == nil {
 				slog.Error("clock", "name", c.name, "error", err)
 			}
 		}()
@@ -191,19 +222,10 @@ func (r *Runner) start(ctx context.Context) error {
 			defer r.busy.Done()
 			defer r.Poke()
 			defer func() { <-k.slots }()
-			r.finish(ctx, j, k, safely(func() error { return k.run(r.ctx(ctx), json.RawMessage(j.Payload)) }))
+			r.finish(ctx, j, k, fault.Safely(func() error { return k.run(r.ctx(ctx), json.RawMessage(j.Payload)) }))
 		}()
 	}
 	return nil
-}
-
-func safely(f func() error) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("panic: %v", p)
-		}
-	}()
-	return f()
 }
 
 // Again ends a run that should come back later without counting as a failure.
@@ -226,7 +248,7 @@ func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 	case err == nil:
 		_, _, err = r.db.Exec(keep, `DELETE FROM kit_job WHERE id=?`, j.ID)
 	case ctx.Err() != nil:
-		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE id=?`, j.ID)
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE id=? AND state='running'`, j.ID) // unless Run did it
 	case !again.At.IsZero():
 		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1, run_at=? WHERE id=?`, store.Time(again.At), j.ID)
 	case j.Tries+1 >= k.tries:
@@ -234,8 +256,7 @@ func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 		_, _, err = r.db.Exec(keep, `UPDATE kit_job SET state='failed', error=? WHERE id=?`, err.Error(), j.ID)
 	default:
 		slog.Warn("job tries again", "kind", j.Kind, "key", j.Key, "error", err)
-		wait := time.Duration(1<<min(j.Tries, 6)) * 30 * time.Second
-		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', error=?, run_at=? WHERE id=?`, err.Error(), store.Time(time.Now().Add(wait)), j.ID)
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', error=?, run_at=? WHERE id=?`, err.Error(), store.Time(time.Now().Add(wait(j.Tries))), j.ID)
 	}
 	if err != nil {
 		slog.Error("job", "kind", j.Kind, "error", err)

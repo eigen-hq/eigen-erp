@@ -406,10 +406,11 @@ type Keep struct {
 }
 
 // session is as long as its cookie; failed how long a job that was given up stays to be looked at, and
-// a damaged database to be saved from.
-const session, failed = 30, 30
+// a damaged database to be saved from; left how long somebody who left can come back to what was theirs.
+const session, failed, left = 30, 30, 30
 
-// Age deletes what has had its time. The app's clock calls it at night.
+// Age deletes what has had its time: talks, cards and what the log says, as Keep has it, and of who left
+// all but the name that stands beside what they did, which goes with the log. The kit calls it at night.
 func (d *DB) Age(ctx context.Context, k Keep) error {
 	before := func(days, or int) string {
 		if days == 0 {
@@ -421,6 +422,7 @@ func (d *DB) Age(ctx context.Context, k Keep) error {
 		return Time(time.Now().AddDate(0, 0, -days))
 	}
 	const some = 500 // at once, so that nobody waits for it
+	const away = `(SELECT sub FROM kit_person WHERE gone=1 AND gone_at<?1)`
 	for {
 		n := int64(0)
 		run := func(tx *Tx, q string, args ...any) error {
@@ -433,8 +435,15 @@ func (d *DB) Age(ctx context.Context, k Keep) error {
 			return nil
 		}
 		err := d.forgetting(ctx, func(ctx context.Context, tx *Tx) error {
-			talks, log := before(k.Talks, 180), before(k.Log, 1095)
+			talks, log, month := before(k.Talks, 180), before(k.Log, 1095), before(left, 0)
 			err := errors.Join(
+				run(tx, `DELETE FROM kit_turn WHERE talk IN (SELECT id FROM kit_talk WHERE sub IN `+away+` LIMIT ?2)`, month, some),
+				run(tx, `DELETE FROM kit_talk WHERE sub IN `+away+` AND NOT EXISTS (SELECT 1 FROM kit_turn WHERE talk=kit_talk.id)`, month),
+				run(tx, `DELETE FROM x_calendar WHERE sub IN `+away, month),
+				run(tx, `DELETE FROM x_later WHERE sub IN `+away, month),
+				run(tx, `UPDATE kit_person SET username='', email='', groups='[]', admin=0, lang='', home='', seen_at='' WHERE sub IN `+away+` AND (username<>'' OR email<>'' OR groups<>'[]' OR admin<>0 OR lang<>'' OR home<>'' OR seen_at<>'')`, month),
+				run(tx, `UPDATE kit_act SET by_name='' WHERE id IN (SELECT id FROM kit_act WHERE by_name<>'' AND by_sub IN `+away+` LIMIT ?2)`, log, some),
+				run(tx, `UPDATE kit_person SET name='' WHERE sub IN `+away+` AND name<>''`, log),
 				run(tx, `DELETE FROM kit_turn WHERE talk IN (SELECT id FROM kit_talk WHERE last_at<? LIMIT ?)`, talks, some),
 				run(tx, `DELETE FROM kit_talk WHERE last_at<? AND NOT EXISTS (SELECT 1 FROM kit_turn WHERE talk=kit_talk.id)`, talks),
 				run(tx, `DELETE FROM kit_session WHERE seen_at<?`, before(session, 0)),
@@ -445,20 +454,28 @@ func (d *DB) Age(ctx context.Context, k Keep) error {
 			if err != nil {
 				return err
 			}
-			rows, err := tx.QueryContext(ctx, `SELECT id FROM proposal WHERE state IN ('done','no','gone') AND at<?1 AND decided_at<?1 LIMIT ?2`, before(k.Cards, 365), some)
-			if err != nil {
-				return err
-			}
-			cards, err := scan[int64](rows)
-			if err != nil {
-				return err
-			}
-			for _, id := range cards {
-				if err := run(tx, `DELETE FROM proposal WHERE id=?`, id); err != nil {
+			gone := map[string][]int64{}
+			for t, q := range map[string][]any{
+				"proposal": {`SELECT id FROM proposal WHERE state IN ('done','no','gone') AND at<?1 AND decided_at<?1 LIMIT ?2`, before(k.Cards, 365), some},
+				"routine":  {`SELECT id FROM routine WHERE sub IN ` + away + ` LIMIT ?2`, month, some},
+			} {
+				rows, err := tx.QueryContext(ctx, q[0].(string), q[1:]...)
+				if err != nil {
 					return err
 				}
+				if gone[t], err = scan[int64](rows); err != nil {
+					return err
+				}
+				for _, id := range gone[t] {
+					if err := run(tx, `DELETE FROM `+t+` WHERE id=?`, id); err != nil {
+						return err
+					}
+				}
 			}
-			return silence(ctx, tx, map[string][]int64{"proposal": cards})
+			if err := run(tx, `DELETE FROM x_routine WHERE id NOT IN (SELECT id FROM routine)`); err != nil {
+				return err
+			}
+			return silence(ctx, tx, gone)
 		})
 		if err != nil {
 			return err

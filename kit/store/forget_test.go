@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 func one[T any](t *testing.T, d *DB, q string, args ...any) T {
@@ -221,8 +223,67 @@ func TestAgeDeletesWhatHasHadItsTime(t *testing.T) {
 			t.Errorf("%s: %d, not %d", q, n, want)
 		}
 	}
-	// An app that keeps books keeps their log.
+}
+
+// Of somebody who left, what was theirs goes after a month, and their name after as long as the log knows more.
+func TestAgeForgetsWhoLeft(t *testing.T) {
+	d := open(t)
+	for sub, days := range map[string]int{"here": -1, "last week": 7, "last summer": 180, "long ago": 1500} {
+		at, gone := "", 0
+		if days >= 0 {
+			at, gone = Time(time.Now().AddDate(0, 0, -days)), 1
+		}
+		if _, _, err := d.Exec(t.Context(), `INSERT INTO kit_person (sub, username, name, email, groups, admin, lang, home, seen_at, gone, gone_at) VALUES (?1, ?1, ?1, ?1||'@firm.de', '["all"]', 1, 'de', 'de', 'x', ?2, ?3)`, sub, gone, at); err != nil {
+			t.Fatal(err)
+		}
+		id := talk(t, d, "", [2]string{"user", "Hello"})
+		if err := d.Update(t.Context(), "kit_talk", id, Set{"sub": sub}); err != nil {
+			t.Fatal(err)
+		}
+		r := put(t, d, "routine", Set{"sub": sub, "title": "Look after " + sub, "task": "x", "time": "08:00", "at": Now()})
+		put(t, d, "x_routine", Set{"id": r})
+		if _, _, err := d.Exec(t.Context(), `INSERT INTO x_calendar VALUES (?1, ?1, ?1, ?1)`, sub); err != nil {
+			t.Fatal(err)
+		}
+		a := &Act{Op: "add"}
+		if _, err := d.Insert(Begin(who.With(t.Context(), who.Person{Sub: sub, Name: sub}), a), "firm", Set{"name": "a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Age(t.Context(), Keep{}); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{
+		`SELECT group_concat(sub) FROM (SELECT sub FROM kit_talk ORDER BY sub)`:                          "here,last week",
+		`SELECT group_concat(sub) FROM (SELECT sub FROM routine ORDER BY sub)`:                           "here,last week",
+		`SELECT count(*)||'' FROM x_routine`:                                                             "2",
+		`SELECT group_concat(sub) FROM (SELECT sub FROM x_calendar ORDER BY sub)`:                        "here,last week",
+		`SELECT group_concat(email) FROM (SELECT email FROM kit_person ORDER BY sub)`:                    "here@firm.de,,last week@firm.de,",
+		`SELECT group_concat(name) FROM (SELECT name FROM kit_person ORDER BY sub)`:                      "here,last summer,last week,",
+		`SELECT count(*)||'' FROM kit_change WHERE before LIKE '%Look after last summer%'`:               "0",
+		`SELECT group_concat(by_name) FROM (SELECT by_name FROM kit_act WHERE op='add' ORDER BY by_sub)`: "here,last summer,last week,",
+	} {
+		if s := one[string](t, d, q); s != want {
+			t.Errorf("%s: %q, not %q", q, s, want)
+		}
+	}
+	l, err := d.Log(t.Context(), LogQuery{}, "en")
+	if err != nil || len(l) != 4 {
+		t.Fatal(l, err)
+	}
+	for _, e := range l {
+		if e.BySub == "long ago" && e.ByName != "someone who has left" {
+			t.Error("the log says", e.ByName)
+		}
+	}
+	// An app that keeps books keeps their log, and who wrote them.
+	if _, _, err := d.Exec(t.Context(), `UPDATE kit_person SET gone_at='2020-01-01T00:00:00.000Z' WHERE sub='last summer'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.Age(t.Context(), Keep{Talks: -1, Cards: -1, Log: -1}); err != nil {
 		t.Fatal(err)
+	}
+	if s := one[string](t, d, `SELECT name FROM kit_person WHERE sub='last summer'`); s != "last summer" {
+		t.Error("the name is gone from the books")
 	}
 }
