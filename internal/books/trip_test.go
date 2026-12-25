@@ -55,8 +55,8 @@ func TestTrip(t *testing.T) {
 		t.Fatalf("%+v", x.Expense)
 	}
 	// Whoever owns a company that is no corporation has accounts of their own.
-	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer","contact":"Mia Sommer"}}}`)
-	if x = do[ExpenseView](o, "createTrip", `{"where":"Bonn","purpose":"Aufmaß","from":"2026-02-27","leave":"7:00","back":"18:00","km":60}`); !x.Doc.Splits[0].Owner || x.Gross != 1800 {
+	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer","contact":"Eva Sommer"}}}`)
+	if x = do[ExpenseView](o, "createTrip", `{"name":"Eva Sommer","where":"Bonn","purpose":"Aufmaß","from":"2026-02-27","leave":"7:00","back":"18:00","km":60}`); !x.Doc.Splits[0].Owner || x.Gross != 1800+1400 {
 		t.Fatalf("%+v", x.Expense)
 	}
 }

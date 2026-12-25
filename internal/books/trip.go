@@ -89,6 +89,18 @@ func (b *Books) tripOps() {
 			if err != nil {
 				return TripView{}, err
 			}
+			c, err := b.company(ctx)
+			if err != nil {
+				return TripView{}, err
+			}
+			if corporation(c.Seller.Name) {
+				t.Owner = nil // nothing to decide
+			} else if t.Owner == nil {
+				t.Owner = new(owns(p, c))
+			}
+			if p.ID != 0 {
+				t.Person, t.Name = p.ID, p.Name
+			}
 			return b.tripView(t, t.Count(paid), l), nil
 		})
 }
@@ -138,13 +150,13 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 		return ExpenseView{}, err
 	}
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-		p, err := b.traveller(ctx, in, true)
+		p, err := b.traveller(ctx, in, false)
 		if err != nil {
 			return err
 		}
-		owner := in.Owner != nil && *in.Owner
-		if in.Owner == nil {
-			owner = !corporation(c.Seller.Name) && (expense.Same(p.Name, c.Seller.Contact) || expense.Same(p.Name, c.Seller.Name))
+		owner := owns(p, c)
+		if in.Owner != nil {
+			owner = *in.Owner
 		}
 		paid, err := b.paidDays(ctx, p.ID, e.ID)
 		if err != nil {
@@ -161,6 +173,11 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 			if e, err = b.expense(ctx, e.ID); err != nil {
 				return err
 			}
+		}
+		// The log is about the trip, also when it brings someone new.
+		store.Note(ctx, ref("expense", e.ID), p.Name+", "+sums.Total().Text(b.Lang(), "EUR"))
+		if p, err = b.traveller(ctx, in, true); err != nil {
+			return err
 		}
 		title := text("Reise nach ", "Trip to ").In(b.Lang()) + t.Where + ", " + t.Purpose
 		e.Doc = expense.Doc{Supplier: sales.Party{Name: p.Name}, Number: text("Reise ", "Trip ").In(b.Lang()) + itoa(int(e.ID)), Date: t.Until, From: t.From, To: t.Until, Text: title, Gross: sums.Total(), Paid: true, Trip: &t, Money: &sums}
@@ -199,6 +216,11 @@ func nothingBack(t trip.Trip, s trip.Sums) error {
 	return fault.Bad("Für diese Reise gibt es kein Geld zurück. | "+de+" | Belege für Bahn, Hotel oder Parken gibst du einzeln ab.", "Nothing comes back for this trip. | "+en+" | Hand in receipts for train, hotel or parking one by one.")
 }
 
+// owns says whether someone is the owner of a company that is no corporation, as far as its papers tell.
+func owns(p Partner, c Company) bool {
+	return !corporation(c.Seller.Name) && (expense.Same(p.Name, c.Seller.Contact) || expense.Same(p.Name, c.Seller.Name))
+}
+
 // corporation says whether a company is one whose owners work there like everybody else.
 func corporation(name string) bool {
 	forms := strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(name), ".", ""), func(r rune) bool { return strings.ContainsRune(" ,()-&", r) })
@@ -226,7 +248,10 @@ func (b *Books) traveller(ctx context.Context, in TripInfo, add bool) (Partner, 
 		return Partner{}, fault.Bad("Wer war unterwegs? | Ich muss wissen, wem das Geld zusteht. | Nenn den Namen dazu.", "Who was on the road? | I have to know who the money goes to. | Add the name.")
 	}
 	if !add {
-		p, _, err := b.sameOrNew(ctx, info)
+		p, isNew, err := b.sameOrNew(ctx, info)
+		if isNew {
+			p.Name = info.Party.Name
+		}
 		return p, err
 	}
 	return b.meet(ctx, info)
@@ -295,7 +320,7 @@ func dayWords(t TripInfo, s trip.Sums, i int) words.T {
 	case trip.Short:
 		return text("Höchstens acht Stunden, dafür gibt es nichts fürs Essen", "Eight hours at most, nothing for meals")
 	case trip.NoTimes:
-		return text("Ohne Uhrzeiten nichts fürs Essen, ab mehr als acht Stunden schon", "Without the hours nothing for meals, from more than eight on there is")
+		return text("Mit Uhrzeiten gibt es ab mehr als acht Stunden Geld fürs Essen", "With the hours filled in there is money for meals from more than eight hours on")
 	case trip.Before:
 		return text("Das Geld fürs Essen steht schon bei einer anderen Reise", "Another trip has the money for meals already")
 	case trip.Months:
@@ -344,10 +369,12 @@ func (b *Books) tripSlip(ctx context.Context, c Company, e *Expense) error {
 			s.Facts = append(s.Facts, f)
 		}
 	}
-	for i := range s.Lines[:len(s.Lines)] { // the year belongs on a paper that is kept for ten
-		if n := i - (len(s.Lines) - len(e.Doc.Money.Days)); n >= 0 {
-			s.Lines[i].Title += e.Doc.Money.Days[n].Day.Format("2006")
-		}
+	days, first := e.Doc.Money.Days, len(v.Lines)-len(e.Doc.Money.Days)
+	for i, d := range days { // the year belongs on a paper that is kept for ten
+		s.Lines[first+i].Title += d.Day.Format("2006")
+	}
+	if len(days) > 0 && days[0].Why == trip.NoTimes { // a hint for the screen, nothing for a paper
+		s.Lines = s.Lines[:first]
 	}
 	by := who.From(ctx).Name
 	if by == "" {

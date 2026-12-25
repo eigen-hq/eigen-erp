@@ -685,11 +685,15 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 	if e.State != look {
 		return b.drop(ctx, ref("expense", e.ID))
 	}
-	kind, oper := "expense", "acceptExpense"
+	kind, oper, title := "expense", "acceptExpense", isRight(b.billName(ctx, e))
+	var in any = documentID{e.ID}
 	if e.newAccount() != "" {
 		kind, oper = "account", "acceptAccount"
+	} else if e.onlyEuros() {
+		kind, oper, title = "euros", "updateExpense", text("Wie viel war das in Euro: "+b.billName(ctx, e)+"?", "How much was that in euros: "+b.billName(ctx, e)+"?")
+		in = map[string]any{"id": e.ID, "change": map[string]any{"euros": e.Doc.Gross}}
 	}
-	for _, k := range []string{"unread", "expense", "account"} {
+	for _, k := range []string{"unread", "expense", "account", "euros"} {
 		if k == kind {
 			continue
 		}
@@ -704,8 +708,21 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 			break
 		}
 	}
-	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, isRight(b.billName(ctx, e)), why,
+	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, in, title, why,
 		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
+}
+
+// onlyEuros says whether nothing else keeps a paper than what it cost in euros.
+func (e Expense) onlyEuros() bool {
+	n := 0
+	for _, f := range e.Findings {
+		if f.Stop && !f.Fine {
+			if n++; f.Code != expense.OtherCurrency {
+				return false
+			}
+		}
+	}
+	return n > 0 && !e.Doc.Date.IsZero()
 }
 
 // findingWords says what is odd about a paper.
