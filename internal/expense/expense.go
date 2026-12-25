@@ -205,6 +205,8 @@ type Known struct {
 	Twin string
 	// Usual is what this supplier usually costs, zero when there is no usual.
 	Usual amount.Cents
+	// Steady is what each bill of this supplier cost until now, zero when they differ or do not come regularly.
+	Steady amount.Cents
 	// Trip is another trip of the same person at the same time.
 	Trip string
 	// Before says that the invoices a final one takes off are in the books.
@@ -236,6 +238,7 @@ const (
 	NoSupplier    = "no-supplier"    // it does not say who it is from
 	BadVatID      = "bad-vat-id"     // the VAT ID has a typing error
 	Unusual       = "unusual"        // much more than usual
+	Dearer        = "dearer"         // it comes regularly and costs more from now on
 	ForeignTax    = "foreign-tax"    // foreign tax, not to be claimed here
 	OtherCurrency = "other-currency" // not in euros, and what it cost is not certain
 	OtherPage     = "other-page"     // the data in the file says something else than its page
@@ -352,6 +355,8 @@ func Check(d Doc, k Known) []Finding {
 	}
 	if k.Usual > 0 && d.Gross > 2*k.Usual && d.Gross-k.Usual > 10000 {
 		add(Unusual, false, d.Gross.Decimal(), k.Usual.Decimal())
+	} else if k.Steady > 0 && d.Gross > k.Steady {
+		add(Dearer, false, d.Gross.Decimal(), k.Steady.Decimal())
 	}
 	if !d.Due.IsZero() && !k.Today.IsZero() && !d.Paid && !d.Debit && d.Due.Until(k.Today) > 0 {
 		add(Overdue, false, d.Due.String(), "")

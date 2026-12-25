@@ -12,6 +12,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/datev"
 	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/app"
@@ -428,7 +429,7 @@ func (b *Books) mailFiles(ctx context.Context, month string, m Mail, list []file
 			x.Subject += fmt.Sprintf(" (%d von %d)", i+1, len(parts))
 		}
 		if err := b.mail(ctx, Sent{Kind: mailMonth, Ref: "month/" + month}, x, ids...); err != nil {
-			return unsent("Der Monat ist noch hier.", "The month is still here.", err)
+			return unsent("Der Monat", "The month", m.To, err)
 		}
 	}
 	return nil

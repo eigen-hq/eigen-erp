@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
@@ -152,12 +153,6 @@ func (b *Books) contractOps() {
 
 }
 
-func months(d sales.Day, n int) sales.Day {
-	first := sales.On(d.Year(), d.Month(), 1).AddDate(0, n, 0)
-	last := first.AddDate(0, 1, -1).Day()
-	return sales.On(first.Year(), first.Month(), min(d.Time.Day(), last))
-}
-
 // billContracts writes the invoices of contracts whose time has come.
 func (b *Books) billContracts(ctx context.Context) error {
 	c, err := b.company(ctx)
@@ -175,7 +170,7 @@ func (b *Books) billContracts(ctx context.Context) error {
 			if err != nil || from.IsZero() {
 				break
 			}
-			next := months(from, x.Months)
+			next := outlook.Later(from, x.Months)
 			to := next.Plus(-1)
 			if until, _ := sales.ParseDay(x.Until); !until.IsZero() {
 				if from.After(until.Time) {
