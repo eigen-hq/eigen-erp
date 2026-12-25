@@ -274,7 +274,7 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 		k.Cell.Token = k.Auth.Token
 	}
 	if h := env("SMTP_HOST", ""); h != "" {
-		k.Cell.Post = &mail.Box{SMTP: mail.Server{Host: h, Port: number("SMTP_PORT", 2525), TLS: env("SMTP_TLS", "none")}, User: env("SMTP_USER", ""), Password: env("SMTP_PASSWORD", ""), Address: env("MAIL_FROM", env("SMTP_USER", "")), Name: a.Title,
+		k.Cell.Post = &mail.Box{SMTP: mail.Server{Host: h, Port: number("SMTP_PORT", 2525), TLS: env("SMTP_TLS", "none")}, User: env("SMTP_USER", ""), Password: env("SMTP_PASSWORD", ""), Address: env("MAIL_FROM", env("SMTP_USER", "")), Name: a.Title, Inside: true,
 			IMAP: mail.Server{Host: env("SHARED_IMAP_HOST", ""), Port: number("SHARED_IMAP_PORT", 993), TLS: "tls"}}
 		k.Cell.Post.Answers = func(ctx context.Context) []mail.Who { return k.answers(ctx) }
 	}

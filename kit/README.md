@@ -164,7 +164,7 @@ only for who is signed in, and gone when they sign out.
 | `jobs` | work in the background: `jobs.Handle`, `Add`, `Every`, `Daily` |
 | `files` | files by their SHA-256, unchanged for good; the pages of a PDF as pictures: `Sizes`, `Page` (kept beside the files, at most 200 MB, gone with `Forget`); `files.Words`: what an Excel, Word or PowerPoint file, contacts or a text say, for a model |
 | `table` | lists people have, read and written: Excel, CSV, copied rows, contacts from a phone, see [Lists](#lists) |
-| `mail` | any mailbox over IMAP and SMTP: read, send, take apart |
+| `mail` | any mailbox over IMAP and SMTP: read, send, take apart, see [Mail from outside](#mail-from-outside) |
 | `cell` | the platform: `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
 | `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Polite`: like Read, for what a program looks up by itself, and it stays out where robots.txt says so; `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
@@ -224,6 +224,8 @@ Periods: func(ctx context.Context, k *app.Kit) []app.Period { … }, // how long
   until the end of `Until` and then goes by itself, without anybody asking again.
 - `Lines` writes a part the way people read it. Without it the rows go along as
   they are in the database, which a program reads and nobody else.
+- `Papers` are files the app writes only when somebody takes them along, such as
+  a contract as a PDF.
 - The log, the talks, the cards and waiting jobs lose what holds their name,
   their mail address, one of `Words` or one of `Refs`. The talk in which it was
   asked for loses it when it is over.
@@ -342,6 +344,25 @@ needs another way: `App.Answers` says where people reach the company, such as
 the address on its invoices, and every mail names it in Reply-To. Without it that
 is whoever sent the mail, if they have an address at the company's domain.
 `mail.Out.ReplyTo` wins over both.
+
+## Mail from outside
+
+Anybody can write a mail, and some are made to do harm. The kit takes from one
+what a real one has in it (1 MB of text, 200 files of up to 30 MB, 200 people)
+and leaves out the rest.
+
+- `Conn.Each` hands on whole mails one by one. Use it wherever you read more than
+  a few: a mailbox full of large mails does not fit into an app's memory.
+- `Raw.Cut`: the mail is larger than 40 MB. Its text is there, its files are not.
+  Say so where the files are missed.
+- `Mail.Forged`: the mail server found that it does not come from the address it
+  names. Do nothing in that person's name because of it, and file it nowhere by
+  itself. Not every server looks: `false` proves nothing.
+- The page's half of a mail counts where it says more than the plain one, so that
+  a model reads what a person sees.
+- A mail server a person names has to be on the internet (fault `mailbox-inside`),
+  so that nobody looks around in the cell with it. Servers the cell names itself
+  have `Box.Inside`; `k.Cell.Post`, `Mailbox` and `SharedBox` set it.
 
 ## Lists
 

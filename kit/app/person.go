@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -59,6 +60,8 @@ type Part struct {
 	// Rows, by table, and Files are what is deleted with it. A file others need too is not in here.
 	Rows  map[string][]int64
 	Files []int64
+	// Papers are files the app writes when they are asked for, such as a contract as a PDF. They go along in the copy.
+	Papers []Paper
 	// Head and Lines are the part as people read it in their copy. A cell is a text, a words.T, or what a
 	// table.Sheet takes. Without them the rows go along as they are in the database.
 	Head  []words.T
@@ -71,6 +74,12 @@ type Part struct {
 	// ID makes it a paper of which only a person knows whether it is still needed, such as an old letter: it
 	// goes, unless somebody says that it is needed for a claim. Made is its day.
 	ID, Made string
+}
+
+// Paper is a file that is written as it is taken along.
+type Paper struct {
+	Name  string
+	Write func(ctx context.Context, w io.Writer) error
 }
 
 // Portion is a part as an answer names it.

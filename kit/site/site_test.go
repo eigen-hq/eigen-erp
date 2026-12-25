@@ -5,25 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
-
-func TestPublic(t *testing.T) {
-	for ip, want := range map[string]bool{
-		"93.184.216.34": true, "2a01:4f8::1": true,
-		"10.43.153.149": false, "192.168.1.1": false, "172.16.0.9": false, "100.100.1.1": false,
-		"127.0.0.1": false, "169.254.169.254": false, "0.0.0.0": false, "::1": false, "fd00::1": false, "fe80::1": false,
-	} {
-		if got := public(netip.MustParseAddr(ip)); got != want {
-			t.Errorf("%s: %v", ip, got)
-		}
-	}
-}
 
 // The company's website stands behind the same door as the app. Only it is read there, however one is led.
 func TestOurs(t *testing.T) {

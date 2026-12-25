@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	ics "github.com/arran4/golang-ical"
 	"github.com/emersion/go-message"
@@ -66,6 +69,9 @@ type Mail struct {
 	// Returned: this is no letter but a report that a mail of ours did not arrive. Known by the head
 	// alone; what it is about comes with the whole mail.
 	Returned *Returned `json:"returned,omitempty"`
+	// Forged: the server that took it in found that it does not come from the address it names (DMARC). Not
+	// every server looks, so false proves nothing.
+	Forged bool `json:"forged,omitempty"`
 	// Header is every header as it came, by its name in lower case.
 	Header map[string][]string `json:"-"`
 }
@@ -81,102 +87,103 @@ func (m Mail) Thread() string {
 	return m.ID
 }
 
+// What is taken from one mail. Letters stay far below all of it. What does not was made to fill the memory, or
+// to keep whoever reads it busy.
+const (
+	maxPart  = 30 << 20  // bytes of a file
+	maxText  = 1 << 20   // bytes of what somebody wrote, and of a calendar
+	maxPage  = 10 << 20  // bytes of the same as a page, which may hold pictures
+	maxBack  = 256 << 10 // bytes of a report that a mail did not arrive
+	maxParts = 500
+	maxDeep  = 20  // parts in parts
+	maxFiles = 200 // and meetings
+	maxWho   = 200 // on To, and as many on Cc
+	maxIDs   = 50
+	maxLine  = 998 // a line of a mail (RFC 5322)
+)
+
+// short is the beginning of a text, up to so many bytes and never half a letter.
+func short[T string | []byte](s T, most int) T {
+	if len(s) <= most {
+		return s
+	}
+	for most = max(most, 0); most > 0 && !utf8.RuneStart(s[most]); most-- {
+	}
+	return s[:most]
+}
+
+// line is a name or a subject the way it is shown: on one line, and without the signs that turn the direction
+// of reading, which make a program look like a PDF.
+func line(s string, most int) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.IsControl(r), r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+			return -1
+		}
+		return r
+	}, short(s, most))
+}
+
 func whos(h *gomail.Header, key string) []Who {
 	list, err := h.AddressList(key)
 	if err != nil || list == nil {
 		return []Who{}
 	}
 	out := []Who{}
-	for _, a := range list {
-		out = append(out, Who{Name: strings.Trim(strings.TrimSpace(a.Name), `'"`), Address: strings.ToLower(strings.TrimSpace(a.Address))})
+	for _, a := range list[:min(len(list), maxWho)] {
+		out = append(out, Who{Name: strings.Trim(strings.TrimSpace(line(a.Name, 200)), `'"`), Address: strings.ToLower(strings.TrimSpace(line(a.Address, maxLine)))})
 	}
 	return out
 }
 
+// ids are the mails this one names, the first and the last ones where there are very many.
+func ids(h *gomail.Header, key string) []string {
+	list, _ := h.MsgIDList(key)
+	list = slices.DeleteFunc(list, func(id string) bool { return len(id) > maxLine })
+	if len(list) > maxIDs {
+		list = append(list[:1], list[len(list)-maxIDs+1:]...)
+	}
+	return list
+}
+
+var errEnough = errors.New("more than a letter has")
+
 // Parse takes a mail apart. Headers alone are fine too.
 func Parse(raw []byte) (Mail, error) {
-	r, err := gomail.CreateReader(bytes.NewReader(raw))
-	if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+	e, err := message.Read(bytes.NewReader(raw))
+	if e == nil {
 		return Mail{}, err
 	}
-	if r == nil {
-		return Mail{}, err
-	}
-	h := r.Header
+	h := gomail.Header{Header: e.Header}
 	m := Mail{Header: map[string][]string{}}
 	for f := h.Fields(); f.Next(); {
 		k := strings.ToLower(f.Key())
 		m.Header[k] = append(m.Header[k], f.Value())
 	}
 	m.ID, _ = h.MessageID()
-	m.InReplyTo, _ = h.MsgIDList("In-Reply-To")
-	m.References, _ = h.MsgIDList("References")
+	m.ID = short(m.ID, maxLine)
+	m.InReplyTo, m.References = ids(&h, "In-Reply-To"), ids(&h, "References")
 	m.Subject, _ = h.Subject()
+	m.Subject = line(m.Subject, maxLine)
 	m.At, _ = h.Date()
 	m.To, m.Cc = whos(&h, "To"), whos(&h, "Cc")
 	if from := whos(&h, "From"); len(from) > 0 {
 		m.From = from[0]
 	}
+	// Each server puts its own finding on top. What stands below, anyone can write.
+	if found := m.Header["authentication-results"]; len(found) > 0 {
+		m.Forged = forged.MatchString(found[0])
+	}
 	if m.report() {
 		m.Returned = &Returned{IDs: []string{}, To: []string{}}
 	}
-	var plain, rich strings.Builder
-	for {
-		p, err := r.NextPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil && (p == nil || !message.IsUnknownCharset(err)) {
-			break // half a mail is still worth reading
-		}
-		data, err := io.ReadAll(io.LimitReader(p.Body, 30<<20))
-		if err != nil {
-			break
-		}
-		kind, params, name, attached := "", map[string]string{}, "", false
-		switch ph := p.Header.(type) {
-		case *gomail.InlineHeader:
-			kind, params, _ = ph.ContentType()
-			name = params["name"]
-		case *gomail.AttachmentHeader:
-			kind, params, _ = ph.ContentType()
-			name, _ = ph.Filename()
-			attached = true
-		}
-		switch {
-		case m.Returned != nil && kind == "message/delivery-status":
-			m.Returned.status(data)
-		case m.Returned != nil && (kind == "message/rfc822" || kind == "text/rfc822-headers"):
-			m.Returned.about(data)
-		case kind == "text/calendar":
-			m.Invites = append(m.Invites, Calendar(data, params["method"])...)
-		case !attached && (kind == "text/plain" || kind == ""):
-			plain.Write(data)
-			plain.WriteString("\n")
-		case !attached && kind == "text/html":
-			rich.Write(data)
-		default:
-			if name == "" {
-				ext, _ := mime.ExtensionsByType(kind)
-				name = "attachment"
-				if len(ext) > 0 {
-					name += ext[0]
-				}
-			}
-			if strings.HasSuffix(strings.ToLower(name), ".ics") && len(m.Invites) == 0 {
-				m.Invites = append(m.Invites, Calendar(data, "")...)
-				continue
-			}
-			m.Files = append(m.Files, Attachment{Name: name, Mime: kind, Data: data})
-		}
-	}
-	text := plain.String()
-	if strings.TrimSpace(text) == "" {
-		text = Plain(rich.String())
-	}
-	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var b body
+	_ = b.walk(&m, e, 0) // half a mail is still worth reading
+	text := strings.ReplaceAll(together(b.plain.String(), Plain(b.page.String())), "\r\n", "\n")
 	if m.Returned != nil {
-		m.Returned.words(text)
+		m.Returned.words(short(text, maxBack))
 	}
 	if forward.MatchString(m.Subject) {
 		m.Text = strings.TrimSpace(text) // what it brings along is new to who reads it
@@ -189,6 +196,115 @@ func Parse(raw []byte) (Mail, error) {
 	m.Text, m.Signature = SplitSignature(m.Text)
 	m.Bulk = m.bulk()
 	return m, nil
+}
+
+var forged = regexp.MustCompile(`(?i)\bdmarc\s*=\s*fail\b`)
+
+// body is what a mail says, as text and as a page: most say it twice.
+type body struct {
+	plain, page strings.Builder
+	parts       int
+}
+
+func (b *body) walk(m *Mail, e *message.Entity, deep int) error {
+	if b.parts++; b.parts > maxParts || deep > maxDeep {
+		return errEnough
+	}
+	several := e.MultipartReader()
+	if several == nil {
+		return b.take(m, e)
+	}
+	for {
+		p, err := several.NextPart()
+		if p == nil { // the end; with a part, an error only says that its letters are of a kind nobody knows
+			return err
+		}
+		if err := b.walk(m, p, deep+1); err != nil && err != io.EOF {
+			return err
+		}
+	}
+}
+
+func (b *body) take(m *Mail, e *message.Entity) error {
+	kind, params, _ := e.Header.ContentType()
+	how, _, _ := e.Header.ContentDisposition()
+	name, attached := params["name"], how != "inline" && (how == "attachment" || !strings.HasPrefix(kind, "text/"))
+	if attached {
+		name, _ = (&gomail.AttachmentHeader{Header: e.Header}).Filename()
+	}
+	data, broken := io.ReadAll(io.LimitReader(e.Body, maxPart))
+	if broken != nil && (attached || kind != "text/plain" && kind != "text/html") { // half a text says something, half a file nothing
+		return broken
+	}
+	meetings := func(method string) {
+		if len(data) <= maxText {
+			m.Invites = append(m.Invites, Calendar(data, method)...)
+			m.Invites = m.Invites[:min(len(m.Invites), maxFiles)]
+		}
+	}
+	switch {
+	case m.Returned != nil && kind == "message/delivery-status":
+		m.Returned.status(short(data, maxBack))
+	case m.Returned != nil && (kind == "message/rfc822" || kind == "text/rfc822-headers"):
+		m.Returned.about(short(data, maxBack))
+	case kind == "text/calendar":
+		meetings(params["method"])
+	case !attached && (kind == "text/plain" || kind == ""):
+		b.plain.Write(short(data, maxText-b.plain.Len()))
+		b.plain.WriteString("\n")
+	case !attached && kind == "text/html":
+		b.page.Write(short(data, maxPage-b.page.Len()))
+	default:
+		if name == "" {
+			ext, _ := mime.ExtensionsByType(kind)
+			name = "attachment"
+			if len(ext) > 0 {
+				name += ext[0]
+			}
+		}
+		if strings.HasSuffix(strings.ToLower(name), ".ics") && len(m.Invites) == 0 {
+			meetings("")
+			return nil
+		}
+		if len(m.Files) == maxFiles {
+			return errEnough
+		}
+		m.Files = append(m.Files, Attachment{Name: line(name, 200), Mime: kind, Data: data})
+	}
+	return broken
+}
+
+// together is what a mail says that came as text and as a page. Mostly both say the same, and the text is
+// enough. Some programs write "please see the page" into the text, and somebody who hides something writes it
+// where only one of the two is read. So where the page says more it counts, after what only the text says.
+func together(plain, page string) string {
+	switch {
+	case strings.TrimSpace(plain) == "":
+		return page
+	case len(more(page, plain)) == 0:
+		return plain
+	}
+	return strings.TrimSpace(strings.Join(append(more(plain, page), "", page), "\n"))
+}
+
+var link = regexp.MustCompile(`(https?:|mailto:|cid:|tel:)[^\s<>")\]]+`)
+
+// more are the lines of a text with a word that the other one does not have. Links do not count: a text names
+// them, a page leads to them.
+func more(text, than string) (out []string) {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(link.ReplaceAllString(s, " ")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	}
+	has := map[string]bool{}
+	for _, w := range words(than) {
+		has[w] = true
+	}
+	for l := range strings.SplitSeq(text, "\n") {
+		if slices.ContainsFunc(words(l), func(w string) bool { return !has[w] }) {
+			out = append(out, strings.TrimSpace(l))
+		}
+	}
+	return out
 }
 
 var machine = regexp.MustCompile(`(?i)^(no-?reply|do-?not-?reply|noreply.*|mailer-daemon|postmaster|bounces?|notifications?|newsletter|news|updates?|alerts?|mailer|automated|system)([-+._].*)?@|@(bounces?|mailer|mailing|news|newsletter|notifications?)\.`)
@@ -300,9 +416,12 @@ func Plain(source string) string {
 	quote := 0
 	line := func() {
 		out.WriteString("\n")
-		out.WriteString(strings.Repeat("> ", quote))
+		out.WriteString(strings.Repeat("> ", min(quote, 9))) // nobody reads deeper, and each line would carry all of it
 	}
 	for {
+		if out.Len() > maxText {
+			return strings.TrimSpace(blank.ReplaceAllString(short(out.String(), maxText), "\n\n"))
+		}
 		switch z.Next() {
 		case html.ErrorToken:
 			return strings.TrimSpace(blank.ReplaceAllString(out.String(), "\n\n"))
@@ -363,6 +482,9 @@ func Calendar(data []byte, method string) []Invite {
 	}
 	var out []Invite
 	for _, e := range c.Events() {
+		if len(out) == maxFiles {
+			break
+		}
 		i := Invite{UID: e.Id(), Method: strings.ToUpper(method)}
 		text := func(p ics.ComponentProperty) string {
 			if x := e.GetProperty(p); x != nil {
@@ -386,7 +508,8 @@ func Calendar(data []byte, method string) []Invite {
 			}
 		}
 		i.Guests = []Who{}
-		for _, a := range e.Attendees() {
+		all := e.Attendees()
+		for _, a := range all[:min(len(all), maxWho)] {
 			w := Who{Address: address(a.Email())}
 			if n := a.ICalParameters["CN"]; len(n) > 0 {
 				w.Name = strings.Trim(n[0], `"`)

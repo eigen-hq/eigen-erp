@@ -7,6 +7,7 @@ package scan
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/gob"
 	"errors"
@@ -17,9 +18,12 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -65,17 +69,26 @@ type Paper struct {
 // Scanned says that the pages are pictures: only a model can read them.
 func (p Paper) Scanned() bool { return len(strings.Fields(p.Text)) < 8 }
 
+// What one paper gives at most: no contract and no invoice comes near it, and one that is made to
+// do harm fills nobody's memory.
 const (
-	maxPages    = 20
+	maxPages    = 20 // are read for their words
 	maxPictures = 4
+	maxText     = 1 << 20  // of all these pages
+	maxFiles    = 20       // files inside
+	maxFile     = 10 << 20 // one of them
+	maxInside   = 20 << 20 // all of them
+	maxSizes    = 5000     // pages one can leaf through
+	maxAnswer   = 48 << 20 // what the app takes from the reader
 )
 
 // ErrLocked says that the PDF wants a password, ErrBroken that it cannot be read at all, ErrNoPage
-// that it has fewer pages.
+// that it has fewer pages, ErrHeavy that it takes more memory or time than there is.
 var (
 	ErrLocked = errors.New("the PDF is locked with a password")
 	ErrBroken = errors.New("the PDF is damaged")
 	ErrNoPage = errors.New("the PDF has no such page")
+	ErrHeavy  = errors.New("the PDF takes too much to read")
 )
 
 // Size is a page's size in points, 72 to the inch, the way one reads it: a turned page is wide.
@@ -92,19 +105,27 @@ type request struct {
 	Page, Width int
 	// Bytes is how much follows, 0 when nobody knows.
 	Bytes int64
+	// Room is the sandbox's memory, Beside what the reader may take next to it, Seconds how long it
+	// may keep a processor busy.
+	Room, Beside int64
+	Seconds      int
 }
 
+// answer comes in pieces: the paper first, then one file inside it after the other, so that a file
+// that takes too much takes nothing else along. The last piece says that it is.
 type answer struct {
 	Paper Paper
 	Sizes []Size
 	Error string
 	// Why is what the library said.
 	Why string
+	// Full says that more memory was wanted than there was.
+	Full, Last bool
 }
 
 // Read opens a PDF. pictures asks for pictures of its pages in any case.
 func Read(ctx context.Context, pdf []byte, pictures bool) (Paper, error) {
-	a, err := ask(ctx, request{Pictures: pictures, Bytes: int64(len(pdf))}, bytes.NewReader(pdf))
+	a, err := ask(ctx, request{Pictures: pictures}, bytes.NewReader(pdf))
 	return a.Paper, err
 }
 
@@ -128,7 +149,7 @@ func Picture(ctx context.Context, pdf io.Reader, page, width int) ([]byte, error
 }
 
 // Never more than two readers at once, and one that may take much is alone: a contract takes 60 to
-// 90 MB, a scan up to 170, the very first one that still compiles the reader 330. The container has 384.
+// 90 MB, a scan up to 170, the very first one that still compiles the reader 330.
 var (
 	slots = make(chan struct{}, 2)
 	line  = make(chan struct{}, 1)
@@ -137,9 +158,9 @@ var (
 
 const heavy = 1 << 20 // bytes; so large are scans and photos
 
-func enter(ctx context.Context, bytes int64) (leave func(), err error) {
+func enter(ctx context.Context, alone bool) (leave func(), err error) {
 	n, in := 1, 0
-	if bytes > heavy || !warm.Load() {
+	if alone {
 		n = cap(slots)
 	}
 	leave = func() {
@@ -166,23 +187,44 @@ func enter(ctx context.Context, bytes int64) (leave func(), err error) {
 }
 
 func ask(ctx context.Context, r request, pdf io.Reader) (answer, error) {
+	switch f := pdf.(type) {
+	case *os.File:
+		if s, err := f.Stat(); err == nil {
+			r.Bytes = s.Size()
+		}
+	case *bytes.Reader:
+		r.Bytes = f.Size()
+	}
+	alone := r.Bytes > heavy || !warm.Load()
+	a, err := once(ctx, r, pdf, alone)
+	if s, ok := pdf.(io.Seeker); ok && a.Full && !alone && ctx.Err() == nil {
+		// It wanted more than its half. Alone it has all there is.
+		if _, e := s.Seek(0, io.SeekStart); e == nil {
+			a, err = once(ctx, r, pdf, true)
+		}
+	}
+	return a, err
+}
+
+// once starts a reader and takes what it says.
+func once(ctx context.Context, r request, pdf io.Reader, alone bool) (answer, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return answer{}, err
 	}
-	if f, ok := pdf.(*os.File); ok {
-		if s, err := f.Stat(); err == nil {
-			r.Bytes = s.Size()
-		}
-	}
-	leave, err := enter(ctx, r.Bytes)
+	leave, err := enter(ctx, alone)
 	if err != nil {
 		return answer{}, err
 	}
 	defer leave()
+	limit, own := memory()
+	r.Room, r.Beside = share(limit, own, r.Bytes, alone)
+	if r.Seconds == 0 {
+		r.Seconds = 20
+	}
 	under, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	var in, out bytes.Buffer
+	var in bytes.Buffer
 	if err := gob.NewEncoder(&in).Encode(r); err != nil {
 		return answer{}, err
 	}
@@ -190,30 +232,135 @@ func ask(ctx context.Context, r request, pdf io.Reader) (answer, error) {
 	// What the reader is compiled to must run on the machine it is copied to, not only on the one that
 	// built the image: without this it uses instructions an older processor does not have.
 	cmd.Env = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=cpu.bmi1=off"}
-	cmd.Stdin, cmd.Stdout = io.MultiReader(&in, pdf), &out
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return answer{}, ctx.Err() // whoever asked is gone
-		}
+	said := &start{}
+	cmd.Stdin, cmd.Stderr = io.MultiReader(&in, pdf), said
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return answer{}, err
+	}
+	if err := cmd.Start(); err != nil {
 		return answer{}, fmt.Errorf("read the PDF: %w", err)
 	}
-	warm.Store(true)
-	var a answer
-	if err := gob.NewDecoder(&out).Decode(&a); err != nil {
-		return answer{}, fmt.Errorf("read the PDF: %w", err)
+	a, came := collect(out)
+	late := under.Err() != nil
+	if !a.Last {
+		cancel() // it may say more than anybody wants to hear
 	}
-	if a.Error == "" {
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return answer{}, ctx.Err() // whoever asked is gone
+	}
+	if !a.Last && (strings.Contains(said.String(), "out of memory") || strings.Contains(said.String(), "allocate memory")) {
+		a.Full = true // the system said so, not the sandbox
+	}
+	switch {
+	case came && a.Error == "":
+		warm.Store(true)
 		return a, nil
-	}
-	for _, known := range []error{ErrLocked, ErrBroken, ErrNoPage} {
-		if a.Error == known.Error() {
-			if a.Why == "" || a.Why == a.Error {
-				return answer{}, known
+	case came:
+		warm.Store(true)
+		for _, known := range []error{ErrLocked, ErrBroken, ErrNoPage, ErrHeavy} {
+			if a.Error == known.Error() {
+				if a.Why == "" || a.Why == a.Error {
+					return answer{Full: a.Full}, known
+				}
+				return answer{Full: a.Full}, fmt.Errorf("%w: %s", known, a.Why)
 			}
-			return answer{}, fmt.Errorf("%w: %s", known, a.Why)
+		}
+		return answer{Full: a.Full}, errors.New(a.Error)
+	case a.Full || late || killed(err):
+		return answer{Full: a.Full}, fmt.Errorf("%w: %w", ErrHeavy, err)
+	}
+	return answer{}, fmt.Errorf("read the PDF: %w: %s", err, said)
+}
+
+// collect takes the pieces of an answer. came says that the first is there: what it holds is whole.
+func collect(from io.Reader) (a answer, came bool) {
+	d := gob.NewDecoder(io.LimitReader(from, maxAnswer))
+	if d.Decode(&a) != nil {
+		return answer{}, false
+	}
+	for !a.Last {
+		var more answer
+		if d.Decode(&more) != nil {
+			return a, true
+		}
+		a.Paper.Files = append(a.Paper.Files, more.Paper.Files...)
+		a.Last, a.Full = more.Last, a.Full || more.Full
+	}
+	return a, true
+}
+
+// itself is what the reader takes before it has seen a paper, spare what the app may need meanwhile.
+const (
+	itself = 54 << 20
+	spare  = 32 << 20
+)
+
+// share is what one reader may take of the container's memory: what the app itself leaves of it, or
+// half of that where two may read at once. A program that takes more than there is ends the whole
+// container, the app with it, so what does not fit is not read.
+func share(limit, own, pdf int64, alone bool) (room, beside int64) {
+	left, beside := limit-own-spare, 40<<20
+	if !alone {
+		left, beside = left/2, 20<<20
+	}
+	return min(max(left-itself-pdf-beside, 48<<20), maxRoom), beside
+}
+
+// memory says how much the container has and how much of it the app itself takes.
+func memory() (limit, own int64) {
+	limit, own = 384<<20, 64<<20 // the smallest an app of ours gets
+	if raw, err := os.ReadFile("/sys/fs/cgroup/memory.max"); err == nil {
+		if n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+			limit = n
+		} else {
+			limit = 1 << 30 // it says "max"
 		}
 	}
-	return answer{}, errors.New(a.Error)
+	if m := pages(); m != nil {
+		own = m[1] - m[2]
+	}
+	return limit, own
+}
+
+// pages is how much memory this program has, in bytes: all, what is there, what it shares with files,
+// code, 0, data. Only Linux says it.
+func pages() []int64 {
+	raw, err := os.ReadFile("/proc/self/statm")
+	f := strings.Fields(string(raw))
+	if err != nil || len(f) < 6 {
+		return nil
+	}
+	m := make([]int64, len(f))
+	for i := range f {
+		n, err := strconv.ParseInt(f[i], 10, 64)
+		if err != nil {
+			return nil
+		}
+		m[i] = n * int64(os.Getpagesize())
+	}
+	return m
+}
+
+// start keeps the beginning of what a program says when it ends badly.
+type start struct{ bytes.Buffer }
+
+func (s *start) Write(p []byte) (int, error) {
+	if room := 400 - s.Len(); room > 0 {
+		s.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+// killed says that the system ended the reader: it used up its time or its memory.
+func killed(err error) bool {
+	var e *exec.ExitError
+	if !errors.As(err, &e) {
+		return false
+	}
+	w, ok := e.Sys().(syscall.WaitStatus)
+	return ok && w.Signaled()
 }
 
 // Main is the reader: one request in, one answer out. Without a request it only fills the cache,
@@ -232,33 +379,54 @@ func Main(in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	a, err := read(r, pdf.Bytes())
-	if err != nil {
-		a.Error = err.Error()
-		for _, known := range []error{ErrLocked, ErrBroken, ErrNoPage} {
+	enc := gob.NewEncoder(out)
+	box := &sandbox{}
+	if err := read(r, pdf.Bytes(), box, enc.Encode); err != nil {
+		a := answer{Error: err.Error(), Full: box.full, Last: true}
+		for _, known := range []error{ErrLocked, ErrBroken, ErrNoPage, ErrHeavy} {
 			if errors.Is(err, known) {
 				a.Error, a.Why = known.Error(), strings.TrimPrefix(err.Error(), known.Error()+": ")
 			}
 		}
+		return enc.Encode(a)
 	}
-	return gob.NewEncoder(out).Encode(a)
+	return nil
 }
 
-// room is the sandbox's memory, set aside once: the system gives it only as it is used, and growing
-// would copy it and hold it twice. A paper that wants more than maxRoom is refused, not the app ended.
-type room []byte
+// sandbox is the memory the PDF is read in, set aside once: the system gives it only as it is used,
+// and growing would copy it and hold it twice. A paper that wants more is refused, not the app ended.
+type sandbox struct {
+	mem  []byte
+	full bool // more was wanted
+}
 
 const maxRoom = 256 << 20
 
-func (m room) Reallocate(size uint64) []byte {
-	if size > uint64(cap(m)) {
+func (s *sandbox) Reallocate(size uint64) []byte {
+	if size > uint64(cap(s.mem)) {
+		s.full = true
 		return nil
 	}
-	return m[:size]
+	return s.mem[:size]
 }
-func (room) Free() {}
+func (*sandbox) Free() {}
 
-func read(r request, pdf []byte) (a answer, err error) {
+// wall ends the reader before it takes more than its share: the sandbox holds only what PDFium does,
+// not the copies made of it. The system watches over both, and over the time.
+func wall(r request) {
+	if m := pages(); m != nil && r.Room > 0 {
+		n := uint64(m[5] + r.Room + r.Beside)
+		_ = syscall.Setrlimit(syscall.RLIMIT_DATA, &syscall.Rlimit{Cur: n, Max: n})
+	}
+	var used syscall.Rusage
+	if r.Seconds > 0 && syscall.Getrusage(syscall.RUSAGE_SELF, &used) == nil {
+		n := uint64(used.Utime.Sec+used.Stime.Sec) + uint64(r.Seconds) + 1
+		_ = syscall.Setrlimit(syscall.RLIMIT_CPU, &syscall.Rlimit{Cur: n, Max: n})
+	}
+}
+
+// read answers with say, in one piece or in several.
+func read(r request, pdf []byte, box *sandbox, say func(any) error) error {
 	conf := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
 	if c, err := wazero.NewCompilationCacheWithDir(CacheDir); err == nil {
 		conf = conf.WithCompilationCache(c)
@@ -267,32 +435,35 @@ func read(r request, pdf []byte) (a answer, err error) {
 	pool, err := webassembly.Init(webassembly.Config{MaxIdle: 1, MaxTotal: 1, RuntimeConfig: conf, FSConfig: wazero.NewFSConfig(),
 		Context: experimental.WithMemoryAllocator(context.Background(), experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory {
 			debug.SetGCPercent(10) // of what is mostly room nobody used yet
-			return make(room, 0, maxRoom)
+			box.mem = make([]byte, 0, cmp.Or(r.Room, maxRoom))
+			return box
 		}))})
 	if err != nil {
-		return a, err
+		return err
 	}
+	wall(r)
 	i, err := pool.GetInstance(time.Minute)
 	if err != nil || len(pdf) == 0 {
-		return a, err
+		return err
 	}
 	d, err := i.OpenDocument(&requests.OpenDocument{FileReader: bytes.NewReader(pdf), FileReaderSize: int64(len(pdf))}) // not copied into the sandbox
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "password") {
-			return a, ErrLocked
+			return ErrLocked
 		}
-		return a, fmt.Errorf("%w: %w", ErrBroken, err)
+		return box.why(ErrBroken, err)
 	}
 	n, err := i.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: d.Document})
 	if err != nil {
-		return a, err
+		return box.why(ErrBroken, err)
 	}
 	switch r.Do {
 	case "sizes":
 		if n.PageCount == 0 {
-			return a, ErrBroken
+			return ErrBroken
 		}
-		for k := range n.PageCount {
+		a := answer{Last: true}
+		for k := range min(n.PageCount, maxSizes) {
 			s, err := i.FPDF_GetPageSizeByIndex(&requests.FPDF_GetPageSizeByIndex{Document: d.Document, Index: k})
 			if err != nil || s.Width <= 0 || s.Height <= 0 {
 				a.Sizes = append(a.Sizes, Size{595, 842}) // a page that is damaged keeps its place
@@ -300,28 +471,47 @@ func read(r request, pdf []byte) (a answer, err error) {
 			}
 			a.Sizes = append(a.Sizes, Size{s.Width, s.Height})
 		}
-		return a, nil
+		return say(a)
 	case "picture":
 		if r.Page < 1 || r.Page > n.PageCount {
-			return a, ErrNoPage
+			return ErrNoPage
 		}
 		s, err := i.FPDF_GetPageSizeByIndex(&requests.FPDF_GetPageSizeByIndex{Document: d.Document, Index: r.Page - 1})
 		if err != nil {
-			return a, fmt.Errorf("%w: %w", ErrBroken, err)
+			return box.why(ErrBroken, err)
 		}
 		w := float64(max(r.Width, 1))
 		if s.Width > 0 && s.Height > 0 {
 			w = min(w, math.Sqrt(maxPixels*s.Width/s.Height))
 		}
 		b, err := draw(i, d.Document, r.Page-1, max(int(w), 1), 0)
-		if err != nil {
-			return a, fmt.Errorf("%w: %w", ErrBroken, err)
+		if err != nil || box.full {
+			return box.why(ErrBroken, err)
 		}
-		a.Paper.Pictures = [][]byte{b}
-		return a, nil
+		return say(answer{Paper: Paper{Pictures: [][]byte{b}}, Last: true})
 	}
-	a.Paper, err = paper(i, d.Document, n.PageCount, r.Pictures)
-	return a, err
+	p, err := paper(i, d.Document, n.PageCount, r.Pictures)
+	if err != nil || box.full { // what is missing on a page for want of memory nobody would see
+		return box.why(ErrBroken, err)
+	}
+	if err := say(answer{Paper: p}); err != nil {
+		return err
+	}
+	if err := inside(i, d.Document, box, func(f File) error { return say(answer{Paper: Paper{Files: []File{f}}}) }); err != nil {
+		return err
+	}
+	return say(answer{Full: box.full, Last: true})
+}
+
+// why names what went wrong: too much was wanted, or something else.
+func (s *sandbox) why(or, err error) error {
+	if s.full {
+		or = ErrHeavy
+	}
+	if err == nil {
+		return or
+	}
+	return fmt.Errorf("%w: %w", or, err)
 }
 
 // maxPixels of one picture: 32 MB while it is drawn.
@@ -336,13 +526,11 @@ func paper(i pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int, pictures bo
 			continue
 		}
 		text.WriteString(strings.ReplaceAll(t.Text, "\r\n", "\n") + "\n\n")
-	}
-	p.Text = strings.TrimSpace(text.String())
-	if f, err := i.GetAttachments(&requests.GetAttachments{Document: doc}); err == nil {
-		for _, a := range f.Attachments {
-			p.Files = append(p.Files, File{a.Name, a.Content})
+		if text.Len() > maxText {
+			break
 		}
 	}
+	p.Text = strings.TrimSpace(strings.ToValidUTF8(text.String()[:min(text.Len(), maxText)], ""))
 	if !pictures && !p.Scanned() {
 		return p, nil
 	}
@@ -354,6 +542,36 @@ func paper(i pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int, pictures bo
 		p.Pictures = append(p.Pictures, b)
 	}
 	return p, nil
+}
+
+// inside gives the files a PDF holds, one after the other. How large one is shows only once it is
+// unpacked, and what does not fit into the sandbox ends the reading of the rest.
+func inside(i pdfium.Pdfium, doc references.FPDF_DOCUMENT, box *sandbox, give func(File) error) error {
+	n, err := i.FPDFDoc_GetAttachmentCount(&requests.FPDFDoc_GetAttachmentCount{Document: doc})
+	if err != nil {
+		return nil // it holds none one could read
+	}
+	for k, all := 0, 0; k < min(n.AttachmentCount, maxFiles) && !box.full; k++ {
+		a, err := i.FPDFDoc_GetAttachment(&requests.FPDFDoc_GetAttachment{Document: doc, Index: k})
+		if err != nil {
+			continue
+		}
+		var f File
+		if n, err := i.FPDFAttachment_GetName(&requests.FPDFAttachment_GetName{Attachment: a.Attachment}); err == nil {
+			f.Name = n.Name
+		}
+		c, err := i.FPDFAttachment_GetFile(&requests.FPDFAttachment_GetFile{Attachment: a.Attachment})
+		if err != nil || len(c.Contents) == 0 || len(c.Contents) > maxFile || all+len(c.Contents) > maxInside {
+			continue
+		}
+		f.Data = c.Contents
+		all += len(f.Data)
+		if err := give(f); err != nil {
+			return err
+		}
+		runtime.GC() // before the next one takes as much
+	}
+	return nil
 }
 
 func at(doc references.FPDF_DOCUMENT, k int) requests.Page {

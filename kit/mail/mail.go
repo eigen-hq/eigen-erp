@@ -10,7 +10,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"sort"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/internal/public"
 )
 
 // Server is one end of a mailbox.
@@ -51,6 +53,8 @@ type Box struct {
 	Answers func(ctx context.Context) []Who `json:"-"`
 	// Root is the folder a shared mailbox lies under, such as "Shared Folders/contact@example.com".
 	Root string `json:"root,omitempty"`
+	// Inside says that the cell named the servers. Those that a person names have to be on the internet.
+	Inside bool `json:"-"`
 	// Config replaces the TLS settings, for tests.
 	Config *tls.Config `json:"-"`
 }
@@ -82,6 +86,11 @@ func noPasswords(domain string) *fault.Fault {
 }
 
 func unreachable(host string, err error) *fault.Fault {
+	if errors.Is(err, public.ErrInside) {
+		return fault.New(400, "mailbox-inside",
+			"Zu "+host+" komme ich nicht. | Der Name führt in ein internes Netz, und von hier erreiche ich nur Mailserver im Internet. | Trag die Adresse ein, unter der er von außen zu erreichen ist.",
+			"I cannot get to "+host+". | The name leads into an internal network, and from here I only reach mail servers on the internet. | Enter the address it has from outside.")
+	}
 	return fault.New(502, "mailbox-away",
 		"Ich erreiche das Postfach gerade nicht. | "+host+" antwortet nicht. Es geht nichts verloren. | Ich versuche es alle paar Minuten von selbst wieder.",
 		"I cannot reach the mailbox right now. | "+host+" does not answer. Nothing is lost. | I try again by myself every few minutes.").With(err)
@@ -94,6 +103,14 @@ func (b *Box) tls(host string) *tls.Config {
 		return c
 	}
 	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+}
+
+// dialer connects to one of the mailbox's servers. "none" is for a server inside the cell, see Check.
+func (b *Box) dialer(s Server, wait time.Duration) *net.Dialer {
+	if b.Inside || b.Config != nil || s.TLS == "none" {
+		return &net.Dialer{Timeout: wait}
+	}
+	return public.Dialer(wait, nil)
 }
 
 func (b *Box) sasl(ctx context.Context, host string, port int) (sasl.Client, error) {
@@ -125,12 +142,12 @@ func (b *Box) Open(ctx context.Context) (*Conn, error) {
 			}
 		}
 	}}}
-	d := net.Dialer{Timeout: 20 * time.Second}
+	d := b.dialer(b.IMAP, 20*time.Second)
 	var err error
 	switch b.IMAP.TLS {
 	case "tls":
 		var nc net.Conn
-		if nc, err = (&tls.Dialer{NetDialer: &d, Config: o.TLSConfig}).DialContext(ctx, "tcp", b.IMAP.addr()); err == nil {
+		if nc, err = (&tls.Dialer{NetDialer: d, Config: o.TLSConfig}).DialContext(ctx, "tcp", b.IMAP.addr()); err == nil {
 			x.c = imapclient.New(nc, o)
 		}
 	default:
@@ -252,79 +269,190 @@ type Raw struct {
 	At   time.Time
 	Seen bool
 	Body []byte
+	// Size of the whole mail, as the server says.
+	Size int64
+	// Cut says that more came than an app can hold: Body is its beginning, mostly without the files.
+	Cut bool
 }
 
-// Since fetches the headers of what came to a folder after place, or since
-// a day when the folder was never read (or numbered anew), oldest first.
+// What is in memory at once. A mailbox is full of what strangers send, and an app has a few hundred megabytes.
+const (
+	maxHead   = 64 << 10 // of one mail's head
+	maxHeads  = 32 << 20 // of the heads of one look
+	maxMail   = 40 << 20 // of one mail; the big providers take 25 to 35
+	maxRead   = 48 << 20 // of the mails of one Read
+	maxBatch  = 16 << 20 // of the mails asked for in one go
+	beginning = 1 << 20  // of a mail that is too large
+)
+
+// Since fetches the headers of what came to a folder after place, or since a day when the folder was never read
+// (or numbered anew), oldest first. Where that is very much, it is the first part, and place leads to the rest.
 func (x *Conn) Since(folder string, at Place, day time.Time) ([]Raw, Place, error) {
 	s, err := x.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
 		return nil, at, err
 	}
 	now := Place{Valid: s.UIDValidity, Next: uint32(s.UIDNext)}
-	var uids []imap.UID
-	if at.Valid == s.UIDValidity && at.Next > 0 {
+	want := &imap.SearchCriteria{Since: day}
+	known := at.Valid == s.UIDValidity && at.Next > 0
+	if known {
 		if now.Next != 0 && now.Next <= at.Next {
 			return nil, now, nil
 		}
 		var set imap.UIDSet
 		set.AddRange(imap.UID(at.Next), 0)
-		r, err := x.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{set}}, nil).Wait()
-		if err != nil {
-			return nil, at, err
-		}
-		for _, u := range r.AllUIDs() {
-			if uint32(u) >= at.Next { // "n:*" names the last mail even below n
-				uids = append(uids, u)
-			}
-		}
-	} else {
-		r, err := x.c.UIDSearch(&imap.SearchCriteria{Since: day}, nil).Wait()
-		if err != nil {
-			return nil, at, err
-		}
-		uids = r.AllUIDs()
+		want = &imap.SearchCriteria{UID: []imap.UIDSet{set}}
 	}
-	out, err := x.fetch(uids, imap.PartSpecifierHeader)
-	for _, r := range out {
-		now.Next = max(now.Next, r.UID+1)
+	uids, err := x.search(want)
+	if err != nil {
+		return nil, at, err
 	}
-	return out, now, err
-}
-
-// Read fetches whole mails of the folder Since opened last.
-func (x *Conn) Read(uids []uint32) ([]Raw, error) {
-	var u []imap.UID
-	for _, i := range uids {
-		u = append(u, imap.UID(i))
+	if known { // "n:*" names the last mail even below n
+		uids = slices.DeleteFunc(uids, func(u imap.UID) bool { return uint32(u) < at.Next })
 	}
-	return x.fetch(u, imap.PartSpecifierNone)
-}
-
-func (x *Conn) fetch(uids []imap.UID, what imap.PartSpecifier) ([]Raw, error) {
 	var out []Raw
-	section := &imap.FetchItemBodySection{Specifier: what, Peek: true}
-	step := 200
-	if what == imap.PartSpecifierNone {
-		step = 20
-	}
-	for len(uids) > 0 {
-		n := min(step, len(uids))
-		list, err := x.c.Fetch(imap.UIDSetNum(uids[:n]...), &imap.FetchOptions{UID: true, Flags: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
+	for size := 0; len(uids) > 0 && size < maxHeads; {
+		n := min(200, len(uids))
+		list, err := x.fetch(uids[:n], &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, Peek: true}, maxHead)
 		if err != nil {
-			return out, err
+			return out, at, err
 		}
-		for _, m := range list {
-			r := Raw{UID: uint32(m.UID), At: m.InternalDate, Body: m.FindBodySection(section)}
-			for _, f := range m.Flags {
-				r.Seen = r.Seen || f == imap.FlagSeen
+		for i, r := range list {
+			if r.Cut { // a head that ends in the middle would be none
+				list[i].Body, list[i].Cut = append(r.Body[:bytes.LastIndexByte(r.Body, '\n')+1], "\r\n"...), false
 			}
-			out = append(out, r)
+			size += len(r.Body)
+			now.Next = max(now.Next, r.UID+1)
 		}
-		uids = uids[n:]
+		out, uids = append(out, list...), uids[n:]
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
-	return out, nil
+	if len(uids) > 0 {
+		now.Next = uint32(uids[0])
+	}
+	return out, now, nil
+}
+
+// search asks which mails there are, lowest number first.
+func (x *Conn) search(want *imap.SearchCriteria) ([]imap.UID, error) {
+	r, err := x.c.UIDSearch(want, nil).Wait()
+	if err != nil {
+		return nil, err
+	}
+	set, _ := r.All.(imap.UIDSet)
+	n := uint64(0)
+	for _, g := range set { // two numbers can stand for four billion mails that are not there
+		if n += uint64(g.Stop) - uint64(g.Start) + 1; g.Start == 0 || g.Stop < g.Start || n > 5_000_000 {
+			return nil, errors.New("the mail server names mails that no mailbox holds")
+		}
+	}
+	uids := r.AllUIDs()
+	slices.Sort(uids)
+	return uids, nil
+}
+
+// Read fetches whole mails of the folder Since opened last. All of them are in memory then, so where together
+// they are too large, the later ones come cut. For many mails there is Each.
+func (x *Conn) Read(uids []uint32) ([]Raw, error) {
+	var out []Raw
+	room := int64(maxRead)
+	err := x.each(uids, func() int64 { return min(room, maxMail) }, func(r Raw) error {
+		out, room = append(out, r), room-int64(len(r.Body))
+		return nil
+	})
+	slices.SortFunc(out, func(a, b Raw) int { return cmp.Compare(a.UID, b.UID) })
+	return out, err
+}
+
+// Each fetches whole mails of the folder Since opened last and hands them on one by one, so that only a few
+// are in memory at once. An error of do ends it and comes back as it is.
+func (x *Conn) Each(uids []uint32, do func(Raw) error) error {
+	return x.each(uids, func() int64 { return maxMail }, do)
+}
+
+// each hands on mails up to a size, and only the beginning of larger ones.
+func (x *Conn) each(uids []uint32, most func() int64, do func(Raw) error) error {
+	whole := &imap.FetchItemBodySection{Peek: true}
+	for some := range slices.Chunk(uids, 500) {
+		var ask []imap.UID
+		for _, u := range some {
+			ask = append(ask, imap.UID(u))
+		}
+		sizes, err := x.fetch(ask, nil, 0)
+		if err != nil {
+			return err
+		}
+		for len(sizes) > 0 {
+			section, n, sum := whole, 0, int64(0)
+			most := most()
+			for n < min(20, len(sizes)) && sizes[n].Size <= most && (n == 0 || sum+sizes[n].Size <= min(most, maxBatch)) {
+				sum += sizes[n].Size
+				n++
+			}
+			if n == 0 {
+				section, n, most = &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: beginning}}, 1, beginning
+			}
+			ask = ask[:0]
+			for _, r := range sizes[:n] {
+				ask = append(ask, imap.UID(r.UID))
+			}
+			got, err := x.fetch(ask, section, most)
+			if err != nil {
+				return err
+			}
+			for _, r := range got {
+				r.Cut = r.Cut || section != whole
+				if err := do(r); err != nil {
+					return err
+				}
+			}
+			sizes = sizes[n:]
+		}
+	}
+	return nil
+}
+
+// fetch gets one section of some mails, up to so many bytes of each, whatever the server says and sends.
+// Without a section it only says how large they are.
+func (x *Conn) fetch(uids []imap.UID, section *imap.FetchItemBodySection, most int64) (out []Raw, err error) {
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	o := &imap.FetchOptions{UID: true, Flags: true, InternalDate: true, RFC822Size: true}
+	if section != nil {
+		o.BodySection = []*imap.FetchItemBodySection{section}
+	}
+	c := x.c.Fetch(imap.UIDSetNum(uids...), o)
+	for m := c.Next(); m != nil && len(out) < 2*len(uids); m = c.Next() {
+		var r Raw
+		for d := m.Next(); d != nil; d = m.Next() {
+			switch d := d.(type) {
+			case imapclient.FetchItemDataUID:
+				r.UID = uint32(d.UID)
+			case imapclient.FetchItemDataInternalDate:
+				r.At = d.Time
+			case imapclient.FetchItemDataRFC822Size:
+				r.Size = d.Size
+			case imapclient.FetchItemDataFlags:
+				r.Seen = slices.Contains(d.Flags, imap.FlagSeen)
+			case imapclient.FetchItemDataBodySection:
+				if d.Literal == nil || r.Body != nil {
+					continue
+				}
+				var b bytes.Buffer
+				b.Grow(int(min(max(d.Literal.Size(), 0), most)) + bytes.MinRead)
+				if _, e := b.ReadFrom(io.LimitReader(d.Literal, most)); e != nil {
+					err = cmp.Or(err, e)
+				}
+				r.Body, r.Cut = b.Bytes(), d.Literal.Size() > most
+			}
+		}
+		out = append(out, r)
+	}
+	if e := c.Close(); e != nil {
+		err = e
+	}
+	slices.SortFunc(out, func(a, b Raw) int { return cmp.Compare(a.UID, b.UID) })
+	return out, err
 }
 
 // Put lays a sent mail into a folder.
@@ -378,10 +506,10 @@ func (b *Box) Send(ctx context.Context, m Out) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := net.Dialer{Timeout: 20 * time.Second}
+	d := b.dialer(b.SMTP, 20*time.Second)
 	var nc net.Conn
 	if b.SMTP.TLS == "tls" {
-		nc, err = (&tls.Dialer{NetDialer: &d, Config: b.tls(b.SMTP.Host)}).DialContext(ctx, "tcp", b.SMTP.addr())
+		nc, err = (&tls.Dialer{NetDialer: d, Config: b.tls(b.SMTP.Host)}).DialContext(ctx, "tcp", b.SMTP.addr())
 	} else {
 		nc, err = d.DialContext(ctx, "tcp", b.SMTP.addr())
 	}
@@ -438,8 +566,7 @@ func (b *Box) File(ctx context.Context, raw []byte, id string) error {
 	if _, err := x.c.Select(sent, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
 		return err
 	}
-	r, err := x.c.UIDSearch(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: id}}}, nil).Wait()
-	if err == nil && len(r.AllUIDs()) > 0 {
+	if there, err := x.search(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: id}}}); err == nil && len(there) > 0 {
 		return nil
 	}
 	return x.Put(sent, raw)
@@ -473,7 +600,7 @@ func Find(ctx context.Context, address string) (in, out Server, err error) {
 	if in.Host != "" && out.Host != "" {
 		return in, out, nil
 	}
-	if a, b, ok := autoconfig(ctx, "https://autoconfig."+domain+"/mail/config-v1.1.xml?emailaddress="+address); ok {
+	if a, b, ok := autoconfig(ctx, "https://autoconfig."+domain+"/mail/config-v1.1.xml?emailaddress="+url.QueryEscape(address)); ok {
 		if strings.HasSuffix(strings.ToLower(a.Host), ".office365.com") {
 			return in, out, noPasswords(domain)
 		}
@@ -496,14 +623,14 @@ func Find(ctx context.Context, address string) (in, out Server, err error) {
 		}
 		if p := strings.SplitN(h, ".", 2); len(p) == 2 {
 			hosts = append(hosts, h, "imap."+p[1], "mail."+p[1])
-			if a, b, ok := autoconfig(ctx, "https://autoconfig."+p[1]+"/mail/config-v1.1.xml?emailaddress="+address); ok {
+			if a, b, ok := autoconfig(ctx, "https://autoconfig."+p[1]+"/mail/config-v1.1.xml?emailaddress="+url.QueryEscape(address)); ok {
 				return a, b, nil
 			}
 		}
 	}
 	try := func(names []string, port int) string {
 		for _, h := range names {
-			d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second}, Config: &tls.Config{ServerName: h}}
+			d := tls.Dialer{NetDialer: public.Dialer(3*time.Second, nil), Config: &tls.Config{ServerName: h}}
 			if c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(h, strconv.Itoa(port))); err == nil {
 				c.Close()
 				return h
@@ -545,7 +672,7 @@ func Named(ctx context.Context, in, out Server) (Server, Server) {
 	in.Port = cmp.Or(in.Port, 993)
 	if out.Port == 0 {
 		out.Port = 587
-		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: out.Host}}
+		d := tls.Dialer{NetDialer: public.Dialer(5*time.Second, nil), Config: &tls.Config{ServerName: out.Host}}
 		if c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(out.Host, "465")); err == nil {
 			c.Close()
 			out.Port = 465
@@ -561,12 +688,24 @@ func Named(ctx context.Context, in, out Server) (Server, Server) {
 	return in, out
 }
 
-func autoconfig(ctx context.Context, url string) (in, out Server, ok bool) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// web asks what a domain says about its mail, over the internet and encrypted all the way: a password goes where that says.
+var web = &http.Client{
+	Timeout:   5 * time.Second,
+	Transport: &http.Transport{DialContext: public.Dialer(5*time.Second, nil).DialContext, DisableKeepAlives: true},
+	CheckRedirect: func(q *http.Request, via []*http.Request) error {
+		if len(via) > 3 || q.URL.Scheme != "https" {
+			return errors.New("not over there")
+		}
+		return nil
+	},
+}
+
+func autoconfig(ctx context.Context, address string) (in, out Server, ok bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return
 	}
-	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	res, err := web.Do(req)
 	if err != nil {
 		return
 	}
@@ -601,10 +740,15 @@ func autoconfig(ctx context.Context, url string) (in, out Server, ok bool) {
 	return in, out, in.Host != "" && out.Host != ""
 }
 
-// Check signs in to both ends, to tell at once whether a mailbox works.
+// Check signs in to both ends, to tell at once whether a mailbox works. Where somebody named a server and
+// not how it is encrypted, or that it is not, its port says how: see Named.
 func (b *Box) Check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	open := func(s Server) bool { return s.Host != "" && s.TLS != "tls" && s.TLS != "starttls" }
+	if !b.Inside && b.Config == nil && (open(b.IMAP) || open(b.SMTP)) {
+		b.IMAP, b.SMTP = Named(ctx, b.IMAP, b.SMTP)
+	}
 	x, err := b.Open(ctx)
 	if err != nil {
 		return err
@@ -613,7 +757,7 @@ func (b *Box) Check(ctx context.Context) error {
 	if b.SMTP.Host == "" {
 		return nil
 	}
-	c, err := net.DialTimeout("tcp", b.SMTP.addr(), 15*time.Second)
+	c, err := b.dialer(b.SMTP, 15*time.Second).DialContext(ctx, "tcp", b.SMTP.addr())
 	if err != nil {
 		return unreachable(b.SMTP.Host, fmt.Errorf("sending: %w", err))
 	}

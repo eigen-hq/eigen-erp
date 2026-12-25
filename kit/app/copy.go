@@ -100,7 +100,10 @@ func (c *copied) write(ctx context.Context, w io.Writer) error {
 	b := bufio.NewWriterSize(j, 32<<10)
 	from := c.k.Company(ctx)
 	fmt.Fprintf(b, "{\"about\":%s,\"company\":%s,\"app\":%s,\"made\":%s,\"parts\":[", quote(c.s.Name), quote(from), quote(c.k.App.Title), quote(c.now.UTC().Format(time.RFC3339)))
-	type attached struct{ from, to string }
+	type attached struct {
+		from, to string
+		write    func(ctx context.Context, w io.Writer) error // instead of from
+	}
 	var docs []attached
 	for i, p := range c.s.Parts {
 		head, rows, err := c.read(ctx, p)
@@ -114,7 +117,11 @@ func (c *copied) write(ctx context.Context, w io.Writer) error {
 				return err
 			}
 			n := c.t("Dateien", "Files") + "/" + c.unique(f.Name)
-			docs, names = append(docs, attached{c.k.Files.Path(f.SHA256), n}), append(names, n)
+			docs, names = append(docs, attached{from: c.k.Files.Path(f.SHA256), to: n}), append(names, n)
+		}
+		for _, d := range p.Papers {
+			n := c.t("Dateien", "Files") + "/" + c.unique(d.Name)
+			docs, names = append(docs, attached{to: n, write: d.Write}), append(names, n)
 		}
 		if i > 0 {
 			_ = b.WriteByte(',')
@@ -137,6 +144,12 @@ func (c *copied) write(ctx context.Context, w io.Writer) error {
 	for _, d := range docs {
 		if j, err = entry(d.to, zip.Store); err != nil { // PDFs and pictures get no smaller
 			return err
+		}
+		if d.write != nil {
+			if err := d.write(ctx, j); err != nil {
+				return fmt.Errorf("%s: %w", d.to, err)
+			}
+			continue
 		}
 		f, err := os.Open(d.from)
 		if err != nil {

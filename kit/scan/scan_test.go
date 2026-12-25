@@ -105,22 +105,21 @@ func abs(n int) int { return max(n, -n) }
 
 // Two at once, a large one alone, and whoever went away takes no place.
 func TestEnter(t *testing.T) {
-	warm.Store(true)
-	a, _ := enter(t.Context(), 1)
-	b, _ := enter(t.Context(), 1)
+	a, _ := enter(t.Context(), false)
+	b, _ := enter(t.Context(), false)
 	full, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer stop()
-	if _, err := enter(full, 1); err == nil {
+	if _, err := enter(full, false); err == nil {
 		t.Error("three at once")
 	}
 	a()
 	most, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer stop()
-	if _, err := enter(most, heavy+1); err == nil {
+	if _, err := enter(most, true); err == nil {
 		t.Error("a large one beside another")
 	}
 	b()
-	all, err := enter(t.Context(), heavy+1)
+	all, err := enter(t.Context(), true)
 	if err != nil || len(slots) != cap(slots) {
 		t.Errorf("a large one alone: %v, %d", err, len(slots))
 	}

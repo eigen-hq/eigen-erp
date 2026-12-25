@@ -86,6 +86,13 @@ func TestLogo(t *testing.T) {
 	if n := asked.Load(); n != 3 {
 		t.Error("asked", n, "times")
 	}
+	// What stands before a company's domain could carry words to whoever runs it. Only the domain is asked.
+	get("the-price-is-4000.shop.example", 204)
+	get("co.uk", 204)
+	idle()
+	if _, b := get("the-price-is-4000.shop.example", 200); b != "<svg/>" || asked.Load() != 4 {
+		t.Error("below a domain:", b, asked.Load())
+	}
 	for d, days := range map[string]int{"shop.example": 30, "plain.example": 30, "gone.example": 1} {
 		x, err := k.kept(ctx, d)
 		if left := time.Until(store.Parse(x.Until)); err != nil || left > time.Duration(days*25)*time.Hour || left < time.Duration(days*23)*time.Hour {

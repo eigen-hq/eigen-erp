@@ -115,8 +115,9 @@ func shopper(ctx context.Context, k *app.Kit, ref string) (app.Somebody, error) 
 	for _, b := range bills {
 		y, _ := strconv.Atoi(b.Day[:4])
 		s.Parts = append(s.Parts, app.Part{What: what("Rechnung "+b.Number, "Invoice "+b.Number), Rows: map[string][]int64{"bill": {b.ID}}, Until: fmt.Sprint(y+8, "-12-31"), Why: what("So lange will es § 147 AO.", "For as long the law wants it."),
-			Head:  []words.T{what("Nummer", "Number"), what("Betrag", "Amount"), what("Vom", "Of")},
-			Lines: func(context.Context) ([][]any, error) { return [][]any{{b.Number, b.Cents, table.Date(b.Day)}}, nil }})
+			Papers: []app.Paper{{Name: b.Number + ".pdf", Write: func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, "%PDF "+b.Number); return err }}},
+			Head:   []words.T{what("Nummer", "Number"), what("Betrag", "Amount"), what("Vom", "Of")},
+			Lines:  func(context.Context) ([][]any, error) { return [][]any{{b.Number, b.Cents, table.Date(b.Day)}}, nil }})
 	}
 	if len(notes) > 0 {
 		s.Parts = append(s.Parts, app.Part{What: what("Notizen", "Notes"), Count: len(notes), Rows: map[string][]int64{"remark": notes}})
@@ -425,7 +426,7 @@ func TestCopyOfSomebody(t *testing.T) {
 	}
 	in := unzip(t, raw)
 	page, data := in["Zum Lesen.html"], in["Für Programme.json"]
-	if len(in) != 4 || in["Dateien/Brief von "+zoe+".txt"] == "" || in["Dateien/Brief von "+zoe+" (2).txt"] == "" {
+	if len(in) != 6 || in["Dateien/2026-9.pdf"] != "%PDF 2026-9" || in["Dateien/Brief von "+zoe+".txt"] == "" || in["Dateien/Brief von "+zoe+" (2).txt"] == "" {
 		t.Errorf("%d files", len(in))
 	}
 	for _, x := range []string{"Alles, was wir über Sie gespeichert haben", zoe, "1.234,50", "01.03.2026", "Bleibt bis 31.12.2034. So lange will es § 147 AO.", "&lt;script&gt;", "Um Ihre Bestellungen zu liefern.", "Datenschutzbehörde", "default-src &#39;none&#39;"} {
