@@ -12,11 +12,13 @@
     install.offer = undefined; // it counts once
     await offer.prompt();
   };
+  /** It has the page to itself, whose headline says it already. */
+  let { alone = false }: { alone?: boolean } = $props();
 </script>
 
 {#if !there && (install.offer || install.phone)}
   <section class="card" id="install">
-    <h2 class="ct"><Icon name="phone" />{install.phone ? t("Auf deinem Startbildschirm", "On your home screen") : t("Als eigenes Programm", "As a program of its own")}</h2>
+    <h2 class={alone ? "vh" : "ct"}><Icon name="phone" />{install.phone ? t("Auf deinem Startbildschirm", "On your home screen") : t("Als eigenes Programm", "As a program of its own")}</h2>
     <p class="t2">{install.phone ? t(`Dann ist ${name} einen Tipp entfernt und geht auch ohne Netz auf.`, `Then ${name} is one tap away and opens without a connection too.`) : t(`Dann hat ${name} ein eigenes Fenster und geht auch ohne Netz auf.`, `Then ${name} has a window of its own and opens without a connection too.`)}</p>
     {#if install.offer}
       <button class="b p" onclick={add}>{install.phone ? t("Zum Startbildschirm hinzufügen", "Add to the home screen") : t("Hinzufügen", "Add it")}</button>

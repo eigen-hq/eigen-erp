@@ -32,7 +32,7 @@ func (b *Books) askOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"), Does: text("Nach einem Angebot fragen", "Ask about a quote"),
 		About: "Mails a customer a kind question about a quote they have not answered, with the quote and the link to it once more. Leave out subject and text for the usual ones. A rule prepares this once for each quote after a week; use it earlier when the person wants to."},
-		b.sendFollowUp, asks(b.askFollowUp), reads(b, b.readFollowUp), op.Try(func(ctx context.Context, in sendIn) error {
+		b.sendFollowUp, b.ownWords(), asks(b.askFollowUp), reads(b, b.readFollowUp), op.Try(func(ctx context.Context, in sendIn) error {
 			_, _, err := b.canAsk(ctx, in)
 			return err
 		}))
@@ -120,10 +120,9 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	}
 	m.Text = b.linked(c, d, m.Text)
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, d.PDF); err != nil {
 		return DocumentView{}, unsent("Die Nachfrage", "The question", m.To, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"asked_at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}

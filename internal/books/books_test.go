@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -37,15 +36,7 @@ import (
 )
 
 // TestMain answers as the process that reads PDFs, which starts this same program again.
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == scan.Command {
-		if err := scan.Main(os.Stdin, os.Stdout); err != nil {
-			os.Exit(1)
-		}
-		return
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { scan.Test(m) }
 
 // office is a whole app on a clock of its own.
 type office struct {
@@ -67,7 +58,15 @@ func newOffice(t *testing.T) *office {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = o.DB.Close() })
+	t.Cleanup(func() {
+		// Whoever reads the log sees what each act was about, and a draft's is the draft, not its customer.
+		l, err := store.All[string](context.Background(), o.DB, `SELECT DISTINCT op||' ('||note||', '||ref||')' FROM kit_act WHERE op NOT IN ('-', 'forgetPerson') AND note='' AND ref=''
+			OR op='createDocument' AND ref NOT LIKE 'document/%' OR op='sendDocument' AND ref NOT LIKE 'document/%' OR op IN ('createExpense', 'readExpense', 'updateExpense') AND ref NOT LIKE 'expense/%'`)
+		if err != nil || len(l) > 0 {
+			t.Errorf("the log does not say what these were about: %q %v", l, err)
+		}
+		_ = o.DB.Close()
+	})
 	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
 	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer GmbH","street":"Werkstraße 3","zip":"50667","city":"Köln","country":"DE","vatId":"DE136695976","taxNumber":"214/5678/0123","iban":"DE02120300000000202051","email":"buero@sommer.example"},"greeting":"Viele Grüße\nMia Sommer","advisor":{"name":"Frau Kern","email":"kern@steuer.example"}}}`)
 	return o
@@ -592,6 +591,7 @@ func TestDemo(t *testing.T) {
 			t.Errorf("%+v, the month itself %+v", m, one.Month)
 		}
 	}
+	o.short()
 	for ask, want := range map[string]string{
 		"Schreib Weber eine Rechnung über 12 Stunden": "816,00", "Wer schuldet uns noch Geld?": "Hotel am Markt",
 		"Rechne das Hotel ab": "Der Entwurf für", "Wie steht es ums Konto?": "€", "Who still owes us money?": "overdue",
@@ -599,11 +599,10 @@ func TestDemo(t *testing.T) {
 		l := []demoMsg{{Role: "user", Content: json.RawMessage(`"` + ask + `"`)}}
 		_, tool, args := demoAnswer(l)
 		in, _ := json.Marshal(args)
-		out, err := o.R.Run(o.ctx, tool, in)
+		_, raw, err := o.R.Tell(o.ctx, tool, in)
 		if err != nil {
 			t.Fatalf("%s: %s %s: %v", ask, tool, in, err)
 		}
-		raw, _ := json.Marshal(out)
 		said, _ := json.Marshal(string(raw))
 		call := demoMsg{Role: "assistant"}
 		_ = json.Unmarshal([]byte(`[{"function":{"name":"`+tool+`"}}]`), &call.Calls)

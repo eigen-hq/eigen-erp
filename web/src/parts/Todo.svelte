@@ -101,7 +101,7 @@
   a:hover i {
     translate: 3px 0;
   }
-  @media (max-width: 560px) {
+  @media (max-width: 35em) {
     a {
       grid-template-columns: 16px minmax(0, 1fr) 14px;
     }

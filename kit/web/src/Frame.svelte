@@ -334,7 +334,7 @@
     font-weight: 600;
     flex: none;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .shell {
       display: block;
     }
@@ -473,7 +473,7 @@
     }
     .foot small {
       max-width: 100%;
-      font-size: var(--t-cap);
+      font-size: min(var(--t-cap), 13px); /* as phones do it: the bar stays a bar, however large the letters are */
       line-height: 14px;
     }
     .foot a.on {

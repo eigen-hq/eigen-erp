@@ -76,7 +76,7 @@ func (k *Kit) waiting() {
 	type list struct {
 		Tasks []task `json:"tasks"`
 	}
-	op.Add(k.R, op.Op{Name: "listWaiting", Kind: op.Read, Title: words.T{De: "Was auf mich wartet", En: "What waits for me"},
+	op.Add(k.R, op.Op{Name: "listWaiting", Kind: op.Read, Rare: true, Title: words.T{De: "Was auf mich wartet", En: "What waits for me"},
 		About: "Everything in this app that waits for this person to decide or do, most important first. Use it for: what is waiting for me, what do I have to do here."},
 		func(ctx context.Context, _ None) (list, error) {
 			me := who.From(ctx)

@@ -1,6 +1,7 @@
 // The talk with the app's agent: one at a time, open over any page.
 import { asFault, call, post, upload, whole, type Fault, type Uploaded } from "./api.ts";
 import type { TalkEvent } from "./data.svelte.ts";
+import { draft } from "./draft.ts";
 import { laters } from "./later.svelte.ts";
 import { net } from "./net.svelte.ts";
 import { tell } from "./say.svelte.ts";
@@ -41,7 +42,9 @@ class Talk {
   /** ref: the thing it is about, such as invoice/12, where that is not what the page shows. */
   async say(text: string, o: { ref?: string } = {}) {
     const files = this.files.filter((f): f is Uploaded => "id" in f), about = o.ref ?? this.about?.ref ?? this.ref;
-    const said = { talk: this.id || undefined, text, files: files.map((f) => f.id), ref: about || undefined };
+    // What they changed on the card before them, and nobody but this page knows.
+    const changed = about.startsWith("proposal/") ? draft.get<Record<string, unknown>>(about.replace("proposal", "card")) : undefined;
+    const said = { talk: this.id || undefined, text, files: files.map((f) => f.id), ref: about || undefined, changed };
     const wait = "sayLater" in laters();
     if (wait && (net.away || files.some((f) => spoken(f.name)))) return this.later(said);
     this.open = true;

@@ -77,7 +77,7 @@
   .end {
     margin-left: auto;
   }
-  @media (max-width: 560px) {
+  @media (max-width: 35em) {
     .ln {
       grid-template-columns: minmax(3.5rem, 1fr) minmax(5.5rem, 2fr) minmax(5.5rem, 2fr);
     }

@@ -39,6 +39,8 @@ type clocked struct {
 	name string
 	next func(last time.Time) time.Time
 	run  func(ctx context.Context) error
+	// soon: a new app does it right away. What belongs to an hour of the day waits for that hour.
+	soon bool
 }
 
 func New(db *store.DB) *Runner {
@@ -89,7 +91,7 @@ func (r *Runner) Poke() {
 
 // Every runs f each time d has passed, also across restarts.
 func (r *Runner) Every(name string, d time.Duration, f func(ctx context.Context) error) {
-	r.clock = append(r.clock, clocked{name, func(last time.Time) time.Time { return last.Add(d) }, f})
+	r.clock = append(r.clock, clocked{name, func(last time.Time) time.Time { return last.Add(d) }, f, true})
 }
 
 // Daily runs f once a day from this hour on, in the company's time zone. day limits it to a weekday, -1: every day.
@@ -101,7 +103,7 @@ func (r *Runner) Daily(name string, hour int, day time.Weekday, f func(ctx conte
 			t = t.AddDate(0, 0, 1)
 		}
 		return t
-	}, f})
+	}, f, false})
 }
 
 type row struct {
@@ -177,8 +179,7 @@ func (r *Runner) due(ctx context.Context) {
 		key := "clock." + c.name
 		last := store.Parse(r.db.Setting(ctx, key, ""))
 		if last.IsZero() {
-			// The first look starts the clock; what runs on an interval runs at once.
-			if c.next(now.Add(-time.Minute)).Sub(now) > 6*time.Hour {
+			if !c.soon { // the first look starts the clock
 				_ = r.db.SetSetting(ctx, key, store.Now())
 				continue
 			}

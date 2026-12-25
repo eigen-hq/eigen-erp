@@ -417,7 +417,7 @@ button.row:hover {
   animation-duration: 1ms;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45em) {
   .page {
     padding: var(--s5) var(--s4) 160px;
   }

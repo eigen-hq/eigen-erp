@@ -110,7 +110,7 @@
 </div>
 
 <style>
-  @media (max-width: 480px) {
+  @media (max-width: 30em) {
     .acts > :global(.b.l:not(.round)) {
       padding-inline: 13px;
     }

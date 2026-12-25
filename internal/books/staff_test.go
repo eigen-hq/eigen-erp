@@ -256,6 +256,9 @@ func TestNoReceipt(t *testing.T) {
 	if e := o.lastBill(); e.State != look || !e.asks(expense.Twin) || len(o.payablesNow()) != 1 {
 		t.Errorf("%+v", e)
 	}
+	if why := o.card("expense").Why; !strings.Contains(why, "für diesen Tag schon einmal: Parkuhr am Dom, "+amount.Cents(450).Text("de", "EUR")) {
+		t.Errorf("%q", why)
+	}
 }
 
 // A trip of their own is worked out at once and waits for a keeper; what a keeper enters for them they see too.

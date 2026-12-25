@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -101,5 +102,38 @@ func TestCutOff(t *testing.T) {
 	}
 	if j := all[2]; j.State != "failed" {
 		t.Errorf("cut off three times: %+v", j)
+	}
+}
+
+// What belongs to an hour of the day waits for that hour, also in an app that starts for the first time.
+func TestAnHourOfTheDay(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := New(db)
+	ran := make(chan string, 100)
+	for h := range 24 {
+		r.Daily(fmt.Sprint(h), h, -1, func(context.Context) error { ran <- "daily"; return nil })
+	}
+	r.Every("often", time.Minute, func(context.Context) error { ran <- "often"; return nil })
+	look := func() (n map[string]int) {
+		r.due(ctx)
+		r.busy.Wait()
+		for n = map[string]int{}; len(ran) > 0; {
+			n[<-ran]++
+		}
+		return n
+	}
+	if n := look(); n["daily"] != 0 || n["often"] != 1 {
+		t.Errorf("a new app starts with %v", n)
+	}
+	if _, _, err := db.Exec(ctx, `UPDATE kit_setting SET value=? WHERE key LIKE 'clock.%'`, store.Time(time.Now().Add(-25*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if n := look(); n["daily"] != 24 {
+		t.Errorf("a day later it does %v", n)
 	}
 }

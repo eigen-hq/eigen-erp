@@ -84,7 +84,7 @@ func (b *Books) letterOps() {
 		})
 	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Rare: true, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"), Does: text("Auftrag bestätigen", "Confirm an order"),
 		About: "Mails a customer the written confirmation of their order (Auftragsbestätigung): what they took of an accepted quote, with prices, as a PDF. Whoever accepted on their own page got one already. Leave out subject and text for the usual ones."},
-		b.confirmOrder, asks(b.askOrder), reads(b, b.readOrder), op.Try(func(ctx context.Context, in sendIn) error {
+		b.confirmOrder, b.ownWords(), asks(b.askOrder), reads(b, b.readOrder), op.Try(func(ctx context.Context, in sendIn) error {
 			_, _, _, _, err := b.canConfirm(ctx, in)
 			return err
 		}))
@@ -168,10 +168,9 @@ func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, erro
 	}
 	m.Text = b.linked(c, d, m.Text)
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, f.ID); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, f.ID); err != nil {
 		return DocumentView{}, unsent("Die Auftragsbestätigung", "The confirmation", m.To, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterOrder, "day": o.Day.String(), "file": f.ID, "sent_to": m.To, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}

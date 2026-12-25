@@ -63,6 +63,8 @@ type Op struct {
 	// and the agent asks what it takes. For what is done a few times a year, and for what takes long to
 	// describe. A model reads its tools again with every step, and they are most of what a question costs.
 	Rare bool
+	// Brief is what an AI reads of the answer, where that is less than a page needs. Make it with Short.
+	Brief func(ctx context.Context, out any) any
 	// Decides: it says yes or no for a person to something else that waits, such as a card. Where a caller can
 	// ask that person (Asking), it asks them with Asked and does not take the caller's word.
 	Decides bool
@@ -80,7 +82,16 @@ type Op struct {
 	reads reading
 	may   func(ctx context.Context, in json.RawMessage) error
 	try   func(ctx context.Context, in json.RawMessage) error
+	again func(ctx context.Context, waits, now json.RawMessage) bool
 	text  func(ctx context.Context, in json.RawMessage) string
+	right func(ctx context.Context, in json.RawMessage) json.RawMessage
+}
+
+// Wait is what comes with a call that waits for a person's yes: what its card says, the thing it is about,
+// why, and the card it takes the place of.
+type Wait struct {
+	Title, Ref, Why string
+	Instead         int64
 }
 
 // Registry is all operations of an app.
@@ -88,7 +99,10 @@ type Registry struct {
 	DB  *store.DB
 	ops map[string]*Op
 	// Ask keeps a call that waits for a person's yes, and answers what the caller learns.
-	Ask func(ctx context.Context, o *Op, in json.RawMessage, title, ref, why string) (any, error)
+	Ask func(ctx context.Context, o *Op, in json.RawMessage, w Wait) (any, error)
+	// Answered hears that an operation of which several may wait (Again) was carried out: whatever waited
+	// for the same, or was named (instead), is answered with it.
+	Answered func(ctx context.Context, o *Op, in json.RawMessage, instead int64) error
 	// Alone says whether the app's agent may do this by itself, without a yes.
 	Alone func(ctx context.Context, o *Op) bool
 	// Use says whether the person in ctx may use an operation at all, whatever it is about: nil, or why not.
@@ -96,6 +110,11 @@ type Registry struct {
 	Use func(ctx context.Context, name string) error
 	// People are the colleagues who are here and those who left, for whoever calls them by name.
 	People func(ctx context.Context) (here, left []who.Person, err error)
+	// URL is where the app is, for links in what an AI reads.
+	URL string
+	// ByName: every input that means a colleague is a Mate or a Whose. So AIs read their names where a page
+	// gets their sub, and may write them back.
+	ByName bool
 	// Zone is the company's: a time without one is meant there.
 	Zone *time.Location
 
@@ -208,6 +227,26 @@ func Try[I any](f func(ctx context.Context, in I) error) Option[I] {
 	}
 }
 
+// Again says whether a newer call asks the same as one that waits for a yes about the same thing: then it
+// takes its place, for there is one card per question. Without it every newer call does. An AI can also say
+// itself which card it means (instead), and hears which one is gone.
+func Again[I any](f func(ctx context.Context, waits, now I) bool) Option[I] {
+	return func(o *Op) {
+		o.again = func(ctx context.Context, waits, now json.RawMessage) bool {
+			var a, b I
+			return json.Unmarshal(waits, &a) == nil && json.Unmarshal(now, &b) == nil && f(ctx, a, b)
+		}
+	}
+}
+
+// Several says whether calls of it about the same thing can wait side by side.
+func (o *Op) Several() bool { return o != nil && o.again != nil }
+
+// Same says whether now takes the place of a call that waits.
+func (o *Op) Same(ctx context.Context, waits, now json.RawMessage) bool {
+	return !o.Several() || o.again(ctx, waits, now)
+}
+
 // Reads is what a person has to have read before their yes counts, such as the mail that goes out. The card
 // in the app shows it by itself. Where the person is asked somewhere else, in their assistant or by the
 // platform, it stands below the title; what is too long for a question waits as a card in the app.
@@ -229,6 +268,32 @@ func (o *Op) Text(ctx context.Context, in json.RawMessage) string {
 		return ""
 	}
 	return o.text(ctx, in)
+}
+
+// Right puts right what models write differently from what they are asked, before anybody sees it: a name
+// below a mail that gets a signature anyway. It is for a rule that is sure, and never touches what a person
+// typed. Doing it twice changes nothing more.
+func Right[I any](f func(ctx context.Context, in I) I) Option[I] {
+	return func(o *Op) {
+		o.right = func(ctx context.Context, raw json.RawMessage) json.RawMessage {
+			var in I
+			if json.Unmarshal(raw, &in) != nil {
+				return raw // the check says what is wrong with it
+			}
+			if out, err := json.Marshal(f(ctx, in)); err == nil {
+				return out
+			}
+			return raw
+		}
+	}
+}
+
+// Righted is an input as it should have been written, for what an AI prepares without calling the operation.
+func (o *Op) Righted(ctx context.Context, in json.RawMessage) json.RawMessage {
+	if o == nil || o.right == nil {
+		return in
+	}
+	return o.right(ctx, in)
 }
 
 // Add registers an operation. It panics on a mistake in its definition, which the first start shows.
@@ -478,7 +543,7 @@ func (r *Registry) Run(ctx context.Context, name string, raw json.RawMessage) (o
 	return out, err
 }
 
-func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (_ any, err error) {
 	o, p := r.ops[name], who.From(ctx)
 	if o == nil {
 		return nil, r.May(ctx, name, raw)
@@ -489,9 +554,9 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 	if len(raw) == 0 || string(raw) == "null" {
 		raw = json.RawMessage(`{}`)
 	}
-	raw, why := takeWhy(o, raw)
+	raw, why, instead := takeWhy(o, raw)
 	var v any
-	err := json.Unmarshal(raw, &v)
+	err = json.Unmarshal(raw, &v)
 	if err != nil {
 		return nil, badInput(name, err)
 	}
@@ -516,6 +581,9 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 			return nil, err
 		}
 	}
+	if !p.Via.Hand() || itself(ctx) {
+		raw = o.Righted(ctx, raw)
+	}
 	if !Yes(ctx) && o.Waits(ctx, raw) && !(p.Via == who.Auto && r.Alone != nil && r.Alone(ctx, o)) {
 		if o.try != nil {
 			if err := o.try(ctx, raw); err != nil {
@@ -536,7 +604,7 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 			if r.Ask == nil {
 				return nil, errors.New("nobody to ask")
 			}
-			return r.Ask(told(ctx), o, raw, title, ref, why)
+			return r.Ask(told(ctx), o, raw, Wait{Title: title, Ref: ref, Why: why, Instead: instead})
 		}
 		if err := Asked(ctx, q); err != nil {
 			return nil, err
@@ -550,7 +618,12 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 		ctx = told(ctx)
 	}
 	if o.Kind != Read && store.Current(ctx) == nil {
-		ctx = store.Begin(ctx, &store.Act{Op: o.Name, Title: o.Title, Lasting: o.Lasting, Counter: o.Counter})
+		ctx = o.begin(ctx)
+		defer func() {
+			if e := r.DB.Noted(context.WithoutCancel(ctx)); err == nil {
+				err = e
+			}
+		}()
 	}
 	out, err := o.run(ctx, raw)
 	if err != nil {
@@ -558,6 +631,11 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 			return nil, fault.Missing("Das", "This").With(err)
 		}
 		return nil, err
+	}
+	if o.Several() && r.Answered != nil {
+		if err := r.Answered(ctx, o, raw, instead); err != nil {
+			return nil, err
+		}
 	}
 	return Tidy(out), nil
 }
@@ -588,7 +666,10 @@ func Call[O any](ctx context.Context, r *Registry, name string, in any) (O, erro
 	return o, nil
 }
 
-const whyField = "why"
+const (
+	whyField     = "why"
+	insteadField = "instead"
+)
 
 // MayWait says whether there are calls of it that wait for a yes.
 func (o *Op) MayWait() bool { return o.Kind == Reach || o.Kind == Final || o.asks != nil }
@@ -605,28 +686,36 @@ func (o *Op) Doing() words.T {
 }
 
 // takeWhy splits off what an AI says about a call that waits for a yes.
-func takeWhy(o *Op, raw json.RawMessage) (json.RawMessage, string) {
-	if !o.MayWait() || o.In.Properties[whyField] != nil {
-		return raw, ""
-	}
+func takeWhy(o *Op, raw json.RawMessage) (rest json.RawMessage, why string, instead int64) {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(raw, &m) != nil || m[whyField] == nil {
-		return raw, ""
+	if !o.MayWait() || json.Unmarshal(raw, &m) != nil {
+		return raw, "", 0
 	}
-	var why string
-	_ = json.Unmarshal(m[whyField], &why)
-	delete(m, whyField)
-	raw, _ = json.Marshal(m)
-	return raw, why
+	had := len(m)
+	if v := m[whyField]; v != nil && o.In.Properties[whyField] == nil {
+		_ = json.Unmarshal(v, &why)
+		delete(m, whyField)
+	}
+	if v := m[insteadField]; v != nil && o.Several() {
+		_ = json.Unmarshal(v, &instead)
+		delete(m, insteadField)
+	}
+	if len(m) < had {
+		raw, _ = json.Marshal(m)
+	}
+	return raw, why, instead
 }
 
 // ToolSchema is an operation's input as an AI sees it: one that waits for a yes also takes the reason.
 func (o *Op) ToolSchema() *jsonschema.Schema {
-	if !o.MayWait() || o.In.Properties[whyField] != nil {
+	if !o.MayWait() || o.In.Properties[whyField] != nil && !o.Several() {
 		return o.In
 	}
 	s := *o.In
 	s.Properties = map[string]*jsonschema.Schema{whyField: {Type: "string", Description: "One sentence for who decides: why now, and what it rests on."}}
+	if o.Several() {
+		s.Properties[insteadField] = &jsonschema.Schema{Type: "integer", Description: "The number of the waiting card this one takes the place of, such as the same in other words."}
+	}
 	for k, v := range o.In.Properties {
 		s.Properties[k] = v
 	}

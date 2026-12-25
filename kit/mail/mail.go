@@ -81,8 +81,36 @@ func Gone(address string) *fault.Fault {
 // (learn.microsoft.com, Deprecation of Basic authentication in Exchange Online).
 func noPasswords(domain string) *fault.Fault {
 	return fault.New(409, "mailbox-no-passwords",
-		"In die Postfächer von "+domain+" komme ich mit einem Passwort nicht hinein. | Sie liegen bei Microsoft, und Microsoft lässt andere Programme mit Passwort nicht mehr zu, auch nicht mit einem App-Passwort. | Eure Zelle kann die Postfächer zu sich holen, mit allen Mails: In der Console unter „Bring your company over“. Danach verbindest du sie hier mit einem Klick.",
-		"A password does not get me into the mailboxes of "+domain+". | They are at Microsoft, and Microsoft no longer lets other programs in with a password, an app password included. | Your cell can bring the mailboxes over, with all their mail: in the console under \"Bring your company over\". After that you connect them here with one click.")
+		"In die Postfächer von "+domain+" komme ich mit einem Passwort nicht hinein. | Sie liegen bei Microsoft, und Microsoft lässt andere Programme mit Passwort nicht mehr zu, auch nicht mit einem App-Passwort. | Eure Zelle kann die Postfächer zu sich holen, mit allen Mails: In der Console unter „Bring deine Firma hierher“. Danach verbindest du sie hier mit einem Klick.",
+		"A password does not get me into the mailboxes of "+domain+". | They are at Microsoft, and Microsoft no longer lets other programs in with a password, an app password included. | Your cell can bring the mailboxes over, with all their mail: in the console under \"Bring your company here\". After that you connect them here with one click.")
+}
+
+// Microsoft is how the servers there end that take a company's mail, and the one Outlook finds its settings at.
+var Microsoft = []string{".outlook.com", ".mx.microsoft", ".office.com"}
+
+// Under says whether a server's name ends in one of these.
+func Under(host string, ends []string) bool {
+	return slices.ContainsFunc(ends, func(end string) bool { return strings.HasSuffix(host, end) })
+}
+
+// Hosts are the servers that take a domain's mail, the first choice first. Behind a filter another
+// company's name stands there: then where Outlook looks for its settings, which comes last, shows whose
+// the mailboxes are.
+func Hosts(ctx context.Context, domain string) []string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var out []string
+	mx, _ := net.DefaultResolver.LookupMX(ctx, domain)
+	for _, m := range mx {
+		out = append(out, m.Host)
+	}
+	if h, err := net.DefaultResolver.LookupCNAME(ctx, "autodiscover."+domain); err == nil {
+		out = append(out, h)
+	}
+	for i, h := range out {
+		out[i] = strings.ToLower(strings.TrimSuffix(h, "."))
+	}
+	return out
 }
 
 func unreachable(host string, err error) *fault.Fault {
@@ -607,20 +635,20 @@ func Find(ctx context.Context, address string) (in, out Server, err error) {
 		return a, b, nil
 	}
 	hosts := []string{domain, "mail." + domain, "imap." + domain}
-	if mx, err := net.DefaultResolver.LookupMX(ctx, domain); err == nil && len(mx) > 0 {
-		h := strings.ToLower(strings.TrimSuffix(mx[0].Host, "."))
-		// The big hosts take mail for a domain under one name and hand it out under another.
-		for suffix, own := range map[string]string{".google.com": "gmail.com", ".googlemail.com": "gmail.com", ".outlook.com": "", ".icloud.com": "mail.me.com"} {
-			if strings.HasSuffix(h, suffix) {
-				if own == "mail.me.com" {
-					return Server{"imap.mail.me.com", 993, "tls"}, Server{"smtp.mail.me.com", 587, "starttls"}, nil
-				}
-				if own == "" {
-					return in, out, noPasswords(domain)
-				}
-				return Server{"imap." + own, 993, "tls"}, Server{"smtp." + own, 465, "tls"}, nil
-			}
-		}
+	takes := Hosts(ctx, domain)
+	// The big hosts take mail for a domain under one name and hand it out under another.
+	switch at := func(ends ...string) bool {
+		return slices.ContainsFunc(takes, func(h string) bool { return Under(h, ends) })
+	}; {
+	case at(".google.com", ".googlemail.com"):
+		return Server{"imap.gmail.com", 993, "tls"}, Server{"smtp.gmail.com", 465, "tls"}, nil
+	case at(".icloud.com"):
+		return Server{"imap.mail.me.com", 993, "tls"}, Server{"smtp.mail.me.com", 587, "starttls"}, nil
+	case at(Microsoft...):
+		return in, out, noPasswords(domain)
+	}
+	if len(takes) > 0 {
+		h := takes[0]
 		if p := strings.SplitN(h, ".", 2); len(p) == 2 {
 			hosts = append(hosts, h, "imap."+p[1], "mail."+p[1])
 			if a, b, ok := autoconfig(ctx, "https://autoconfig."+p[1]+"/mail/config-v1.1.xml?emailaddress="+url.QueryEscape(address)); ok {

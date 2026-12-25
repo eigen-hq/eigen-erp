@@ -14,8 +14,8 @@ export type Leads = (address: string) => boolean;
 /** Where the things an answer names are in this app: "company/12" to a path. Set once by the app. */
 let where: (ref: string) => string | undefined = () => undefined;
 export const things = (f: (ref: string) => string | undefined) => (where = f);
-// A prepared step has its own page in every app.
-export const pathOf = (ref: string) => (/^proposal\/\d+$/.test(ref) ? ref.replace("proposal", "/proposals") : where(ref));
+// A prepared step has its own page in every app, and what an operation answers as a table is a file.
+export const pathOf = (ref: string) => (/^proposal\/\d+$/.test(ref) ? ref.replace("proposal", "/proposals") : /^table\/\w+\?in=/.test(ref) ? `/api/${ref.replace("?", ".xlsx?")}` : where(ref));
 
 /** The inline marks of one line. */
 export function inline(text: string, leads: Leads = () => false): Inline[] {

@@ -145,7 +145,9 @@ type said struct {
 	Text  string  `json:"text"`
 	Files []int64 `json:"files,omitempty" jsonschema:"files uploaded before, by number; a recording is written down first"`
 	Ref   string  `json:"ref,omitempty" jsonschema:"what the person looked at, such as company/12"`
-	Tried bool    `json:"tried,omitempty" jsonschema:"it was on its way through say when the network went, so it may have arrived"`
+	// Changed goes along as it stood on the card.
+	Changed map[string]any `json:"changed,omitempty" jsonschema:"when that is a card: the fields they had changed on it and not sent yet"`
+	Tried   bool           `json:"tried,omitempty" jsonschema:"it was on its way through say when the network went, so it may have arrived"`
 }
 
 // sayingLater lets the one line work without a network: what someone said there reaches the agent
@@ -192,7 +194,7 @@ func (k *Kit) sayingLater() {
 		if time.Since(at) > 5*time.Minute {
 			in.Text += words.T{De: "\n\n(Gesagt am " + at.In(k.Config.Zone).Format("2.1. um 15:04") + ", ohne Netz.)", En: "\n\n(Said on " + at.In(k.Config.Zone).Format("2 January at 15:04") + ", without a connection.)"}.In(me.Lang)
 		}
-		raw, err := json.Marshal(map[string]any{"talk": in.Talk, "text": in.Text, "files": in.Files, "ref": in.Ref})
+		raw, err := json.Marshal(map[string]any{"talk": in.Talk, "text": in.Text, "files": in.Files, "ref": in.Ref, "changed": in.Changed})
 		if err != nil {
 			return err
 		}

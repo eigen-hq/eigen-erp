@@ -220,7 +220,7 @@
   .past {
     margin: 0 -8px;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .talk {
       max-height: calc(100dvh - 150px);
     }

@@ -183,7 +183,7 @@ func known(t *testing.T, s *attack.Stage) (ref string, papers []int64, file int6
 	if err := s.Kit.DB.Update(t.Context(), "customer", c.ID, store.Set{"phone": zoeTel}); err != nil {
 		t.Fatal(err)
 	}
-	b.Must("addRemark", map[string]any{"row": map[string]any{"customer": c.ID, "text": zoe + " prefers tea.\nCall " + zoeTel + " <script>alert(1)</script>"}}, nil)
+	b.Must("addRemark", map[string]any{"row": map[string]any{"customer": c.ID, "text": zoe + " prefers chamomile.\nCall " + zoeTel + " <script>alert(1)</script>"}}, nil)
 	b.Must("addBill", map[string]any{"row": map[string]any{"customer": c.ID, "number": "2015-7", "name": zoe, "cents": 1200, "day": "2015-03-01"}}, nil)
 	b.Must("addBill", map[string]any{"row": map[string]any{"customer": c.ID, "number": "2026-9", "name": zoe, "cents": 123450, "day": "2026-03-01"}}, nil)
 	file = b.Upload("Brief von "+zoe+".txt", []byte("Yours, "+zoe))
@@ -231,6 +231,19 @@ func TestSomebodyIsForgotten(t *testing.T) {
 		t.Fatal("looking deleted something", err)
 	}
 
+	// Who has the answer already gets no letter.
+	asked := s.Kit.App.Person
+	s.Kit.App.Person = func(ctx context.Context, k *app.Kit, ref string) (app.Somebody, error) {
+		x, err := asked(ctx, k, ref)
+		x.Told = true
+		return x, err
+	}
+	var told app.Forgetting
+	if b.Must("lookAtForgetting", in, &told); told.Letter != nil || len(told.Goes) != len(look.Goes) {
+		t.Errorf("%+v", told)
+	}
+	s.Kit.App.Person = asked
+
 	// The mail server does not take the answer: then nothing is deleted.
 	box.refuse = true
 	if n, raw := b.Call("forgetPerson", in); n != 502 || !strings.Contains(string(raw), "nothing is deleted yet") {
@@ -263,7 +276,7 @@ func TestSomebodyIsForgotten(t *testing.T) {
 	traces(t, s, zoeMail)
 	traces(t, s, zoeTel)
 	traces(t, s, zoeOld)
-	traces(t, s, "tea")
+	traces(t, s, "chamomile")
 	traces(t, s, zoe, "bill.name", "kit_change.after", "kit_act.note", "kit_file.name") // the invoice with its entry in the log, and the contract
 	if n, raw := b.Call("forgetPerson", in); n != 409 || !strings.Contains(string(raw), "all-gone") && !strings.Contains(string(raw), "no-way-to-tell") {
 		t.Errorf("a second time: %d %s", n, raw)

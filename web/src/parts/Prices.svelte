@@ -127,7 +127,7 @@
   .none {
     padding: 16px 0 4px;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 40em) {
     .find {
       max-width: none;
     }

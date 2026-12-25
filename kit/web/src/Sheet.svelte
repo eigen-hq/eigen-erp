@@ -98,7 +98,7 @@
     flex: none;
     padding-top: var(--s4);
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .sheet,
     .wide {
       top: auto;

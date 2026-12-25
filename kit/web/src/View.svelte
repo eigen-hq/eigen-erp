@@ -505,7 +505,7 @@
   .z:hover {
     color: var(--white);
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .head {
       padding-left: 16px;
     }

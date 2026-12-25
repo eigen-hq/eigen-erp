@@ -188,7 +188,7 @@ func (b *Books) payOps() {
 			return out, err
 		})
 	op.Add(b.R, op.Op{Name: "preparePayments", Kind: op.Write, Title: text("Überweisungen vorbereitet", "Prepared transfers"), Does: text("Überweisungen vorbereiten", "Prepare transfers"),
-		About: "Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes."},
+		About: "Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. Where you ask before, name the account of each. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes."},
 		func(ctx context.Context, in struct {
 			Refs []string  `json:"refs" jsonschema:"what to pay, such as expense/3 or vat/2026-11"`
 			Day  sales.Day `json:"day,omitzero" jsonschema:"when the bank should carry it out; left out: at once"`
@@ -477,7 +477,7 @@ func (b *Books) payDue(ctx context.Context) error {
 	soon := b.Today().Plus(4).String()
 	var refs, names, fresh, missed []string
 	var sum, saves amount.Cents
-	taxes := 0
+	to, taxes := "", 0
 	for _, p := range l {
 		if p.Ready != "" || p.IBAN == "" || p.Printed != "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
 			continue
@@ -485,13 +485,14 @@ func (b *Books) payDue(ctx context.Context) error {
 		if refs = append(refs, p.Ref); !slices.Contains(names, p.Name) {
 			names = append(names, p.Name)
 		}
+		to = p.IBAN
 		if sum, saves = sum+p.Sum, saves+p.Saves; p.Missed != "" && !slices.Contains(missed, p.Name) {
 			missed = append(missed, p.Name)
 		}
 		if tax := strings.HasPrefix(p.Ref, "vat/"); tax {
 			taxes++
 		} else if p.Fresh {
-			fresh = append(fresh, p.Name+" ("+spaced(p.IBAN)+")")
+			fresh = union(fresh, []string{p.Name + " (" + spaced(p.IBAN) + ")"})
 		}
 	}
 	if len(refs) == 0 {
@@ -506,7 +507,13 @@ func (b *Books) payDue(ctx context.Context) error {
 		de, en = fmt.Sprintf("%s bezahlen: %s", list, sum.Text("de", "EUR")), fmt.Sprintf("Pay %s: %s", list, sum.Text("en", "EUR"))
 	}
 	why := text("In den nächsten Tagen fällig: "+list+".", "Due in the next days: "+list+".")
-	if len(fresh) > 0 {
+	if len(refs) == 1 { // an assistant asks with these words and shows no card
+		why = text("In den nächsten Tagen fällig. Das Geld geht auf "+spaced(to)+".", "Due in the next days. The money goes to "+spaced(to)+".")
+	}
+	switch {
+	case len(fresh) == 1 && len(refs) == 1:
+		why = text("In den nächsten Tagen fällig. Das Geld geht zum ersten Mal auf "+spaced(to)+". Hast du das bestellt?", "Due in the next days. The money goes to "+spaced(to)+" for the first time. Did you order that?")
+	case len(fresh) > 0:
 		why.De += " Zum ersten Mal auf dieses Konto: " + strings.Join(fresh, ", ") + ". Hast du das bestellt?"
 		why.En += " For the first time to this account: " + strings.Join(fresh, ", ") + ". Did you order that?"
 	}

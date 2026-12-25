@@ -214,8 +214,9 @@ type Known struct {
 	Name, VatID string
 	// IBANs we paid this supplier at before, the latest first.
 	IBANs []string
-	// Twin is another expense that looks like the same paper.
-	Twin string
+	// Twin is another expense that looks like the same paper. Alike is what that one is called when it
+	// has no number in common with this one, only the day and the sum: then it may be another after all.
+	Twin, Alike string
 	// Usual is what this supplier usually costs, zero when there is no usual.
 	Usual amount.Cents
 	// Steady is what each bill of this supplier cost until now, zero when they differ or do not come regularly.
@@ -294,7 +295,7 @@ func Check(d Doc, k Known) []Finding {
 		return out
 	}
 	if k.Twin != "" {
-		add(Twin, true, k.Twin, "")
+		add(Twin, true, k.Twin, k.Alike)
 	}
 	if d.IBAN != "" && !d.Paid && !d.Debit {
 		iban, err := pay.IBAN(d.IBAN)

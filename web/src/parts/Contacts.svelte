@@ -29,7 +29,7 @@
     color: var(--mute);
     font-size: var(--t-sm);
   }
-  @media (max-width: 640px) {
+  @media (max-width: 40em) {
     .known > span {
       flex-basis: 100%;
     }

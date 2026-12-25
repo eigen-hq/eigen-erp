@@ -185,20 +185,27 @@ func TestSayLater(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	say(3*time.Hour, map[string]any{"text": "Gerade mit Jan telefoniert."})
+	// What they had changed on the card before them goes along.
+	card := map[string]any{"text": "Short."}
+	knows := func(q string) bool {
+		return strings.Contains(q, "They are looking at proposal/1 ") && strings.Contains(q, `{\"text\":\"Short.\"}`)
+	}
+	say(3*time.Hour, map[string]any{"text": "Gerade mit Jan telefoniert.", "ref": "proposal/1", "changed": card})
 	select {
 	case q := <-asked:
-		if !strings.Contains(q, "Gerade mit Jan telefoniert.") || !strings.Contains(q, "Gesagt am ") {
+		if !strings.Contains(q, "Gerade mit Jan telefoniert.") || !strings.Contains(q, "Gesagt am ") || !knows(q) {
 			t.Fatal(q)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the agent never heard of it")
 	}
 	// It went through after all, before the network was gone.
-	if _, err := op.Call[any](ann, k.R, "say", map[string]any{"text": "Bis Freitag."}); err != nil {
+	if _, err := op.Call[any](ann, k.R, "say", map[string]any{"text": "Bis Freitag.", "ref": "proposal/1", "changed": card}); err != nil {
 		t.Fatal(err)
 	}
-	<-asked
+	if q := <-asked; !knows(q) {
+		t.Fatal(q)
+	}
 	say(0, map[string]any{"text": "Bis Freitag.", "tried": true})
 	time.Sleep(100 * time.Millisecond)
 	if err := k.Jobs.Idle(t.Context()); err != nil {

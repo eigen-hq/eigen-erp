@@ -143,6 +143,8 @@ type LogQuery struct {
 	Via    string `json:"via,omitempty" jsonschema:"only what came in this way: page, chat, assistant, auto or rule"`
 	Before int64  `json:"before,omitempty" jsonschema:"only acts older than this one, to read on"`
 	Since  string `json:"since,omitempty" jsonschema:"only acts from this time on (UTC, RFC 3339)"`
+	Until  string `json:"until,omitempty" jsonschema:"only acts before this time (UTC, RFC 3339)"`
+	By     string `json:"by,omitempty" jsonschema:"only what this person did, by their sub; nobody: what the app did by itself"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"how many, 50 when left out, at most 1000"`
 }
 
@@ -150,8 +152,8 @@ func (d *DB) Log(ctx context.Context, q LogQuery, lang string) ([]Entry, error) 
 	if q.Limit <= 0 {
 		q.Limit = 50
 	}
-	list, err := All[Entry](ctx, d, entries+`WHERE a.op <> '-' AND (?='' OR a.ref=?) AND (?='' OR a.via=?) AND (?=0 OR a.id<?) AND a.at>=? ORDER BY a.id DESC LIMIT ?`,
-		q.Ref, q.Ref, q.Via, q.Via, q.Before, q.Before, q.Since, min(q.Limit, 1000))
+	list, err := All[Entry](ctx, d, entries+`WHERE a.op <> '-' AND (?='' OR a.ref=?) AND (?='' OR a.via=?) AND (?=0 OR a.id<?) AND a.at>=? AND (?='' OR a.at<?) AND (?='' OR a.by_sub=iif(?='nobody','',?)) ORDER BY a.id DESC LIMIT ?`,
+		q.Ref, q.Ref, q.Via, q.Via, q.Before, q.Before, q.Since, q.Until, q.Until, q.By, q.By, q.By, min(q.Limit, 1000))
 	for i := range list {
 		list[i].read(lang)
 	}

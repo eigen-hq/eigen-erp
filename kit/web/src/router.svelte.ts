@@ -64,11 +64,20 @@ export function above(close: () => void): () => void {
   };
 }
 
+/** An app or an answer leads to a thing here by its ref: /to/company/12. A file is loaded beside the page. */
+function led(url: URL): URL {
+  if (url.origin !== location.origin || !url.pathname.startsWith("/to/")) return url;
+  const ref = decodeURIComponent(url.pathname.slice(4)), to = pathOf(ref.startsWith("table/") ? ref + url.search : ref) ?? "/";
+  if (!to.startsWith("/api/")) return new URL(to, url);
+  setTimeout(() => location.assign(to)); // the page stays, it comes as a download
+  return new URL(location.pathname.startsWith("/to/") ? "/" : location.href, url);
+}
+
 export function go(to: string, replace = false): Promise<void> {
   if (leaving) return leaving.then(() => go(to, replace));
   // The page one goes to takes the step of what lay over this one.
   if (shut) shut(), (replace = true);
-  const url = new URL(to, location.href);
+  const url = led(new URL(to, location.href));
   if (turn(url, replace)) return new Promise(() => {}); // the browser loads it as a whole
   kept.set(location.pathname, scrollY);
   history[replace ? "replaceState" : "pushState"](null, "", url);
@@ -100,9 +109,8 @@ export function links(node: HTMLElement) {
   const soon = ["pointerover", "pointerdown", "focusin"];
   for (const e of soon) node.addEventListener(e, near, { passive: true });
   addEventListener("popstate", pop);
-  // Another app leads to a thing here by its ref: /to/company/12.
   if (path.startsWith("/to/")) {
-    history.replaceState(null, "", pathOf(decodeURIComponent(path.slice(4))) ?? "/");
+    history.replaceState(null, "", led(new URL(location.href)));
     path = location.pathname;
     query = new URLSearchParams(location.search);
   }

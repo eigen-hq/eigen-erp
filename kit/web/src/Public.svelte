@@ -178,7 +178,7 @@
     font-size: 1.625rem;
     line-height: 1.15;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .public {
       padding: var(--s4);
     }

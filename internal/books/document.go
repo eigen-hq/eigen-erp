@@ -289,16 +289,18 @@ type (
 	}
 )
 
+// papersOut is a list of quotes and invoices.
+type papersOut struct {
+	Papers []DocumentLine `json:"papers"`
+	More   bool           `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
+}
+
 func (b *Books) documentOps() {
-	type list struct {
-		Papers []DocumentLine `json:"papers"`
-		More   bool           `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
-	}
 	op.Add(b.R, op.Op{Name: "listDocuments", Kind: op.Read, Title: text("Angebote und Rechnungen ansehen", "See quotes and invoices"),
-		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words."},
-		func(ctx context.Context, in documentQuery) (list, error) {
+		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late, and in sums what all of them come to. Narrow it by kind, state, customer, project, days or words."},
+		func(ctx context.Context, in documentQuery) (papersOut, error) {
 			l, more, err := b.findDocuments(ctx, onePage, in)
-			return list{l, more}, err
+			return papersOut{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getDocument", Kind: op.Read, Title: text("Papier ansehen", "See a paper"),
 		About: "One quote, invoice or cancellation with its lines, sums, what is missing before it may go out, the mail it goes with, payments, reminders and related papers. By id or by number."},
@@ -329,14 +331,18 @@ func (b *Books) documentOps() {
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"), Does: text("Entwurf schreiben", "Write a draft"),
 		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
-			in.Partner = b.introduce(ctx, in.Partner, in.Customer)
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
 			}
 			if err := b.priced(ctx, in, in.Lines); err != nil {
 				return DocumentView{}, err
 			}
-			id, err := b.create(ctx, in, nil)
+			known, id := b.introduce(ctx, in.Partner, in.Customer), int64(0)
+			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) (err error) {
+				in.Partner = known(ctx)
+				id, err = b.create(ctx, in, nil)
+				return err
+			})
 			if err != nil {
 				return DocumentView{}, err
 			}
@@ -359,10 +365,14 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return DocumentView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 			}
+			known := func(context.Context) int64 { return dr.Partner }
 			if in.Change.Has("partner") || in.Change.Has("customer") {
-				dr.Partner = b.introduce(ctx, dr.Partner, dr.Customer)
+				known = b.introduce(ctx, dr.Partner, dr.Customer)
 			}
-			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.save(ctx, d.ID, dr, nil) })
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				dr.Partner = known(ctx)
+				return b.save(ctx, d.ID, dr, nil)
+			})
 			if err != nil {
 				return DocumentView{}, err
 			}
@@ -478,7 +488,7 @@ func (b *Books) documentOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"), Does: text("Papier verschicken", "Send a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
-		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }))
+		b.send, asks(b.askSend), reads(b, b.readSend), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }), b.ownWords())
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: issuedTitle, Does: text("Papier ausstellen", "Issue a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
@@ -973,17 +983,6 @@ func (b *Books) owed(d Document, money string) string {
 	return s.In(l) + "\n\n" + thanks.In(l)
 }
 
-func (b *Books) goodbye(c Company, lang string) string {
-	if c.Greeting != "" {
-		return c.Greeting
-	}
-	name := c.Seller.Name
-	if c.Seller.Contact != "" {
-		name = c.Seller.Contact + "\n" + name
-	}
-	return text("Freundliche Grüße\n", "Kind regards\n").In(lang) + name
-}
-
 type sendIn struct {
 	ID      int64  `json:"id" named:"paper"`
 	To      string `json:"to,omitempty" jsonschema:"another address than the customer's"`
@@ -1127,10 +1126,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	}
 	m.To = to
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, files...); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, files...); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), to, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
 		return DocumentView{}, err
 	}
@@ -1413,7 +1411,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		m := b.letter(c, p, x)
 		m.To = d.SentTo
 		ctx = firm(ctx)
-		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact}, m, x.PDF, x.XML); err != nil {
+		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact, About: b.noted(x)}, m, x.PDF, x.XML); err != nil {
 			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), m.To, err)
 		}
 		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {

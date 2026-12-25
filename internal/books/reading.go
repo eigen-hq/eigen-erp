@@ -53,6 +53,7 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	}
 	if err != nil {
 		act.Title = text("Beleg angenommen, noch nicht gelesen", "Took a paper in, not read yet")
+		store.Note(ctx, ref("expense", id), f.Name)
 	}
 	if no := (illegible{}); errors.As(err, &no) {
 		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.Both()}, no.why)

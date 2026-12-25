@@ -216,7 +216,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
-	about := Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact}
+	about := Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact, About: v.Name + ", " + v.Letter.Buyer.Name}
 	for _, d := range docs[1:] {
 		about.Also = append(about.Also, ref("document", d.ID))
 	}
@@ -225,7 +225,6 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 		return v, unsent(v.Name, v.Name, v.Mail.To, err)
 	}
 	v.Sent = true
-	store.Note(ctx, ref("document", docs[0].ID), v.Name+", "+v.Letter.Buyer.Name)
 	return v, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if err := b.agreed(ctx, docs[0].Partner); err != nil {
 			return err

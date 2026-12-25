@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
@@ -108,4 +110,43 @@ func TestWhereTheCardIs(t *testing.T) {
 			t.Errorf("%s does not see what is shared: %v", sub, err)
 		}
 	}
+}
+
+// Whoever works through an AI hears the number that takes a change back, and finds what somebody did on a day.
+func TestTakenBackByItsNumber(t *testing.T) {
+	k, err := New(t.Context(), notes(new(int)), slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	ctx := who.With(t.Context(), who.Person{Sub: "ida", Name: "Ida", Via: who.Assistant, Lang: "en"})
+	tell := func(name, in string) (out struct {
+		Undo int64
+		Acts []struct{ Op, Title string }
+	}) {
+		t.Helper()
+		_, text, err := k.R.Tell(ctx, name, json.RawMessage(in))
+		if err == nil {
+			err = json.Unmarshal(text, &out)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return out
+	}
+	added := tell("addNote", `{"text":"x"}`)
+	if added.Undo == 0 {
+		t.Fatal("no number to take it back")
+	}
+	if waits := tell("sendNote", `{"id":1}`); waits.Undo != 0 {
+		t.Error("a card that waits is nothing to take back")
+	}
+	today := time.Now().In(k.Config.Zone)
+	for in, n := range map[string]int{`{"by":"me"}`: 1, `{"by":"nobody"}`: 0, `{"since":"` + today.Format(time.DateOnly) + `","until":"` + today.Format(time.DateOnly) + `"}`: 1,
+		`{"until":"` + today.AddDate(0, 0, -1).Format(time.DateOnly) + `"}`: 0} {
+		if l := tell("listLog", in); len(l.Acts) != n {
+			t.Errorf("%s: %+v", in, l.Acts)
+		}
+	}
+	tell("undo", fmt.Sprintf(`{"act":%d}`, added.Undo))
 }

@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** When the last yes was said. The next card takes its place under the finger, and a second press is no yes to it. */
+  let said = 0;
+</script>
+
 <script lang="ts">
   // A prepared step: what it is, why now, the thing itself to look at and
   // change, and one yes. Whoever says no can say why; the agent learns from it.
@@ -52,8 +57,14 @@
     if (p.for && p.for !== me) void team().catch(() => {});
   });
 
-  const yes = (at?: string) =>
-    doing.do(async () => {
+  let fresh = $state(Date.now() - said < 1500);
+  $effect(() => {
+    const seen = setTimeout(() => (fresh = false), 1000);
+    return () => clearTimeout(seen);
+  });
+  const yes = async (at?: string) => {
+    if (fresh) return;
+    await doing.do(async () => {
       // The card may be gone from the page before the answer is here: what follows goes by how it looked.
       const { by, did, lasting, then } = look;
       if (by && !at) {
@@ -66,6 +77,8 @@
       settle(at ? t(`Abgemacht: ${when(at)}.`, `Agreed: ${when(at)}.`) : did ? say(did) : t("Erledigt.", "Done."), { undo: !lasting });
       if (!at) then?.(r?.result);
     }, true);
+    said = Date.now();
+  };
   const times = () => {
     const monday = [1, 2, 3, 4, 5, 6, 7].find((n) => new Date(ahead(n, 12)).getUTCDay() === 1)!;
     return [...new Set([1, monday])].map((n) => ({ label: when(ahead(n, 8)).replace(/^./, (c) => c.toUpperCase()), press: () => void yes(ahead(n, 8)) }));
@@ -151,9 +164,9 @@
     <div class="acts">
       {#if input.failed}
         <button class="b p l" disabled={doing.now} onclick={retry}>{t("Noch einmal versuchen", "Try once more")}</button>
-        <button class="b l" disabled={doing.now} onclick={() => yes()}>{say(look.yes!)}</button>
+        <button class="b l" disabled={doing.now} aria-disabled={fresh} onclick={() => yes()}>{say(look.yes!)}</button>
       {:else}
-        <button class="b p l" disabled={doing.now} onclick={() => yes()}>{say(look.yes!)}</button>
+        <button class="b p l" disabled={doing.now} aria-disabled={fresh} onclick={() => yes()}>{say(look.yes!)}</button>
         <button class="b l" onclick={ask}><Icon name="chat" size={14} />{t("Nachfragen", "Ask about it")}</button>
       {/if}
     </div>
@@ -184,8 +197,8 @@
       <div class="acts bar" class:tight={(before?.label ?? (look.yes ? say(look.yes) : "")).length > 12} bind:offsetHeight={tall}>
         <span class="yes" class:two={look.later && ready && !before}>
           {#if before?.href}<a class="b p l" href={before.href} onclick={() => before.press?.(yes)}>{#if before.icon}<Icon name={before.icon} size={16} />{/if}{before.label}</a>
-          {:else if before}<button class="b p l" disabled={doing.now || !ready} onclick={() => before.press?.(yes)}>{before.label}</button>
-          {:else}<button class="b p l" disabled={doing.now || !ready} onclick={() => yes()}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>{/if}
+          {:else if before}<button class="b p l" disabled={doing.now || !ready} aria-disabled={fresh} onclick={() => fresh || before.press?.(yes)}>{before.label}</button>
+          {:else}<button class="b p l" disabled={doing.now || !ready} aria-disabled={fresh} onclick={() => yes()}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>{/if}
           {#if look.later && ready && !before}<Menu label={t("Später machen", "Do it later")} class="b p l at" items={[...times(), { label: t("Andere Zeit", "Another time"), press: () => (more = "time") }]}><Icon name="caret" size={12} /></Menu>{/if}
         </span>
         {#if before?.or}<button class="b l" onclick={before.or.press}>{#if before.or.icon}<Icon name={before.or.icon} size={14} />{/if}{before.or.label}</button>{/if}
@@ -339,7 +352,7 @@
   .short {
     display: none;
   }
-  @media (max-width: 480px) {
+  @media (max-width: 30em) {
     .no.at .in {
       flex-basis: 100%;
     }
@@ -353,7 +366,7 @@
       display: none;
     }
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     /* A long yes has a line of its own, the rest goes below. */
     .bar {
       gap: 6px;
