@@ -91,7 +91,11 @@ func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
 // MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
 // money or papers by taking back what a person decided.
 func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
-	if kind, _, _ := strings.Cut(e.Ref, "/"); byAI(ctx) && (kind == "partner" || kind == "expense") {
+	kind, what, _ := strings.Cut(e.Ref, "/")
+	if kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID) {
+		return false
+	}
+	if byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list") {
 		return !b.movesBack(ctx, e.ID)
 	}
 	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
@@ -143,6 +147,20 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 		return false
 	}
 	return !byAI(ctx) || !now.delicate(old)
+}
+
+// countsBack says whether what made our numbers go on from the ones of the program before can be taken back:
+// by an admin, and before the first of our own.
+func (b *Books) countsBack(ctx context.Context, act int64) bool {
+	l, err := b.DB.Changes(ctx, act)
+	if err != nil {
+		return false
+	}
+	if !slices.ContainsFunc(l, func(c store.Change) bool { return c.Table == "setting" || c.Table == "counter" }) {
+		return true
+	}
+	n, err := b.written(ctx)
+	return err == nil && n == 0 && who.From(ctx).Admin
 }
 
 // movesBack says whether taking an act back changes where money for a contact or a bill, or our papers to them, go.

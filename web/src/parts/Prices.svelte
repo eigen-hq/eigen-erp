@@ -58,6 +58,7 @@
     <div class="acts">
       <button class="b" onclick={() => (fresh = { title: "", unit: "piece" })}><Icon name="plus" size={14} />{t("Neuer Preis", "New price")}</button>
       {#if house.length > 1}<button class="b" onclick={() => (sheet = true)}>{t("Alle anpassen", "Adjust them all")}</button>{/if}
+      <a class="b" href="/bring">{t("Liste übernehmen", "Take over a list")}</a>
       {#if all.length > 10}<input class="in find" type="search" bind:value={find} placeholder={t("Suchen", "Search")} aria-label={t("Preise durchsuchen", "Search the prices")} />{/if}
     </div>
     {#if fresh}

@@ -68,7 +68,7 @@ func (b *Books) learnFrom(ctx context.Context, c Company, d expense.Doc) error {
 	if !who.From(ctx).Admin { // the account and the numbers are an admin's to say
 		s.IBAN, s.BIC = old.IBAN, old.BIC
 	}
-	issued, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE number<>'' AND kind<>'quote'`)
+	issued, err := b.written(ctx)
 	if err != nil {
 		return err
 	}

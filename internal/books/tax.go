@@ -71,7 +71,7 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 		On     string    `json:"on"`
 		Refers int64     `json:"refers"`
 		Doc    sales.Doc `json:"doc" db:"doc,json"`
-	}](ctx, b.DB, `SELECT id, day, `+taxedOn+` AS "on", coalesce(refers,0) AS refers, doc FROM document WHERE issued_at<>'' AND kind<>'quote' AND step<>'part' AND `+taxedOn+` BETWEEN ? AND ?`, from, to)
+	}](ctx, b.DB, `SELECT id, day, `+taxedOn+` AS "on", coalesce(refers,0) AS refers, doc FROM document WHERE issued_at<>'' AND brought=0 AND kind<>'quote' AND step<>'part' AND `+taxedOn+` BETWEEN ? AND ?`, from, to)
 	if err != nil {
 		return nil, err
 	}

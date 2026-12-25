@@ -8,6 +8,7 @@
   import "./cards/index.ts";
   import { api, called, eur, idOf, monthOf } from "./lib.ts";
   import Account from "./pages/Account.svelte";
+  import Bring from "./pages/Bring.svelte";
   import Document from "./pages/Document.svelte";
   import Expense from "./pages/Expense.svelte";
   import Expenses from "./pages/Expenses.svelte";
@@ -94,6 +95,7 @@
       {:else if at.path === "/months"}<Months />
       {:else if month}{#key month}<Month {month} />{/key}
       {:else if year}{#key year}<Year {year} />{/key}
+      {:else if at.path === "/bring"}<Bring />
       {:else if at.path.startsWith("/settings")}<Settings />
       {:else}<div class="page"><Empty mood="ask" title={t("Hier ist nichts.", "There is nothing here.")} text={t("Vielleicht ist die Adresse veraltet.", "Maybe the address is out of date.")}><button class="b p" onclick={() => go("/")}>{t("Zur Startseite", "To the start")}</button></Empty></div>{/if}
     </Frame>

@@ -50,7 +50,9 @@ type Books struct {
 	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
 	// asker stands in for the one that reads what customers write.
 	asker func(ctx context.Context, m *ai.Client, r ai.Req) (meant, error)
-	types map[reflect.Type]*jsonschema.Schema
+	// sorter stands in for the one that finds out what the columns of a strange list are.
+	sorter func(ctx context.Context, m *ai.Client, r ai.Req) (sorted, error)
+	types  map[reflect.Type]*jsonschema.Schema
 
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
@@ -89,6 +91,7 @@ func New(k *app.Kit) *Books {
 	b.accountOps()
 	b.learnOps()
 	b.partnerOps()
+	b.bringOps()
 	b.documentOps()
 	b.stepOps()
 	b.linkOps()

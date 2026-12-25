@@ -139,7 +139,7 @@ func (b *Books) turn(ctx context.Context, document int64) (int, bool) {
 // linkAt is the address of a customer's page, also before it works; empty where there is none.
 func (b *Books) linkAt(c Company, d Document) string {
 	ctx := context.Background()
-	if d.Kind == sales.Cancellation || !b.online(ctx, c) {
+	if d.Kind == sales.Cancellation || d.Brought || !b.online(ctx, c) {
 		return ""
 	}
 	n, _ := b.turn(ctx, d.ID)
@@ -256,7 +256,7 @@ func (b *Books) withLink(ctx context.Context, c Company, p Partner, v *DocumentV
 	if v.Replies, err = b.replies(ctx, v.ID); err != nil {
 		return err
 	}
-	if v.IssuedAt == "" || v.Kind == sales.Cancellation || !b.online(ctx, c) {
+	if v.IssuedAt == "" || v.Brought || v.Kind == sales.Cancellation || !b.online(ctx, c) {
 		return nil
 	}
 	end, err := b.ends(ctx, v.Document, p.Private, v.Replies)
@@ -609,6 +609,8 @@ func (b *Books) linkOps() {
 				return v, err
 			}
 			switch {
+			case v.Brought:
+				return v, v.notOurs()
 			case v.Kind == sales.Cancellation:
 				return v, fault.New(409, "no-page", "Zu einem Storno gibt es keine Seite. | Der Kunde muss dazu nichts tun. | Schick ihm das PDF.", "There is no page for a cancellation. | The customer has nothing to do about it. | Send them the PDF.")
 			case v.IssuedAt == "":

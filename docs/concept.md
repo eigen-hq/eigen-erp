@@ -105,6 +105,23 @@ who book their hours and hand in receipts without seeing everybody's money.
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
 
+## Coming over from another program
+
+Nobody starts from nothing, and nobody types 200 customers in. One page (`/bring`) takes what the program before
+gives out, or a table somebody kept: customers, suppliers, prices, invoices that are not paid yet.
+
+- **It finds out what a list is.** Which columns mean what is decided by rules (`internal/bring`); only a list with
+  names nobody expects goes to the model, which names the columns and reads no row. How it read them is said.
+- **It is shown before it is taken.** What is new, what is known already, what stays out and why. All of it is one act and
+  can be taken back at once.
+- **Who is here already is not added twice,** and nothing we know is overwritten: a list fills gaps. Another account
+  than the one we know is not taken.
+- **An open invoice is here to be paid.** Its revenue, its tax and its booking belong to the program that wrote it, so it
+  counts in no month and no year here. Payments find it and reminders go out, the first one always with a yes. Who
+  pays tax only once the money comes pays it here. Paid invoices stay where they are.
+- **Without a list, the papers do:** PDFs of the open invoices, read like bills are, but only those we wrote ourselves.
+- **Our numbers go on** from the highest one in the list, as long as nothing was written here and an admin does it.
+
 ## The customer's page
 
 What our customers' customers see: one paper, opened from the mail on a phone, without an account. They

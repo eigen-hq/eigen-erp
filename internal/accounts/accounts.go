@@ -316,5 +316,7 @@ var (
 // FirstCustomer and FirstSupplier start the numbers of the people we deal with.
 const (
 	FirstCustomer = 10001
+	LastCustomer  = 69999
 	FirstSupplier = 70001
+	LastSupplier  = 99999
 )

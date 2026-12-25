@@ -160,6 +160,8 @@ export const pageOf = (ref: string): string | undefined => {
       return "/expenses";
     case "howto":
       return "/settings/tax";
+    case "list":
+      return { customers: "/customers", suppliers: "/suppliers", prices: "/settings/prices", invoices: "/income" }[id!];
     case "company":
     case "alone":
       return "/settings";

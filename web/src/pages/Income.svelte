@@ -70,7 +70,7 @@
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="320px"></div>
   {:else if !all.length}
-    <section class="card"><Empty mood="hello" title={t("Schreib deine erste Rechnung.", "Write your first invoice.")} text={t("Sag mir einfach, was du für wen gemacht hast. Oder fang mit einem leeren Blatt an.", "Just tell me what you did for whom. Or start with an empty sheet.")} /></section>
+    <section class="card"><Empty mood="hello" title={t("Schreib deine erste Rechnung.", "Write your first invoice.")} text={t("Sag mir einfach, was du für wen gemacht hast. Oder fang mit einem leeren Blatt an.", "Just tell me what you did for whom. Or start with an empty sheet.")}><a class="b" href="/bring">{t("Offene Rechnungen mitbringen", "Bring open invoices along")}</a></Empty></section>
   {:else}
     {#if lanes.length}<section class="card"><p class="ct">{t("Wann das Geld kommt", "When the money comes")}</p><Lanes {lanes} label={t("Offene Rechnungen nach Fälligkeit", "Open invoices by the day they are due")} /></section>{/if}
     <section class="card">

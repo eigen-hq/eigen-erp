@@ -115,7 +115,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		v.HandedAt, v.SentTo, v.Files = row[0].HandedAt, row[0].SentTo, row[0].Files
 	}
 
-	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ?`, from.String(), to.String())
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
@@ -496,7 +496,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		return g, nil
 	}
 
-	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND handed='' AND day<=? ORDER BY day, id`, to.String())
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND handed='' AND day<=? ORDER BY day, id`, to.String())
 	if err != nil {
 		return nil, err
 	}

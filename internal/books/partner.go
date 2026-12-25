@@ -121,7 +121,7 @@ const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind<>'quote' AND state='open'),0) AS owes,
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind='invoice' AND state='open' AND due<?1),0) AS late,
   coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state='ok' AND how IN ('transfer','person')),0) AS owed,
-  coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND issued_at<>'' AND day>=?2),0) AS sold,
+  coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND issued_at<>'' AND brought=0 AND day>=?2),0) AS sold,
   coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent
   FROM partner p `
 
@@ -145,7 +145,7 @@ func (b *Books) partnerOps() {
 			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(in.Text) + "%"
 			today := b.Today()
 			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3)
-				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND EXISTS (SELECT 1 FROM expense WHERE partner=p.id)))
+				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
 				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit)
 			out := list{Partners: l}
 			if err != nil || !in.CRM {
@@ -459,14 +459,16 @@ func (b *Books) savePartner(ctx context.Context, id int64, in PartnerInfo) (Part
 
 // accountNumber gives a partner its number in the tax advisor's books, the first time it needs one.
 func (b *Books) accountNumber(ctx context.Context, p Partner, customer bool) (int, error) {
-	have, col, first := p.Supplier, "supplier", accounts.FirstSupplier
+	have, col, first, last := p.Supplier, "supplier", accounts.FirstSupplier, accounts.LastSupplier
 	if customer {
-		have, col, first = p.Customer, "customer", accounts.FirstCustomer
+		have, col, first, last = p.Customer, "customer", accounts.FirstCustomer, accounts.LastCustomer
 	}
 	if have != 0 {
 		return have, nil
 	}
-	n, err := store.One[int](ctx, b.DB, `SELECT coalesce(max(`+col+`)+1, ?) FROM partner`, first)
+	// The next one, or where somebody brought the last number there is along, the first that is free.
+	n, err := store.One[int](ctx, b.DB, `SELECT coalesce(min(CASE WHEN last>=?2 THEN free ELSE last+1 END), ?1) FROM (SELECT x.`+col+`+1 AS free, max(x.`+col+`) OVER () AS last FROM partner x
+		WHERE x.`+col+` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM partner y WHERE y.`+col+`=x.`+col+`+1) ORDER BY 1 LIMIT 1)`, first, last)
 	if err != nil {
 		return 0, err
 	}

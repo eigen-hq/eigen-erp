@@ -23,6 +23,8 @@ The name is a working title. In the code it is only `erp`.
 - **Knows the customers.** Type a name: whom the CRM knows comes with address and VAT ID.
 - **Bills the work.** Hours come from the app people book them in, per project, and turn into the
   invoice at the end of the month.
+- **Takes over what you have.** Customers, prices and invoices that are not paid yet, from the list your old
+  program gives out or from a table of your own.
 - **Closes the month.** It says what is missing, asks for that, and sends the tax advisor bookings for
   DATEV with every paper.
 

@@ -319,7 +319,7 @@ func (b *Books) chase(ctx context.Context) error {
 			slog.Error("reminder", "document", in.Documents[0], "error", err) // the other customers are reminded all the same
 			continue
 		}
-		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) && !slices.ContainsFunc(g.docs, func(d Document) bool { return lost[ref("document", d.ID)] }) {
+		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) && !slices.ContainsFunc(g.docs, func(d Document) bool { return d.Brought || lost[ref("document", d.ID)] }) { // of one from the program before nobody here knows whether it was asked for already
 			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
 			if _, err := b.remind(ctx, in); err == nil {
 				continue

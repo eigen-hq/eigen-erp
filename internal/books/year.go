@@ -144,7 +144,7 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 		Papers int          `json:"papers"`
 		Fresh  int          `json:"fresh"`
 	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, count(*) AS papers, sum(handed='') AS fresh
-		FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
+		FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +346,7 @@ func (m Month) stands(over bool) string {
 
 // firstDay is when the first paper or movement here is from.
 func (b *Books) firstDay(ctx context.Context) (sales.Day, error) {
-	s, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
+	s, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' AND brought=0 UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
 	if err != nil {
 		return sales.Day{}, err
 	}
@@ -483,7 +483,7 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 	})
 
 	people, err := store.All[YearCustomer](ctx, b.DB, `SELECT coalesce(d.partner,0) AS id, coalesce(p.name, d.doc->>'$.buyer.name','') AS name, sum(d.sum) AS sum, sum(d.paper) AS papers, 0 AS share
-		FROM (SELECT partner, doc, net AS sum, kind='invoice' AS paper FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ?1 AND ?2
+		FROM (SELECT partner, doc, net AS sum, kind='invoice' AS paper FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ?1 AND ?2
 			UNION ALL SELECT x.partner, x.doc, -CAST(round(1.0*l.sum*x.net/nullif(x.gross,0)) AS INTEGER), 0 FROM loss l JOIN document x ON x.id=l.document WHERE l.day BETWEEN ?1 AND ?2) d
 		LEFT JOIN partner p ON p.id=d.partner GROUP BY coalesce(d.partner, d.doc->>'$.buyer.name') HAVING sum(d.sum)<>0 ORDER BY 3 DESC, 1`, from, to)
 	if err != nil {

@@ -202,6 +202,9 @@ var staying = []string{"hour", "day", "month", "year", "km", "person"}
 
 func (b *Books) writeDelivery(ctx context.Context, in deliveryIn) (DocumentView, error) {
 	d, err := b.document(ctx, in.ID)
+	if err == nil {
+		err = d.notOurs()
+	}
 	if err != nil {
 		return DocumentView{}, err
 	}

@@ -10,6 +10,7 @@
   import Icon from "@cell/ui/Icon.svelte";
   import { api, called, eur, exact, kindOf, plural, plus, stands, today, unbroken } from "../lib.ts";
   import Along from "../parts/Along.svelte";
+  import Brought from "../parts/Brought.svelte";
   import Asked from "../parts/Asked.svelte";
   import Dot from "../parts/Dot.svelte";
   import Job from "../parts/Job.svelte";
@@ -97,7 +98,7 @@
   const steps = $derived.by((): Step[] => {
     if (!d) return [];
     const sent = d.sentAt ?? d.issuedAt;
-    const first: Step[] = [
+    const first: Step[] = d.brought ? [{ label: t("Im alten Programm geschrieben", "Written in the old program"), sub: day(d.day), state: "done" }] : [
       { label: t("Geschrieben", "Written"), sub: day(d.at), state: draft ? "now" : "done" },
       { label: d.sentAt || !d.issuedAt ? t("Verschickt", "Sent") : t("Ausgestellt", "Issued"), sub: sent ? day(sent) + (d.sentTo ? t(`, an ${d.sentTo}`, `, to ${d.sentTo}`) : "") : undefined, state: sent ? "done" : "next" },
       ...(d.back ? [{ label: t("Kam nicht an", "Did not arrive"), sub: { gone: t("Die Adresse gibt es nicht", "There is no such address"), full: t("Das Postfach ist voll", "The mailbox is full") }[d.back] ?? t("Der Mailserver dort hat sie abgelehnt", "The mail server there refused it"), state: "warn" as const }] : []),
@@ -127,6 +128,13 @@
     if (!d) return [];
     const copy = (kind?: "quote" | "invoice") => act(async () => go("/income/" + (await api.copyDocument({ id, kind })).id));
     const l: Item[] = [];
+    if (d.brought) {
+      if (d.late) l.push({ label: t("Eine Woche nicht erinnern", "No reminder for a week"), press: () => act(() => api.waitWithReminder({ id, until: plus(today(), 7) }), t("Gut, ich warte noch.", "All right, I will wait.")) });
+      if (open) l.push({ label: t("Kommt nicht mehr", "It will not come"), hint: t("Ich höre auf, daran zu erinnern.", "I stop reminding about it."), press: () => act(() => api.writeOff({ id }), t("Aufgegeben.", "Given up.")) });
+      if (d.state === "lost") l.push({ label: t("Es kam doch noch Geld", "Money came after all"), press: () => (sheet = "paid") });
+      if (open && !d.payments.length && !d.reminders.length) l.push("-", { label: t("Hier wieder wegnehmen", "Take it away here"), hint: t("Im alten Programm bleibt sie.", "It stays in the old program."), bad: true, press: () => act(async () => (await api.removeBrought({ id }), await go("/income")), t("Weggenommen.", "Taken away.")) });
+      return l;
+    }
     if (d.kind === "quote" && d.state === "accepted" && bills.length && !last && left > 0.01) l.push({ label: t("Noch einen Abschlag verlangen", "Ask for one more part"), press: () => (sheet = "part") });
     if (job && d.pdf) l.push({ label: t("PDF öffnen", "Open the PDF"), press: () => window.open(fileURL(d!.pdf!), "_blank", "noopener") });
     if (draft) l.push({ label: t("Fertigstellen, ohne zu senden", "Finish without sending"), hint: t("Bekommt eine Nummer und ein PDF.", "It gets a number and a PDF."), press: () => act(() => api.issueDocument({ id })) });
@@ -160,7 +168,8 @@
   {:else if !d}<div class="desk"><div class="wait tall"></div><div class="wait"></div></div>
   {:else}
     <div class="desk">
-      <Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} edit={draft} wait={saving} {change} {address} />
+      {#if d.brought}<Brought {d} />
+      {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} edit={draft} wait={saving} {change} {address} />{/if}
       <aside>
         <div class="card now">
           <div class="sum">
@@ -195,7 +204,7 @@
             {:else if open}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Schon bezahlt", "Already paid")}</button>
             {/if}
-            {#if d.pdf && !job}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
+            {#if d.pdf && !job && !d.brought}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
             {#if more.length}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
           </div>
         </div>

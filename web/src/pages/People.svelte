@@ -29,7 +29,10 @@
       {:else if mine}{plural(all.length, ["Kunde", "Kunden"], ["customer", "customers"])}{late.length ? t(`, ${late.length} davon ${late.length === 1 ? "ist" : "sind"} im Verzug.`, `, ${late.length} of them late.`) : "."}
       {:else}{t(`Ihr kauft bei ${plural(all.length, ["Lieferant", "Lieferanten"], ["", ""])}.`, `You buy from ${plural(all.length, ["", ""], ["supplier", "suppliers"])}.`)}{/if}
     </h1>
-    {#if mine}<div class="acts top"><button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Kunde", "Customer")}</button></div>{/if}
+    <div class="acts top">
+      {#if mine}<button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Kunde", "Customer")}</button>{/if}
+      {#if read.value}<a class="b l" href={mine ? "/bring" : "/bring?as=suppliers"}>{t("Liste übernehmen", "Take over a list")}</a>{/if}
+    </div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="320px"></div>

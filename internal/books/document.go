@@ -64,10 +64,11 @@ type Document struct {
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
 	At        string       `json:"at"`
+	Brought   bool         `json:"brought,omitempty" jsonschema:"an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there"`
 	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, ` + backOf + ` FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, brought, ` + backOf + ` FROM document `
 
 // DocumentLine is one of a list.
 type DocumentLine struct {
@@ -371,6 +372,9 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
+			if err := d.notOurs(); err != nil {
+				return DocumentView{}, err
+			}
 			var id int64
 			if d.Kind == sales.Quote && in.Kind == sales.Invoice {
 				id, err = b.billQuote(ctx, billQuoteIn{ID: d.ID})
@@ -497,6 +501,14 @@ func issuedStays(d Document) error {
 		return fault.New(409, "issued", "Dieses Angebot liegt schon beim Kunden. | Was dort ankam, soll auch hier so bleiben. | Mach eine Kopie und ändere die.", "The customer already has this quote. | What they got should stay the same here. | Make a copy and change that.").Then("copyDocument")
 	}
 	return fault.New(409, "issued", "Diese Rechnung ist schon ausgestellt. | Das Gesetz verbietet, sie noch zu ändern oder zu löschen. | Storniere sie und schreib sie neu, das geht in einem Schritt.", "This invoice is already issued. | The law does not allow changing or deleting it. | Cancel it and write it again, that is one step.").Then("cancelInvoice")
+}
+
+// notOurs is for what one can only do with a paper that was written here.
+func (d Document) notOurs() error {
+	if !d.Brought {
+		return nil
+	}
+	return fault.New(409, "brought-along", "Diese Rechnung hat euer früheres Programm geschrieben. | Hier steht sie nur, damit ihr Geld ankommt. Ihr Papier und ihre Steuer liegen dort. | Mach es dort, und nimm sie hier von der Liste, wenn sie nicht mehr gilt.", "This invoice was written by the program you used before. | It is here only so that its money arrives. Its paper and its tax are there. | Do it there, and take it off the list here if it no longer holds.").Then("removeBrought")
 }
 
 func (b *Books) document(ctx context.Context, id int64) (Document, error) {
@@ -947,6 +959,9 @@ func (b *Books) canMail() error {
 // send issues what is still a draft and mails it.
 func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	before, err := b.document(ctx, in.ID)
+	if err == nil {
+		err = before.notOurs()
+	}
 	if err != nil {
 		return DocumentView{}, err
 	}
@@ -1191,6 +1206,9 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 	defer b.once.Unlock()
 	d, err := b.document(ctx, in.ID)
 	if err != nil {
+		return out, err
+	}
+	if err := d.notOurs(); err != nil {
 		return out, err
 	}
 	if d.Kind != sales.Invoice || (d.State != open && d.State != paid && d.State != lost) {

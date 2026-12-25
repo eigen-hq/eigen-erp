@@ -6,6 +6,7 @@ package sales
 import (
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -121,6 +122,8 @@ type Doc struct {
 	Sheet string `json:"sheet,omitempty"`
 	// With is what goes along with it.
 	With []Enclosure `json:"with,omitempty"`
+	// Given is what an invoice from another program came to, by its tax. It counts as it is.
+	Given []Group `json:"given,omitempty"`
 }
 
 // How the hours go along.
@@ -262,6 +265,16 @@ func (t Totals) Ask(share amount.Rate) (gross amount.Cents) {
 // treatment on the sum of its lines.
 func (d Doc) Totals() Totals {
 	var t Totals
+	if len(d.Given) > 0 {
+		t.Groups = slices.Clone(d.Given)
+		for _, g := range d.Given {
+			t.Net += g.Net
+			t.Tax += g.Tax
+		}
+		t.Gross = t.Net + t.Tax
+		t.Due = t.Gross
+		return t
+	}
 	at := map[vat.Key]int{}
 	for _, l := range d.Lines {
 		if l.Optional {
@@ -349,6 +362,42 @@ func UnitOf(key string) Unit {
 		}
 	}
 	return Units[0]
+}
+
+// spelled is how others write the units, small and without dots and blanks.
+var spelled = map[string][]string{
+	"piece":  {"stk", "stck", "st", "stueck", "pc", "pcs", "ea", "each", "unit", "units", "einheit", "einheiten", "anzahl", "x", "c62"},
+	"hour":   {"std", "stdn", "h", "hr", "hrs", "arbeitsstunde", "arbeitsstunden", "stündlich"},
+	"day":    {"d", "tagessatz", "tagessätze", "manntag", "manntage", "personentag", "personentage", "pt"},
+	"month":  {"mon", "mtl", "monatlich", "monthly"},
+	"year":   {"jährlich", "yearly"},
+	"flat":   {"pausch", "psch", "pauschale", "festpreis", "lumpsum", "fixed", "flat"},
+	"km":     {"kilometer"},
+	"m":      {"meter", "lfm", "lfdm", "laufmeter", "laufendermeter"},
+	"m2":     {"qm", "sqm", "quadratmeter"},
+	"m3":     {"cbm", "kubikmeter"},
+	"kg":     {"kilo", "kilogramm", "kilogram"},
+	"l":      {"ltr", "lt"},
+	"kwh":    {"kilowattstunde", "kilowattstunden"},
+	"person": {"pers", "pax", "teilnehmer", "teilnehmerin"},
+}
+
+// FindUnit reads a unit the way someone else wrote it: Stk., Std. or psch.
+func FindUnit(said string) (Unit, bool) {
+	s := strings.NewReplacer(".", "", " ", "", "\u00a0", "", "-", "").Replace(strings.ToLower(said))
+	for _, u := range Units {
+		if s == u.Key || s == strings.ToLower(u.Code) || slices.Contains(spelled[u.Key], s) {
+			return u, true
+		}
+		for _, names := range []map[string]string{u.One, u.Many} {
+			for _, n := range names {
+				if s == strings.ReplaceAll(strings.ToLower(n), " ", "") {
+					return u, true
+				}
+			}
+		}
+	}
+	return Units[0], false
 }
 
 // Day is a day without a time, as invoices know them.

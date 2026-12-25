@@ -76,7 +76,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 	// Hours of a project and what was bought for it have their prices elsewhere; a part of a job has none.
 	lines, err := store.All[line](ctx, b.DB, `SELECT d.id, d.partner, coalesce(p.name,'') AS name, d.day, d.issued_at AS at, l.value AS line
 		FROM document d JOIN json_each(d.doc,'$.lines') l LEFT JOIN partner p ON p.id=d.partner
-		WHERE d.kind<>'cancellation' AND d.issued_at<>'' AND d.state<>'cancelled' AND d.step<>'part' AND d.day>=? AND NOT EXISTS (SELECT 1 FROM worked w WHERE w.document=d.id)
+		WHERE d.kind<>'cancellation' AND d.brought=0 AND d.issued_at<>'' AND d.state<>'cancelled' AND d.step<>'part' AND d.day>=? AND NOT EXISTS (SELECT 1 FROM worked w WHERE w.document=d.id)
 		ORDER BY d.day DESC, d.id DESC, l.key`, b.Today().Plus(-3*365).String())
 	if err != nil {
 		return nil, err

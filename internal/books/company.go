@@ -406,6 +406,16 @@ func (b *Books) number(ctx context.Context, c Company, kind string, d sales.Day)
 	if err != nil {
 		return "", err
 	}
+	for { // an invoice that was brought along may have it already
+		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE number=? COLLATE NOCASE`, write(last+1))
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			break
+		}
+		last++
+	}
 	_, _, err = b.DB.Exec(ctx, `INSERT INTO counter (name, last) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET last=excluded.last`, name, last+1)
 	return write(last + 1), err
 }

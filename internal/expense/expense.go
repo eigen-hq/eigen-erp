@@ -386,6 +386,10 @@ func words(name string) []string {
 	return out
 }
 
+// Plain is a name without its legal form, spelled the same way whoever wrote it and in one word, for
+// finding the one that is meant among many.
+func Plain(name string) string { return strings.Join(words(name), "") }
+
 // Same says whether two names mean the same company or person: "Baeckerei Mueller" on a bank
 // statement is the "Bäckerei Müller GmbH" of an invoice.
 func Same(a, b string) bool {
