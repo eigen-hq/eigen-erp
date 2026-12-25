@@ -17,15 +17,30 @@
     {#if mail && p.op !== "cancelInvoice"}
       <label class="field"><span>{t("Geht an", "Goes to")}</span><input type="email" value={input.to ?? d.value.mail.to} disabled={done} onchange={(e) => change({ to: e.currentTarget.value })} /></label>
       {#if d.value.partner && !d.value.mail.to && !done}<Contacts partner={d.value.partner} picked={input.to ?? ""} pick={(to) => change({ to })} />{/if}
-      <details><summary>{t("Die Mail dazu", "The mail with it")}</summary><p>{d.value.mail.text}</p></details>
+      <details open={!!(input.text || input.subject)}><summary>{t("Die Mail dazu", "The mail with it")}</summary>{#if input.subject}<p><b>{input.subject}</b></p>{/if}<p>{input.text || d.value.mail.text}</p></details>
     {:else if p.op === "cancelInvoice"}
       <p class="t2"><Icon name="turn" size={14} /> {t("Eine Stornorechnung hebt sie ganz auf. Beide bleiben in den Büchern.", "A cancellation takes it back in full. Both stay in the books.")}</p>
+      {#if d.value.sentTo}<label class="tick"><input type="checkbox" checked={!input.quiet} disabled={done} onchange={(e) => change({ quiet: !e.currentTarget.checked })} />{t(`An ${d.value.sentTo} schicken`, `Send it to ${d.value.sentTo}`)}</label>{/if}
+      <label class="tick"><input type="checkbox" checked={!!input.again} disabled={done} onchange={(e) => change({ again: e.currentTarget.checked })} />{t("Gleich neu schreiben, um etwas zu berichtigen", "Write it again at once, to correct something")}</label>
     {/if}
     {#each d.value.gaps as g (g.name)}<p class="t2">{g.says}</p>{/each}
   </Side>
 {:else if !d.fault}<div class="wait" style:height="220px"></div>{/if}
 
 <style>
+  .tick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    font-size: var(--t-sm);
+    cursor: pointer;
+  }
+  .tick input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ink);
+  }
   summary {
     color: var(--t2);
     font-size: var(--t-sm);

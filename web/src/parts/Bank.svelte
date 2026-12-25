@@ -4,7 +4,7 @@
   // other for the phone.
   import { fileURL, t } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
-  import { exact, plural, type Out } from "../lib.ts";
+  import { exact, iban, plural, type Out } from "../lib.ts";
   import Qr from "./Qr.svelte";
   let { batch }: { batch: Out<"getPayments">["batches"][number] } = $props();
   const ready = $derived(batch.transfers);
@@ -30,7 +30,7 @@
       <div class="way">
         <b>{t("Mit dem Handy", "With your phone")}</b>
         {#if codes && x.code}
-          <div class="code"><div class="q"><Qr text={x.code} label={t(`Code für ${x.name}`, `Code for ${x.name}`)} /></div><div><b>{x.name}</b><p class="t-num">{exact(x.sum)}</p><p>{x.text}</p></div></div>
+          <div class="code"><div class="q"><Qr text={x.code} label={t(`Code für ${x.name}`, `Code for ${x.name}`)} /></div><div><b>{x.name}</b><p class="t-num">{exact(x.sum)}</p><p>{iban(x.iban)}</p><p>{x.text}</p></div></div>
           {#if ready.length > 1}<div class="acts"><button class="b round" aria-label={t("Vorige", "Previous")} disabled={at <= 0} onclick={() => at--}><Icon name="back" size={14} /></button><span>{t(`${Math.min(at, ready.length - 1) + 1} von ${ready.length}`, `${Math.min(at, ready.length - 1) + 1} of ${ready.length}`)}</span><button class="b round" aria-label={t("Nächste", "Next")} disabled={at >= ready.length - 1} onclick={() => at++}><Icon name="arrow" size={14} /></button></div>{/if}
         {:else}
           <p>{t("Öffne deine Banking-App, wähl „Foto-Überweisung“ oder „Scan2Pay“ und halt sie auf den Code.", "Open your banking app, choose the photo or scan transfer and point it at the code.")}</p>
