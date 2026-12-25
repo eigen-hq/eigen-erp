@@ -6,6 +6,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { about, api, days, plural, type Row } from "../lib.ts";
+  import Excel from "../parts/Excel.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
   import Papers from "../parts/Papers.svelte";
 
@@ -79,7 +80,7 @@
         <input class="in" type="search" bind:value={q} placeholder={t("Name, Titel oder Nummer", "Name, title or number")} aria-label={t("Suchen", "Search")} />
       </div>
       {#if shown.length}<Papers papers={shown} />{:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-      <p class="mute small">{plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])}</p>
+      <Excel count={plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])} none={!shown.length} ask={{ list: "sales", text: q.trim(), ...(pick === "quotes" ? { kind: "quote" } : pick === "all" ? {} : { state: pick === "drafts" ? "draft" : pick }) }} />
     </section>
   {/if}
 </div>

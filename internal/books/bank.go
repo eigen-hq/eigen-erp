@@ -145,6 +145,20 @@ type assignIn struct {
 	Rest string `json:"rest,omitempty" jsonschema:"when a customer paid a little less: early (a discount for paying soon) lets the rest go; left out, the rest stays open"`
 }
 
+// entryQuery narrows a list of movements.
+type entryQuery struct {
+	Account int64  `json:"account,omitempty"`
+	State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+func (b *Books) findEntries(ctx context.Context, in entryQuery) ([]Entry, error) {
+	return b.entries(ctx, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4) AND (?5='' OR e.name LIKE '%'||?5||'%' OR e.text LIKE '%'||?5||'%')`,
+		in.Account, in.State, in.From, in.To, in.Text)
+}
+
 func (b *Books) bankOps() {
 	type list struct {
 		Accounts []Account `json:"accounts"`
@@ -152,20 +166,13 @@ func (b *Books) bankOps() {
 	}
 	op.Add(b.R, op.Op{Name: "listEntries", Kind: op.Read, Title: text("Konto ansehen", "See the account"),
 		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for."},
-		func(ctx context.Context, in struct {
-			Account int64  `json:"account,omitempty"`
-			State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
-			From    string `json:"from,omitempty"`
-			To      string `json:"to,omitempty"`
-			Text    string `json:"text,omitempty"`
-		}) (list, error) {
+		func(ctx context.Context, in entryQuery) (list, error) {
 			var out list
 			var err error
 			if out.Accounts, err = b.accounts(ctx); err != nil {
 				return out, err
 			}
-			out.Entries, err = b.entries(ctx, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4) AND (?5='' OR e.name LIKE '%'||?5||'%' OR e.text LIKE '%'||?5||'%')`,
-				in.Account, in.State, in.From, in.To, in.Text)
+			out.Entries, err = b.findEntries(ctx, in)
 			return out, err
 		})
 	type entryOut struct {

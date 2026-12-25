@@ -5,6 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, plural, one, units, type Price } from "../lib.ts";
+  import Excel from "./Excel.svelte";
   import Num from "./Num.svelte";
   import PricesSheet from "./PricesSheet.svelte";
   const read = data(() => api.listPrices({}), ["price", "document"]);
@@ -74,6 +75,7 @@
     {#if house.length}<ul>{#each house as p (p.title + p.unit)}{@render row(p)}{/each}</ul>
     {:else if !once.length}<p class="mute none">{find ? t("Dazu gibt es keinen Preis.", "There is no price like that.") : t("Noch leer. Nach der ersten Rechnung steht hier, was ihr genommen habt.", "Still empty. After your first invoice it says here what you charged.")}</p>{/if}
     {#if once.length}<details open={!!find || !house.length}><summary>{t(`Erst einmal berechnet (${once.length})`, `Billed once so far (${once.length})`)}</summary><ul>{#each once as p (p.title + p.unit)}{@render row(p)}{/each}</ul></details>{/if}
+    <Excel count={plural(house.length + once.length, ["Preis", "Preise"], ["price", "prices"])} none={!house.length && !once.length} ask={{ list: "prices", text: find.trim() }} />
   </section>
 {/if}
 {#if sheet}<PricesSheet onclose={() => (sheet = false)} />{/if}

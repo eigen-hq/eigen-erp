@@ -8,6 +8,7 @@
   import Icon from "@cell/ui/Icon.svelte";
   import { api, exact, pageOf, plural, signed, type Entry } from "../lib.ts";
   import Drop from "../parts/Drop.svelte";
+  import Excel from "../parts/Excel.svelte";
   import Unclear from "../parts/Unclear.svelte";
 
   const read = data(() => api.listEntries({}), ["entry", "account", "payment", "lost_paper"]);
@@ -95,6 +96,7 @@
             </div>
           </details>
         {:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/each}
+        <Excel count={plural(shown.length, ["Bewegung", "Bewegungen"], ["movement", "movements"])} none={!shown.length} ask={{ list: "account", account, text: q.trim(), way: pick === "all" ? "" : pick }} />
       </section>
     {:else}<section class="card"><Empty mood="think" title={t("Mit einem Auszug fängt es an.", "It starts with one statement.")} text={t("Danach sehe ich, wer bezahlt hat, ordne die Belege zu und kann ausrechnen, ob das Geld reicht.", "Then I see who has paid, match the bills and can work out whether the money lasts.")} /></section>{/if}
   {/if}

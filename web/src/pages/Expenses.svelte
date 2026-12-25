@@ -5,11 +5,12 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, exact, plural, type Payable } from "../lib.ts";
+  import { about, api, exact, plural, type In, type Payable } from "../lib.ts";
   import Bank from "../parts/Bank.svelte";
   import Bills from "../parts/Bills.svelte";
   import Costs from "../parts/Costs.svelte";
   import Drop from "../parts/Drop.svelte";
+  import Excel from "../parts/Excel.svelte";
   import Inbox from "../parts/Inbox.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
   import TripSheet from "../parts/TripSheet.svelte";
@@ -101,7 +102,7 @@
           <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Nummer", "Name, purpose or number")} aria-label={t("Suchen", "Search")} />
         </div>
         {#if shown.length}<Bills bills={shown} {names} />{:else if read.value}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-        <p class="mute small">{plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])}</p>
+        <Excel count={plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])} none={!shown.length} ask={{ list: "expenses", text: q.trim(), category: kind as In<"exportList">["category"], state: pick === "all" ? "" : pick, ...(month ? { from: `${month}-01`, to: `${month}-31` } : {}) }} />
       {/if}
     </section>
   {/if}

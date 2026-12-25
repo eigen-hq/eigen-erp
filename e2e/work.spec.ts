@@ -90,6 +90,9 @@ test("a customer only the CRM knows gets an invoice, sent to someone it knows th
   // Answers take a moment: nothing that was typed meanwhile may go.
   await page.route("**/api/{getDocument,updateDocument}", (r) => new Promise((ok) => setTimeout(() => ok(r.continue()), 250)));
   await page.goto("/income");
+  await page.getByRole("radio", { name: "Offen" }).click();
+  const [list] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Als Excel herunterladen" }).click()]);
+  expect(list.suggestedFilename()).toMatch(/^Angebote und Rechnungen .*\.xlsx$/);
   await page.getByRole("button", { name: "Rechnung", exact: true }).click();
   await expect(page).toHaveURL(/\/income\/\d+$/);
   await page.getByRole("combobox", { name: "Kunde" }).fill("Hofgut");

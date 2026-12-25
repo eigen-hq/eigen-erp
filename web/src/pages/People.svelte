@@ -7,6 +7,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { about, api, eur, plural, type Partner } from "../lib.ts";
+  import Excel from "../parts/Excel.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   let { kind }: { kind: "customer" | "supplier" } = $props();
   const read = data(() => api.listPartners({ kind, limit: 500 }), ["partner", "document", "expense", "payment"]);
@@ -52,6 +53,7 @@
             </a>
           {:else}<p class="mute">{t("Dazu gibt es niemanden.", "There is nobody like that.")}</p>{/each}
         </div>
+        <Excel count={mine ? plural(shown.length, ["Kunde", "Kunden"], ["customer", "customers"]) : plural(shown.length, ["Lieferant", "Lieferanten"], ["supplier", "suppliers"])} none={!shown.length} ask={{ list: mine ? "customers" : "suppliers", text: q.trim() }} />
       {/if}
     </section>
   {/if}

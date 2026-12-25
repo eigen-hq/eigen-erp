@@ -98,7 +98,29 @@ const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e
   FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person LEFT JOIN kit_file f ON f.id=e.file `
 
 func (b *Books) expenses(ctx context.Context, where string, args ...any) ([]ExpenseLine, error) {
-	return store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT 1000`, args...)
+	return b.expensesUpTo(ctx, onePage, where, args...)
+}
+
+func (b *Books) expensesUpTo(ctx context.Context, most int, where string, args ...any) ([]ExpenseLine, error) {
+	return store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT `+itoa(most), args...)
+}
+
+// expenseQuery narrows a list of bills.
+type expenseQuery struct {
+	State    string   `json:"state,omitempty" jsonschema:"reading, look (somebody has to look at it first), ok, unpaid (of those that are ok) or gone; left out: all but gone"`
+	Partner  int64    `json:"partner,omitempty"`
+	Project  int64    `json:"project,omitempty"`
+	Category Category `json:"category,omitempty"`
+	From     string   `json:"from,omitempty"`
+	To       string   `json:"to,omitempty"`
+	Text     string   `json:"text,omitempty"`
+}
+
+func (b *Books) findExpenses(ctx context.Context, most int, in expenseQuery) ([]ExpenseLine, error) {
+	return b.expensesUpTo(ctx, most, `(?1='' AND e.state<>'gone' OR e.state=?1 OR ?1='unpaid' AND e.state='ok' AND e.gross<>e.paid AND e.how<>'cash') AND (?2=0 OR e.partner=?2) AND (?3=0 OR e.project=?3)
+		AND (?4='' OR EXISTS (SELECT 1 FROM json_each(e.doc,'$.splits') s WHERE s.value->>'$.category'=?4)) AND e.day>=?5 AND (?6='' OR e.day<=?6)
+		AND (?7='' OR p.name LIKE '%'||?7||'%' OR e.number LIKE '%'||?7||'%' OR e.doc LIKE '%'||?7||'%')`,
+		in.State, in.Partner, in.Project, string(in.Category), in.From, in.To, in.Text)
 }
 
 // ExpenseView is one with everything around it.
@@ -192,19 +214,8 @@ func (b *Books) expenseOps() {
 	}
 	op.Add(b.R, op.Op{Name: "listExpenses", Kind: op.Read, Title: text("Ausgaben ansehen", "See expenses"),
 		About: "Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid. Narrow it by state, supplier, project, category, days or words."},
-		func(ctx context.Context, in struct {
-			State    string   `json:"state,omitempty" jsonschema:"reading, look, ok, unpaid or gone; left out: all but gone"`
-			Partner  int64    `json:"partner,omitempty"`
-			Project  int64    `json:"project,omitempty"`
-			Category Category `json:"category,omitempty"`
-			From     string   `json:"from,omitempty"`
-			To       string   `json:"to,omitempty"`
-			Text     string   `json:"text,omitempty"`
-		}) (list, error) {
-			l, err := b.expenses(ctx, `(?1='' AND e.state<>'gone' OR e.state=?1 OR ?1='unpaid' AND e.state<>'gone' AND e.gross<>e.paid) AND (?2=0 OR e.partner=?2) AND (?3=0 OR e.project=?3)
-				AND (?4='' OR EXISTS (SELECT 1 FROM json_each(e.doc,'$.splits') s WHERE s.value->>'$.category'=?4)) AND e.day>=?5 AND (?6='' OR e.day<=?6)
-				AND (?7='' OR p.name LIKE '%'||?7||'%' OR e.number LIKE '%'||?7||'%' OR e.doc LIKE '%'||?7||'%')`,
-				in.State, in.Partner, in.Project, string(in.Category), in.From, in.To, in.Text)
+		func(ctx context.Context, in expenseQuery) (list, error) {
+			l, err := b.findExpenses(ctx, onePage, in)
 			return list{l}, err
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),

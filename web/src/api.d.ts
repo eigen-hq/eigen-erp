@@ -604,6 +604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exportList": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A list as a table
+         * @description A list as a table with all its columns, for someone who wants it in Excel: quotes and invoices, expenses, the movements on the account, customers, suppliers or prices, narrowed like the list itself. To hand it over give them the link /api/table/exportList.xlsx?in={"list":"sales","from":"2026-01-01"} with what comes after in= URL-encoded; .csv works too. To look something up yourself use the lists (listDocuments, listExpenses, listEntries), they are shorter.
+         */
+        post: operations["exportList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fetchTime": {
         parameters: {
             query?: never;
@@ -10422,6 +10442,65 @@ export interface operations {
                             /** @description and when */
                             theirsOn?: string;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    exportList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description sales (quotes and invoices), expenses, account (movements), customers, suppliers or prices */
+                    list: string;
+                    /** @description for sales: quote, invoice or cancellation */
+                    kind?: string;
+                    /** @description as in listDocuments, listExpenses or listEntries */
+                    state?: string;
+                    partner?: number;
+                    project?: number;
+                    /** @enum {string} */
+                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                    account?: number;
+                    /** @description for account: in or out */
+                    way?: string;
+                    /** @description on or after this day */
+                    from?: string;
+                    /** @description on or before this day */
+                    to?: string;
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what the table holds */
+                        name: string;
+                        /** @description the names of the columns */
+                        head: string[];
+                        /** @description the rows, each with its cells in the order of the columns. A day is 2026-03-31, an amount is in whole units such as 1234.50, null is an empty cell */
+                        rows: unknown[][];
                     };
                 };
             };

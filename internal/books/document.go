@@ -103,7 +103,14 @@ const documentLines = `SELECT d.id, d.kind, d.step, d.number, d.state, d.partner
 
 // documents lists papers, drafts first, then the newest.
 func (b *Books) documents(ctx context.Context, where string, args ...any) ([]DocumentLine, error) {
-	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.issued_at='' DESC, d.day DESC, d.id DESC LIMIT 1000`, args...)
+	return b.documentsUpTo(ctx, onePage, where, args...)
+}
+
+// onePage is how many papers a page or an answer holds, wholeList how many a table to download does.
+const onePage, wholeList = 1000, 20000
+
+func (b *Books) documentsUpTo(ctx context.Context, most int, where string, args ...any) ([]DocumentLine, error) {
+	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.issued_at='' DESC, d.day DESC, d.id DESC LIMIT `+itoa(most), args...)
 	if err != nil {
 		return l, err
 	}
@@ -228,6 +235,27 @@ func (d Document) draft() Draft {
 		Date: d.Doc.Date, From: d.Doc.From, To: d.Doc.To, Due: d.Doc.Due, Early: d.Doc.Early, Sheet: d.Doc.Sheet, With: picked(d.Doc.With), Lines: d.Doc.Lines}
 }
 
+// documentQuery narrows a list of papers.
+type documentQuery struct {
+	Kind    string `json:"kind,omitempty" jsonschema:"quote, invoice or cancellation"`
+	State   string `json:"state,omitempty" jsonschema:"draft, sent, accepted, declined, open, paid, cancelled, lost, or overdue"`
+	Partner int64  `json:"partner,omitempty"`
+	Project int64  `json:"project,omitempty"`
+	From    string `json:"from,omitempty" jsonschema:"dated on or after this day"`
+	To      string `json:"to,omitempty" jsonschema:"dated on or before this day"`
+	Text    string `json:"text,omitempty" jsonschema:"in the number, the customer's name, the title or a line"`
+}
+
+func (b *Books) findDocuments(ctx context.Context, most int, in documentQuery) ([]DocumentLine, error) {
+	state, late := in.State, ""
+	if state == "overdue" {
+		state, late = open, b.Today().String()
+	}
+	return b.documentsUpTo(ctx, most, `(?1='' OR d.kind=?1) AND (?2='' OR d.state=?2) AND (?3=0 OR d.partner=?3) AND (?4=0 OR d.project=?4) AND d.day>=?5 AND (?6='' OR d.day<=?6)
+		AND (?7='' OR d.kind='invoice' AND d.due<?7) AND (?8='' OR d.number LIKE '%'||?8||'%' OR p.name LIKE '%'||?8||'%' OR d.doc LIKE '%'||?8||'%')`,
+		in.Kind, state, in.Partner, in.Project, in.From, in.To, late, in.Text)
+}
+
 type documentID struct {
 	ID int64 `json:"id"`
 }
@@ -238,23 +266,8 @@ func (b *Books) documentOps() {
 	}
 	op.Add(b.R, op.Op{Name: "listDocuments", Kind: op.Read, Title: text("Angebote und Rechnungen ansehen", "See quotes and invoices"),
 		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words."},
-		func(ctx context.Context, in struct {
-			Kind    string `json:"kind,omitempty" jsonschema:"quote, invoice or cancellation"`
-			State   string `json:"state,omitempty" jsonschema:"draft, sent, accepted, declined, open, paid, cancelled, lost, or overdue"`
-			Partner int64  `json:"partner,omitempty"`
-			Project int64  `json:"project,omitempty"`
-			From    string `json:"from,omitempty" jsonschema:"dated on or after this day"`
-			To      string `json:"to,omitempty" jsonschema:"dated on or before this day"`
-			Text    string `json:"text,omitempty" jsonschema:"in the number, the customer's name, the title or a line"`
-		}) (list, error) {
-			state := in.State
-			late := ""
-			if state == "overdue" {
-				state, late = open, b.Today().String()
-			}
-			l, err := b.documents(ctx, `(?1='' OR d.kind=?1) AND (?2='' OR d.state=?2) AND (?3=0 OR d.partner=?3) AND (?4=0 OR d.project=?4) AND d.day>=?5 AND (?6='' OR d.day<=?6)
-				AND (?7='' OR d.kind='invoice' AND d.due<?7) AND (?8='' OR d.number LIKE '%'||?8||'%' OR p.name LIKE '%'||?8||'%' OR d.doc LIKE '%'||?8||'%')`,
-				in.Kind, state, in.Partner, in.Project, in.From, in.To, late, in.Text)
+		func(ctx context.Context, in documentQuery) (list, error) {
+			l, err := b.findDocuments(ctx, onePage, in)
 			return list{l}, err
 		})
 	op.Add(b.R, op.Op{Name: "getDocument", Kind: op.Read, Title: text("Papier ansehen", "See a paper"),
