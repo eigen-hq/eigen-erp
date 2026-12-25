@@ -409,6 +409,14 @@ func (r *Registry) Tools(ctx context.Context) []*Op {
 	return out
 }
 
+// Tool is one of Tools by its name, nil when it is none of theirs.
+func (r *Registry) Tool(ctx context.Context, name string) *Op {
+	if o := r.ops[name]; o != nil && o.Closed == "" && r.open(ctx, o) == nil {
+		return o
+	}
+	return nil
+}
+
 // Answers says whether an operation answers this type, before it runs.
 func (o *Op) Answers(t reflect.Type) bool { return o.out == t }
 

@@ -20,6 +20,8 @@ import (
 	gomail "github.com/emersion/go-message/mail"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/eigen-hq/eigen-kit/ical"
 )
 
 // Who is a name and an address.
@@ -486,6 +488,7 @@ func Calendar(data []byte, method string) []Invite {
 		}
 	}
 	var out []Invite
+	zones := ical.Zones(c, nil)
 	for _, e := range c.Events() {
 		if len(out) == maxFiles {
 			break
@@ -498,12 +501,12 @@ func Calendar(data []byte, method string) []Invite {
 			return ""
 		}
 		i.Title, i.Place, i.About = text(ics.ComponentPropertySummary), text(ics.ComponentPropertyLocation), text(ics.ComponentPropertyDescription)
-		if i.Start, err = e.GetStartAt(); err != nil {
-			if i.Start, err = e.GetAllDayStartAt(); err != nil {
+		if i.Start, err = e.GetStartAtWithOptions(zones...); err != nil {
+			if i.Start, err = e.GetAllDayStartAtWithOptions(zones...); err != nil {
 				continue
 			}
 		}
-		if i.End, err = e.GetEndAt(); err != nil {
+		if i.End, err = e.GetEndAtWithOptions(zones...); err != nil {
 			i.End = i.Start.Add(time.Hour)
 		}
 		if x := e.GetProperty(ics.ComponentPropertyOrganizer); x != nil {

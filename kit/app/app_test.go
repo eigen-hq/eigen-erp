@@ -362,3 +362,20 @@ func TestPacked(t *testing.T) {
 		}
 	}
 }
+
+// An assistant is told one way to read amounts, never two.
+func TestTheUnitOfMoney(t *testing.T) {
+	k, err := New(t.Context(), notes(new(int)), slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	told := func() string { return k.instructions(t.Context(), who.Person{Name: "Ida"}) }
+	if s := told(); !strings.Contains(s, "amounts are whole cents unless") {
+		t.Error(s)
+	}
+	k.App.Money = "amounts are euros, 1234.50"
+	if s := told(); !strings.Contains(s, "amounts are euros, 1234.50 unless a field says otherwise.") || strings.Contains(s, "whole cents") {
+		t.Error(s)
+	}
+}

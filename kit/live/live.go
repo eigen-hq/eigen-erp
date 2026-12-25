@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,9 +22,18 @@ type Hub struct {
 	mu     sync.Mutex
 	subs   map[chan Event]string
 	closed bool
+	said   atomic.Int64
 }
 
-func New() *Hub { return &Hub{subs: map[chan Event]string{}} }
+func New() *Hub {
+	h := &Hub{subs: map[chan Event]string{}}
+	h.said.Store(time.Now().UnixMilli()) // higher than before the program started anew
+	return h
+}
+
+// Said is the number of the last piece of news. What is read now holds everything up to it. A page compares
+// it with the number its connection begins at: news from in between it has not heard, and reads again.
+func (h *Hub) Said() int64 { return h.said.Load() }
 
 // Beat is how often a connection shows that it lives, and looks whether its person is still signed in.
 var Beat = 20 * time.Second
@@ -32,6 +42,7 @@ var Beat = 20 * time.Second
 func (h *Hub) Send(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.said.Add(1)
 	for c, sub := range h.subs {
 		if e.To != "" && e.To != sub || e.Not != "" && e.Not == sub {
 			continue
@@ -78,6 +89,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string, there fu
 		return
 	}
 	h.subs[c] = sub
+	said := h.Said()
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
@@ -92,7 +104,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string, there fu
 	w.Header().Set("X-Accel-Buffering", "no")
 	out := http.NewResponseController(w)
 	// Whose news this is: tabs share one connection, and someone else may sign in meanwhile.
-	who, _ := json.Marshal(map[string]string{"who": sub})
+	who, _ := json.Marshal(map[string]any{"who": sub, "said": said})
 	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: %s\n\n", who)
 	_ = out.Flush()
 	beat := time.NewTicker(Beat)

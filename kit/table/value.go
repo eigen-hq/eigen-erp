@@ -183,6 +183,10 @@ func (w Writing) Cents(s string) (int64, bool) {
 	return cents(n)
 }
 
+// Cents reads one amount somebody wrote out, with no column to tell how they write: 3.200 is three
+// thousand two hundred, in German and in English, since nobody writes money with three decimals.
+func Cents(s string) (int64, bool) { return Writing{whole: true}.Cents(s) }
+
 // cents rounds the way people do and never goes through a float: 1.005 is 101.
 func cents(n string) (int64, bool) {
 	r, ok := new(big.Rat).SetString(strings.TrimSuffix(n, "."))

@@ -49,6 +49,8 @@ type App struct {
 	// Guide tells people's own assistants what to begin with here, in a few sentences: many programs show their
 	// model only the first 2,000 characters of what an app says about itself, and the kit's part takes half.
 	Guide string
+	// Money tells those assistants how amounts are written here, such as "amounts are euros". Empty: whole cents.
+	Money string
 	// Answers is where people reach the company, such as the address on its invoices: mail from the app's own
 	// address (Cell.Post) says so, because that address takes none. Without it answers go to whoever sent the
 	// mail, if they have an address at the same domain.

@@ -6,6 +6,7 @@
 import { untrack } from "svelte";
 import { orCopy } from "./copy.ts";
 import { hold, keepFile, keptFile, keptURL, laters, whole } from "./later.svelte.ts";
+import { upTo } from "./live.ts";
 import { lost, reached } from "./net.svelte.ts";
 import { doubt } from "./release.svelte.ts";
 import { lang, t } from "./words.ts";
@@ -89,6 +90,7 @@ export async function post<O = unknown>(name: string, input: object, headers: Re
     throw away();
   }
   const out = (await answer(res)) as O;
+  upTo(Number(res.headers.get("X-Said") ?? 0));
   act = Number(res.headers.get("X-Act") ?? 0);
   return out;
 }
