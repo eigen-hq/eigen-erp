@@ -488,8 +488,19 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 			}
 			var moved amount.Cents
 			last := a.BalanceDay
+			here, twins, err := b.known(ctx, a.ID, st.Entries)
+			if err != nil {
+				return err
+			}
 			for _, e := range st.Entries {
 				seen++
+				if here[e.ID] {
+					continue
+				}
+				if i := slices.IndexFunc(twins, e.Same); i >= 0 {
+					twins = slices.Delete(twins, i, i+1)
+					continue
+				}
 				r, err := tx.ExecContext(ctx, `INSERT INTO entry (account, key, day, sum, name, iban, text, ref, reason, at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account, key) DO NOTHING`,
 					a.ID, e.ID, e.Day.String(), int64(e.Sum), e.Name, e.IBAN, e.Text, e.Ref, e.Reason, b.stamp())
 				if err != nil {
@@ -515,6 +526,29 @@ func (b *Books) addStatements(ctx context.Context, list []bank.Statement) (fresh
 		return nil
 	})
 	return fresh, seen, err
+}
+
+// known is what we have from the days of these movements: which of them are here already, by their keys, and what came
+// in another kind of file, where one of them may have a twin.
+func (b *Books) known(ctx context.Context, account int64, l []bank.Entry) (here map[string]bool, twins []bank.Entry, err error) {
+	if len(l) == 0 {
+		return nil, nil, nil
+	}
+	first, last := l[0].Day.String(), ""
+	keys := map[string]bool{}
+	for _, e := range l {
+		first, last, keys[e.ID] = min(first, e.Day.String()), max(last, e.Day.String()), true
+	}
+	old, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE e.account=? AND e.day BETWEEN ? AND ? ORDER BY e.id`, account, first, last)
+	here = map[string]bool{}
+	for _, e := range old {
+		if keys[e.Key] {
+			here[e.Key] = true
+		} else {
+			twins = append(twins, e.bank())
+		}
+	}
+	return here, twins, err
 }
 
 // openPapers is everything that still waits for money, in or out.
