@@ -109,22 +109,6 @@ func (d Doc) Euros(by From, cost amount.Cents, rate amount.Course) Doc {
 	if f.By, f.Rate = by, rate; cost == 0 {
 		f.By, f.Rate = "", 0
 	}
-	in := func(c amount.Cents) amount.Cents {
-		if f.Gross == 0 {
-			return 0
-		}
-		return amount.Cents(amount.MulDiv(int64(c), int64(cost), int64(f.Gross)))
-	}
-	d.Foreign, d.Gross, d.ForeignTax = &f, cost, in(f.Tax)
-	d.Splits = make([]Split, len(f.Splits))
-	left := cost
-	for i, s := range f.Splits {
-		s.Vat = in(s.Vat)
-		if s.Net = in(s.Net); i == len(f.Splits)-1 {
-			s.Net = left - s.Vat
-		}
-		left -= s.Gross()
-		d.Splits[i] = s
-	}
+	d.Foreign, d.Gross, d.ForeignTax, d.Splits = &f, cost, f.Tax.Share(cost, f.Gross), scaled(f.Splits, f.Gross, cost)
 	return d
 }

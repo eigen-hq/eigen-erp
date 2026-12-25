@@ -532,6 +532,9 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	d := e.Doc.Printed()
 	d.Foreign, d.Currency = nil, coin(in.Currency)
 	d.Supplier, d.Number, d.Date, d.Due, d.Text, d.Gross, d.Splits, d.Credit, d.IBAN = in.Supplier, in.Number, in.Date, in.Due, in.Text, in.Gross.Abs(), in.Splits, in.Credit, in.IBAN
+	if e.Doc.Before > 0 && d.Gross == e.Doc.Printed().Gross+e.Doc.Before {
+		d.Before = 0 // there is no earlier invoice, so all of it belongs to this one
+	}
 	if len(d.Splits) == 0 {
 		t := in.Tax
 		if t == "" {
@@ -649,6 +652,13 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 			k.Twin = ref("expense", twin[0])
 		}
 	}
+	if d.Before > 0 && p.ID != 0 {
+		l, err := store.All[amount.Cents](ctx, b.DB, `SELECT CAST(round(coalesce(doc->>'$.foreign.gross'*100, gross)) AS INTEGER) FROM expense WHERE partner=? AND id<>? AND state<>'gone' AND gross>0 AND day<=? ORDER BY day DESC LIMIT 12`, p.ID, e.ID, d.Date.String())
+		if err != nil {
+			return err
+		}
+		k.Before = makes(l, d.Before)
+	}
 	ok := map[string]bool{}
 	for _, f := range e.Findings {
 		if f.Fine {
@@ -707,6 +717,19 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 		return err
 	}
 	return b.askAbout(ctx, e)
+}
+
+// makes says whether some of the sums make up one, to the cent for each.
+func makes(l []amount.Cents, sum amount.Cents) bool {
+	if sum.Abs() <= 2 {
+		return true
+	}
+	for i, x := range l {
+		if x <= sum+2 && makes(l[i+1:], sum-x) {
+			return true
+		}
+	}
+	return false
 }
 
 // sells says whether they are a customer: papers of ours go to them, and refunds.
@@ -823,6 +846,9 @@ func findingWords(f expense.Finding) words.T {
 		return say("Diese Reise steht schon einmal in den Büchern, mit denselben Tagen und demselben Ziel.", "This trip is in the books already, with the same days and the same place.")
 	case expense.NoAllowance:
 		return say("Für Essen im Ausland gilt der Satz des Landes, und den kenne ich nicht. Er steht in der Liste des Finanzministeriums. Trag ihn bei der Reise ein, sonst bleibt es bei den Kilometern.", "Abroad the country's own rate for meals counts, and I do not know it. It is in the ministry of finance's list. Enter it with the trip, otherwise only the kilometres count.")
+	case expense.NoEarlier:
+		return say(fmt.Sprintf("Hier sind %s abgezogen, die sie schon früher verlangt haben. Deshalb zählt nur der Rest. Die Rechnung darüber habe ich nicht. Schick sie mir, sonst fehlen diese Kosten und die Steuer daraus in den Büchern. Gibt es keine, trag hier den ganzen Betrag ein.", sde),
+			fmt.Sprintf("%s they asked for earlier is taken off here, so only the rest counts. I do not have the invoice about it. Send it to me, otherwise that cost and the tax in it are missing in the books. If there is none, enter the whole sum here.", sen))
 	case expense.Overdue:
 		return say("Der Tag zum Bezahlen ist schon vorbei.", "The day to pay has passed.")
 	case expense.Future:

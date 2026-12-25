@@ -183,6 +183,10 @@ small {
 .now .go {
   margin-top: 12px;
 }
+.next {
+  text-align: center;
+  text-decoration: none;
+}
 .files {
   display: flex;
   flex-wrap: wrap;
@@ -421,6 +425,11 @@ address {
   font-size: 1.1875rem;
   font-weight: 700;
 }
+.sums .left td {
+  padding-top: 0;
+  color: var(--mute);
+  font-size: 0.875rem;
+}
 .note {
   margin-top: 18px;
 }
@@ -628,7 +637,7 @@ summary::after {
     padding: 0 8px;
   }
   .paper > .brand,
-  .now .go {
+  .now .go:not(.next) {
     display: none;
   }
   .card {

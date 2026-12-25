@@ -85,6 +85,8 @@ type Doc struct {
 	OnPage string       `json:"printed,omitempty"`
 	Gross  amount.Cents `json:"gross"`
 	Splits []Split      `json:"splits"`
+	// Before was asked for on earlier invoices and is taken off on this one: every other sum here is the rest.
+	Before amount.Cents `json:"before,omitempty" jsonschema:"what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest"`
 	// ForeignTax is in the net of the splits: tax of another country, which we do not get back here.
 	ForeignTax amount.Cents `json:"foreignTax,omitempty"`
 	Items      []Item       `json:"items,omitempty"`
@@ -162,6 +164,33 @@ func SplitGross(gross amount.Cents, t Tax) Split {
 	return Split{Tax: t, Net: net, Vat: gross - net}
 }
 
+// Less takes off what was asked for earlier, from every part by its share: a final invoice repeats
+// the whole job, but what the earlier ones asked for is in the books with them.
+func (d Doc) Less(before amount.Cents) Doc {
+	if before <= 0 || before >= d.Gross {
+		return d
+	}
+	rest := d.Gross - before
+	d.Splits, d.ForeignTax = scaled(d.Splits, d.Gross, rest), d.ForeignTax.Share(rest, d.Gross)
+	d.Gross, d.Before = rest, before
+	return d
+}
+
+// scaled brings parts of one sum to another sum. They add up to it to the cent.
+func scaled(l []Split, from, to amount.Cents) []Split {
+	out := make([]Split, len(l))
+	left := to
+	for i, s := range l {
+		s.Vat = s.Vat.Share(to, from)
+		if s.Net = s.Net.Share(to, from); i == len(l)-1 {
+			s.Net = left - s.Vat
+		}
+		left -= s.Gross()
+		out[i] = s
+	}
+	return out
+}
+
 // Known is what is already known when a paper comes in.
 type Known struct {
 	// Today is the day it is looked at.
@@ -176,6 +205,8 @@ type Known struct {
 	Usual amount.Cents
 	// Trip is another trip of the same person at the same time.
 	Trip string
+	// Before says that the invoices a final one takes off are in the books.
+	Before bool
 }
 
 // Finding is one thing about a paper that someone should know. Stop means: do not pay it before a
@@ -209,6 +240,7 @@ const (
 	NoOccasion    = "no-occasion"    // a business meal without what it was about or who was there
 	SameTrip      = "same-trip"      // this person was somewhere else at that time
 	NoAllowance   = "no-allowance"   // a trip abroad without that country's sum for meals
+	NoEarlier     = "no-earlier"     // a final invoice takes off one we do not have
 	Overdue       = "overdue"        // the day to pay has passed
 	Future        = "future"         // dated in the future
 )
@@ -312,6 +344,9 @@ func Check(d Doc, k Known) []Finding {
 				break
 			}
 		}
+	}
+	if d.Before > 0 && !k.Before {
+		add(NoEarlier, false, money(d.Before), "")
 	}
 	if k.Usual > 0 && d.Gross > 2*k.Usual && d.Gross-k.Usual > 10000 {
 		add(Unusual, false, d.Gross.Decimal(), k.Usual.Decimal())

@@ -12,7 +12,7 @@
 <body class="v-{{.View}}">
 {{define "brand"}}<div class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Seller.Name}}">{{else}}{{.Seller.Name}}{{end}}</div>{{end}}
 {{define "wrong"}}<p class="wrong" id="wrong" role="alert">{{.}}</p>{{end}}
-{{define "sums"}}<table class="sums"><tbody data-sums>{{range .Page.Sums}}<tr><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody><tbody><tr class="total"><td>{{.Page.Total.Label}}</td><td data-total>{{.Page.Total.Value}}</td></tr></tbody></table>{{end}}
+{{define "sums"}}<table class="sums"><tbody data-sums>{{range .Page.Sums}}<tr><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody><tbody><tr class="total"><td>{{.Page.Total.Label}}</td><td data-total>{{.Page.Total.Value}}</td></tr>{{with .Page.TaxLeft}}<tr class="left"><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody></table>{{end}}
 {{define "imprint"}}<footer class="foot">{{range .Page.Foot}}{{if .}}<div>{{range .}}{{.}}<br>{{end}}</div>{{end}}{{end}}</footer>{{end}}
 
 {{if eq .View "word"}}
@@ -73,6 +73,7 @@
       <form id="yes" method="get" action="{{.At}}"><input type="hidden" name="do" value="yes"></form>
       <button class="go wide" form="yes">{{.T "Angebot annehmen" "Accept the quote"}}</button>
       {{end}}
+      {{with .Next}}<a class="go next" href="{{.}}">{{$.NextName}}</a>{{end}}
       <div class="files">
         <a class="file" href="{{.At}}/pdf">PDF</a>
         {{if .Data}}<a class="file" href="{{.At}}/xml" download>{{.T "E-Rechnung" "E-invoice"}}<small>{{.T "für Ihre Buchhaltung" "for your bookkeeping"}}</small></a>{{end}}
@@ -120,7 +121,7 @@
       </tbody>
     </table>
     {{template "sums" .}}
-    {{range .Page.Notes}}<p class="note">{{.}}</p>{{end}}
+    <div data-notes>{{range .Page.Notes}}<p class="note">{{.}}</p>{{end}}</div>
     {{range .Page.Pay}}<p class="note">{{.}}</p>{{end}}
     {{with .Page.Outro}}<p class="note">{{.}}</p>{{end}}
     <p class="close">{{.Page.Close}}<br>{{.Page.Signed}}</p>

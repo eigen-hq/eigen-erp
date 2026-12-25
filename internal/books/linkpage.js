@@ -7,13 +7,16 @@ const sum = async () => {
   q.delete("do");
   const r = await fetch(location.pathname + "/sum?" + q);
   if (!r.ok || mine !== turn) return;
-  const { sums, total } = await r.json();
+  const { sums, total, notes } = await r.json();
   document.querySelector("[data-sums]").replaceChildren(
     ...sums.map((s) => {
       const tr = document.createElement("tr");
       for (const x of [s.label, s.value]) tr.appendChild(document.createElement("td")).textContent = x;
       return tr;
     }),
+  );
+  document.querySelector("[data-notes]").replaceChildren(
+    ...(notes ?? []).map((n) => Object.assign(document.createElement("p"), { className: "note", textContent: n })),
   );
   for (const el of document.querySelectorAll("[data-total]")) el.textContent = total.value;
   say.textContent = total.label + " " + total.value;

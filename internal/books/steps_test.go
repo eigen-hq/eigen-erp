@@ -138,6 +138,15 @@ func TestPartsAndFinal(t *testing.T) {
 	if len(e) != 0 {
 		t.Fatalf("%+v", e)
 	}
+	visit := customer(o)
+	for id, want := range map[int64][]string{two.ID: {"nichts mehr zu bezahlen", "steht jetzt auf der Schlussrechnung 2026-003", `class="go next"`}, f.Document.ID: {"6.354,00", "Bezahlt auf Abschlagsrechnung 2026-001", "Darin Umsatzsteuer"}} {
+		w := visit("GET", o.paper(id).Link.URL, nil)
+		for _, s := range want {
+			if !strings.Contains(w.Body.String(), s) {
+				t.Errorf("the customer's page of %d does not say %q", id, s)
+			}
+		}
+	}
 	// They pay with the number of the part nobody paid: it is for the final invoice.
 	pay(sales.On(2026, 4, 25), 107100, "2026-002")
 	if f = o.paper(f.Document.ID); f.Document.Paid != 107100 {
@@ -176,7 +185,6 @@ func TestPartsAndFinal(t *testing.T) {
 	}
 }
 
-
 // What another invoice counts is not taken away under it, not by hand and not by an undo.
 func TestCountedMoneyStays(t *testing.T) {
 	o := newOffice(t)
@@ -211,6 +219,9 @@ func TestMoneyGoesAlong(t *testing.T) {
 	o.refused("updateDocument", `{"id":`+num(c.Draft)+`,"change":{"step":"part"}}`, "step-stays")
 	do[DocumentView](o, "updateDocument", `{"id":`+num(c.Draft)+`,"change":{"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":800}]}}`)
 	n = do[DocumentView](o, "sendDocument", `{"id":`+num(c.Draft)+`}`)
+	if w := customer(o)("GET", o.paper(d.ID).Link.URL, nil); !strings.Contains(w.Body.String(), "Dafür gilt jetzt die Rechnung 2026-003.") {
+		t.Fatal("the cancelled one does not say which counts now")
+	}
 	if n.Document.State != paid || n.Document.Paid != 95200 || n.Document.Doc.Paid != 95200 {
 		t.Fatalf("%+v", n.Document)
 	}

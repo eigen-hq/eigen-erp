@@ -204,6 +204,8 @@ func (b *Books) ends(ctx context.Context, d Document, private bool, said []Reply
 	case paid:
 	case cancelled:
 		q = `SELECT coalesce(max(day),'') FROM document WHERE refers=?`
+	case merged:
+		q = `SELECT coalesce(max(day),'') FROM document WHERE id=(SELECT merged FROM document WHERE id=?)`
 	default:
 		return sales.Day{}, nil
 	}

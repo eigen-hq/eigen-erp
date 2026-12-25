@@ -142,7 +142,7 @@ func otherwise(d expense.Doc, printed string) string {
 			return l
 		}
 	}
-	if strings.ContainsAny(page, "0123456789") && !strings.Contains(page, strings.Replace(d.Gross.Abs().Decimal(), ".", "", 1)) {
+	if strings.ContainsAny(page, "0123456789") && !strings.Contains(page, strings.Replace((d.Gross+d.Before).Abs().Decimal(), ".", "", 1)) {
 		return "-"
 	}
 	return ""
@@ -226,7 +226,8 @@ type form struct {
 	IBAN     string `json:"iban,omitempty"`
 	BIC      string `json:"bic,omitempty"`
 	Currency string `json:"currency" jsonschema:"three letters, such as EUR"`
-	Gross    string `json:"gross" jsonschema:"the total with tax exactly as printed, such as 1.234,56"`
+	Gross    string `json:"gross" jsonschema:"the total with tax exactly as printed, such as 1.234,56; on a final invoice the whole job, before anything is taken off"`
+	Before   string `json:"before,omitempty" jsonschema:"only where the bill takes off what was asked for or paid earlier (Abschlag, Anzahlung, bereits bezahlt): this sum with tax, exactly as printed or, for several, each one with + between them"`
 	Euros    string `json:"euros,omitempty" jsonschema:"only when the paper is not in euros and also prints that total in euros: this sum, exactly as printed"`
 	Taxes    []struct {
 		Rate string `json:"rate" jsonschema:"per cent, such as 19, 7 or 0"`
@@ -368,8 +369,16 @@ func (f form) doc() expense.Doc {
 			d.Splits[i].Tax = t
 		}
 	}
+	quote := amount.CourseOf(d.Gross, money(f.Euros))
+	if !d.Paid && !d.Credit {
+		var before amount.Cents
+		for s := range strings.SplitSeq(f.Before, "+") {
+			before += money(s)
+		}
+		d = d.Less(before)
+	}
 	if d.Abroad() {
-		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Quote: amount.CourseOf(d.Gross, money(f.Euros))}
+		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Quote: quote}
 	}
 	d.Meal = meal(nil, f.Occasion, f.Guests, "", sales.Day{})
 	return d

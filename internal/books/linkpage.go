@@ -65,6 +65,7 @@ type guestPage struct {
 	Pay                    *payHere
 	Keep                   string // the way back with what was ticked
 	Data                   bool   // there is an e-invoice
+	Next, NextName         string // the paper that counts in place of this one
 	Mail                   string
 	Said                   string
 	// Wrong is what is missing in a form, Open the form it belongs to, In what they typed.
@@ -311,7 +312,7 @@ func (b *Books) pageFile(w http.ResponseWriter, r *http.Request) error {
 		}
 		p := paper.Read(asChosen(d.Doc, chosen), paper.Look{})
 		w.Header().Set("Content-Type", "application/json")
-		return json.NewEncoder(w).Encode(map[string]any{"sums": p.Sums, "total": p.Total})
+		return json.NewEncoder(w).Encode(map[string]any{"sums": p.Sums, "total": p.Total, "notes": p.Notes})
 	}
 	return errNoLink
 }
@@ -433,8 +434,22 @@ func (b *Books) invoicePage(ctx context.Context, v *guestPage, d Document) error
 			v.Under = v.T("Ihr Geld ist am "+x.Text(v.Lang)+" angekommen.", "Your money arrived on "+x.Text(v.Lang)+".")
 		}
 		return nil
-	case cancelled:
+	case merged, cancelled:
 		v.Head, v.Under = v.T("Diese Rechnung ist storniert.", "This invoice is cancelled."), v.T("Hier ist nichts mehr zu bezahlen.", "There is nothing left to pay here.")
+		l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE state<>'draft' AND (id=?1 OR replaces=?2) ORDER BY id DESC LIMIT 1`, d.Merged, d.ID)
+		if err != nil || len(l) == 0 {
+			return err
+		}
+		f := l[0]
+		v.NextName = paper.Name(f.Doc) + " " + f.Number
+		if d.State == cancelled {
+			v.Under += " " + v.T("Dafür gilt jetzt die "+v.NextName+".", "The one that counts is "+v.NextName+".")
+		} else {
+			v.Head, v.Under = v.Under, v.T("Was offen war, steht jetzt auf der "+v.NextName+".", "What was open is now on "+v.NextName+".")
+		}
+		if n, open := b.turn(ctx, f.ID); open {
+			v.Next = "/p/" + b.token(f.ID, n)
+		}
 		return nil
 	}
 	v.Head, v.Sum = v.T("Zu zahlen", "To pay"), rest.Text(v.Lang, "EUR")

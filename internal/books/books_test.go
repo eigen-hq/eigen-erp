@@ -274,6 +274,26 @@ func TestBills(t *testing.T) {
 	if e = do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`); e.Expense.Paid != e.Expense.Gross {
 		t.Fatalf("%+v", e.Expense)
 	}
+	// A final invoice takes off what the first ones asked for: the rest counts, and it says when one is missing.
+	d = salestest.All()["final"]
+	d.Buyer, d.Number, d.Date, d.Due = sales.Party{Name: "Tischlerei Sommer GmbH"}, "2026-0077", sales.On(2026, 3, 3), sales.On(2026, 3, 20)
+	d.From, d.To, d.Seller.VatID = sales.On(2026, 2, 1), sales.On(2026, 3, 1), "DE214578930"
+	if pdf, _, err = paper.Invoice(d, paper.Look{}); err != nil {
+		t.Fatal(err)
+	}
+	x = take()
+	o.job(func(ctx context.Context) error { return o.read(ctx, x.Expense) })
+	e = do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`)
+	if s := d.Totals(); e.Expense.State != fine || e.Expense.Gross != s.Due || e.Expense.Doc.Before != s.Gross-s.Due || e.Expense.Doc.Net()+e.Expense.Doc.Vat() != s.Due || len(e.Findings) != 1 || e.Findings[0].Code != expense.NoEarlier {
+		t.Fatalf("%+v %+v", e.Expense, e.Findings)
+	}
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Studio Nord GmbH"},"number":"2026-0070","date":"2026-02-03","gross":`+e.Expense.Doc.Before.Decimal()+`,"category":"other","tax":"19"}`)
+	if e = do[ExpenseView](o, "updateExpense", `{"id":`+num(x.Expense)+`,"change":{"note":"x"}}`); len(e.Findings) != 0 {
+		t.Fatalf("%+v", e.Findings)
+	}
+	if e = do[ExpenseView](o, "updateExpense", `{"id":`+num(x.Expense)+`,"change":{"gross":`+d.Totals().Gross.Decimal()+`,"splits":[]}}`); e.Expense.Doc.Before != 0 {
+		t.Fatalf("%+v", e.Expense)
+	}
 	// A receipt told in one sentence.
 	r := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
 	if r.Expense.State != "ok" || r.Expense.Paid != 7140 || r.Expense.Doc.Splits[0].Net != 6000 {
