@@ -68,3 +68,22 @@ func TestReminder(t *testing.T) {
 	}
 	keep(t, "friendly", pdf)
 }
+
+func TestSlip(t *testing.T) {
+	s := salestest.Plain().Seller
+	for _, x := range []Slip{
+		{Name: "Reisekosten 12", Title: "Baubesprechung bei Weber", Seller: s, Who: []string{"Jonas Becker"}, Facts: []Field{{"Ziel", "Bonn"}, {"Zeitraum", "14.12. – 16.12.2026"}}, Day: sales.On(2026, 12, 16),
+			Lines: []SlipLine{{"Kilometergeld", "Eigenes Auto, hin und zurück", "64 km × 0,30 €", "19,20 €"}, {"Montag, 14.12.2026", "Tag der Abreise", "14,00 €", "14,00 €"}},
+			Total: Field{"Zu erstatten", "33,20 €"}, Notes: []string{"Eingetragen von Jonas Becker am 16.12.2026."}},
+		{Name: "Angaben zur Bewirtung", Seller: s, Facts: []Field{{"Beleg", "R-88"}}, Says: []Field{{"Anlass", "Neue Website"}, {"Teilnehmer", "Aylin Kaya, Jonas Becker"}}, Day: sales.On(2026, 12, 16)},
+	} {
+		pdf, err := x.PDF(Look{Color: "#3b4fd8"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again, _ := x.PDF(Look{Color: "#3b4fd8"}); !bytes.Equal(pdf, again) {
+			t.Errorf("%s: the same slip gives another file", x.Name)
+		}
+		keep(t, x.Name, pdf)
+	}
+}
