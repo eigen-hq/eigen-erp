@@ -219,7 +219,9 @@ func view(d sales.Doc, look Look) Page {
 		p.Vat = amount.Group(tr.Rate.Decimal(), d.Lang) + "\u00a0%"
 		rates[l.Vat] = true
 		if u.Key == "flat" && (l.Qty == amount.One || l.Qty == -amount.One) {
-			p.Unit, p.Price = vat.Text(u.One, d.Lang), ""
+			if p.Unit = vat.Text(u.One, d.Lang); !l.Optional {
+				p.Price = "" // it says the same as the sum
+			}
 		} else {
 			p.Qty = amount.Group(l.Qty.Decimal(), d.Lang)
 			p.Unit = vat.Text(u.Many, d.Lang)
