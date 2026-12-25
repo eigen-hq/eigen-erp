@@ -50,6 +50,7 @@ type howtoFacts struct {
 	Start     int                  `json:"start"`
 	Advisor   [3]string            `json:"advisor"`
 	Admins    []string             `json:"admins"`
+	Keepers   []string             `json:"keepers"`
 	Model     bool                 `json:"model"`
 	Mailboxes []string             `json:"mailboxes"`
 	Answers   string               `json:"answers,omitempty"`
@@ -73,6 +74,7 @@ var howtoNames = []struct {
 	{"start", text("Geschäftsjahr", "the business year")},
 	{"advisor", text("Steuerberatung", "the tax advisor")},
 	{"admins", text("Verwaltung des Programms", "who runs the app")},
+	{"keepers", text("Wer die Bücher führt", "who keeps the books")},
 	{"url", text("Adresse des Programms", "the app's address")},
 	{"model", text("Lesen durch KI", "reading by AI")},
 	{"alone", text("Was ohne Rückfrage hinausgeht", "what goes out without asking")},
@@ -203,16 +205,18 @@ func (b *Books) howtoFacts(ctx context.Context, c Company, last howtoFacts) (how
 	s, a := c.Seller, c.Advisor
 	f := howtoFacts{
 		Seller: [8]string{s.Name, s.Street, s.Zip, s.City, s.Country, s.Register, s.TaxNumber, s.VatID},
-		Tax:    c.Tax, Start: max(a.Start, 1), Advisor: [3]string{a.Name, a.Email, string(a.Chart)}, Admins: []string{}, Model: b.AI.Ready(), Mailboxes: last.Mailboxes, Answers: last.Answers, Accounts: []paper.HowtoAccount{},
+		Tax:    c.Tax, Start: max(a.Start, 1), Advisor: [3]string{a.Name, a.Email, string(a.Chart)}, Admins: []string{}, Keepers: []string{}, Model: b.AI.Ready(), Mailboxes: last.Mailboxes, Answers: last.Answers, Accounts: []paper.HowtoAccount{},
 		Numbers: [2]string{c.Numbers.Invoice, c.Numbers.Quote}, Format: c.Terms.Format, Reminders: c.Reminders, Alone: c.Alone, URL: b.Config.URL, Text: paper.HowtoText(),
 	}
-	people, err := b.Auth.People(ctx)
+	people, err := b.keepers(ctx)
 	if err != nil {
 		return f, err
 	}
 	for _, p := range people {
 		if p.Admin {
 			f.Admins = append(f.Admins, p.Name)
+		} else if p.Keeps {
+			f.Keepers = append(f.Keepers, p.Name)
 		}
 	}
 	boxes := b.pretend
@@ -299,16 +303,7 @@ func (b *Books) writeHowto(ctx context.Context, c Company) error {
 	h.Small, h.Every, h.Later, h.Paid = c.Tax.Small, c.Tax.Every, c.Tax.Later, c.Tax.Paid
 	h.Start = strings.Fields(monthName(fmt.Sprintf("2026-%02d", f.Start), "de"))[0]
 	h.Advisor = paper.HowtoAdvisor{Name: c.Advisor.Name, Email: c.Advisor.Email, Chart: string(c.Advisor.Chart)}
-	h.Admins, h.Model, h.Mailboxes, h.Answers, h.Accounts, h.Hours = f.Admins, f.Model, f.Mailboxes, f.Answers, f.Accounts, f.Hours
-	people, err := b.Auth.People(ctx)
-	if err != nil {
-		return err
-	}
-	for _, p := range people {
-		if !p.Admin {
-			h.People = append(h.People, p.Name)
-		}
-	}
+	h.Admins, h.Keepers, h.Model, h.Mailboxes, h.Answers, h.Accounts, h.Hours = f.Admins, f.Keepers, f.Model, f.Mailboxes, f.Answers, f.Accounts, f.Hours
 	h.Invoice, h.Quote, h.XRechnung = c.Numbers.Invoice, c.Numbers.Quote, c.Terms.Format == "xrechnung"
 	h.Contracts, h.Remind, h.Ask, h.Months = c.Alone.Contracts, c.Alone.Reminders, c.Alone.Quotes, c.Alone.Months
 	for _, r := range c.Reminders {

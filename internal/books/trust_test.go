@@ -157,6 +157,7 @@ func TestAdminsOnly(t *testing.T) {
 	act := one[int64](o, `SELECT max(id) FROM kit_act`)
 	p := who.From(mia)
 	p.Sub, p.Username, p.Name, p.Admin = "jonas", "jonas", "Jonas Becker", false
+	o.keeper("jonas")
 	o.ctx = who.With(t.Context(), p)
 	for _, change := range []string{
 		`{"seller":{"iban":"` + known + `"}}`, `{"advisor":{"email":"else@steuer.example"}}`,
@@ -205,6 +206,7 @@ func TestAdminsOnly(t *testing.T) {
 // What somebody gave to nobody but the agent is theirs. Part of the books, it is the company's.
 func TestAFileIsTheirsUntilItIsHandedIn(t *testing.T) {
 	o := newOffice(t)
+	o.keeper("tom")
 	mia, tom := o.ctx, who.With(o.ctx, who.Person{Sub: "tom", Name: "Tom", Lang: "de"})
 	f, err := o.Files.Put(mia, "rechnung.pdf", strings.NewReader("%PDF-1.4\n"))
 	if err != nil {

@@ -136,6 +136,9 @@ func (b *Books) Sheet(mux *http.ServeMux) {
 
 func (b *Books) showHours(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	if !b.Keeps(ctx) {
+		return b.keepersOnly(ctx)
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	d, err := b.document(ctx, id)
 	if err != nil {

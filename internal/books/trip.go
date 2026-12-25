@@ -167,7 +167,11 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 			return nothingBack(t, sums)
 		}
 		if e.ID == 0 {
-			if e.ID, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "trip", "read_by": "person", "how": "person", "at": b.stamp()}); err != nil {
+			giver := ""
+			if !b.Keeps(ctx) {
+				giver = who.From(ctx).Sub
+			}
+			if e.ID, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "trip", "giver": giver, "how": "person", "at": b.stamp()}); err != nil {
 				return err
 			}
 			if e, err = b.expense(ctx, e.ID); err != nil {
@@ -187,7 +191,10 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 		if sums.Food > 0 || sums.Road == 0 {
 			e.Doc.Splits = append(e.Doc.Splits, expense.Split{Category: "meals", Tax: expense.None, Net: sums.Food, Owner: owner})
 		}
-		e.How, e.Person, e.Partner, e.Project, e.Note = "person", p.ID, 0, in.Project, in.Note
+		e.How, e.Person, e.Partner, e.Project, e.Note, e.ReadBy = "person", p.ID, 0, in.Project, in.Note, byStaff
+		if b.Keeps(ctx) {
+			e.ReadBy = "person"
+		}
 		if err := b.tripSlip(ctx, c, &e); err != nil {
 			return err
 		}

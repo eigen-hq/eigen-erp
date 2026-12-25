@@ -78,8 +78,14 @@ word counts and the bill is paid.
 **Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
 asking, and the numbers of invoices. Everyone else sees them and who to ask.
 
-*Open:* the catalog lets only admins open the app for now. Before that widens, the app needs a second role, for people
-who book their hours and hand in receipts without seeing everybody's money.
+**Two kinds of people** (`staff.go`). Who keeps the books sees and does everything: the admins of the cell and whom they
+name. Everybody else hands in what they paid or drove for the company and sees only that: how it stands, when the money
+comes, what is missing. They are asked first for what only they know, such as who sat at the table; after three days the
+office is asked too. A receipt that was read without a doubt is paid back like any other. What somebody typed in or put
+right for themselves waits for one yes of a keeper. Where there was no receipt the app writes one (*Eigenbeleg*), and no
+tax in it comes back (§ 15 Abs. 1 Nr. 1 UStG). Every operation is closed to them unless it is on one short list, and a test
+asks each of them as every kind of person. Hours they book in the app for working time; where there is none, a keeper
+enters them.
 
 ## What it does
 

@@ -10,7 +10,7 @@
 <tbody>{{range .Says}}<tr><td class="label">{{.Label}}</td><td class="what">{{.Value}}</td></tr>{{end}}</tbody>
 </table>{{end}}
 {{if .Lines}}<table class="lines">
-<thead><tr><th class="what">Wofür</th><th class="n">Rechnung</th><th class="n sum">Betrag</th></tr></thead>
+<thead><tr><th class="what">Wofür</th><th class="n">{{if .Worked}}Rechnung{{end}}</th><th class="n sum">Betrag</th></tr></thead>
 <tbody>{{range .Lines}}<tr><td class="what"><b>{{.Title}}</b>{{if .Text}}<br><span class="more">{{.Text}}</span>{{end}}</td><td class="n">{{.Sum}}</td><td class="n sum">{{.Is}}</td></tr>{{end}}</tbody>
 </table>
 <table class="sums">{{range .Sums}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}<tr class="total"><td class="l">{{.Total.Label}}</td><td class="v">{{.Total.Value}}</td></tr></table>{{end}}

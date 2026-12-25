@@ -153,7 +153,7 @@ func (b *Books) settings(ctx context.Context) (Company, error) {
 	rows, err := store.All[struct {
 		Name  string          `json:"name"`
 		Value json.RawMessage `json:"value" db:"value,json"`
-	}](ctx, b.DB, `SELECT name, value FROM setting`)
+	}](ctx, b.DB, `SELECT name, value FROM setting WHERE name<>'keepers'`)
 	if err != nil {
 		return c, err
 	}

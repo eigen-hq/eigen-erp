@@ -41,6 +41,7 @@ func (b *Books) work() {
 	r.Daily("quotes", 9, -1, b.askAll)
 	r.Daily("drafts", 9, -1, b.wakeDrafts)
 	r.Daily("payments", 8, -1, b.payDue)
+	r.Daily("handed-in", 8, -1, b.askInstead)
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Daily("vat", 8, -1, b.remindVat)
 	r.Daily("small", 8, -1, b.watchSmall)
@@ -382,5 +383,5 @@ How you work:
 
 // Features the page may offer that need something from the cell.
 func (b *Books) Features(ctx context.Context) map[string]any {
-	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
+	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "keeps": b.Keeps(ctx), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
 }

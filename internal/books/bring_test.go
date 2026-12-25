@@ -199,6 +199,7 @@ func TestTakeBackNumbers(t *testing.T) {
 	do[any](o, "bringInvoices", `{"invoices":[{"number":"R-41","customer":"Weg GmbH","day":"2026-01-05","gross":1190}]}`)
 	act := store.Entry{ID: one[int64](o, `SELECT max(id) FROM kit_act WHERE op='bringInvoices'`), Op: "bringInvoices", Ref: "list/invoices"}
 	mia := o.ctx
+	o.keeper("tom")
 	o.ctx = who.With(mia, who.Person{Sub: "tom", Name: "Tom", Lang: "de"})
 	if o.MayUndo(o.ctx, act) == nil {
 		t.Error("someone who may not set the numbers takes them back")

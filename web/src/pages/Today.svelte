@@ -4,7 +4,7 @@
   import { at, first, t, type Data, type Me, type Proposal } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
-  import { about, days, plural, type Today } from "../lib.ts";
+  import { about, days, greeting, plural, type Today } from "../lib.ts";
   import Curve from "../parts/Curve.svelte";
   import Drop from "../parts/Drop.svelte";
   import Stack from "../parts/Stack.svelte";
@@ -15,8 +15,6 @@
   const d = $derived(now.value);
   // Asked without a sign-in, so the office learns whether people outside get here: customers open their papers that way.
   $effect(() => void (me.more.reached === false && fetch("/p/here", { credentials: "omit" }).catch(() => {})));
-  const hour = new Date().getHours();
-  const hello = $derived(hour < 5 ? t("Noch wach", "Still up") : hour < 11 ? t("Guten Morgen", "Good morning") : hour < 18 ? t("Hallo", "Hello") : t("Guten Abend", "Good evening"));
   // The first sentence is the headline, the rest explains it.
   const parts = $derived(/^(.+?[.!?])(?:\s+(?=[A-ZÄÖÜ0-9])(.*))?$/s.exec(d?.says ?? ""));
 
@@ -41,7 +39,7 @@
   {:else if d.empty || at.query.has("hello")}<Hello {me} {d} />
   {:else}
     <header class="head">
-      <p class="eyebrow">{hello}, {first(me.person.name)}.</p>
+      <p class="eyebrow">{greeting()}, {first(me.person.name)}.</p>
       <h1 class="headline long">{parts?.[1] ?? d.says}</h1>
       {#if parts?.[2]}<p class="lead">{parts[2]}</p>{/if}
     </header>

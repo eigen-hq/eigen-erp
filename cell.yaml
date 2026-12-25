@@ -100,9 +100,8 @@ spec:
       redirectPaths: [/auth/callback]
       backchannelLogout:
         path: /auth/ended
-    # Whoever opens it sees the company's money, wages included, so it starts with the admins. One of
-    # them lets in who keeps the books.
-    groups: [cell-admins]
+    # Everyone who works here hands in what they paid for the company, and sees just that. The company's
+    # money, wages included, is for the admins and whom they name in the app (Settings, Who sees what).
     # For the admin who sets up invoices@ on the page for expenses.
     platformApi: [listMailboxes, createSharedMailbox, setSharedMailboxApp, removeSharedMailboxApp]
     # As the person, once the cell has them: customers from the CRM, hours from the app for working time.

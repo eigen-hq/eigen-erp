@@ -304,6 +304,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changeMine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct an own receipt
+         * @description Corrects a receipt of the person or adds what is missing (asks). Only what you name changes. A changed sum or day goes to a keeper first, and is possible only as long as it is free; what it was for can be added until the tax advisor has it.
+         */
+        post: operations["changeMine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chooseAccount": {
         parameters: {
             query?: never;
@@ -1244,6 +1264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/handIn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hand in a receipt
+         * @description Hands in receipts of the person: photos or PDFs, which get read and checked in a few seconds, or without a file the sum, the day and what it was for, when there was no receipt. They get the money back unless paid says otherwise. Kilometres in their own car and days on the road: saveMyTrip.
+         */
+        post: operations["handIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/handOverMonth": {
         parameters: {
             query?: never;
@@ -1444,6 +1484,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listKeepers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who keeps the books
+         * @description Who can open this app, and who of them keeps the books and sees everything. The others hand in receipts and trips of their own and see only those.
+         */
+        post: operations["listKeepers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listLog": {
         parameters: {
             query?: never;
@@ -1458,6 +1518,26 @@ export interface paths {
          * @description What was done here, newest first: when, by whom, through what (page, chat, assistant, auto: the agent by itself, rule), and whether it was undone. Use it to answer what happened and to find the act to undo.
          */
         post: operations["listLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listMine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See own receipts
+         * @description The person's own receipts and trips: how each one stands, what still comes back to them and on which account.
+         */
+        post: operations["listMine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1784,6 +1864,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/nameKeepers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Name who keeps the books
+         * @description Names who keeps the books: they see and do everything here, the company's money and everyone's trips included. Name all of them, also those who do already (listKeepers). Only when the person asks for exactly that.
+         */
+        post: operations["nameKeepers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/noPaper": {
         parameters: {
             query?: never;
@@ -1898,6 +1998,26 @@ export interface paths {
          * @description Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes.
          */
         post: operations["preparePayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/previewMyTrip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Worked out an own trip
+         * @description Works out what the person would get back for a trip, line by line, without entering it.
+         */
+        post: operations["previewMyTrip"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2144,6 +2264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/saveMyTrip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter an own trip
+         * @description The person was on the road for the company, such as "Tuesday with my own car to Weber in Bonn, 64 km there and back". It works out what they get back for kilometres in their own vehicle and for meals by the German tax rules. For a trip of one day ask for the hours: over eight there is money for meals. With an id it changes a trip that is entered, only what you name. Tickets, hotel and parking are handed in with handIn.
+         */
+        post: operations["saveMyTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/savePartner": {
         parameters: {
             query?: never;
@@ -2338,6 +2478,26 @@ export interface paths {
          * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so.
          */
         post: operations["sentPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setMyAccount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give your own account
+         * @description Sets the bank account the person gets their money back on. Only when they themselves say the number.
+         */
+        post: operations["setMyAccount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2604,6 +2764,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/withdrawMine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw an own receipt
+         * @description Takes back a receipt or trip the person handed in by mistake, as long as it is free.
+         */
+        post: operations["withdrawMine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writeDelivery": {
         parameters: {
             query?: never;
@@ -2816,6 +2996,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -2923,8 +3105,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -2932,6 +3116,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -3182,6 +3368,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -3289,8 +3477,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -3298,6 +3488,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -7147,6 +7339,143 @@ export interface operations {
             };
         };
     };
+    changeMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description from listMine */
+                    id: number;
+                    change: {
+                        /** @description the whole sum on it, with tax */
+                        gross?: number;
+                        /** @description three letters, when it is not in euros */
+                        currency?: string;
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        date?: string;
+                        /** @description where it is from */
+                        shop?: string;
+                        /** @description in a few words what it was for */
+                        text?: string;
+                        /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                        paid?: string;
+                        note?: string;
+                        /** @description only for a business meal: what it was about. Never make it up: ask */
+                        occasion?: string;
+                        /** @description only for a business meal: the names of all who took part, with their companies */
+                        guests?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description the whole sum on it, with tax */
+                        gross?: number;
+                        /** @description three letters, when it is not in euros */
+                        currency?: string;
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        date?: string;
+                        /** @description where it is from */
+                        shop?: string;
+                        /** @description in a few words what it was for */
+                        text?: string;
+                        /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                        paid?: string;
+                        note?: string;
+                        /** @description only for a business meal: what it was about. Never make it up: ask */
+                        occasion?: string;
+                        /** @description only for a business meal: the names of all who took part, with their companies */
+                        guests?: string;
+                        /** @description reading, ask (they have to say something: asks), check (a keeper looks at it), open (comes back to them, not transferred yet), sent (on its way), back (they have it), done (nothing comes back, all is well), refused */
+                        state: string;
+                        /** @description the same in words */
+                        says: string;
+                        /** @description what it comes to in euros, when it is in another currency */
+                        euros?: number;
+                        /** @description what is missing: gross, date, occasion, guests */
+                        asks?: string[];
+                        /** @description it can still be changed or withdrawn */
+                        free?: boolean;
+                        /** @description pictures of its pages, by file */
+                        pages: number[];
+                        file?: number;
+                        trip?: {
+                            /** @description the place, such as Bonn */
+                            where?: string;
+                            /** @description what for and with whom, in a few words */
+                            purpose?: string;
+                            /** @description the day they left */
+                            from?: string;
+                            /** @description the day they came back; left out for a trip of one day */
+                            until?: string;
+                            /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                            leave?: string;
+                            /** @description when they were back, such as 18:00 */
+                            back?: string;
+                            /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                            awake?: boolean;
+                            /** @description kilometres driven in their own vehicle, there and back together */
+                            km?: number;
+                            /**
+                             * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                             * @enum {string}
+                             */
+                            vehicle?: "car" | "motorcycle" | "other" | "";
+                            /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                            meals?: {
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                day: string;
+                                breakfast?: boolean;
+                                lunch?: boolean;
+                                dinner?: boolean;
+                            }[];
+                            /** @description two letters; left out for Germany */
+                            country?: string;
+                            /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                            whole?: number;
+                            /** @description only abroad: the same for the day of leaving and coming back */
+                            part?: number;
+                            note?: string;
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
+                        };
+                        /** @description there was no receipt; the app wrote a paper of its own */
+                        noReceipt?: boolean;
+                        at: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     chooseAccount: {
         parameters: {
             query?: never;
@@ -10065,6 +10394,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -10172,8 +10503,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -10181,6 +10514,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -10473,6 +10808,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -10580,8 +10917,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -10589,6 +10928,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -12687,6 +13028,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -12794,8 +13137,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -12803,6 +13148,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -13602,6 +13949,8 @@ export interface operations {
                             /** @description the customer's invoice it is billed on with */
                             billed?: number;
                             at: string;
+                            /** @description the colleague who handed it in and is asked first for what is missing */
+                            asked?: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
                             /** @description the sum on it, in that currency */
@@ -13890,6 +14239,8 @@ export interface operations {
                             /** @description the customer's invoice it is billed on with */
                             billed?: number;
                             at: string;
+                            /** @description the colleague who handed it in and is asked first for what is missing */
+                            asked?: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
                             /** @description the sum on it, in that currency */
@@ -14699,6 +15050,157 @@ export interface operations {
                         };
                     };
                 };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    handIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description uploaded photos or PDFs, each a receipt of its own: then nothing else is needed, what is on them gets read */
+                    files?: number[];
+                    /** @description the whole sum on it, with tax */
+                    gross?: number;
+                    /** @description three letters, when it is not in euros */
+                    currency?: string;
+                    /** @description a day, such as 2026-03-31; empty: none */
+                    date?: string;
+                    /** @description where it is from */
+                    shop?: string;
+                    /** @description in a few words what it was for */
+                    text?: string;
+                    /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                    paid?: string;
+                    note?: string;
+                    /** @description only for a business meal: what it was about. Never make it up: ask */
+                    occasion?: string;
+                    /** @description only for a business meal: the names of all who took part, with their companies */
+                    guests?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        receipts: {
+                            id: number;
+                            /** @description the whole sum on it, with tax */
+                            gross?: number;
+                            /** @description three letters, when it is not in euros */
+                            currency?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date?: string;
+                            /** @description where it is from */
+                            shop?: string;
+                            /** @description in a few words what it was for */
+                            text?: string;
+                            /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                            paid?: string;
+                            note?: string;
+                            /** @description only for a business meal: what it was about. Never make it up: ask */
+                            occasion?: string;
+                            /** @description only for a business meal: the names of all who took part, with their companies */
+                            guests?: string;
+                            /** @description reading, ask (they have to say something: asks), check (a keeper looks at it), open (comes back to them, not transferred yet), sent (on its way), back (they have it), done (nothing comes back, all is well), refused */
+                            state: string;
+                            /** @description the same in words */
+                            says: string;
+                            /** @description what it comes to in euros, when it is in another currency */
+                            euros?: number;
+                            /** @description what is missing: gross, date, occasion, guests */
+                            asks?: string[];
+                            /** @description it can still be changed or withdrawn */
+                            free?: boolean;
+                            /** @description pictures of its pages, by file */
+                            pages: number[];
+                            file?: number;
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                note?: string;
+                                lines: {
+                                    title: string;
+                                    text?: string;
+                                    /** @description how it is worked out, such as 64 km × 0.30 */
+                                    sum?: string;
+                                    is: string;
+                                }[];
+                                /** @description euros, such as 1200.50 */
+                                total: number;
+                            };
+                            /** @description there was no receipt; the app wrote a paper of its own */
+                            noReceipt?: boolean;
+                            at: string;
+                        }[];
+                        /** @description how many of the files were here already */
+                        known?: number;
+                    };
+                };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -16048,6 +16550,8 @@ export interface operations {
                             /** @description the customer's invoice it is billed on with */
                             billed?: number;
                             at: string;
+                            /** @description the colleague who handed it in and is asked first for what is missing */
+                            asked?: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
                             /** @description the sum on it, in that currency */
@@ -16057,6 +16561,49 @@ export interface operations {
                         }[];
                         /** @description there are older ones: narrow it to see them */
                         more?: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listKeepers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: {
+                            id: string;
+                            name: string;
+                            mail?: string;
+                            /** @description runs the cell and so always keeps the books */
+                            admin?: boolean;
+                            /** @description sees and does everything here; false: only receipts and trips of their own */
+                            keeps: boolean;
+                        }[];
                     };
                 };
             };
@@ -16125,6 +16672,132 @@ export interface operations {
                         }[];
                         /** @description there are older ones: ask again with before */
                         more?: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what still comes back to them */
+                        back: number;
+                        /** @description what a keeper has to look at first, on top */
+                        checking?: number;
+                        /** @description the account it goes to; empty: they have to say it first (setMyAccount) */
+                        iban?: string;
+                        /** @description the latest first */
+                        receipts: {
+                            id: number;
+                            /** @description the whole sum on it, with tax */
+                            gross?: number;
+                            /** @description three letters, when it is not in euros */
+                            currency?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date?: string;
+                            /** @description where it is from */
+                            shop?: string;
+                            /** @description in a few words what it was for */
+                            text?: string;
+                            /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                            paid?: string;
+                            note?: string;
+                            /** @description only for a business meal: what it was about. Never make it up: ask */
+                            occasion?: string;
+                            /** @description only for a business meal: the names of all who took part, with their companies */
+                            guests?: string;
+                            /** @description reading, ask (they have to say something: asks), check (a keeper looks at it), open (comes back to them, not transferred yet), sent (on its way), back (they have it), done (nothing comes back, all is well), refused */
+                            state: string;
+                            /** @description the same in words */
+                            says: string;
+                            /** @description what it comes to in euros, when it is in another currency */
+                            euros?: number;
+                            /** @description what is missing: gross, date, occasion, guests */
+                            asks?: string[];
+                            /** @description it can still be changed or withdrawn */
+                            free?: boolean;
+                            /** @description pictures of its pages, by file */
+                            pages: number[];
+                            file?: number;
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                note?: string;
+                                lines: {
+                                    title: string;
+                                    text?: string;
+                                    /** @description how it is worked out, such as 64 km × 0.30 */
+                                    sum?: string;
+                                    is: string;
+                                }[];
+                                /** @description euros, such as 1200.50 */
+                                total: number;
+                            };
+                            /** @description there was no receipt; the app wrote a paper of its own */
+                            noReceipt?: boolean;
+                            at: string;
+                        }[];
+                        /** @description who keeps the books here, to ask */
+                        keepers: string[];
                     };
                 };
             };
@@ -17231,6 +17904,52 @@ export interface operations {
             };
         };
     };
+    nameKeepers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description who keeps the books from now on, by id, name or mail address; the admins always do. The list replaces the one before */
+                    people: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: {
+                            id: string;
+                            name: string;
+                            mail?: string;
+                            /** @description runs the cell and so always keeps the books */
+                            admin?: boolean;
+                            /** @description sees and does everything here; false: only receipts and trips of their own */
+                            keeps: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     noPaper: {
         parameters: {
             query?: never;
@@ -18043,6 +18762,124 @@ export interface operations {
                             /** @description the account has changed since: this transfer no longer counts and must not be sent any more. When it was sent before, sentPayments says so */
                             stale?: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    previewMyTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the place, such as Bonn */
+                    where?: string;
+                    /** @description what for and with whom, in a few words */
+                    purpose?: string;
+                    /** @description the day they left */
+                    from?: string;
+                    /** @description the day they came back; left out for a trip of one day */
+                    until?: string;
+                    /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                    leave?: string;
+                    /** @description when they were back, such as 18:00 */
+                    back?: string;
+                    /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                    awake?: boolean;
+                    /** @description kilometres driven in their own vehicle, there and back together */
+                    km?: number;
+                    /**
+                     * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                     * @enum {string}
+                     */
+                    vehicle?: "car" | "motorcycle" | "other" | "";
+                    /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                    meals?: {
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        day: string;
+                        breakfast?: boolean;
+                        lunch?: boolean;
+                        dinner?: boolean;
+                    }[];
+                    /** @description two letters; left out for Germany */
+                    country?: string;
+                    /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                    whole?: number;
+                    /** @description only abroad: the same for the day of leaving and coming back */
+                    part?: number;
+                    note?: string;
+                    /** @description when it is about one that is entered already */
+                    id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the place, such as Bonn */
+                        where?: string;
+                        /** @description what for and with whom, in a few words */
+                        purpose?: string;
+                        /** @description the day they left */
+                        from?: string;
+                        /** @description the day they came back; left out for a trip of one day */
+                        until?: string;
+                        /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                        leave?: string;
+                        /** @description when they were back, such as 18:00 */
+                        back?: string;
+                        /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                        awake?: boolean;
+                        /** @description kilometres driven in their own vehicle, there and back together */
+                        km?: number;
+                        /**
+                         * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                         * @enum {string}
+                         */
+                        vehicle?: "car" | "motorcycle" | "other" | "";
+                        /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                        meals?: {
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day: string;
+                            breakfast?: boolean;
+                            lunch?: boolean;
+                            dinner?: boolean;
+                        }[];
+                        /** @description two letters; left out for Germany */
+                        country?: string;
+                        /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                        whole?: number;
+                        /** @description only abroad: the same for the day of leaving and coming back */
+                        part?: number;
+                        note?: string;
+                        lines: {
+                            title: string;
+                            text?: string;
+                            /** @description how it is worked out, such as 64 km × 0.30 */
+                            sum?: string;
+                            is: string;
+                        }[];
+                        /** @description euros, such as 1200.50 */
+                        total: number;
                     };
                 };
             };
@@ -18981,6 +19818,162 @@ export interface operations {
             };
         };
     };
+    saveMyTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description to change one, from listMine */
+                    id?: number;
+                    change: {
+                        /** @description the place, such as Bonn */
+                        where?: string;
+                        /** @description what for and with whom, in a few words */
+                        purpose?: string;
+                        /** @description the day they left */
+                        from?: string;
+                        /** @description the day they came back; left out for a trip of one day */
+                        until?: string;
+                        /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                        leave?: string;
+                        /** @description when they were back, such as 18:00 */
+                        back?: string;
+                        /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                        awake?: boolean;
+                        /** @description kilometres driven in their own vehicle, there and back together */
+                        km?: number;
+                        /**
+                         * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                         * @enum {string}
+                         */
+                        vehicle?: "car" | "motorcycle" | "other" | "";
+                        /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                        meals?: {
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day: string;
+                            breakfast?: boolean;
+                            lunch?: boolean;
+                            dinner?: boolean;
+                        }[];
+                        /** @description two letters; left out for Germany */
+                        country?: string;
+                        /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                        whole?: number;
+                        /** @description only abroad: the same for the day of leaving and coming back */
+                        part?: number;
+                        note?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description the whole sum on it, with tax */
+                        gross?: number;
+                        /** @description three letters, when it is not in euros */
+                        currency?: string;
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        date?: string;
+                        /** @description where it is from */
+                        shop?: string;
+                        /** @description in a few words what it was for */
+                        text?: string;
+                        /** @description who paid: me (left out: they paid it themselves and get it back), company (with the company's card or cash) or nobody (a bill the company still has to pay) */
+                        paid?: string;
+                        note?: string;
+                        /** @description only for a business meal: what it was about. Never make it up: ask */
+                        occasion?: string;
+                        /** @description only for a business meal: the names of all who took part, with their companies */
+                        guests?: string;
+                        /** @description reading, ask (they have to say something: asks), check (a keeper looks at it), open (comes back to them, not transferred yet), sent (on its way), back (they have it), done (nothing comes back, all is well), refused */
+                        state: string;
+                        /** @description the same in words */
+                        says: string;
+                        /** @description what it comes to in euros, when it is in another currency */
+                        euros?: number;
+                        /** @description what is missing: gross, date, occasion, guests */
+                        asks?: string[];
+                        /** @description it can still be changed or withdrawn */
+                        free?: boolean;
+                        /** @description pictures of its pages, by file */
+                        pages: number[];
+                        file?: number;
+                        trip?: {
+                            /** @description the place, such as Bonn */
+                            where?: string;
+                            /** @description what for and with whom, in a few words */
+                            purpose?: string;
+                            /** @description the day they left */
+                            from?: string;
+                            /** @description the day they came back; left out for a trip of one day */
+                            until?: string;
+                            /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                            leave?: string;
+                            /** @description when they were back, such as 18:00 */
+                            back?: string;
+                            /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                            awake?: boolean;
+                            /** @description kilometres driven in their own vehicle, there and back together */
+                            km?: number;
+                            /**
+                             * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                             * @enum {string}
+                             */
+                            vehicle?: "car" | "motorcycle" | "other" | "";
+                            /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                            meals?: {
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                day: string;
+                                breakfast?: boolean;
+                                lunch?: boolean;
+                                dinner?: boolean;
+                            }[];
+                            /** @description two letters; left out for Germany */
+                            country?: string;
+                            /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                            whole?: number;
+                            /** @description only abroad: the same for the day of leaving and coming back */
+                            part?: number;
+                            note?: string;
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
+                        };
+                        /** @description there was no receipt; the app wrote a paper of its own */
+                        noReceipt?: boolean;
+                        at: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     savePartner: {
         parameters: {
             query?: never;
@@ -19430,6 +20423,8 @@ export interface operations {
                             /** @description the customer's invoice it is billed on with */
                             billed?: number;
                             at: string;
+                            /** @description the colleague who handed it in and is asked first for what is missing */
+                            asked?: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
                             /** @description the sum on it, in that currency */
@@ -20814,6 +21809,43 @@ export interface operations {
                     "application/json": {
                         /** @description they count as paid now, because no bank statement ever came in that could tell */
                         paid: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    setMyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    iban: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        iban: string;
                     };
                 };
             };
@@ -22769,6 +23801,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -22876,8 +23910,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -22885,6 +23921,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -23261,6 +24299,8 @@ export interface operations {
                             cash?: boolean;
                             customer?: string;
                             refers?: string;
+                            /** @description there was no receipt, so the app wrote a paper of its own and no tax in it comes back */
+                            noReceipt?: boolean;
                             foreign?: {
                                 /** @description as printed, in the paper's currency */
                                 gross: number;
@@ -23368,8 +24408,10 @@ export interface operations {
                         sender?: string;
                         /** @description the mail server found that the mail it came with is not from the address it names */
                         forged?: boolean;
-                        /** @description data: it was an e-invoice; model; person */
+                        /** @description data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first */
                         readBy?: string;
+                        /** @description since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is */
+                        asked?: string;
                         note?: string;
                         handed?: string;
                         at: string;
@@ -23377,6 +24419,8 @@ export interface operations {
                         name: string;
                         /** @description who paid for the company */
                         payer?: string;
+                        /** @description the colleague who handed it in themselves */
+                        from?: string;
                         payments: {
                             id: number;
                             entry?: number;
@@ -24005,6 +25049,42 @@ export interface operations {
                             soon?: boolean;
                         }[];
                     };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    withdrawMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description from listMine */
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
                 };
             };
             /** @description It did not work: what happened, why and what helps. */

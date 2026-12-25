@@ -203,14 +203,23 @@ func (b *Books) unread(ctx context.Context, e Expense, f expense.Finding, why wo
 		if err != nil {
 			return err
 		}
-		name := b.billName(ctx, e)
-		title, without := text("Diesen Beleg konnte ich nicht lesen: "+name, "I could not read this paper: "+name), text("Er fehlt dann in den Büchern.", "It will be missing in the books.")
-		if f.Code == Waits {
-			title, without = text("Diesen Beleg konnte ich noch nicht lesen: "+name, "I could not read this paper yet: "+name), text("Er wartet, bis ich ihn lesen kann.", "It waits until I can read it.")
+		e.State, e.ReadBy, e.Findings = look, "", []Finding{{Finding: f}}
+		if asked, err := b.askGiver(ctx, e); err != nil || asked {
+			return err
 		}
-		in := map[string]any{"id": e.ID, "change": map[string]any{"gross": 0}} // the sum is the least it takes
-		return b.propose(ctx, desk.Proposal{Op: "updateExpense", Kind: "unread", Ref: ref("expense", e.ID), Rank: 60}, in, title, why, without)
+		return b.askWhatItSays(ctx, e, why)
 	})
+}
+
+// askWhatItSays asks a person to type in what stands on a paper nobody could read.
+func (b *Books) askWhatItSays(ctx context.Context, e Expense, why words.T) error {
+	name := b.billName(ctx, e)
+	title, without := text("Diesen Beleg konnte ich nicht lesen: "+name, "I could not read this paper: "+name), text("Er fehlt dann in den Büchern.", "It will be missing in the books.")
+	if e.waits("") {
+		title, without = text("Diesen Beleg konnte ich noch nicht lesen: "+name, "I could not read this paper yet: "+name), text("Er wartet, bis ich ihn lesen kann.", "It waits until I can read it.")
+	}
+	in := map[string]any{"id": e.ID, "change": map[string]any{"gross": 0}} // the sum is the least it takes
+	return b.propose(ctx, desk.Proposal{Op: "updateExpense", Kind: "unread", Ref: ref("expense", e.ID), Rank: 60}, in, title, why, without)
 }
 
 // form is what the model fills in. Sums are text as printed: the rules turn them into numbers.

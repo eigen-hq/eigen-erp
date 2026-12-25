@@ -61,7 +61,7 @@ var Categories = []Category{
 	{"hotel", both("Übernachtung", "Hotels"), "road", Pair{4666, 6660}, "hotel übernachtung booking airbnb motel pension"},
 	{"meals", both("Verpflegung auf Reisen", "Meals while travelling"), "road", Pair{4664, 6664}, "verpflegungsmehraufwand"},
 	{"mileage", both("Kilometergeld", "Mileage"), "road", Pair{4668, 6668}, "kilometergeld"},
-	{"car", both("Auto, laufende Kosten", "Car, running costs"), "road", Pair{4530, 6530}, "tankstelle aral shell esso jet total kraftstoff diesel super parken parkhaus maut ladestation autowäsche"},
+	{"car", both("Auto, laufende Kosten", "Car, running costs"), "road", Pair{4530, 6530}, "tankstelle aral shell esso jet total kraftstoff diesel super parken parkhaus parkuhr parkschein parkplatz maut ladestation autowäsche"},
 	{"car-repair", both("Auto, Reparatur", "Car, repairs"), "road", Pair{4540, 6540}, "werkstatt autohaus tüv dekra reifen atu inspektion"},
 	{"car-insurance", both("Auto, Versicherung", "Car, insurance"), "road", Pair{4520, 6520}, "kfz-versicherung"},
 	{"leasing", both("Leasing Auto", "Car leasing"), "road", Pair{4570, 6560}, "leasing leasingrate"},
@@ -113,6 +113,18 @@ func Guess(texts ...string) (string, bool) {
 		}
 	}
 	return best, best != ""
+}
+
+// First finds a category where somebody says in their own words what they paid for: the first thing they
+// name is what it was, the rest where or for whom, as in "parking at the hotel".
+func First(text string) string {
+	words := strings.Fields(text)
+	for i := range words {
+		if c, ok := Guess(words[:i+1]...); ok {
+			return c
+		}
+	}
+	return ""
 }
 
 // LowValue is the net price up to which a thing is written off at once (§ 6 Abs. 2 EStG).

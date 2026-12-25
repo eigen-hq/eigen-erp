@@ -103,6 +103,7 @@ func New(k *app.Kit) *Books {
 	b.contractOps()
 	b.expenseOps()
 	b.tripOps()
+	b.staffOps()
 	b.inboxOps()
 	b.bankOps()
 	b.payOps()

@@ -83,6 +83,9 @@ func (p Payable) by() string { return cmp.Or(p.Early, p.Due) }
 // Waiting is what waits for a person and is no card. It is asked for every few minutes and by the first
 // page, so it only counts what is there.
 func (b *Books) Waiting(ctx context.Context) ([]app.Waiting, error) {
+	if !b.Keeps(ctx) {
+		return b.ownWaiting(ctx)
+	}
 	var out []app.Waiting
 	for _, f := range []func(context.Context) ([]app.Waiting, error){b.atTheBankToDo, b.payByHand, b.wantPapers, b.mealsToTell, b.lettersToFill, b.draftsToFinish, b.yearToTell} {
 		l, err := f(ctx)
@@ -254,7 +257,8 @@ func (b *Books) lateStatement(ctx context.Context) ([]app.Waiting, error) {
 
 // mealsToTell are business meals nobody has said enough about for the tax office.
 func (b *Books) mealsToTell(ctx context.Context) ([]app.Waiting, error) {
-	l, err := b.someExpenses(ctx, `state='ok' AND handed='' AND day>=? AND findings LIKE '%'||?||'%'`, b.Today().Plus(-62).String(), expense.NoOccasion)
+	// A colleague who handed it in is asked first.
+	l, err := b.someExpenses(ctx, `state='ok' AND handed='' AND day>=? AND findings LIKE '%'||?||'%' AND (giver='' OR at<?)`, b.Today().Plus(-62).String(), expense.NoOccasion, store.Time(b.Now().Add(-giverFirst)))
 	if err != nil {
 		return nil, err
 	}

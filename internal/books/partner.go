@@ -38,6 +38,7 @@ type Partner struct {
 	Tax         expense.Tax `json:"tax,omitempty"`
 	CRM         string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
 	Note        string      `json:"note,omitempty"`
+	Sub         string      `json:"-" db:"sub"` // a colleague's sign-in
 	Gone        bool        `json:"gone,omitempty"`
 	At          string      `json:"at"`
 }
@@ -60,7 +61,7 @@ func (p Partner) info() PartnerInfo {
 	return PartnerInfo{p.Party, p.Private, p.Staff, p.Lang, p.Terms, p.TaxNumber, p.IBANs, p.Category, p.CRM, p.Note}
 }
 
-const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, customer_was, supplier_was, terms, tax_number, ibans, category, tax, crm, note, gone, at FROM partner `
+const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, customer_was, supplier_was, terms, tax_number, ibans, category, tax, crm, note, sub, gone, at FROM partner `
 
 func (b *Books) partner(ctx context.Context, id int64) (Partner, error) {
 	p, err := store.One[Partner](ctx, b.DB, partners+`WHERE id=?`, id)
@@ -351,6 +352,9 @@ func (b *Books) mergePartners(ctx context.Context, in merge2) (Partner, error) {
 	if err != nil || keep.ID == gone.ID {
 		return keep, err
 	}
+	if keep.Sub != "" && gone.Sub != "" && keep.Sub != gone.Sub {
+		return keep, fault.New(409, "two-people", "Das sind zwei Menschen. | Beide melden sich hier selbst an und geben ihre Belege ab. | Lass die Einträge getrennt.", "These are two people. | Both sign in here themselves and hand in their receipts. | Leave the entries apart.")
+	}
 	if byAI(ctx) && len(keep.IBANs) > 0 {
 		gone.IBANs = nil // a bill that names one of them asks first
 	}
@@ -364,12 +368,15 @@ func (b *Books) mergePartners(ctx context.Context, in merge2) (Partner, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE expense SET person=? WHERE person=?`, keep.ID, gone.ID); err != nil {
 			return err
 		}
-		if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "merged": keep.ID, "crm": "", "customer": nil, "supplier": nil}); err != nil {
+		if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "merged": keep.ID, "crm": "", "sub": "", "customer": nil, "supplier": nil}); err != nil {
 			return err
 		}
 		s := store.Set{"ibans": union(keep.IBANs, gone.IBANs), "customer_was": cmp.Or(keep.CustomerWas, gone.CustomerWas), "supplier_was": cmp.Or(keep.SupplierWas, gone.SupplierWas)}
 		if keep.CRM == "" {
 			s["crm"] = gone.CRM
+		}
+		if gone.Sub != "" { // whoever signs in as the second is the first from now on
+			s["sub"] = gone.Sub
 		}
 		if keep.Customer == 0 && gone.Customer != 0 {
 			s["customer"] = gone.Customer

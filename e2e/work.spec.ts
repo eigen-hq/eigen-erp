@@ -209,6 +209,64 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await expect(page).toHaveURL(new RegExp(`${own}$`));
 });
 
+test("who does not keep the books hands in what they paid, and the money comes back with one yes", async ({ page, browser }) => {
+  const own = await browser.newContext({ locale: "de-DE", timezoneId: "Europe/Berlin", viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  await own.request.post(new URL("/auth/as/jonas", test.info().project.use.baseURL).href);
+  const his = await own.newPage(), main = his.getByRole("main");
+  await his.goto(new URL("/", test.info().project.use.baseURL).href);
+  const money = /^Du bekommst [\d,]+ € zurück\.$/, h1 = main.getByRole("heading", { level: 1 });
+  await expect(h1).toHaveText(money);
+  const before = await h1.textContent();
+
+  // What only he knows is asked of him, not of the office.
+  const meal = main.locator("section", { has: his.getByRole("heading", { name: "Café Rosenrot" }) });
+  await meal.getByLabel("Worum ging es bei dem Essen?").fill("Neue Theke");
+  await expect(meal.getByRole("button", { name: "Fertig" })).toBeDisabled();
+  await meal.getByLabel(/^Wer war dabei/).fill("Anna Lindgren (Café Lindgren), Jonas Becker");
+  await meal.getByRole("button", { name: "Fertig" }).click();
+  await expect(meal).toHaveCount(0);
+
+  await main.getByRole("button", { name: "Ich habe keinen Beleg" }).click();
+  const sheet = his.getByRole("dialog", { name: "Ohne Beleg" });
+  await sheet.getByLabel("Betrag", { exact: true }).fill("7,50");
+  await sheet.getByLabel("Wofür").fill("Waschsalon für die Arbeitskleidung");
+  await sheet.getByRole("button", { name: /^7,50 € eintragen/ }).click();
+  const row = main.locator("a.row", { hasText: "Waschsalon" });
+  await expect(row).toContainText("Wird noch angesehen");
+
+  await main.getByRole("button", { name: "Fahrt oder Reise" }).click();
+  const trip = his.getByRole("dialog", { name: "Fahrt oder Reise" });
+  await trip.getByLabel("Wohin").fill("Bonn");
+  await trip.getByLabel("Bei wem, wofür").fill("Weber, Besprechung");
+  await trip.getByLabel("Kilometer, hin und zurück").fill("64");
+  await trip.getByRole("button", { name: /19,20/ }).click();
+  await expect(main.locator("a.row", { hasText: "Reise nach Bonn" })).toContainText("19,20");
+  await expect(h1).toHaveText(before!); // nothing more before somebody looked at it
+
+  await card(page, /^Jonas Becker möchte 7,50 € zurück: Waschsalon/);
+  await expect(page.getByRole("region", { name: "Braucht dein Ja" }).getByText("Dafür gab es keinen Beleg")).toBeVisible();
+  await page.getByRole("button", { name: "Stimmt so" }).click();
+  await expect(row).toContainText("Bekommst du zurück"); // his page hears of it by itself
+  await expect(h1).toHaveText(money);
+  await expect(h1).not.toHaveText(before!);
+
+  // The rest of the books is not his to see, and he is told whom to ask.
+  await his.goto(new URL("/income", test.info().project.use.baseURL).href);
+  await expect(main.getByRole("heading", { name: "Das sehen nur die, die hier die Bücher führen." })).toBeVisible();
+  expect((await own.request.post(new URL("/api/listDocuments", test.info().project.use.baseURL).href, { data: {} })).status()).toBe(403);
+  await own.close();
+});
+
+test("who keeps the books is named and taken off again on one page", async ({ page }) => {
+  await page.goto("/settings/people");
+  const row = page.getByRole("main").locator(".row, li", { hasText: "Jonas Becker" });
+  await expect(row).toHaveCount(0);
+  await page.getByLabel("Jemanden dazunehmen").selectOption({ label: "Jonas Becker" });
+  await expect(row).toHaveCount(1);
+  await undo(page).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("a customer answers a mail, and what I do not know keeps the answer here", async ({ page }) => {
   await card(page, /^Café Lindgren schreibt zu Angebot/);
   const answer = page.getByLabel("Deine Antwort");

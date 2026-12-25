@@ -99,6 +99,9 @@ const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SE
 // MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
 // of the books is the company's: whoever may open the app sees it.
 func (b *Books) MayFile(ctx context.Context, f files.File) error {
+	if !b.Keeps(ctx) {
+		return b.mayStaffOpen(ctx, f)
+	}
 	me := who.From(ctx).Sub
 	if f.By == "" || me == "" || f.By == me {
 		return nil
@@ -135,6 +138,10 @@ var takenBack = text("Es zurückzunehmen ändert, wohin Geld und Papiere gehen o
 func (b *Books) MayUndo(ctx context.Context, e store.Entry) error {
 	kind, what, _ := strings.Cut(e.Ref, "/")
 	switch {
+	case kind == "expense" && !b.Keeps(ctx) && e.Op != "withdrawMine":
+		id, _ := refID(e.Ref, "expense")
+		_, err := b.ownFree(ctx, id)
+		return err
 	case kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID):
 		if !who.From(ctx).Admin {
 			return b.adminsOnly(ctx, takenBack)
@@ -449,6 +456,17 @@ func (b *Books) question(ctx context.Context, e Expense) words.T {
 	if to := e.newAccount(); to != "" {
 		name := e.Doc.Supplier.Name
 		return text("Neues Konto für "+name+"? "+spaced(to), "A new account for "+name+"? "+spaced(to))
+	}
+	if e.How == "person" && e.asks(Claimed) {
+		if d := e.Doc.Printed(); d.Gross > 0 {
+			name, sum, what := b.nameOf(ctx, e.Giver), d.Gross.Text, e.Doc.Supplier.Name
+			if what == "" || d.Trip != nil {
+				what = d.Text
+			}
+			if what != "" {
+				return text(name+" möchte "+sum("de", coin(d.Currency))+" zurück: "+what+". Stimmt das?", name+" would like "+sum("en", coin(d.Currency))+" back: "+what+". Is that right?")
+			}
+		}
 	}
 	return isRight(b.billName(ctx, e))
 }

@@ -27,6 +27,9 @@ export type Small = Out<"getSmallBusiness">;
 export type Company = Out<"getCompany">["company"];
 export type Contract = Out<"listContracts">["contracts"][number];
 export type Reminder = Out<"getReminder">;
+/** What somebody paid for the company themselves, as they see it. */
+export type Mine = Out<"listMine">;
+export type Own = Mine["receipts"][number];
 
 /** The API speaks in euros, the kit's money() in cents. */
 export const cents = (n: number) => Math.round(n * 100);
@@ -140,6 +143,36 @@ export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 /** The month a stretch ends with: 2026-12 of 2026-Q4. */
 export const lastMonth = (period: string) => period.replace(/Q(\d)$/, (_, q) => String(+q * 3).padStart(2, "0"));
 
+/** How one greets at this hour. */
+export function greeting() {
+  const hour = new Date().getHours();
+  return hour < 5 ? t("Noch wach", "Still up") : hour < 11 ? t("Guten Morgen", "Good morning") : hour < 18 ? t("Hallo", "Hello") : t("Guten Abend", "Good evening");
+}
+/** Names to ask, two at most: Aylin or Mia. */
+export const either = (names: string[]) => names.slice(0, 2).join(t(" oder ", " or "));
+/** What a receipt or trip of somebody's own is called. */
+export const titleOf = (r: Own) => (r.trip ? t(`Reise nach ${r.trip.where}`, `Trip to ${r.trip.where}`) : r.shop || r.text || t("Neuer Beleg", "New receipt"));
+/** How it stands, in the few words of a list. */
+export function standOf(r: Own): { text: string; tone: Tone } {
+  switch (r.state) {
+    case "reading":
+      return { text: t("Ich lese ihn gerade", "I am reading it"), tone: "mute" };
+    case "ask":
+      return { text: t("Hier fehlt noch etwas", "Something is missing"), tone: "warn" };
+    case "check":
+      return { text: t("Wird noch angesehen", "Somebody looks at it first"), tone: "mute" };
+    case "sent":
+      return { text: t("Überweisung ist vorbereitet", "The transfer is prepared"), tone: "" };
+    case "back":
+      return { text: t("Zurückbekommen", "You got it back"), tone: "ok" };
+    case "done":
+      return { text: t("In den Büchern", "In the books"), tone: "ok" };
+    case "refused":
+      return { text: t("Nicht übernommen", "Not taken"), tone: "mute" };
+  }
+  return { text: t("Bekommst du zurück", "Comes back to you"), tone: "" };
+}
+
 export const pageOf = (ref: string): string | undefined => {
   const [kind, id] = ref.split("/");
   switch (kind) {
@@ -173,6 +206,8 @@ export const pageOf = (ref: string): string | undefined => {
       return "/settings/tax";
     case "list":
       return { customers: "/customers", suppliers: "/suppliers", prices: "/settings/prices", invoices: "/income" }[id!];
+    case "mine":
+      return "/";
     case "company":
     case "alone":
       return "/settings";

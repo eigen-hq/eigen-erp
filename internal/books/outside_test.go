@@ -213,6 +213,7 @@ func TestUndoIsNoWayAround(t *testing.T) {
 		t.Errorf("an AI may take back a note: %v", err)
 	}
 
+	o.keeper("tom")
 	do[CompanyView](o, "updateCompany", `{"change":{"alone":{"contracts":true}}}`)
 	do[any](o, "undo", last())
 	mia := o.ctx

@@ -37,9 +37,9 @@ b { font-weight: 600; }
 <tr><td class="l">Geschäftsjahr</td><td>beginnt im {{.Start}}</td></tr>
 <tr><td class="l">Steuerberatung</td><td>{{if .Advisor.Name}}{{.Advisor.Name}}{{else if .Advisor.Email}}{{.Advisor.Email}}{{else}}Im Programm ist keine eingetragen.{{end}}</td></tr>
 <tr><td class="l">Verwaltung des Programms</td><td>{{if .Admins}}{{join .Admins}}{{else}}Noch hat sich niemand aus der Verwaltung angemeldet.{{end}}</td></tr>
-{{if .People}}<tr><td class="l">Arbeiten außerdem damit</td><td>{{join .People}} (an dem Tag, von dem diese Fassung ist)</td></tr>{{end}}
+{{if .Keepers}}<tr><td class="l">Führen außerdem die Bücher</td><td>{{join .Keepers}}</td></tr>{{end}}
 </table>
-<p>Alle melden sich mit ihrem eigenen Zugang über die zentrale Anmeldung der Firma an. Wer das Programm öffnen darf, kann darin den Alltag erledigen: Rechnungen schreiben, Belege prüfen, Zahlungen vorbereiten und Monate übergeben. Postfächer anschließen und die Daten fürs Finanzamt herausgeben kann nur die Verwaltung. Auch das eigene Konto, die Adresse der Steuerberatung, die Rechnungsnummern und was ohne Rückfrage hinausgeht ändert nur sie. Eine feste Trennung, wer schreibt und wer freigibt, gibt es im Programm nicht. Das Protokoll hält fest, wer etwas getan hat.</p>
+<p>Alle melden sich mit ihrem eigenen Zugang über die zentrale Anmeldung der Firma an. Den Alltag erledigen die Verwaltung und wen sie dafür benennt: Rechnungen schreiben, Belege prüfen, Zahlungen vorbereiten und Monate übergeben. Alle anderen geben im Programm nur ab, was sie selbst für die Firma bezahlt haben oder gefahren sind, und sehen nur das. Postfächer anschließen und die Daten fürs Finanzamt herausgeben kann nur die Verwaltung. Auch das eigene Konto, die Adresse der Steuerberatung, die Rechnungsnummern und was ohne Rückfrage hinausgeht ändert nur sie. Eine feste Trennung, wer schreibt und wer freigibt, gibt es im Programm nicht. Das Protokoll hält fest, wer etwas getan hat.</p>
 <table class="do"><tr><td><b>Das regeln wir selbst:</b> wer eingehende Rechnungen prüft und wer Zahlungen freigibt, am besten zwei verschiedene Personen, und wer sie im Urlaub vertritt.</td></tr></table>
 
 <h2>2. Das Programm</h2>
@@ -65,7 +65,7 @@ b { font-weight: 600; }
 <table class="two">{{range $i, $s := .Reminders}}<tr><td class="l">{{if $i}}Danach{{else}}Zuerst{{end}}</td><td>{{$s.Text}}</td></tr>{{end}}</table>{{end}}
 
 <h2>4. Rechnungen und Belege, die wir bekommen</h2>
-<p>{{if .Mailboxes}}Rechnungen per Mail kommen an {{join .Mailboxes}}. Das Programm sieht alle fünf Minuten nach und übernimmt die Anhänge. Alles andere laden Personen hoch{{else}}Personen laden Belege hoch{{end}}, als PDF, Foto oder E-Rechnung, oder tragen sie von Hand ein. Jede Datei wird sofort und unverändert gespeichert, mit Datum, Herkunft und Prüfsumme.</p>
+<p>{{if .Mailboxes}}Rechnungen per Mail kommen an {{join .Mailboxes}}. Das Programm sieht alle fünf Minuten nach und übernimmt die Anhänge. Alles andere laden Personen hoch{{else}}Personen laden Belege hoch{{end}}, als PDF, Foto oder E-Rechnung. Jede Datei wird sofort und unverändert gespeichert, mit Datum, Herkunft und Prüfsumme.</p>
 <p>Danach wird der Beleg gelesen: eine E-Rechnung aus ihren Daten{{if .Model}}, alles andere vom KI-Modell{{else}}, alles andere von einer Person{{end}}. Bei einer E-Rechnung sind die Daten das Original, und sie bleiben in der Datei erhalten. Zu jedem Beleg steht dabei, wer oder was ihn gelesen hat.</p>
 <p>Jeden Beleg prüft das Programm darauf,</p>
 <ul>
@@ -77,6 +77,7 @@ b { font-weight: 600; }
 <li>ob der Betrag ungewöhnlich hoch, die Währung fremd oder das Datum unmöglich ist.</li>
 </ul>
 <p>Fällt nichts auf, ist der Beleg geprüft. Fällt etwas auf, legt das Programm ihn einer Person vor, und erst ihre Entscheidung gibt ihn frei. Ob die Ware oder Leistung wirklich ankam, kann das Programm nicht wissen. Ein aussortierter Beleg verschwindet aus den Listen, bleibt aber gespeichert.</p>
+<p>Wer etwas für die Firma ausgelegt hat, bekommt das Geld mit der nächsten Überweisung zurück. Selbst eingetragene oder berichtigte Beträge sieht sich vorher eine Person an, die die Bücher führt. Gab es keinen Beleg, schreibt das Programm einen Eigenbeleg: wofür, wann, wie viel, wer es bezahlt hat und wer es eingetragen hat. Vorsteuer wird daraus nicht abgezogen.</p>
 <table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.{{if .Model}} Und wer ab und zu Belege, an denen nichts auffiel, mit dem Papier vergleicht.{{end}}</td></tr></table>
 
 <h2>5. Papier und Fotos</h2>

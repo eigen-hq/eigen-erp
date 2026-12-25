@@ -55,7 +55,7 @@ func TestHowto(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := bytes.Join(bytes.Fields([]byte(p.Text)), []byte(" "))
-	for _, want := range []string{"Tischlerei Sommer GmbH, Werkstraße 3, 50667 Köln", "Verwaltung des Programms Demo", "R-{YYYY}-{0000}", "Rechnungen aus Verträgen, wenn sie fällig werden", "Frau Kern (kern@steuer.example)", "Neu: Was ohne Rückfrage hinausgeht und Muster der Nummern", "keine Rechts- oder Steuerberatung"} {
+	for _, want := range []string{"Tischlerei Sommer GmbH, Werkstraße 3, 50667 Köln", "Verwaltung des Programms Mia Sommer", "R-{YYYY}-{0000}", "Rechnungen aus Verträgen, wenn sie fällig werden", "Frau Kern (kern@steuer.example)", "Neu: Was ohne Rückfrage hinausgeht und Muster der Nummern", "keine Rechts- oder Steuerberatung"} {
 		if !bytes.Contains(text, []byte(want)) {
 			t.Errorf("does not say %q:\n%s", want, text)
 		}

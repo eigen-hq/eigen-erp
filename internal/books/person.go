@@ -181,7 +181,7 @@ func (b *Books) Person(ctx context.Context, ref string) (app.Somebody, error) {
 	s.Parts = append(s.Parts, parts...)
 	s.Strip = func(ctx context.Context) error {
 		p.Party.Contact, p.Party.Email, p.Party.Phone = "", "", ""
-		return b.DB.Update(ctx, "partner", p.ID, store.Set{"party": p.Party, "note": "", "crm": "", "gone": true})
+		return b.DB.Update(ctx, "partner", p.ID, store.Set{"party": p.Party, "note": "", "crm": "", "sub": "", "gone": true})
 	}
 	s.First, s.Stop, err = b.beforeLeaving(ctx, p)
 	return s, err
@@ -502,17 +502,32 @@ func (b *Books) colleague(ctx context.Context, sub string) (app.Somebody, error)
 	if err != nil {
 		return s, err
 	}
-	// By their mail address, or by a name only one of them has.
-	l, err := store.All[Partner](ctx, b.DB, partners+`WHERE staff=1 AND (?1<>'' AND party->>'$.email'=?1 COLLATE NOCASE OR name=?2 COLLATE NOCASE AND (SELECT count(*) FROM kit_person WHERE name=?2 COLLATE NOCASE)=1)`, me.Email, me.Name)
+	// By their sign-in, else by their mail address or a name only one of them has.
+	l, err := store.All[Partner](ctx, b.DB, partners+`WHERE staff=1 AND (sub=?3 OR sub='' AND (?1<>'' AND party->>'$.email'=?1 COLLATE NOCASE OR name=?2 COLLATE NOCASE AND (SELECT count(*) FROM kit_person WHERE name=?2 COLLATE NOCASE)=1)) ORDER BY sub=''`, me.Email, me.Name, sub)
 	if err != nil {
 		return s, err
 	}
-	if len(l) == 1 {
-		x, err := b.Person(ctx, ref("partner", l[0].ID))
+	contact := int64(0)
+	if len(l) == 1 || len(l) > 1 && l[0].Sub != "" {
+		contact = l[0].ID
+		x, err := b.Person(ctx, ref("partner", contact))
 		if err != nil {
 			return s, err
 		}
 		s.Parts = x.Parts
+	}
+	gave, err := store.All[Expense](ctx, b.DB, expenseCols+`WHERE giver=? AND person IS NOT ? ORDER BY at, id`, sub, null(contact))
+	if err != nil {
+		return s, err
+	}
+	if len(gave) > 0 {
+		s.Parts = append(s.Parts, app.Part{What: text("Belege, die du abgegeben hast und die Firma bezahlt", "Receipts you handed in and the company pays"), Count: len(gave), Head: []words.T{text("Abgegeben", "Handed in"), text("Von wem", "From"), text("Wofür", "What for"), text("Betrag", "Sum")},
+			Lines: func(context.Context) (out [][]any, err error) {
+				for _, e := range gave {
+					out = append(out, []any{dayCell(e.At), e.Doc.Supplier.Name, e.Doc.Text, money(e.Gross)})
+				}
+				return out, nil
+			}})
 	}
 	hours, err := store.All[Worked](ctx, b.DB, workedCols+`WHERE sub=? ORDER BY day, id`, sub)
 	if len(hours) > 0 {

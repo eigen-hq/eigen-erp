@@ -145,13 +145,16 @@ func (d *demo) as(i int) context.Context {
 type m = map[string]any
 
 // do calls an operation the way the page does and answers the id in its answer.
-func (d *demo) do(name string, in m) (id int64) {
+func (d *demo) do(name string, in m) (id int64) { return d.by(0, name, in) }
+
+// by does so as one of the others.
+func (d *demo) by(person int, name string, in m) (id int64) {
 	if d.err != nil {
 		return 0
 	}
 	raw, err := json.Marshal(in)
 	d.fail(err)
-	out, err := d.R.Run(d.as(0), name, raw)
+	out, err := d.R.Run(d.as(person), name, raw)
 	if err != nil {
 		d.fail(fmt.Errorf("%s %s: %w", name, raw, err))
 		return 0
@@ -163,6 +166,8 @@ func (d *demo) do(name string, in m) (id int64) {
 		return v.Project.ID
 	case ExpenseView:
 		return v.Expense.ID
+	case Own:
+		return v.ID
 	case PartnerView:
 		return v.Partner.ID
 	}
@@ -368,7 +373,8 @@ func (d *demo) plan() {
 			"advisor": m{"name": "Frau Kern", "email": "kern@kanzlei-kern.example", "chart": "03", "office": 29098, "client": 55003}}})
 		d.do("setNextNumber", m{"kind": "invoice", "next": 41})
 		d.do("openAnswers", m{})
-		d.do("savePartner", m{"change": m{"party": sales.Party{Name: "Jonas Becker", City: "Köln", Country: "DE"}, "staff": true, "ibans": []string{iban("37050198", 5551212)}}})
+		d.do("savePartner", m{"change": m{"party": sales.Party{Name: "Jonas Becker", City: "Köln", Country: "DE", Email: DemoPeople[2].Email}, "staff": true, "ibans": []string{jonasIBAN}}})
+		d.do("nameKeepers", m{"people": []string{"Aylin Demir"}})
 		d.do("savePartner", m{"change": m{"party": customers["library"], "terms": m{"days": 30, "format": "xrechnung"}}})
 		d.do("savePartner", m{"change": m{"party": customers["kaya"], "private": true}})
 		d.do("savePartner", m{"change": m{"party": customers["lindgren"], "terms": m{"early": m{"rate": 2, "days": 7}}}})
@@ -488,14 +494,9 @@ func (d *demo) plan() {
 	d.bill(9, "tools", "R-55218", "Tauchsäge", -1, func(x *sales.Doc) { x.Due = d.day(-2) }, flat("Tauchsäge mit Führungsschiene", 54538))
 	d.bill(6, "paint", "WL-3307", "Hartwachsöl", -1, func(x *sales.Doc) { x.Early = sales.Early{Rate: 300, Days: 10}; x.Due = d.day(-24) }, line("Hartwachsöl seidenmatt, 10 l", 3000, "piece", 11900))
 
-	full := func(gross amount.Cents, cat string) []expense.Split {
-		s := expense.SplitGross(gross, expense.Full)
-		s.Category = cat
-		return []expense.Split{s}
-	}
 	d.receipt(43, expense.Doc{Supplier: sales.Party{Name: "Tankhof Ehrenfeld"}, Text: "Diesel", Gross: 8213, Splits: full(8213, "car")}, store.Set{"how": "cash"}, "TANKHOF EHRENFELD", "Venloer Str. 601, 50827 Köln", "", "Säule 3  Diesel", "50,11 l x 1,639", "SUMME EUR           82,13", "enth. MwSt 19 %     13,11", "BAR")
 	d.receipt(8, expense.Doc{Supplier: sales.Party{Name: "Tankhof Ehrenfeld"}, Text: "Diesel", Gross: 7644, Splits: full(7644, "car")}, store.Set{"how": "cash"}, "TANKHOF EHRENFELD", "Venloer Str. 601, 50827 Köln", "", "Säule 1  Diesel", "46,92 l x 1,629", "SUMME EUR           76,44", "enth. MwSt 19 %     12,20", "BAR")
-	d.receipt(2, expense.Doc{Supplier: sales.Party{Name: "Bauhof Müngersdorf"}, Text: "Schrauben, Dübel, Schleifpapier", Gross: 4890, Splits: full(4890, "goods")}, store.Set{"how": "person", "person": int64(1)}, "BAUHOF MÜNGERSDORF", "Aachener Str. 700, 50933 Köln", "", "Schrauben 5x60     18,90", "Dübel SX 10        12,50", "Schleifpapier      17,50", "SUMME EUR           48,90", "enth. MwSt 19 %      7,81", "BAR")
+	d.receipt(2, expense.Doc{Supplier: sales.Party{Name: "Bauhof Müngersdorf"}, Text: "Schrauben, Dübel, Schleifpapier", Gross: 4890, Splits: full(4890, "goods")}, byJonas, "BAUHOF MÜNGERSDORF", "Aachener Str. 700, 50933 Köln", "", "Schrauben 5x60     18,90", "Dübel SX 10        12,50", "Schleifpapier      17,50", "SUMME EUR           48,90", "enth. MwSt 19 %      7,81", "BAR")
 
 	d.trips()
 	d.on(0, func() {
@@ -573,7 +574,7 @@ func (d *demo) hours() {
 			if d.err != nil {
 				return
 			}
-			p.Lang, p.Via = "de", who.Page
+			p.Lang, p.Via, p.Admin = "de", who.Page, true // everybody books in the app for working time, which is not here
 			_, err := op.Call[Worked](who.With(d.ctx, p), d.R, "bookTime", m{"project": d.ids[project], "day": d.day(ago), "minutes": minutes, "activity": activity, "note": note})
 			d.fail(err)
 		})
