@@ -299,6 +299,11 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	if err := b.keepPast(ctx, old, &c, tax); err != nil {
 		return CompanyView{}, err
 	}
+	if c.Look.Logo != old.Look.Logo {
+		if err := b.mayTake(ctx, c.Look.Logo); err != nil {
+			return CompanyView{}, err
+		}
+	}
 	if why, only := old.reserved(c); only && !who.From(ctx).Admin {
 		return CompanyView{}, b.adminsOnly(ctx, why)
 	}

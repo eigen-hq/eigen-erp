@@ -12,6 +12,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -86,6 +87,45 @@ func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
 	return fault.New(403, "admins-only",
 		"Das ändert nur jemand aus der Verwaltung. | "+why.De+" | Bitte "+de+" darum.",
 		"Only an admin changes this. | "+why.En+" | Ask "+en+".")
+}
+
+// filed says whether a file is part of the books: a paper, a picture of it, a letter, what went to the bank,
+// to the tax advisor or out by mail, what a customer attached, or the logo.
+const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SELECT 1 FROM document WHERE ?1 IN (pdf, xml)) OR EXISTS (SELECT 1 FROM reminder WHERE file=?1)
+  OR EXISTS (SELECT 1 FROM letter WHERE file=?1) OR EXISTS (SELECT 1 FROM transfer WHERE file=?1) OR EXISTS (SELECT 1 FROM statement WHERE file=?1) OR EXISTS (SELECT 1 FROM howto WHERE file=?1)
+  OR EXISTS (SELECT 1 FROM setting WHERE name='look' AND value->>'$.logo'=?1) OR EXISTS (SELECT 1 FROM month, json_each(files) f WHERE f.value->>'$.id'=?1)
+  OR EXISTS (SELECT 1 FROM post, json_each(files) f WHERE f.value=?1) OR EXISTS (SELECT 1 FROM reply, json_each(files) f WHERE f.value=?1) OR EXISTS (SELECT 1 FROM expense, json_each(pages) f WHERE f.value=?1)`
+
+// MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
+// of the books is the company's: whoever may open the app sees it.
+func (b *Books) MayFile(ctx context.Context, f files.File) error {
+	me := who.From(ctx).Sub
+	if f.By == "" || me == "" || f.By == me {
+		return nil
+	}
+	ours, err := store.One[bool](ctx, b.DB, filed, f.ID)
+	if err == nil && !ours {
+		err = fault.New(403, "not-handed-in", "Diese Datei hat jemand anderes mitgebracht. | Sie gehört noch zu keinem Beleg, deshalb sieht sie nur, wer sie hochgeladen hat. | Bitte um die Datei, oder lade sie selbst hoch.",
+			"Someone else brought this file along. | It does not belong to a paper yet, so only the person who uploaded it sees it. | Ask them for the file, or upload it yourself.")
+	}
+	return err
+}
+
+// mayTake says the same of files an operation is asked to work with.
+func (b *Books) mayTake(ctx context.Context, ids ...int64) error {
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		f, err := b.Files.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := b.MayFile(ctx, f); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving

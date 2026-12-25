@@ -194,14 +194,15 @@ func (b *Books) expenseOps() {
 	type taken struct {
 		Files []Taken `json:"files"`
 	}
+	type takeIn struct {
+		Files   []int64 `json:"files" jsonschema:"uploaded files, by number"`
+		Project int64   `json:"project,omitempty" jsonschema:"the project it was bought for"`
+		Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
+		Note    string  `json:"note,omitempty"`
+	}
 	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"),
 		About: "Takes files that were uploaded: bills, receipts, photos of them, e-invoices and bank statements. It sees by itself what each one is, reads, checks and sorts it, which takes a few seconds; getExpense then shows the result."},
-		func(ctx context.Context, in struct {
-			Files   []int64 `json:"files" jsonschema:"uploaded files, by number"`
-			Project int64   `json:"project,omitempty" jsonschema:"the project it was bought for"`
-			Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
-			Note    string  `json:"note,omitempty"`
-		}) (taken, error) {
+		func(ctx context.Context, in takeIn) (taken, error) {
 			var out taken
 			for _, id := range in.Files {
 				t, err := b.takeIn(ctx, id, "upload", "", store.Set{"project": null(in.Project), "person": null(in.Person), "note": in.Note})
@@ -211,7 +212,7 @@ func (b *Books) expenseOps() {
 				out.Files = append(out.Files, t)
 			}
 			return out, nil
-		})
+		}, op.May(func(ctx context.Context, in takeIn) error { return b.mayTake(ctx, in.Files...) }))
 	type list struct {
 		Expenses []ExpenseLine `json:"expenses"`
 		More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`

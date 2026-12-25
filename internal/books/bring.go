@@ -130,25 +130,27 @@ type OldInvoices struct {
 }
 
 func (b *Books) bringOps() {
+	mayBring := op.May(func(ctx context.Context, in bringIn) error { return b.mayTake(ctx, in.File) })
+	type papers struct {
+		Files []int64 `json:"files"`
+	}
+	type invoices struct {
+		Invoices []OldInvoice `json:"invoices"`
+		Last     string       `json:"last,omitempty" jsonschema:"where numbers is true: the number of the very last invoice the company wrote in the other program. The next one here goes on from it"`
+	}
 	op.Add(b.R, op.Op{Name: "readList", Kind: op.Read, Title: text("Liste gelesen", "Read a list"),
 		About: "Reads a list from the program or spreadsheet a company used before and says what is in it, without taking anything over: customers, suppliers, a price list, or invoices that are not paid yet. An uploaded Excel or CSV file, contacts from a phone, or rows as text. It finds out by itself what the list is and which column is what; name the columns only where it says it did not understand them. Then bringList takes it over."},
-		func(ctx context.Context, in bringIn) (Brought, error) { return b.bring(ctx, in, false) })
+		func(ctx context.Context, in bringIn) (Brought, error) { return b.bring(ctx, in, false) }, mayBring)
 	op.Add(b.R, op.Op{Name: "bringList", Kind: op.Write, Title: text("Liste übernommen", "Took a list over"),
 		About: "Takes a list over from the program used before: customers, suppliers, prices, or open invoices. Who is here already is not added twice, only what is missing about them is filled in. An open invoice is here to be paid: payments find it and reminders can go out, but its tax and revenue stay with the program that wrote it. Read it with readList first and tell the person what is in it. All of it can be undone at once."},
-		func(ctx context.Context, in bringIn) (Brought, error) { return b.bring(ctx, in, true) })
+		func(ctx context.Context, in bringIn) (Brought, error) { return b.bring(ctx, in, true) }, mayBring)
 	op.Add(b.R, op.Op{Name: "readInvoices", Kind: op.Read, Title: text("Offene Rechnungen gelesen", "Read open invoices"),
 		About: "Reads invoices the company wrote in the program before and that are not paid yet, from their PDFs, photos or e-invoices, and says what is on them, without taking anything over. Then give the invoices it answers to bringInvoices. Up to 20 at once. Bills from suppliers go through takeIn."},
-		func(ctx context.Context, in struct {
-			Files []int64 `json:"files"`
-		}) (OldInvoices, error) {
-			return b.readOld(ctx, in.Files)
-		})
+		func(ctx context.Context, in papers) (OldInvoices, error) { return b.readOld(ctx, in.Files) },
+		op.May(func(ctx context.Context, in papers) error { return b.mayTake(ctx, in.Files...) }))
 	op.Add(b.R, op.Op{Name: "bringInvoices", Kind: op.Write, Title: text("Offene Rechnungen übernommen", "Took open invoices over"),
 		About: "Takes invoices along that another program wrote and that are not paid yet, one by one: from readInvoices, or as someone says them. The same number again corrects one, as long as no money came. A list goes through bringList. Invoices written here are createDocument."},
-		func(ctx context.Context, in struct {
-			Invoices []OldInvoice `json:"invoices"`
-			Last     string       `json:"last,omitempty" jsonschema:"where numbers is true: the number of the very last invoice the company wrote in the other program. The next one here goes on from it"`
-		}) (Brought, error) {
+		func(ctx context.Context, in invoices) (Brought, error) {
 			c, err := b.company(ctx)
 			if err != nil {
 				return Brought{}, err
@@ -163,7 +165,14 @@ func (b *Books) bringOps() {
 				l.Invoices = append(l.Invoices, v)
 			}
 			return b.take(ctx, c, l, bringIn{Last: in.Last}, true)
-		})
+		}, op.May(func(ctx context.Context, in invoices) error {
+			for _, x := range in.Invoices {
+				if err := b.mayTake(ctx, x.File); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
 	op.Add(b.R, op.Op{Name: "removeBrought", Kind: op.Write, Title: text("Mitgebrachte Rechnung entfernt", "Took an old invoice off the list"),
 		About: "Takes an invoice that the program before wrote off the list again, for example because it was cancelled there or was paid long ago. Only while no money came on it here; writeOff is for one that will not be paid."},
 		func(ctx context.Context, in documentID) (struct{}, error) {

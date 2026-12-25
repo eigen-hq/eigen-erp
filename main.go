@@ -13,6 +13,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/books"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -50,6 +51,7 @@ func main() {
 		Features:  func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
 		Public:    func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux); b.Sheet(mux) },
 		Demo:      func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
+		MayFile:   func(ctx context.Context, f files.File) error { return b.MayFile(ctx, f) },
 		MayAct:    func(ctx context.Context, e store.Entry) bool { return b.MayAct(ctx, e) },
 		Short:     func(ctx context.Context, p desk.Proposal) app.Short { return b.Short(ctx, p) },
 		Waiting:   func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return b.Waiting(ctx) },
