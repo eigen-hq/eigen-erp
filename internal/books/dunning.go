@@ -354,7 +354,6 @@ func (b *Books) chase(ctx context.Context) error {
 			}
 		}
 		late := g.docs[0].Doc.Due.Until(today)
-		name := v.Letter.Buyer.Name
 		many := len(g.docs) > 1
 		one := func(de, en, des, ens string) (string, string) {
 			if many {
