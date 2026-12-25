@@ -54,6 +54,8 @@ type Op struct {
 	// sends it once there is one; At says when that was. It runs in one transaction, so it waits for
 	// nothing outside, such as a model: only for Write.
 	Later bool
+	// Heavy: what follows may leave the house or be gone for good. A person's assistant asks them before it calls this.
+	Heavy bool
 
 	In, Out *jsonschema.Schema
 
@@ -63,6 +65,7 @@ type Op struct {
 	card  func(ctx context.Context, in json.RawMessage) (title, ref string)
 	asks  func(ctx context.Context, in json.RawMessage) bool
 	what  string
+	may   func(ctx context.Context, in json.RawMessage) error
 }
 
 // Registry is all operations of an app.
@@ -119,6 +122,20 @@ func Asks[I any](what string, f func(ctx context.Context, in I) bool) Option[I] 
 		o.asks = func(ctx context.Context, raw json.RawMessage) bool {
 			var in I
 			return json.Unmarshal(raw, &in) != nil || f(ctx, in)
+		}
+	}
+}
+
+// May says whether the person in ctx may do this at all: nil, or why not. It is asked before the
+// operation runs, and before a card for it is laid or shown, so nobody reads on a card what is not for them.
+func May[I any](f func(ctx context.Context, in I) error) Option[I] {
+	return func(o *Op) {
+		o.may = func(ctx context.Context, raw json.RawMessage) error {
+			var in I
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return badInput(o.Name, err)
+			}
+			return f(ctx, in)
 		}
 	}
 }
@@ -238,22 +255,55 @@ func At(ctx context.Context) time.Time {
 	return time.Now()
 }
 
-// Run carries out an operation for whoever the context says.
-func (r *Registry) Run(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+// Yes says that this runs because a person said yes to a card. Its answer is kept with the card and may
+// go to their assistant: what only their eyes should see, such as a first password, is not in it.
+func Yes(ctx context.Context) bool { yes, _ := ctx.Value(yesKey{}).(bool); return yes }
+
+// May says whether the person in ctx may do this: nil, or why not.
+func (r *Registry) May(ctx context.Context, name string, raw json.RawMessage) error {
 	o := r.ops[name]
 	if o == nil {
-		return nil, fault.New(404, "no-such-operation", "Das kann diese App nicht. | | ", "This app cannot do that. | | ").With(fmt.Errorf("no operation %q; there are: %s", name, r.names()))
+		return fault.New(404, "no-such-operation", "Das kann diese App nicht. | | ", "This app cannot do that. | | ").With(fmt.Errorf("no operation %q; there are: %s", name, r.names()))
 	}
 	p := who.From(ctx)
+	if err := o.role(p); err != nil || o.may == nil || p.Sub == "" && p.Via != who.Visitor { // the app itself
+		return err
+	}
+	return o.may(ctx, raw)
+}
+
+// role refuses who may not do this whatever it is about.
+func (o *Op) role(p who.Person) error {
 	if o.Admin && !p.Admin {
-		return nil, fault.New(403, "admins-only",
+		return fault.New(403, "admins-only",
 			"Das kann nur jemand aus der Verwaltung. | Dein Konto darf es hier nicht. | Bitte jemanden, der die Zelle verwaltet.",
 			"Only an admin can do this. | Your account may not do it here. | Ask someone who runs the cell.")
 	}
 	if o.Closed != "" && p.Via != who.Page && p.Via != who.Rule {
-		return nil, fault.New(403, "person-only",
+		return fault.New(403, "person-only",
 			"Das macht nur ein Mensch selbst. | "+o.Closed+" | Öffne die App und mach es dort.",
 			"Only a person does this. | "+o.Closed+" | Open the app and do it there.")
+	}
+	return nil
+}
+
+// Run carries out an operation for whoever the context says.
+func (r *Registry) Run(ctx context.Context, name string, raw json.RawMessage) (out any, err error) {
+	err = fault.Safely(func() error {
+		var err error
+		out, err = r.do(ctx, name, raw)
+		return err
+	})
+	return out, err
+}
+
+func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	o, p := r.ops[name], who.From(ctx)
+	if o == nil {
+		return nil, r.May(ctx, name, raw)
+	}
+	if err := o.role(p); err != nil { // before its input says what is wrong with it
+		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "null" {
 		raw = json.RawMessage(`{}`)
@@ -277,7 +327,10 @@ func (r *Registry) Run(ctx context.Context, name string, raw json.RawMessage) (a
 	if err := o.check.Validate(v); err != nil {
 		return nil, badInput(name, err)
 	}
-	if yes, _ := ctx.Value(yesKey{}).(bool); !yes && o.Waits(ctx, raw) && !(p.Via == who.Auto && r.Alone != nil && r.Alone(ctx, o)) {
+	if err := r.May(ctx, name, raw); err != nil {
+		return nil, err
+	}
+	if !Yes(ctx) && o.Waits(ctx, raw) && !(p.Via == who.Auto && r.Alone != nil && r.Alone(ctx, o)) {
 		if r.Ask == nil {
 			return nil, errors.New("nobody to ask")
 		}

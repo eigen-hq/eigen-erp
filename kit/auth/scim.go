@@ -144,7 +144,7 @@ func (a *Auth) scim(mux *http.ServeMux) {
 				lang = words.Pick(p.Home)
 			}
 			if _, _, err := a.DB.Exec(r.Context(), `INSERT INTO kit_person (sub, email, name, active, lang, home) VALUES (?, ?, ?, ?, ?, ?)
-				ON CONFLICT (sub) DO UPDATE SET email = excluded.email, name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END, active = excluded.active, gone = 0, `+spoken, p.Sub, p.Email, p.Name, p.Active, lang, p.Home); err != nil {
+				ON CONFLICT (sub) DO UPDATE SET email = excluded.email, name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END, active = excluded.active, gone = 0, gone_at = '', `+spoken, p.Sub, p.Email, p.Name, p.Active, lang, p.Home); err != nil {
 				return err
 			}
 			if !p.Active {
@@ -156,10 +156,11 @@ func (a *Auth) scim(mux *http.ServeMux) {
 	}
 	on("POST /scim/v2/Users", put(http.StatusCreated))
 	on("PUT /scim/v2/Users/{id}", put(http.StatusOK))
-	// Someone who left stays by name: what they did keeps its author.
+	// Someone who left stays by name: what they did keeps its author. The rest of what the app knows
+	// about them goes a month later (store.Age), in case it was a mistake.
 	on("DELETE /scim/v2/Users/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		a.end(r.Context(), `sub = ?`, r.PathValue("id"))
-		if _, _, err := a.DB.Exec(r.Context(), `UPDATE kit_person SET active = 0, gone = 1 WHERE sub = ?`, r.PathValue("id")); err != nil {
+		if _, _, err := a.DB.Exec(r.Context(), `UPDATE kit_person SET active = 0, gone = 1, gone_at = ? WHERE sub = ? AND gone = 0`, store.Now(), r.PathValue("id")); err != nil {
 			return err
 		}
 		answer(w, http.StatusNoContent, nil)

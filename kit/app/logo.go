@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/fault"
@@ -76,9 +77,14 @@ func (k *Kit) logo(w http.ResponseWriter, r *http.Request) error {
 
 // logos looks for them, a few at once.
 func (k *Kit) logos() {
+	var on sync.Map
 	jobs.Handle(k.Jobs, "logo", 3, 1, func(ctx context.Context, d string) error {
+		if _, busy := on.LoadOrStore(d, true); busy {
+			return nil // somebody asked while it was on its way
+		}
+		defer on.Delete(d)
 		x, err := k.kept(ctx, d)
-		if err != nil || x.Until > store.Now() { // somebody asked while it was on its way
+		if err != nil || x.Until > store.Now() {
 			return err
 		}
 		var data []byte
