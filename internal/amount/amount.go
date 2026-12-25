@@ -249,7 +249,7 @@ func number(b []byte, places int) (int64, error) {
 	digits, minus := strings.CutPrefix(s, "-")
 	whole, rest, _ := strings.Cut(digits, ".")
 	up := len(rest) > places && rest[places] >= '5'
-	rest = (rest + "0000")[:places]
+	rest = (rest + "00000")[:places]
 	v, err := strconv.ParseInt(whole+rest, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("%q is no number", s)

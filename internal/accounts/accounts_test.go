@@ -39,6 +39,9 @@ func TestCost(t *testing.T) {
 		{expense.Split{Category: "equipment", Tax: expense.Full, Net: 60000}, 670, "9"},
 		{expense.Split{Category: "equipment", Tax: expense.Full, Net: 160000}, 650, "9"},
 		{expense.Split{Category: "postage", Tax: expense.None}, 6800, ""},
+		{expense.Split{Category: "mileage", Tax: expense.None}, 6668, ""},
+		{expense.Split{Category: "mileage", Tax: expense.None, Owner: true}, 6590, ""},
+		{expense.Split{Category: "meals", Tax: expense.None, Owner: true}, 6674, ""},
 		{expense.Split{Category: "never heard of", Tax: expense.None}, 6300, ""},
 	} {
 		if p := Cost(SKR04, c.s); len(p) != 1 || p[0].Account != c.account || p[0].Key != c.key {
