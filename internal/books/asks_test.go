@@ -63,7 +63,7 @@ func TestTheQuestionSaysItAll(t *testing.T) {
 	now.Alone = Alone{Contracts: true}
 	plain := now.asks(now)
 	for _, change := range []string{`{"seller":{"name":"Else"}}`, `{"seller":{"street":"Else 1"}}`, `{"seller":{"bic":"COBADEFFXXX"}}`, `{"terms":{"days":3}}`, `{"terms":{"rate":1}}`, `{"tax":{"small":true}}`, `{"tax":{"usual":"7"}}`,
-		`{"reminders":[]}`, `{"greeting":"Bye"}`, `{"online":{"withdrawal":"None."}}`, `{"alone":{"contracts":false,"quotes":true}}`, `{"alone":{"months":true}}`, `{"alone":{"reminders":true}}`} {
+		`{"reminders":[]}`, `{"greeting":"Bye"}`, `{"online":{"withdrawal":"None."}}`, `{"alone":{"contracts":false,"quotes":true}}`, `{"alone":{"months":true}}`, `{"alone":{"reminders":true}}`, `{"numbers":{"invoice":"R-{0000}"}}`, `{"numbers":{"quote":"Q-{0000}"}}`} {
 		var p Patch[Company]
 		if err := json.Unmarshal([]byte(change), &p); err != nil {
 			t.Fatal(err)

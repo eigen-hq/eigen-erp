@@ -70,6 +70,8 @@ type App struct {
 	MayFile func(ctx context.Context, f files.File) error
 	// MayUse says whether the person in ctx may use an operation at all, whatever it is about: nil, or why not.
 	// It is asked before everything else, and what somebody may not use is in none of the lists their AIs get.
+	// For a card that runs no operation it is asked with the card's kind: whoever is refused neither sees nor
+	// answers it. So a name it does not know is better refused.
 	MayUse func(ctx context.Context, name string) error
 	// MayAct says whether the person in ctx may see this act of the log; nil: whoever may open the app.
 	MayAct func(ctx context.Context, e store.Entry) bool

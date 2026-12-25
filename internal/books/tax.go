@@ -274,6 +274,10 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 			}
 		case expense.EUGoods:
 			owe(vat.BoughtEUGoods, vat.BackEUGoods)
+		case expense.Import:
+			if !small {
+				put(vat.BackImport, 0, -s.Vat)
+			}
 		default:
 			if s.Vat != 0 && !small {
 				put(vat.Back, 0, -s.Vat)
@@ -303,7 +307,7 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		}
 		for _, s := range x.Doc.Splits {
 			x.Day, x.Written = day, ""
-			if s.Tax != expense.Reverse && s.Tax != expense.EUGoods && came != day {
+			if (s.Tax == expense.Full || s.Tax == expense.Reduced) && came != day {
 				x.Day, x.Written = came, day
 			}
 			if x.Day >= from && x.Day <= to {

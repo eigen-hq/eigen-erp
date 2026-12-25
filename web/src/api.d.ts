@@ -435,7 +435,7 @@ export interface paths {
         put?: never;
         /**
          * Change important details of the company
-         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only.
+         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), how papers are numbered (numbers), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only.
          */
         post: operations["confirmCompany"];
         delete?: never;
@@ -2695,7 +2695,7 @@ export interface paths {
         put?: never;
         /**
          * Change the company's details
-         * @description Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only.
+         * @description Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking, how papers are numbered and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only.
          */
         post: operations["updateCompany"];
         delete?: never;
@@ -3007,11 +3007,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -3046,11 +3048,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -3379,11 +3383,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -3418,11 +3424,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -7411,7 +7419,7 @@ export interface operations {
                          */
                         category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /** @enum {string} */
-                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                         /** @description where the CRM has them, such as company/12 */
                         crm?: string;
                         note?: string;
@@ -10351,16 +10359,18 @@ export interface operations {
                     euros?: number;
                     /** @description only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one */
                     rate?: number;
-                    /** @description its parts by kind of cost and tax; left out with one category and tax the sum is split by itself */
+                    /** @description its parts by kind of cost and tax, each with net and vat or with gross; left out with one category and tax the sum is split by itself */
                     splits?: {
                         category?: string;
                         text?: string;
                         /** @enum {string} */
-                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                         /** @description euros, such as 1200.50 */
-                        net: number;
+                        net?: number;
                         /** @description euros, such as 1200.50 */
                         vat?: number;
+                        /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                        gross?: number;
                         owner?: boolean;
                     }[];
                     /**
@@ -10369,10 +10379,10 @@ export interface operations {
                      */
                     category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     /**
-                     * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
+                     * @description 19, 7, none, reverse (a service from abroad, we owe the tax), eu-goods or import (the import VAT customs took, Einfuhrumsatzsteuer: all of the sum is tax and comes back; duty is none); left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
                      * @enum {string}
                      */
-                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                     /** @description money comes back to us */
                     credit?: boolean;
                     iban?: string;
@@ -10457,11 +10467,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -10496,11 +10508,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -10871,11 +10885,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -10910,11 +10926,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -13091,11 +13109,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -13130,11 +13150,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -14004,7 +14026,7 @@ export interface operations {
                              */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             /** @enum {string} */
-                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                             /** @description where the CRM has them, such as company/12 */
                             crm?: string;
                             note?: string;
@@ -18033,7 +18055,7 @@ export interface operations {
                          */
                         category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /** @enum {string} */
-                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                         /** @description where the CRM has them, such as company/12 */
                         crm?: string;
                         note?: string;
@@ -20260,7 +20282,7 @@ export interface operations {
                              */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             /** @enum {string} */
-                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                             /** @description where the CRM has them, such as company/12 */
                             crm?: string;
                             note?: string;
@@ -23823,16 +23845,18 @@ export interface operations {
                         euros?: number;
                         /** @description only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one */
                         rate?: number;
-                        /** @description its parts by kind of cost and tax; left out with one category and tax the sum is split by itself */
+                        /** @description its parts by kind of cost and tax, each with net and vat or with gross; left out with one category and tax the sum is split by itself */
                         splits?: {
                             category?: string;
                             text?: string;
                             /** @enum {string} */
-                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                            tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                             /** @description euros, such as 1200.50 */
-                            net: number;
+                            net?: number;
                             /** @description euros, such as 1200.50 */
                             vat?: number;
+                            /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                            gross?: number;
                             owner?: boolean;
                         }[];
                         /**
@@ -23841,10 +23865,10 @@ export interface operations {
                          */
                         category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /**
-                         * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
+                         * @description 19, 7, none, reverse (a service from abroad, we owe the tax), eu-goods or import (the import VAT customs took, Einfuhrumsatzsteuer: all of the sum is tax and comes back; duty is none); left out, a new expense gets what is usual for its kind: say it when the paper or the person says it
                          * @enum {string}
                          */
-                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                        tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                         /** @description money comes back to us */
                         credit?: boolean;
                         iban?: string;
@@ -23929,11 +23953,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -23968,11 +23994,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */
@@ -24427,11 +24455,13 @@ export interface operations {
                                 category?: string;
                                 text?: string;
                                 /** @enum {string} */
-                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                 /** @description euros, such as 1200.50 */
-                                net: number;
+                                net?: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                gross?: number;
                                 owner?: boolean;
                             }[];
                             /** @description what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest */
@@ -24466,11 +24496,13 @@ export interface operations {
                                     category?: string;
                                     text?: string;
                                     /** @enum {string} */
-                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "import" | "";
                                     /** @description euros, such as 1200.50 */
-                                    net: number;
+                                    net?: number;
                                     /** @description euros, such as 1200.50 */
                                     vat?: number;
+                                    /** @description in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole */
+                                    gross?: number;
                                     owner?: boolean;
                                 }[];
                                 /** @description tax of another country in it, as printed */

@@ -382,13 +382,18 @@ func (f form) doc() expense.Doc {
 	}
 	if d.Vat() == 0 && d.ForeignTax == 0 && (f.Reverse || abroad) {
 		t := expense.Reverse
-		if f.Goods && vat.InEU(d.Supplier.Country) && d.Supplier.Country != "DE" {
+		switch {
+		case !f.Goods || !abroad:
+		case vat.InEU(d.Supplier.Country):
 			t = expense.EUGoods
+		case !f.Reverse: // customs takes the tax on these, and that comes with a paper of its own
+			t = expense.None
 		}
 		for i := range d.Splits {
 			d.Splits[i].Tax = t
 		}
 	}
+	d = d.ByLines()
 	quote := amount.CourseOf(d.Gross, money(f.Euros))
 	if !d.Paid && !d.Credit {
 		var before amount.Cents

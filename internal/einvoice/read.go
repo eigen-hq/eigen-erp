@@ -113,6 +113,7 @@ func Read(b []byte) (expense.Doc, []File, error) {
 	if inv.GrandTotal.IsPositive() && inv.DuePayableAmount.IsZero() && inv.TotalPrepaid.Equal(inv.GrandTotal) {
 		d.Paid = true
 	}
+	d = d.ByLines()
 	if !d.Credit && !d.Paid {
 		d = d.Less(centsOf(inv.TotalPrepaid))
 	}

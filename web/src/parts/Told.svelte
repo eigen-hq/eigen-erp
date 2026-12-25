@@ -18,7 +18,7 @@
       [t("Kundennummer", "Customer no."), d.customer],
     ] as [string, string | undefined][]).filter((x) => x[1]),
   );
-  const net = $derived(d.splits.reduce((a, x) => a + x.net, 0));
+  const net = $derived(d.splits.reduce((a, x) => a + (x.net ?? 0), 0));
   const vat = $derived(d.splits.reduce((a, x) => a + (x.vat ?? 0), 0));
 </script>
 

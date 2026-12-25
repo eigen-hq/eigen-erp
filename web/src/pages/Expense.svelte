@@ -9,6 +9,7 @@
   import { api, days, exact, iban, inCoin, type In, type Tone } from "../lib.ts";
   import Dot from "../parts/Dot.svelte";
   import Num from "../parts/Num.svelte";
+  import Parts from "../parts/Parts.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
   import Slip from "../parts/Slip.svelte";
   import Sum from "../parts/Sum.svelte";
@@ -58,7 +59,8 @@
   const guess = $derived(!!abroad && abroad.by !== "bank" && abroad.by !== "said");
   const splits = $derived(abroad?.splits ?? e?.doc.splits ?? []);
   const meal = $derived(splits.some((s) => s.category === "entertainment"));
-  const one = $derived(e && e.doc.splits.length <= 1 ? e.doc.splits[0] : undefined);
+  let parts = $state(false);
+  const one = $derived(e && splits.length <= 1 && !parts ? splits[0] : undefined);
   const unread = $derived(!!e && !e.readBy);
   /** The discount as it stands on the paper: so much within so many days. Half of it is not saved yet. */
   let half = $state<{ rate?: number; days?: number }>({});
@@ -100,6 +102,7 @@
     ["none", t("ohne", "none")],
     ["reverse", t("schulden wir (§ 13b)", "owed by us (reverse charge)")],
     ["eu-goods", t("Ware aus der EU", "goods from the EU")],
+    ["import", t("Einfuhrumsatzsteuer", "import VAT")],
   ];
   const doing = new Doing();
   const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await save(), await f(), said && tell(said, { undo: true })));
@@ -173,15 +176,8 @@
                 {#if !own}<label class="field"><span>{t("Steuer darin", "Tax in it")}</span><select value={one.tax || "none"} onchange={(x) => change({ tax: x.currentTarget.value as Change["tax"] })}>{#each taxes as x (x[0])}<option value={x[0]}>{x[1]}</option>{/each}</select></label>{/if}
               {/if}
             </div>
-            {#if !one}
-              <table>
-                <tbody>
-                  {#each splits as s, i (i)}
-                    <tr><td><select aria-label={t("Art", "Kind")} value={s.category || "other"} onchange={(x) => change({ splits: splits.map((y, n) => (n === i ? { ...y, category: x.currentTarget.value } : y)) })}>{#each kinds.value?.categories ?? [] as c (c.key)}<option value={c.key}>{c.name}</option>{/each}</select></td><td>{taxes.find((x) => x[0] === s.tax)?.[1]}</td><td>{inCoin(s.net + (s.vat ?? 0), e.doc.currency || "EUR")}</td></tr>
-                  {/each}
-                </tbody>
-              </table>
-            {/if}
+            {#if !one}<Parts {splits} {taxes} kinds={kinds.value?.categories ?? []} currency={e.doc.currency || "EUR"} start={parts} change={(s) => change({ splits: s })} single={() => (parts = false)} />
+            {:else if !own && !unread}<button type="button" class="b q sm split" onclick={() => (parts = true)}><Icon name="plus" size={14} />{t("Auf mehrere Teile aufteilen", "Split it into parts")}</button>{/if}
             <div class="field"><span>{t("Bezahlt wird er", "How it is paid")}</span><div class="seg" role="radiogroup" aria-label={t("Bezahlt wird er", "How it is paid")}>{#each ways as w (w[0])}<button type="button" role="radio" aria-checked={e.how === w[0]} onclick={() => change({ how: w[0] })}>{w[1]}</button>{/each}</div></div>
             {#if e.how === "transfer"}<label class="field"><span>IBAN</span><input value={(e.doc.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ")} onchange={(x) => change({ iban: x.currentTarget.value })} /></label>{/if}
             {#if e.how === "person"}<div class="field"><span>{t("Wer hat ausgelegt?", "Who advanced it?")}</span><Who class="in" kind="staff" label={t("Wer hat ausgelegt?", "Who advanced it?")} placeholder={t("Name", "Name")} value={e.payer ?? ""} picked={e.person} pick={async (c) => change({ person: c.partner || (await api.savePartner({ change: { party: { name: c.customer!.name }, staff: true } })).partner.id })} /></div>{/if}
@@ -299,29 +295,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 12px;
   }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--t-sm);
-  }
-  td {
-    padding: 6px 8px 6px 0;
-    border-top: 1px solid var(--hl);
-  }
-  td:last-child {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  td select {
-    width: 100%;
-    max-width: 220px;
-    min-height: 32px;
-    padding: 4px 8px;
-    border: 1px solid var(--edge);
-    border-radius: 10px;
-    background: var(--field);
-    color: inherit;
-    font: inherit;
+  .split {
+    justify-self: start;
   }
   .with {
     padding: 8px;

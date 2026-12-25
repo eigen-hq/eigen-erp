@@ -78,7 +78,8 @@ b { font-weight: 600; }
 </ul>
 <p>Fällt nichts auf, ist der Beleg geprüft. Fällt etwas auf, legt das Programm ihn einer Person vor, und erst ihre Entscheidung gibt ihn frei. Ob die Ware oder Leistung wirklich ankam, kann das Programm nicht wissen. Ein aussortierter Beleg verschwindet aus den Listen, bleibt aber gespeichert.</p>
 <p>Wer etwas für die Firma ausgelegt hat, bekommt das Geld mit der nächsten Überweisung zurück. Selbst eingetragene oder berichtigte Beträge sieht sich vorher eine Person an, die die Bücher führt. Gab es keinen Beleg, schreibt das Programm einen Eigenbeleg: wofür, wann, wie viel, wer es bezahlt hat und wer es eingetragen hat. Vorsteuer wird daraus nicht abgezogen.</p>
-<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.{{if .Model}} Und wer ab und zu Belege, an denen nichts auffiel, mit dem Papier vergleicht.{{end}}</td></tr></table>
+{{if not .Small}}<p>Steuer, die der Zoll, die Post oder ein Paketdienst für Ware von außerhalb der EU berechnet (Einfuhrumsatzsteuer), hält das Programm getrennt von den Kosten und von der übrigen Vorsteuer fest. Steht auf einer Rechnung Verschiedenes, wird sie in Teile aufgeteilt, die zusammen immer die Summe der Rechnung ergeben.</p>
+{{end}}<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.{{if .Model}} Und wer ab und zu Belege, an denen nichts auffiel, mit dem Papier vergleicht.{{end}}</td></tr></table>
 
 <h2>5. Papier und Fotos</h2>
 <p>Ein Foto oder Scan wird gespeichert, wie er aufgenommen wurde, ohne ihn zu verändern. Das Programm kann nicht prüfen, ob er mit dem Papier übereinstimmt.</p>

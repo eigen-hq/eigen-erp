@@ -240,6 +240,8 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
   before it and in the confirmation, and since June 2026 withdrawing takes a button too (§ 356a BGB). Whether they may
   withdraw depends on what was agreed, so the app confirms that it arrived and the company decides.
 - Expenses above 250 € give back tax only with number, tax number and our name on them.
+- VAT that customs took for goods from outside the EU comes back too (§ 15 (1) no. 2 UStG), in the month it arose, from the
+  notice of customs, post or carrier: a tax of its own, apart from what the carrier charges for the service (`expense.Import`).
 - Tax offices may ask for the data (§ 147 (6) AO): one ZIP for one or more years holds everything, readable
   without this app. Tables as CSV, an `index.xml` after the GDPdU standard for the auditor's program, every
   paper as the file it is. Hours carry no names unless someone chooses that. The file goes after three days.

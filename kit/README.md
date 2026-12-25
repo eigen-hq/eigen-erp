@@ -91,7 +91,16 @@ and puts the rest into their morning mail. So no app sends its own notices.
 Cards are in it by themselves; `App.Short` says which are urgent and which can
 be decided from title and reason alone (without a word for the yes they open the
 app, as a letter to a customer should), `App.Waiting` adds what is no card.
-`/to/proposal/12` opens that one card in every app, decided or not.
+`/to/proposal/12` opens that one card in every app, decided or not. For people who
+are not here the platform asks with a token for `<app>/waiting` alone. It opens
+`listWaiting` and nothing else, no other tool and no other address, and the app
+gets nothing for it elsewhere.
+
+**Who sees a card** follows from what it would do: whoever may not use its
+operation neither sees nor answers it. A card without an operation ("the
+customer accepted") tells of the app's things too, so `App.MayUse` is asked with
+the card's kind. An app that narrows who may use what refuses names it does not
+know, or lists the kinds that are for everybody.
 
 **Standing orders.** "Every Monday at 8, tell me who has gone quiet": a person
 says it to the agent (`addRoutine`), and from then on the agent does it by
@@ -248,6 +257,7 @@ s := attack.New(t, app, ada, ben, eve)                 // eve has no right to it
 s.Page("eve").Call("getInvoice", map[string]any{"id": 1}) // as the page does
 s.Assistant("ben").RPC("tools/list", nil)               // over MCP, for ben
 s.Model.Script(attack.Answer{Tool: "sendInvoice", Args: …}) // the agent, talked into it
+s.Waiting("ben").Call("listWaiting", nil)              // the platform, while ben is away
 s.Nobody().Do("GET", "/api/files/1", nil, nil)          // a stranger
 ```
 

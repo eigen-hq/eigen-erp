@@ -38,14 +38,15 @@ func needsYes(operation string) error {
 		"This needs a yes on a card. | It decides where money and papers go. | Call "+operation+" with the same details: it lays that card down.").Then(operation)
 }
 
-// delicate says whether the new details move money or papers elsewhere, or let more leave without asking.
+// delicate says whether the new details move money or papers elsewhere, let more leave without asking, or
+// change how invoices are numbered.
 func (c Company) delicate(n Company) bool {
 	o, a := c.Alone, n.Alone
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
 		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
-		n.Online != c.Online || n.Tax.Office.IBAN != c.Tax.Office.IBAN && n.Tax.Office.IBAN != "" || n.Tax.Office.Debit && !c.Tax.Office.Debit ||
+		n.Numbers != c.Numbers || n.Online != c.Online || n.Tax.Office.IBAN != c.Tax.Office.IBAN && n.Tax.Office.IBAN != "" || n.Tax.Office.Debit && !c.Tax.Office.Debit ||
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Tax, c.Tax) || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
@@ -389,7 +390,7 @@ type accountChange struct {
 
 func (b *Books) trustOps() {
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Rare: true, Title: text("Wichtige Angaben zur Firma geändert", "Changed important details of the company"), Does: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
-		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
+		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), how papers are numbered (numbers), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
 			return b.changeCompany(ctx, in.Change)
 		}),

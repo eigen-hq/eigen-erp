@@ -93,6 +93,11 @@ func TestBelowTheQuestion(t *testing.T) {
 	not("writeOff", `{"id":`+num(do[DocumentView](o, "copyDocument", in).ID)+`}`, "not-open")
 	not("cancelInvoice", `{"id":`+num(o.quote(`[{"title":"Counter","price":10}]`).ID)+`}`, "not-to-cancel")
 	not("setNextNumber", `{"kind":"invoice","next":1}`, "number-used")
+
+	// Whoever changes how invoices are numbered sees the next one before they say yes.
+	count := `{"change":{"numbers":{"invoice":"RE-{0000}"}}}`
+	not("updateCompany", count, "needs-yes")
+	yes("confirmCompany", count, asks("confirmCompany", count, "how invoices and quotes are numbered", "Invoice: RE-0001, so far it would be 2026-002"))
 	not("handOverMonth", `{"month":"`+o.Today().Format("2006-01")+`"}`, "month-running")
 	asks("handOverMonth", `{"month":"2026-01"}`, "kern@steuer.example", "Subject: ")
 	do[CompanyView](o, "updateCompany", `{"change":{"advisor":{"email":""}}}`)

@@ -656,32 +656,52 @@ func (a *Auth) ended(r *http.Request) error {
 // assistant or another app, brought by the cell's gateway. It answers the
 // token too: the app acts with it for this person.
 func (a *Auth) Bearer(r *http.Request) (who.Person, string, error) {
+	p, raw, only, err := a.Tools(r)
+	if err == nil && only {
+		return who.Person{}, "", signIn.With(errors.New("a token for what waits opens nothing else"))
+	}
+	return p, raw, err
+}
+
+// waiting ends the audience of a token that opens one tool of the app, the one that lists what waits for a
+// person (mcp.waiting in cell.yaml). The platform asks with it for people who are not here.
+const waiting = "/waiting"
+
+// Tools is Bearer for the address of the app's tools, the only one that takes a token for what waits as
+// well. only: it is one, and opens nothing but that tool. Then there is no token to act with.
+func (a *Auth) Tools(r *http.Request) (_ who.Person, token string, only bool, _ error) {
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if len(a.Demo) > 0 {
 		p := a.Demo[0]
 		p.Via, p.Lang = who.Assistant, words.Pick(r.Header.Get("Accept-Language"))
-		return p, "", nil
+		return p, "", false, nil
 	}
 	if !ok {
-		return who.Person{}, "", signIn
+		return who.Person{}, "", false, signIn
 	}
 	p, _, err := a.oidc(r.Context())
 	if err != nil {
-		return who.Person{}, "", err
+		return who.Person{}, "", false, err
 	}
-	t, err := p.Verifier(&oidc.Config{ClientID: a.ClientID}).Verify(r.Context(), raw)
+	// Whom it is for is looked at right below: the app, or alone what waits in it.
+	t, err := p.Verifier(&oidc.Config{SkipClientIDCheck: true}).Verify(r.Context(), raw)
 	if err != nil {
-		return who.Person{}, "", signIn.With(err)
+		return who.Person{}, "", false, signIn.With(err)
+	}
+	if !slices.Contains(t.Audience, a.ClientID) {
+		if only = len(t.Audience) == 1 && t.Audience[0] == a.ClientID+waiting; !only {
+			return who.Person{}, "", false, signIn.With(fmt.Errorf("a token for %q", t.Audience))
+		}
 	}
 	var c claims
 	if err := t.Claims(&c); err != nil {
-		return who.Person{}, "", signIn.With(err)
+		return who.Person{}, "", false, signIn.With(err)
 	}
-	if !strings.EqualFold(c.Typ, "Bearer") || (c.Azp != a.Gateway && c.Azp != a.ClientID) || c.Azp == "" {
-		return who.Person{}, "", signIn.With(errors.New("not a token for this app's tools"))
+	if !strings.EqualFold(c.Typ, "Bearer") || (c.Azp != a.Gateway && c.Azp != a.ClientID) || c.Azp == "" || only && c.Azp != a.Gateway {
+		return who.Person{}, "", false, signIn.With(errors.New("not a token for this app's tools"))
 	}
 	if c.Sub == "" {
-		return who.Person{}, "", signIn.With(errNobody)
+		return who.Person{}, "", false, signIn.With(errNobody)
 	}
 	// What they may do is what this token says, and nothing where it says nothing: what the app remembers
 	// of them may be from before somebody took a right away.
@@ -691,19 +711,23 @@ func (a *Auth) Bearer(r *http.Request) (who.Person, string, error) {
 		Lang   string `json:"lang"`
 	}](r.Context(), a.DB, `SELECT active, lang FROM kit_person WHERE sub = ?`, me.Sub)
 	switch {
+	case errors.Is(err, store.ErrNone) && only: // asking what waits for somebody makes no account of them
 	case errors.Is(err, store.ErrNone):
 		if err := a.keep(r.Context(), me, false); err != nil {
-			return who.Person{}, "", err
+			return who.Person{}, "", false, err
 		}
 	case err != nil:
-		return who.Person{}, "", err
+		return who.Person{}, "", false, err
 	case !old.Active:
-		return who.Person{}, "", locked
+		return who.Person{}, "", false, locked
 	}
 	me.Lang = cmp.Or(old.Lang, me.Lang) // who never opened the app is known by what the cell knows of them
 	if h := r.Header.Get("Accept-Language"); h != "" && me.Lang == "" {
 		me.Lang = words.Pick(h)
 	}
 	me.Via = who.Assistant
-	return me, raw, nil
+	if only {
+		return me, "", true, nil
+	}
+	return me, raw, false, nil
 }

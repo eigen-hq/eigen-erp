@@ -20,11 +20,13 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/eigen-hq/eigen-kit/ai"
@@ -318,14 +320,24 @@ func (k *Kit) mcp() http.Handler {
 	type mine struct {
 		p     who.Person
 		token string
+		only  bool // nothing but what waits
 	}
 	type key struct{}
 	server := func(r *http.Request) *mcp.Server {
 		m, _ := r.Context().Value(key{}).(mine)
 		ctx := who.With(r.Context(), m.p)
-		s := mcp.NewServer(&mcp.Implementation{Name: k.App.Name, Title: k.App.Title, Version: k.App.Version}, &mcp.ServerOptions{Instructions: k.instructions(ctx, m.p),
+		says, tools := "", k.R.Tools(ctx)
+		if m.only {
+			tools = slices.DeleteFunc(tools, func(o *op.Op) bool { return o.Name != listWaiting || o.Kind != op.Read })
+		} else {
+			says = k.instructions(ctx, m.p)
+		}
+		s := mcp.NewServer(&mcp.Implementation{Name: k.App.Name, Title: k.App.Title, Version: k.App.Version}, &mcp.ServerOptions{Instructions: says,
 			SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private" }}) // everybody gets their own tools
-		for _, o := range k.R.Tools(ctx) {
+		if m.only {
+			s.AddReceivingMiddleware(onlyTools)
+		}
+		for _, o := range tools {
 			// An assistant asks its person before what these hints call dangerous. That is the yes to a card, not the
 			// call that only lays one.
 			var meta mcp.Meta
@@ -365,7 +377,7 @@ func (k *Kit) mcp() http.Handler {
 	// A real call carries a token no web page has; the example knows its people without one, so there the check stays.
 	h := mcp.NewStreamableHTTPHandler(server, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: !k.Demo})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, token, err := k.Auth.Bearer(r)
+		p, token, only, err := k.Auth.Tools(r)
 		if err != nil {
 			if fault.Of(err).Status == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", "Bearer")
@@ -375,8 +387,19 @@ func (k *Kit) mcp() http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxCall)
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, mine{p, token})))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, mine{p, token, only})))
 	})
+}
+
+// onlyTools lets a token for what waits through to the methods it takes to call a tool, and to no other.
+func onlyTools(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, r mcp.Request) (mcp.Result, error) {
+		switch method {
+		case "initialize", "notifications/initialized", "ping", "server/discover", "tools/list", "tools/call":
+			return next(ctx, method, r)
+		}
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "this token only asks what waits"}
+	}
 }
 
 // instructions is what an assistant is told once, so that no tool has to repeat it.

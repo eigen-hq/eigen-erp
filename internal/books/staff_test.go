@@ -19,11 +19,13 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/attack"
+	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // as does something as somebody who is no admin.
@@ -397,6 +399,33 @@ func TestWhoReachesWhat(t *testing.T) {
 	}
 	if n := count(`SELECT count(*) FROM kit_act WHERE by_sub<>'jonas'`); n != before {
 		t.Errorf("%d acts are there that were nobody's", n-before)
+	}
+
+	// What a customer decided and what I ask the office for are for those who keep the books, also where
+	// the card has nothing to carry out.
+	for _, kind := range []string{"accepted", "declined", "withdrawn", "statement"} {
+		if err := b.propose(who.With(ctx, who.Person{Via: who.Rule}), desk.Proposal{Kind: kind, Ref: "document/1", Rank: 90}, m{"name": "Geheimkunde"}, text("Geheimkunde GmbH nimmt an", "Geheimkunde GmbH accepts"), text("Geheim", "Geheim"), words.T{}); err != nil {
+			t.Fatal(err)
+		}
+		id := count(`SELECT max(id) FROM proposal`)
+		for _, c := range []*attack.Caller{jonas, z.Assistant("jonas")} {
+			for name, in := range map[string]m{"listProposals": {"state": "all", "team": true}, "getProposal": {"id": id}, "acceptProposal": {"id": id, "title": "Geheimkunde GmbH nimmt an"}, "declineProposal": {"id": id}, "postponeProposal": {"id": id, "until": "2030-01-01"}, "handProposal": {"id": id, "to": "jonas"}} {
+				n, raw := c.Call(name, in)
+				if n == 200 && name != "listProposals" {
+					t.Errorf("%s gets through with a card about %s: %.200s", name, kind, raw)
+				}
+				leaks(name, raw)
+			}
+		}
+		if got, _ := store.One[string](ctx, b.DB, `SELECT state FROM proposal WHERE id=?`, id); got != "open" {
+			t.Errorf("the card about %s is %s", kind, got)
+		}
+		if n, raw := aylin.Call("getProposal", m{"id": id}); n != 200 {
+			t.Errorf("a keeper does not see the card about %s: %d %.200s", kind, n, raw)
+		}
+		if n, raw := aylin.Call("acceptProposal", m{"id": id}); n != 200 {
+			t.Errorf("a keeper cannot put the card about %s away: %d %.200s", kind, n, raw)
+		}
 	}
 
 	// The app's agent has only their tools.

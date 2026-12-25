@@ -106,7 +106,7 @@ func taxName(k vat.Key) (string, int64) {
 	return t.Short["de"], int64(t.Rate)
 }
 
-var costTax = map[expense.Tax]string{expense.Full: "19 % Vorsteuer", expense.Reduced: "7 % Vorsteuer", expense.None: "ohne Vorsteuer", expense.Reverse: "Steuer schulden wir selbst (Paragraf 13b UStG)", expense.EUGoods: "Ware aus der EU, Steuer schulden wir selbst"}
+var costTax = map[expense.Tax]string{expense.Full: "19 % Vorsteuer", expense.Reduced: "7 % Vorsteuer", expense.None: "ohne Vorsteuer", expense.Reverse: "Steuer schulden wir selbst (Paragraf 13b UStG)", expense.EUGoods: "Ware aus der EU, Steuer schulden wir selbst", expense.Import: "Einfuhrumsatzsteuer vom Zoll"}
 
 // sheets are the tables of an export.
 func (x *pack) sheets() []sheet {

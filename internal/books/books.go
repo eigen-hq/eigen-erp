@@ -155,7 +155,7 @@ func (b *Books) shapes() {
 	shape[Category](b, &jsonschema.Schema{Type: "string", Enum: append(cats, "")})
 	shape[trip.Vehicle](b, &jsonschema.Schema{Type: "string", Enum: []any{string(trip.Car), string(trip.Motorcycle), string(trip.Other), ""}})
 	needs[sales.Line](b, "title")
-	needs[expense.Split](b, "net")
+	needs[expense.Split](b)
 	shapePatch[Company](b)
 	shapePatch[Draft](b)
 	shapePatch[PartnerInfo](b)

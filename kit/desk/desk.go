@@ -294,10 +294,19 @@ func (d *Desk) sees(ctx context.Context, p Proposal) bool {
 	return (p.For == "" || p.For == me.Sub || p.Kind != Report && d.Shared(ctx)) && d.may(ctx, me, p)
 }
 
-// may says whether somebody has the right to a step, by their own hand.
+// may says whether somebody has the right to a step, by their own hand. A card that runs nothing, or
+// something an update took away, tells of the app's things all the same: there the app's rule about who may
+// use what (Registry.Use) decides by the name of the operation or the card's kind.
 func (d *Desk) may(ctx context.Context, somebody who.Person, p Proposal) bool {
 	somebody.Via = who.Page
-	return d.r.Get(p.Op) == nil || d.r.May(who.With(ctx, somebody), p.Op, p.Input) == nil
+	ctx = who.With(ctx, somebody)
+	if d.r.Get(p.Op) != nil {
+		return d.r.May(ctx, p.Op, p.Input) == nil
+	}
+	if p.Kind == Report && p.For == somebody.Sub {
+		return true // their own standing order, looked up with their rights
+	}
+	return d.r.Use == nil || d.r.Use(ctx, cmp.Or(p.Op, p.Kind)) == nil
 }
 
 func (d *Desk) theirs(ctx context.Context, l []Proposal, most int) []Proposal {
