@@ -145,6 +145,35 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await expect(page).toHaveURL(new RegExp(`${own}$`));
 });
 
+test("a customer answers a mail, and what I do not know keeps the answer here", async ({ page }) => {
+  await card(page, /^Café Lindgren schreibt zu Angebot/);
+  const answer = page.getByLabel("Deine Antwort");
+  await expect(page.getByText("Ginge die Theke auch in Nussbaum")).toBeVisible();
+  await page.getByRole("button", { name: "Antworten" }).click();
+  await expect(page.getByText("In der Antwort ist noch eine Lücke.")).toBeVisible();
+  await answer.fill((await answer.inputValue()).replace(/\[\?.*\?\]/, "um 900 Euro"));
+  await page.getByRole("button", { name: "Antworten" }).click();
+  await expect(page.getByRole("button", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
+  await page.goto("/income/18");
+  await page.locator("aside summary").filter({ hasText: "Antwort" }).click();
+  await expect(page.locator("aside").getByText("ändert sich dadurch um 900 Euro")).toBeVisible();
+});
+
+test("a yes on the phone is confirmed, and what is handed over goes with a delivery note", async ({ page }) => {
+  await page.goto("/income/19");
+  await page.getByRole("button", { name: "Hat zugesagt" }).click();
+  await expect(page.locator("aside .card.now")).toContainText("Angenommen");
+  const more = async (what: string) => {
+    await page.locator("aside").getByRole("button", { name: "Mehr" }).click();
+    await page.getByRole("menuitem", { name: what }).click();
+  };
+  await more("Auftrag bestätigen");
+  await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
+  await expect(page.locator("aside summary").filter({ hasText: "Auftragsbestätigung" })).toBeVisible();
+  await more("Lieferschein");
+  await expect(page.getByRole("dialog")).toContainText("Lesetreppe");
+});
+
 test("a customer accepts a quote on their own page, and the office knows at once", async ({ page, browser }) => {
   await page.goto("/income/18");
   const link = (await page.getByRole("link", { name: /^Seite des Kunden/ }).getAttribute("href"))!;
