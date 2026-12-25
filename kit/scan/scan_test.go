@@ -12,15 +12,7 @@ import (
 	"time"
 )
 
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == Command {
-		if err := Main(os.Stdin, os.Stdout); err != nil {
-			os.Exit(1)
-		}
-		return
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { Test(m) }
 
 // one is a PDF of one page with a sentence on it.
 const one = `%PDF-1.4

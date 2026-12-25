@@ -184,16 +184,18 @@ func (b *Books) findEntries(ctx context.Context, most int, in entryQuery) ([]Ent
 	return l, more, err
 }
 
+// entriesOut is the accounts with a list of what moved on them.
+type entriesOut struct {
+	Accounts []Account `json:"accounts"`
+	Entries  []Entry   `json:"entries"`
+	More     bool      `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
+}
+
 func (b *Books) bankOps() {
-	type list struct {
-		Accounts []Account `json:"accounts"`
-		Entries  []Entry   `json:"entries"`
-		More     bool      `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
-	}
 	op.Add(b.R, op.Op{Name: "listEntries", Kind: op.Read, Title: text("Konto ansehen", "See the account"),
-		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for."},
-		func(ctx context.Context, in entryQuery) (list, error) {
-			var out list
+		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to; sums say what came in and went out. state open are those nobody has explained yet; missing are payments we have no paper for."},
+		func(ctx context.Context, in entryQuery) (entriesOut, error) {
+			var out entriesOut
 			var err error
 			if out.Accounts, err = b.accounts(ctx); err != nil {
 				return out, err

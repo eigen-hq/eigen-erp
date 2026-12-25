@@ -21,6 +21,7 @@
   import Talk from "./Talk.svelte";
   import { canSpeak, listen, typed, type Listening } from "./voice.ts";
   import { announce } from "./dialog.ts";
+  import { letters } from "./letters.svelte.ts";
   import { t } from "./words.ts";
 
   let {
@@ -105,14 +106,13 @@
   const root = document.documentElement;
   // On a phone the keyboard leaves half the window: while one writes on the page, the line is not in the way.
   // It comes back after the press that ended it, so that no button moves away under the finger.
-  const small = new MediaQuery("max-width: 720px");
+  const small = new MediaQuery("max-width: 45em");
   let writes = $state(false), asks = $state(false), ends: ReturnType<typeof setTimeout> | undefined;
   const wrote = (e: FocusEvent) => {
-    clearTimeout(ends);
     const to = small.current && e.type === "focusin" ? (e.target as Element) : undefined;
     const page = !!to?.matches("main :is(textarea, input:not([type=checkbox], [type=radio], [type=file])), .ask textarea"), here = to === field;
-    if (page || here) (writes = page), (asks = here);
-    else ends = setTimeout(() => (writes = asks = false), 300);
+    if (page || here) clearTimeout(ends), (ends = undefined), (writes = page), (asks = here);
+    else ends ??= setTimeout(() => ((writes = asks = false), (ends = undefined)), 300); // also while the keyboard goes on quickly from stop to stop
   };
   const low = $derived(rests && small.current); // the areas are there
   $effect(() => void (types = small.current && (writes || asks || talk.open)));
@@ -178,7 +178,7 @@
   }
   function anywhere(e: KeyboardEvent) {
     const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName));
-    if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) (e.preventDefault(), field?.focus());
+    if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && letters.on)) (e.preventDefault(), field?.focus());
   }
   async function speak() {
     try {
@@ -476,7 +476,7 @@
     animation: fadein 0.2s ease both;
     pointer-events: none;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .dock {
       left: 0;
       bottom: 0;
@@ -504,7 +504,8 @@
       color: var(--t2);
     }
     .face small {
-      font-size: var(--t-cap);
+      font-size: min(var(--t-cap), 13px);
+      white-space: nowrap;
       line-height: 14px;
     }
     .over {

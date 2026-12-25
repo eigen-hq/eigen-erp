@@ -95,6 +95,12 @@ type ExpenseLine struct {
 	Guess    bool         `json:"guess,omitempty" jsonschema:"gross is an estimate until the payment is found on the account"`
 }
 
+// billsOut is a list of bills and receipts.
+type billsOut struct {
+	Expenses []ExpenseLine `json:"expenses"`
+	More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
+}
+
 const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
   coalesce(e.doc->>'$.splits[0].category','') AS category, (SELECT json_group_array(DISTINCT s.value->>'$.category') FROM json_each(e.doc,'$.splits') s) AS kinds, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
   (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
@@ -219,15 +225,11 @@ func (b *Books) expenseOps() {
 			}
 			return out, nil
 		}, op.May(func(ctx context.Context, in takeIn) error { return b.mayTake(ctx, in.Files...) }))
-	type list struct {
-		Expenses []ExpenseLine `json:"expenses"`
-		More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
-	}
 	op.Add(b.R, op.Op{Name: "listExpenses", Kind: op.Read, Title: text("Ausgaben ansehen", "See expenses"),
-		About: "Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid. Narrow it by state, supplier, project, category, days or words."},
-		func(ctx context.Context, in expenseQuery) (list, error) {
+		About: "Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid, and in sums what all of them come to. Narrow it by state, supplier, project, category, days or words."},
+		func(ctx context.Context, in expenseQuery) (billsOut, error) {
 			l, more, err := b.findExpenses(ctx, onePage, in)
-			return list{l, more}, err
+			return billsOut{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),
 		About: "One bill or receipt: what it says, what we noticed about it, how it was or will be paid."},

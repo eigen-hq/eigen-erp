@@ -289,16 +289,18 @@ type (
 	}
 )
 
+// papersOut is a list of quotes and invoices.
+type papersOut struct {
+	Papers []DocumentLine `json:"papers"`
+	More   bool           `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
+}
+
 func (b *Books) documentOps() {
-	type list struct {
-		Papers []DocumentLine `json:"papers"`
-		More   bool           `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
-	}
 	op.Add(b.R, op.Op{Name: "listDocuments", Kind: op.Read, Title: text("Angebote und Rechnungen ansehen", "See quotes and invoices"),
-		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words."},
-		func(ctx context.Context, in documentQuery) (list, error) {
+		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late, and in sums what all of them come to. Narrow it by kind, state, customer, project, days or words."},
+		func(ctx context.Context, in documentQuery) (papersOut, error) {
 			l, more, err := b.findDocuments(ctx, onePage, in)
-			return list{l, more}, err
+			return papersOut{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getDocument", Kind: op.Read, Title: text("Papier ansehen", "See a paper"),
 		About: "One quote, invoice or cancellation with its lines, sums, what is missing before it may go out, the mail it goes with, payments, reminders and related papers. By id or by number."},

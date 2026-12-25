@@ -33,10 +33,15 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go list -deps -f '{{with .Module}}{{if not
       find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -exec cp {} "$to/" \; && \
       [ -n "$(ls "$to")" ] || { echo "no license file in $mod" >&2; exit 1; }; \
     done
-# The PDF reader compiles itself once per kind of machine, which takes seconds and much memory. For
-# the kind this image is built on that is done here; elsewhere the first PDF takes that long.
+# The PDF reader compiles itself once per kind of machine, which takes seconds and 330 MB of memory. It is
+# done here, for the other kind in an emulator, so that no cell has to. GODEBUG as in kit/scan: for every
+# machine of a kind.
 ARG BUILDARCH
-RUN mkdir -p /out/data /out/pdf && if [ "$TARGETARCH" = "$BUILDARCH" ]; then PDF_CACHE=/out/pdf GODEBUG=cpu.bmi1=off /out/erp read-pdf </dev/null >/dev/null; fi
+RUN mkdir -p /out/data /out/pdf && \
+    case "$TARGETARCH" in amd64) plain=cpu.bmi1=off as=x86_64 ;; arm64) plain=cpu.atomics=off as=aarch64 ;; *) echo "no $TARGETARCH" >&2; exit 1 ;; esac && \
+    if [ "$TARGETARCH" = "$BUILDARCH" ]; then as=; else apt-get update -q && apt-get install -yq --no-install-recommends qemu-user; fi && \
+    GODEBUG=$plain,asyncpreemptoff=1 PDF_CACHE=/out/pdf ${as:+qemu-$as} /out/erp read-pdf </dev/null >/dev/null && \
+    [ -n "$(find /out/pdf -type f)" ]
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 LABEL org.opencontainers.image.source=https://github.com/eigen-hq/eigen-erp \

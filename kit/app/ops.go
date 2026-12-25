@@ -66,8 +66,18 @@ type Changes struct {
 	Changes []store.Change `json:"changes"`
 }
 
+type logIn struct {
+	Ref    string   `json:"ref,omitempty" jsonschema:"only what was about this thing, such as company/12"`
+	By     op.Whose `json:"by,omitempty" jsonschema:"only what this colleague did: a name or me; nobody: what the app did by itself"`
+	Since  op.When  `json:"since,omitempty" jsonschema:"only from this day or time on"`
+	Until  op.When  `json:"until,omitempty" jsonschema:"only up to this day, the day included, or this time"`
+	Via    string   `json:"via,omitempty" jsonschema:"only what came in this way: page, chat, assistant, auto or rule"`
+	Before int64    `json:"before,omitempty" jsonschema:"only acts older than this one, to read on"`
+	Limit  int      `json:"limit,omitempty" jsonschema:"how many, 50 when left out, at most 1000"`
+}
+
 type actIn struct {
-	Act int64 `json:"act" jsonschema:"the number of the act, from listLog"`
+	Act int64 `json:"act" jsonschema:"the number of the act: undo in the answer to it, or from listLog"`
 }
 
 // operations are what every app can do.
@@ -97,8 +107,9 @@ func (k *Kit) operations() {
 		})
 	op.Add(k.R, op.Op{Name: "listLog", Kind: op.Read, Title: words.T{De: "Verlauf ansehen", En: "See what was done"},
 		About: "What was done here, newest first: when, by whom, through what (page, chat, assistant, auto: the agent by itself, rule), and whether it was undone. Use it to answer what happened and to find the act to undo."},
-		func(ctx context.Context, in store.LogQuery) (Acts, error) {
-			most := min(cmp.Or(max(in.Limit, 0), 50), 1000)
+		func(ctx context.Context, q logIn) (Acts, error) {
+			in := store.LogQuery{Ref: q.Ref, By: string(q.By), Since: q.Since.Begins(k.Config.Zone), Until: q.Until.Ends(k.Config.Zone), Via: q.Via, Before: q.Before}
+			most := min(cmp.Or(max(q.Limit, 0), 50), 1000)
 			var out Acts
 			// What this person may not see leaves no gap: it reads on until the page is full.
 			for in.Limit = most + 1; ; {
@@ -145,7 +156,7 @@ func (k *Kit) operations() {
 			return Changes{cs}, err
 		})
 	op.Add(k.R, op.Op{Name: "undo", Kind: op.Write, Title: words.T{De: "Rückgängig", En: "Undo"}, Does: words.T{De: "Rückgängig machen", En: "Undo"},
-		About: "Takes back one act from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too."},
+		About: "Takes back one act, by the number in undo of the answer to it, or from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too."},
 		func(ctx context.Context, in actIn) (store.Undone, error) { return k.DB.Undo(ctx, in.Act) },
 		// Taking something back needs what doing it needs: the same rights, and the same yes.
 		op.May(func(ctx context.Context, in actIn) error {

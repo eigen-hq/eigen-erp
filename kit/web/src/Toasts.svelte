@@ -78,7 +78,7 @@
     background: color-mix(in oklch, currentColor 12%, transparent);
   }
   /* A phone is used with a thumb: the last thing said stands above the line, or above a card's buttons where there are some. */
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .toasts {
       top: auto;
       bottom: calc(var(--dock, 92px) + var(--away, 0px));

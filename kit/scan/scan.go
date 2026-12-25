@@ -206,6 +206,12 @@ func ask(ctx context.Context, r request, pdf io.Reader) (answer, error) {
 	return a, err
 }
 
+// plain has the reader compiled for every machine of a kind: what the image brings along must run on the
+// one it is copied to, not only on the one that built it. Without it the compiled form uses instructions an
+// older processor does not have (amd64), or is looked for under another name (arm64). The Dockerfile says
+// the same when it compiles.
+var plain = map[string]string{"amd64": "cpu.bmi1=off", "arm64": "cpu.atomics=off"}[runtime.GOARCH]
+
 // once starts a reader and takes what it says.
 func once(ctx context.Context, r request, pdf io.Reader, alone bool) (answer, error) {
 	self, err := os.Executable()
@@ -229,9 +235,7 @@ func once(ctx context.Context, r request, pdf io.Reader, alone bool) (answer, er
 		return answer{}, err
 	}
 	cmd := exec.CommandContext(under, self, Command)
-	// What the reader is compiled to must run on the machine it is copied to, not only on the one that
-	// built the image: without this it uses instructions an older processor does not have.
-	cmd.Env = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=cpu.bmi1=off"}
+	cmd.Env = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=" + plain}
 	said := &start{}
 	cmd.Stdin, cmd.Stderr = io.MultiReader(&in, pdf), said
 	out, err := cmd.StdoutPipe()

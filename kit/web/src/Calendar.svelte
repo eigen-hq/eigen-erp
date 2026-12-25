@@ -10,14 +10,14 @@
   import { Doing, tell } from "./say.svelte.ts";
   import { t } from "./words.ts";
 
-  let { about }: { /** What of the app stands in it, as a sentence: "Your meetings with customers." */ about: string } = $props();
+  let { about, alone = false }: { /** What of the app stands in it, as a sentence: "Your meetings with customers." */ about: string; /** It has the page to itself, whose headline says it already. */ alone?: boolean } = $props();
   type Address = { there: boolean; since?: string; page: string; address?: string };
   const a = data(() => call<Address>("getCalendarAddress"), ["x_calendar"]);
   const doing = new Doing();
   const address = $derived(a.value?.address ?? ""), webcal = $derived(address.replace(/^https?:/, "webcal:"));
   const code = $derived(webcal && qr(webcal));
 
-  const device = navigator.userAgent, phone = /iPhone|iPad/.test(device) || matchMedia("(max-width: 720px)").matches;
+  const device = navigator.userAgent, phone = /iPhone|iPad/.test(device) || matchMedia("(max-width: 45em)").matches;
   let way = $state(/Android/.test(device) ? "google" : /Windows/.test(device) ? "outlook" : "apple");
   const ways = [["apple", "iPhone, Mac"], ["google", "Google"], ["outlook", "Outlook"]];
   let sure = $state<"renew" | "drop">(), copied = $state(false), field = $state<HTMLInputElement>(), byHand = $state(false);
@@ -47,7 +47,7 @@
 </script>
 
 <section class="card" id="calendar">
-  <h2 class="ct"><Icon name="calendar" />{t("Im eigenen Kalender", "In your own calendar")}</h2>
+  <h2 class={alone ? "vh" : "ct"}><Icon name="calendar" />{t("Im eigenen Kalender", "In your own calendar")}</h2>
   <p class="t2 intro">{about} {t("Dein Kalender schaut von selbst nach, was neu ist. Was du dort änderst, ändert hier nichts.", "Your calendar looks for what is new by itself. What you change there changes nothing here.")}</p>
   {#if a.fault?.code === "calendar-sealed"}
     <Fault fault={a.fault} small><button class="b p" disabled={doing.now} onclick={renew}>{t("Neue Adresse", "New address")}</button></Fault>
@@ -158,7 +158,7 @@
     flex: 1 1 320px;
     max-width: 56ch;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .qr {
       display: none;
     }

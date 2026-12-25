@@ -400,6 +400,26 @@ func (c *Cell) Mailbox(p who.Person) (*mail.Box, error) {
 		Token: func(ctx context.Context) (string, error) { return c.Token(ctx, p.Sub) }}, nil
 }
 
+// ErrNoBox says that somebody has no mailbox in the cell.
+var ErrNoBox = errors.New("this person has no mailbox in the cell")
+
+// Own is Mailbox for somebody who really has one: an admin gives them out, and only the mail server
+// knows who got one.
+func (c *Cell) Own(ctx context.Context, p who.Person) (*mail.Box, error) {
+	b, err := c.Mailbox(p)
+	if err != nil {
+		return nil, err
+	}
+	x, err := b.Open(ctx)
+	if f := (*fault.Fault)(nil); errors.As(err, &f) && f.Code == "mailbox-gone" {
+		return nil, ErrNoBox
+	} else if err != nil {
+		return nil, err
+	}
+	x.Close()
+	return b, nil
+}
+
 const sharedRoot = "Shared Folders/"
 
 // Shared lists the addresses of the shared mailboxes an admin let the app into.

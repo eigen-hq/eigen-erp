@@ -98,31 +98,65 @@ type Waiting struct {
 	Waits    bool   `json:"waits"`
 	Proposal int64  `json:"proposal"`
 	Title    string `json:"title"`
-	Says     string `json:"says"`
+	// Instead are the cards it took the place of, Beside those that wait next to it for the same thing.
+	Instead []Named `json:"instead,omitempty"`
+	Beside  []Named `json:"beside,omitempty"`
+	Says    string  `json:"says"`
+}
+
+// Named is a card by its number and title.
+type Named struct {
+	ID    int64  `json:"proposal"`
+	Title string `json:"title"`
 }
 
 // New adds the desk's operations to the registry and takes its open questions.
 func New(r *op.Registry) *Desk {
 	op.Enum[State](r, "open", "later", "timed", "done", "no", "gone", "failed")
 	d := &Desk{r: r, busy: map[int64]bool{}}
-	r.Ask = func(ctx context.Context, o *op.Op, in json.RawMessage, title, ref, why string) (any, error) {
+	r.Ask = func(ctx context.Context, o *op.Op, in json.RawMessage, w op.Wait) (any, error) {
 		by := who.From(ctx) // who asked for it decides; what the agent came up with by itself is everyone's
-		p, err := d.Propose(ctx, Proposal{Op: o.Name, Input: in, Kind: o.Name, Title: title, Ref: ref, Why: why, For: by.Sub})
+		p, gone, beside, err := d.lay(ctx, Proposal{Op: o.Name, Input: in, Kind: o.Name, Title: w.Title, Ref: w.Ref, Why: w.Why, For: by.Sub}, w.Instead)
 		if err != nil {
 			return nil, err
 		}
-		return Waiting{Waits: true, Proposal: p.ID, Title: p.Title, Says: "Nothing has happened yet. The person sees this as a card and decides there. If they say yes to exactly this in words, call acceptProposal with this number and title. Never say it is done."}, nil
+		says := "Nothing has happened yet. The person sees this as a card and decides there. If they say yes to exactly this in words, call acceptProposal with this number and title. Never say it is done."
+		if o.Several() {
+			says += fmt.Sprintf(" To change it, call this again with instead: %d.", p.ID)
+		}
+		if len(gone) > 0 {
+			says += " It took the place of the card in instead, which nobody sees any more."
+		}
+		if len(beside) > 0 {
+			says += " The cards in beside wait too."
+		}
+		return Waiting{Waits: true, Proposal: p.ID, Title: p.Title, Instead: gone, Beside: beside, Says: says}, nil
 	}
+	r.Answered = d.answered
 	type list struct {
 		Proposals []Proposal `json:"proposals"`
+	}
+	// A mail that would go out is long, and one card of many is what somebody asks for next.
+	type line struct {
+		Proposal
+		Input *struct{} `json:"input,omitempty"`
+		Kind  string    `json:"kind,omitempty"`
+		Rank  int       `json:"rank,omitempty"`
+	}
+	brief := func(_ context.Context, l list) any {
+		out := make([]line, len(l.Proposals))
+		for i, p := range l.Proposals {
+			out[i] = line{Proposal: p}
+		}
+		return map[string]any{"proposals": out}
 	}
 	type listIn struct {
 		Ref   string `json:"ref,omitempty" jsonschema:"only those about this thing, such as company/12"`
 		State string `json:"state,omitempty" jsonschema:"open (when left out), later, timed, done, no, gone, failed or all"`
 		Team  bool   `json:"team,omitempty" jsonschema:"also those that wait for a colleague (for says whom), where the app lets the person see them"`
 	}
-	op.Add(r, op.Op{Name: "listProposals", Kind: op.Read, Title: words.T{De: "Vorbereitetes ansehen", En: "See prepared work"},
-		About: "Lists the prepared steps that wait for a decision, most important first: each with what it would do, why, and what happens without it."},
+	op.Add(r, op.Op{Name: "listProposals", Kind: op.Read, Brief: op.Short(brief), Title: words.T{De: "Vorbereitetes ansehen", En: "See prepared work"},
+		About: "Lists the prepared steps that wait for a decision, most important first: each with why, and what happens without it. What exactly it would do, such as the text of a mail, is in getProposal."},
 		func(ctx context.Context, in listIn) (list, error) {
 			if in.State == "" {
 				in.State = "open"
@@ -377,9 +411,13 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 	if len(in.Changes) > 0 {
 		if p.Input = changed(p.Input, in.Changes); o != nil && o.Waits(ctx, p.Input) {
 			// Their yes was to what the card showed. What an AI changed since, nobody has seen.
+			place := ", about the same thing"
+			if o.Several() {
+				place = fmt.Sprintf(", with instead: %d", p.ID)
+			}
 			return Accepted{}, fault.New(403, notSeen,
 				"So hat es der Mensch noch nicht gesehen. | Sein Ja galt dem, was auf der Karte steht. | Leg es geändert neu hin und warte auf die Antwort.",
-				"The person has not seen it like this yet. | Their yes was to what the card says. | Call "+p.Op+" with its whole input as it should be, about the same thing: the new card takes this one's place. Then wait for their answer.")
+				"The person has not seen it like this yet. | Their yes was to what the card says. | Call "+p.Op+" with its whole input as it should be"+place+": the new card takes this one's place. Then wait for their answer.")
 		}
 		if !me.Via.Hand() {
 			run = ctx // an AI's change is its own call, with what it may do by itself
@@ -538,21 +576,71 @@ func (d *Desk) settle(ctx context.Context, p Proposal, s store.Set) (Proposal, e
 // Propose lays a prepared step on the desk. An open one with the same
 // operation about the same thing is replaced: there is one answer per question.
 func (d *Desk) Propose(ctx context.Context, p Proposal) (Proposal, error) {
+	p, _, _, err := d.lay(ctx, p, 0)
+	return p, err
+}
+
+// of is ctx as the person a step is for, when the app prepares it by itself.
+func (d *Desk) of(ctx context.Context, sub string) context.Context {
+	if me := who.From(ctx); me.Sub == "" && sub != "" && d.Person != nil {
+		if p, err := d.Person(ctx, sub); err == nil {
+			p.Via = me.Via
+			return who.With(ctx, p)
+		}
+	}
+	return ctx
+}
+
+// answered takes away what waited for the same as what was just done.
+func (d *Desk) answered(ctx context.Context, o *op.Op, in json.RawMessage, instead int64) error {
+	all, err := store.All[Proposal](ctx, d.r.DB, cols+`WHERE state IN ('open','later','timed','failed') AND op=?`, o.Name)
+	if err != nil {
+		return err
+	}
+	for _, p := range all {
+		d.mu.Lock()
+		busy := d.busy[p.ID] // it is this one that was said yes to
+		d.mu.Unlock()
+		if busy || p.ID != instead && !o.Same(ctx, p.Input, in) || !d.sees(ctx, p) {
+			continue
+		}
+		if err := d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"state": "gone", "decided_at": store.Now()}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lay is Propose, with the card that was named to go for it. It says which cards went and which wait beside it.
+func (d *Desk) lay(ctx context.Context, p Proposal, named int64) (_ Proposal, gone, beside []Named, err error) {
 	if len(p.Input) == 0 {
 		p.Input = json.RawMessage(`{}`)
 	}
 	if p.Op != "" && d.r.Get(p.Op) == nil {
-		return p, fmt.Errorf("no operation %q", p.Op)
+		return p, nil, nil, fmt.Errorf("no operation %q", p.Op)
 	}
 	p.Talk = cmp.Or(p.Talk, Talk(ctx))
 	if p.State == "" {
 		p.State = "open"
 	}
 	p.By, p.At = who.From(ctx).Sub, store.Now()
-	err := d.r.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+	if p.Op != "" {
+		p.Input = d.r.Get(p.Op).Righted(d.of(ctx, p.For), p.Input)
+	}
+	if named != 0 {
+		if o, err := d.Get(ctx, named); err != nil {
+			return p, nil, nil, err
+		} else if !slices.Contains([]State{"open", "later", "timed", "failed"}, o.State) {
+			return p, nil, nil, fault.New(409, "decided",
+				"Darüber ist schon entschieden. | An die Stelle dieser Karte kann nichts mehr treten. | Leg es ohne sie neu hin.",
+				"This has been decided already. | Nothing can take the place of card "+fmt.Sprint(named)+" any more: it is "+string(o.State)+". | If it is still needed, call this again without instead.").Then("getProposal")
+		}
+	}
+	err = d.r.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		if p.Ref != "" {
-			old, err := store.All[Proposal](ctx, d.r.DB, cols+`WHERE state IN ('open','timed','failed') AND ref=? AND op=? AND (op<>'' OR kind=?) ORDER BY id`, p.Ref, p.Op, p.Kind)
+		gone, beside = nil, nil
+		if p.Ref != "" || named != 0 {
+			old, err := store.All[Proposal](ctx, d.r.DB, cols+`WHERE id=? OR state IN ('open','timed','failed') AND ref<>'' AND ref=? AND op=? AND (op<>'' OR kind=?) ORDER BY id`, named, p.Ref, p.Op, p.Kind)
 			if err != nil {
 				return err
 			}
@@ -560,6 +648,11 @@ func (d *Desk) Propose(ctx context.Context, p Proposal) (Proposal, error) {
 				if !d.sees(ctx, o) {
 					continue // a colleague's, which this person knows nothing of
 				}
+				if o.ID != named && p.Op != "" && !d.r.Get(p.Op).Same(ctx, o.Input, p.Input) {
+					beside = append(beside, Named{o.ID, words.Read(o.Title, who.From(ctx).Lang)})
+					continue
+				}
+				gone = append(gone, Named{o.ID, words.Read(o.Title, who.From(ctx).Lang)})
 				if _, err := tx.ExecContext(ctx, `UPDATE proposal SET state='gone', decided_at=? WHERE id=?`, p.At, o.ID); err != nil {
 					return err
 				}
@@ -575,7 +668,7 @@ func (d *Desk) Propose(ctx context.Context, p Proposal) (Proposal, error) {
 			"ref": p.Ref, "for_sub": p.For, "talk": p.Talk, "rank": p.Rank, "state": p.State, "until": p.Until, "by_sub": p.By, "at": p.At, "first": p.First})
 		return err
 	})
-	return p, err
+	return p, gone, beside, err
 }
 
 // Drop takes open steps about a thing off the desk, because they are no longer needed. kind "" means all.

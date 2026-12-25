@@ -232,10 +232,39 @@ func TestLogIsOnlyAddedTo(t *testing.T) {
 	if _, err := d.Insert(ctx, "firm", Set{"name": "A"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`DELETE FROM kit_act`, `UPDATE kit_act SET by_name='x'`, `DELETE FROM kit_change`} {
+	for _, q := range []string{`DELETE FROM kit_act`, `UPDATE kit_act SET by_name='x'`, `UPDATE kit_act SET note='x', by_name='x'`, `DELETE FROM kit_change`} {
 		if _, _, err := d.Exec(t.Context(), q); err == nil {
 			t.Fatalf("%s went through", q)
 		}
+	}
+}
+
+// What an act is about is often known only after its first write: the paper has its number once it is made.
+func TestALateNoteReachesTheLog(t *testing.T) {
+	d := open(t)
+	ctx, a := act(t.Context(), "add")
+	stands := func() string {
+		s, _ := One[string](t.Context(), d, `SELECT ref||' '||note FROM kit_act WHERE id=?`, a.ID())
+		return s
+	}
+	id, err := d.Insert(ctx, "firm", Set{"name": "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	Note(ctx, "firm/1", "")
+	if err := d.Update(ctx, "firm", id, Set{"name": "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := stands(); s != "firm/1 " {
+		t.Errorf("after the next write: %q", s)
+	}
+	Note(ctx, "firm/2", "B") // the thing stands, the name was still missing
+	if err := d.Noted(ctx); err != nil || stands() != "firm/1 B" {
+		t.Errorf("at the end: %q %v", stands(), err)
+	}
+	Note(ctx, "firm/3", "C")
+	if err := d.Noted(ctx); err != nil || stands() != "firm/1 B" {
+		t.Errorf("what was said first does not stay: %q %v", stands(), err)
 	}
 }
 

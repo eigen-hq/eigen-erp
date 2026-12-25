@@ -20,14 +20,16 @@
       fault = asFault(e);
     }
   };
+  /** It has the page to itself, whose headline says it already. */
+  let { alone = false }: { alone?: boolean } = $props();
 </script>
 
 <section class="card" id="privacy">
-  <h2 class="ct"><Icon name="shield" />{t("Datenschutz", "Privacy")}</h2>
+  <h2 class={alone ? "vh" : "ct"}><Icon name="shield" />{t("Datenschutz", "Privacy")}</h2>
   <div class="mine">
     <p>
       {t("Alles, was hier über dich gespeichert ist", "Everything stored about you here")}
-      <small role="status">{until ? t(`Es liegt bei deinen Downloads. Hier wird die Datei bis ${day(until)} von selbst gelöscht.`, `It is in your downloads. Here the file is deleted by itself by ${day(until)}.`) : t("Dein Konto, deine Gespräche mit mir und was du getan hast, in einer Datei zum Lesen und Mitnehmen. Nur du bekommst sie.", "Your account, your talks with me and what you did, in one file to read and take along. Only you get it.")}</small>
+      <small role="status">{until ? t(`Es liegt bei deinen Downloads. Hier wird die Datei bis ${day(until)} von selbst gelöscht.`, `It is in your downloads. Here the file is deleted by itself by ${day(until)}.`) : t("Was in dieser App über dich steht, dein Konto, deine Gespräche mit mir und was du getan hast, in einer Datei zum Lesen und Mitnehmen. Nur du bekommst sie.", "What this app has about you, your account, your talks with me and what you did, in one file to read and take along. Only you get it.")}</small>
     </p>
     <button class="b" disabled={doing.now} onclick={take}>{doing.now ? t("Kommt gleich …", "On its way …") : t("Herunterladen", "Download")}</button>
   </div>
@@ -81,7 +83,7 @@
     color: var(--t2);
     font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 480px) {
+  @media (max-width: 30em) {
     .mine {
       flex-wrap: wrap;
     }

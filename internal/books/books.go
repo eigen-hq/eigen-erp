@@ -122,6 +122,7 @@ func New(k *app.Kit) *Books {
 	b.exportOps()
 	b.howtoOps()
 	b.todayOps()
+	b.briefly()
 	b.work()
 	return b
 }

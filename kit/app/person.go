@@ -30,6 +30,8 @@ type Somebody struct {
 	Name string
 	// Mail is where an answer reaches them, Lang the language they read; empty: the company's.
 	Mail, Lang string
+	// Told: they have their answer already, such as in the reply to their own mail. Then there is no letter.
+	Told bool
 	// Du: one of the company's own, who is called by their first name.
 	Du bool
 	// Words name them too: other addresses, an old name. The talks with the agent, the cards and the log lose
@@ -137,7 +139,7 @@ func offer[I, O any](k *Kit, o op.Op, f func(ctx context.Context, in I) (O, erro
 // people adds what everybody has a right to. After Setup: an app may do it its own way.
 func (k *Kit) people() {
 	if k.App.Periods != nil {
-		offer(k, op.Op{Name: "listPeriods", Kind: op.Read, Title: words.T{De: "Wie lange was bleibt", En: "How long things stay"},
+		offer(k, op.Op{Name: "listPeriods", Kind: op.Read, Rare: true, Title: words.T{De: "Wie lange was bleibt", En: "How long things stay"},
 			About: "How long the app keeps what it knows about people, and why, before it deletes it by itself. For everybody who asks how long something stays."},
 			func(ctx context.Context, _ None) (Periods, error) { return k.periods(ctx), nil })
 	}
@@ -150,16 +152,16 @@ func (k *Kit) people() {
 	}
 	const what = " into one file: a page to read, their files, and all of it once more for programs. It answers what is in it and where to download it, not the data itself."
 	lasting := words.T{De: "Es ist eine Kopie und geht nach einem Monat von selbst.", En: "It is a copy, and goes by itself after a month."}.Both()
-	offer(k, op.Op{Name: "exportMe", Kind: op.Write, Lasting: lasting, Title: words.T{De: "Eigene Daten zusammengestellt", En: "Put together one's own data"}, Does: words.T{De: "Eigene Daten zusammenstellen", En: "Put together one's own data"},
+	offer(k, op.Op{Name: "exportMe", Kind: op.Write, Rare: true, Lasting: lasting, Title: words.T{De: "Eigene Daten zusammengestellt", En: "Put together one's own data"}, Does: words.T{De: "Eigene Daten zusammenstellen", En: "Put together one's own data"},
 		About: "Puts everything the app has about the person who asks" + what + " For somebody who works here and wants to know what is stored about them."},
 		func(ctx context.Context, _ None) (Copy, error) {
 			return k.export(ctx, whose{colleague + who.From(ctx).Sub})
 		})
-	offer(k, op.Op{Name: "exportPerson", Kind: op.Write, Lasting: lasting, Title: words.T{De: "Alles über jemanden zusammengestellt", En: "Put together everything about somebody"}, Does: words.T{De: "Alles über jemanden zusammenstellen", En: "Put together everything about somebody"},
+	offer(k, op.Op{Name: "exportPerson", Kind: op.Write, Rare: true, Lasting: lasting, Title: words.T{De: "Alles über jemanden zusammengestellt", En: "Put together everything about somebody"}, Does: words.T{De: "Alles über jemanden zusammenstellen", En: "Put together everything about somebody"},
 		About: "Puts everything the app has about somebody" + what + " It is the copy the law gives everybody (GDPR, articles 15 and 20): use it when somebody asks what there is about them, and attach the file to the answer. Others may be named in it, so a person looks through it before it goes out. A colleague gets their own with exportMe." + refs},
 		k.export, op.May(func(ctx context.Context, in whose) error { _, err := k.somebody(ctx, in.Ref); return err }))
 	may := op.May(func(ctx context.Context, in forgetIn) error { _, err := k.leaves(ctx, in.Ref); return err })
-	offer(k, op.Op{Name: "lookAtForgetting", Kind: op.Read, Title: words.T{De: "Nachgesehen, was gelöscht werden kann", En: "Looked at what can be deleted"}, Does: words.T{De: "Nachsehen, was gelöscht werden kann", En: "Look at what can be deleted"},
+	offer(k, op.Op{Name: "lookAtForgetting", Kind: op.Read, Rare: true, Title: words.T{De: "Nachgesehen, was gelöscht werden kann", En: "Looked at what can be deleted"}, Does: words.T{De: "Nachsehen, was gelöscht werden kann", En: "Look at what can be deleted"},
 		About: "What forgetPerson would do with the same input: what goes for good, what has to stay, why and until when, which loose papers go too, what is better done before (first), and the answer they would get. It changes nothing. Tell the person before you ask for their yes." + refs},
 		func(ctx context.Context, in forgetIn) (Forgetting, error) {
 			s, err := k.leaves(ctx, in.Ref)
@@ -172,7 +174,7 @@ func (k *Kit) people() {
 			}
 			return k.forgetting(s, in.Keep, went)
 		}, may)
-	offer(k, op.Op{Name: "forgetPerson", Kind: op.Final, Lasting: lawful, Title: words.T{De: "Daten eines Menschen gelöscht", En: "Deleted somebody's data"}, Does: words.T{De: "Daten eines Menschen löschen", En: "Delete somebody's data"},
+	offer(k, op.Op{Name: "forgetPerson", Kind: op.Final, Rare: true, Lasting: lawful, Title: words.T{De: "Daten eines Menschen gelöscht", En: "Deleted somebody's data"}, Does: words.T{De: "Daten eines Menschen löschen", En: "Delete somebody's data"},
 		About: "Deletes for good what nobody needs any more about somebody who asks for it (GDPR, article 17) or is in here by mistake: out of the history, the cards and the talks too, out of this one a little later. What a law wants stays, and goes by itself on the day the answer names. Call lookAtForgetting first." + refs},
 		k.forget, may,
 		op.Card(func(ctx context.Context, in forgetIn) (string, string) {
@@ -309,7 +311,9 @@ func (k *Kit) forgetting(s Somebody, keep []string, went store.Went) (Forgetting
 	if k.Cell.Post != nil {
 		out.Mail = s.Mail
 	}
-	out.Letter = k.letter(s, out)
+	if !s.Told {
+		out.Letter = k.letter(s, out)
+	}
 	return out, nil
 }
 
@@ -379,6 +383,7 @@ func (k *Kit) forget(ctx context.Context, in forgetIn) (out Forgetting, err erro
 		if err != nil {
 			return err
 		}
+		in.Tell = in.Tell && !s.Told
 		if in.Tell && (s.Mail == "" || k.Cell.Post == nil) {
 			return fault.New(409, "no-way-to-tell",
 				"Eine Antwort kann ich hier nicht schicken. | Es gibt keine Mailadresse, oder diese App verschickt keine Mails. Gelöscht ist noch nichts. | Lösch ohne Antwort und schick den Text auf einem anderen Weg.",
@@ -444,7 +449,11 @@ func (k *Kit) tell(ctx context.Context, s Somebody, l *Letter) error {
 	ctx, stop := context.WithTimeout(ctx, 20*time.Second) // nobody else can write meanwhile
 	defer stop()
 	out := mail.Out{To: []mail.Who{{Name: s.Name, Address: s.Mail}}, Subject: l.Subject, Text: l.Text}
-	if me := who.From(ctx); me.Email != "" { // it asks them to write back, and nobody reads the app's own mailbox
+	// It asks them to write back, and nobody reads the app's own mailbox: that goes where people reach the
+	// company (App.Answers), or to whoever deletes them.
+	if k.App.Answers != nil {
+		out.ReplyTo = k.answers(ctx)
+	} else if me := who.From(ctx); me.Email != "" {
 		out.ReplyTo = []mail.Who{{Name: me.Name, Address: me.Email}}
 	}
 	_, err := k.Cell.Post.Send(ctx, out)

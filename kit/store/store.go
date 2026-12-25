@@ -198,10 +198,22 @@ type Act struct {
 	id   int64
 	ref  string
 	note string
+	// kept is the ref and note that stand in the log.
+	kept [2]string
+}
+
+// late says whether something was noted after the act got its line in the log.
+func (a *Act) late() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.id != 0 && a.kept != [2]string{a.ref, a.note}
 }
 
 // ID is the act's number in the log, 0 while it changed nothing.
 func (a *Act) ID() int64 { return a.id }
+
+// Undoable says whether something is written down that undo takes back.
+func (a *Act) Undoable() bool { return a != nil && a.id != 0 && a.Lasting == "" && a.Counter == "" }
 
 type actKey struct{}
 
@@ -214,7 +226,8 @@ func Current(ctx context.Context) *Act {
 	return a
 }
 
-// Note says what the act is about, for the log: the thing ("company/12") and its name.
+// Note says what the act is about, for the log: the thing ("company/12") and its name. What was said first
+// stays. It may come after the first write: the next one brings it along, or the end of the act (Noted).
 func Note(ctx context.Context, ref, name string) {
 	if a := Current(ctx); a != nil {
 		a.mu.Lock()
@@ -226,6 +239,14 @@ func Note(ctx context.Context, ref, name string) {
 			a.note = name
 		}
 	}
+}
+
+// Noted writes down what was noted after the last write of an act. The one who began the act calls it at its end.
+func (d *DB) Noted(ctx context.Context) error {
+	if a := Current(ctx); a == nil || !a.late() {
+		return nil
+	}
+	return d.Do(ctx, func(context.Context, *Tx) error { return nil })
 }
 
 type txKey struct{}
@@ -300,12 +321,21 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 			id, at, a.Op, a.Title.De, a.Title.En, note, ref, p.Sub, p.Name, string(p.Via), a.undoOf, a.Lasting, a.Counter); err != nil {
 			return err
 		}
+	} else if a.late() {
+		if _, err := sqltx.ExecContext(ctx, `UPDATE kit_act SET note=?, ref=? WHERE id=?`, note, ref, id); err != nil {
+			return err
+		}
 	}
 	if err := sqltx.Commit(); err != nil {
 		return err
 	}
 	if fresh {
 		a.id = id
+	}
+	if a.id != 0 {
+		a.mu.Lock()
+		a.kept = [2]string{ref, note}
+		a.mu.Unlock()
 	}
 	for _, f := range tx.after {
 		f(context.WithoutCancel(ctx))

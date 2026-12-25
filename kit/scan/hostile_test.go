@@ -109,7 +109,7 @@ func inContainer(t *testing.T, r request, pdf []byte, alone bool) (a answer, cam
 	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
 	defer stop()
 	c := exec.CommandContext(ctx, self, Command)
-	c.Env, c.Stdin = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=cpu.bmi1=off"}, io.MultiReader(&in, bytes.NewReader(pdf))
+	c.Env, c.Stdin = []string{"PDF_CACHE=" + CacheDir, "GODEBUG=" + plain}, io.MultiReader(&in, bytes.NewReader(pdf))
 	said := &start{}
 	c.Stderr = said
 	out, err := c.StdoutPipe()

@@ -600,6 +600,7 @@ func TestDemo(t *testing.T) {
 			t.Errorf("%+v, the month itself %+v", m, one.Month)
 		}
 	}
+	o.short()
 	for ask, want := range map[string]string{
 		"Schreib Weber eine Rechnung über 12 Stunden": "816,00", "Wer schuldet uns noch Geld?": "Hotel am Markt",
 		"Rechne das Hotel ab": "Der Entwurf für", "Wie steht es ums Konto?": "€", "Who still owes us money?": "overdue",
@@ -607,11 +608,10 @@ func TestDemo(t *testing.T) {
 		l := []demoMsg{{Role: "user", Content: json.RawMessage(`"` + ask + `"`)}}
 		_, tool, args := demoAnswer(l)
 		in, _ := json.Marshal(args)
-		out, err := o.R.Run(o.ctx, tool, in)
+		_, raw, err := o.R.Tell(o.ctx, tool, in)
 		if err != nil {
 			t.Fatalf("%s: %s %s: %v", ask, tool, in, err)
 		}
-		raw, _ := json.Marshal(out)
 		said, _ := json.Marshal(string(raw))
 		call := demoMsg{Role: "assistant"}
 		_ = json.Unmarshal([]byte(`[{"function":{"name":"`+tool+`"}}]`), &call.Calls)

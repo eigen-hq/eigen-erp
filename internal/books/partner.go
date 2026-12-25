@@ -149,15 +149,17 @@ func (b *Books) partnerLines(ctx context.Context, which, kind, words, sort strin
 		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+spent")+` DESC, name COLLATE NOCASE`, today.String(), today.Plus(-365).String(), words, kind, sort)
 }
 
+// partnersOut is a list of contacts.
+type partnersOut struct {
+	Partners []PartnerLine `json:"partners"`
+	Removed  []PartnerLine `json:"removed,omitempty" jsonschema:"contacts taken off the lists that fit the text; savePartner with back brings one back"`
+	Total    int           `json:"total" jsonschema:"how many there are, with those left out here"`
+	Late     int           `json:"late" jsonschema:"how many of all of them owe us something overdue"`
+	Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
+	CRM      string        `json:"crm,omitempty" jsonschema:"whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody"`
+}
+
 func (b *Books) partnerOps() {
-	type list struct {
-		Partners []PartnerLine `json:"partners"`
-		Removed  []PartnerLine `json:"removed,omitempty" jsonschema:"contacts taken off the lists that fit the text; savePartner with back brings one back"`
-		Total    int           `json:"total" jsonschema:"how many there are, with those left out here"`
-		Late     int           `json:"late" jsonschema:"how many of all of them owe us something overdue"`
-		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
-		CRM      string        `json:"crm,omitempty" jsonschema:"whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody"`
-	}
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
 		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
 		func(ctx context.Context, in struct {
@@ -166,12 +168,12 @@ func (b *Books) partnerOps() {
 			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
 			Sort  string `json:"sort,omitempty" jsonschema:"size: who brought or cost most in the last twelve months first; left out: who has something open first"`
 			CRM   bool   `json:"crm,omitempty" jsonschema:"also look in the cell's CRM"`
-		}) (list, error) {
+		}) (partnersOut, error) {
 			if in.Limit <= 0 {
 				in.Limit = 100
 			}
 			l, err := b.findPartners(ctx, in.Kind, in.Text, in.Sort)
-			out := list{Partners: l[:min(in.Limit, len(l))], Total: len(l)}
+			out := partnersOut{Partners: l[:min(in.Limit, len(l))], Total: len(l)}
 			for _, p := range l {
 				if p.Late > 0 {
 					out.Late++

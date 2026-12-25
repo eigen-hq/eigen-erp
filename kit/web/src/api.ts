@@ -80,8 +80,11 @@ export async function call<O = unknown>(name: string, input: object = {}): Promi
 /** Asks the server itself. ms is how long to wait for its answer. */
 export async function post<O = unknown>(name: string, input: object, headers: Record<string, string> = {}, ms = 0): Promise<O> {
   let res: Response;
+  const body = JSON.stringify(input);
   try {
-    res = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Lang": lang, ...headers }, body: JSON.stringify(input), signal: ms ? AbortSignal.timeout(ms) : null });
+    // Who presses "Send" and closes the page at once has sent it. The browser takes no more than 64 KB along.
+    const keepalive = body.length < 16_000 && !/^(get|find|list|look)/.test(name);
+    res = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Lang": lang, ...headers }, body, keepalive, signal: ms ? AbortSignal.timeout(ms) : null });
   } catch {
     throw away();
   }

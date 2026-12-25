@@ -93,7 +93,7 @@
   :global(:root[data-live="2"]) i.lo {
     display: block;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 45em) {
     .aur {
       height: 360px;
       border-radius: var(--r-screen) var(--r-screen) 0 0;
