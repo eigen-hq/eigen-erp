@@ -400,8 +400,9 @@ func Within(a, b string) bool {
 	return len(x) > 1 && !slices.ContainsFunc(x, func(w string) bool { return !slices.Contains(y, w) })
 }
 
-// Same says whether two names mean the same company or person: "Baeckerei Mueller" on a bank
-// statement is the "Bäckerei Müller GmbH" of an invoice.
+// Same says whether two names can mean the same company or person: "Baeckerei Mueller" on a bank
+// statement is the "Bäckerei Müller GmbH" of an invoice, and "Müller" too. All words of the shorter one
+// have to stand in the other, or "Hotel Adler Bonn" would be "Hotel Adler Köln".
 func Same(a, b string) bool {
 	x, y := words(a), words(b)
 	if len(x) == 0 || len(y) == 0 {
@@ -410,22 +411,17 @@ func Same(a, b string) bool {
 	if len(x) > len(y) {
 		x, y = y, x
 	}
-	joined := strings.Join(y, "")
-	hit := 0
-	for _, w := range x {
-		for _, v := range y {
-			if w == v || len(w) > 4 && strings.HasPrefix(v, w) || len(v) > 4 && strings.HasPrefix(w, v) {
-				hit++
-				break
-			}
-		}
-	}
-	if len(x) > 0 && strings.Join(x, "") == joined {
+	if strings.Join(x, "") == strings.Join(y, "") {
 		return true
 	}
 	long := false
 	for _, w := range x {
 		long = long || len(w) > 3
+		if !slices.ContainsFunc(y, func(v string) bool {
+			return w == v || len(w) > 4 && strings.HasPrefix(v, w) || len(v) > 4 && strings.HasPrefix(w, v)
+		}) {
+			return false
+		}
 	}
-	return long && hit*3 >= len(x)*2
+	return long
 }

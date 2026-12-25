@@ -568,6 +568,15 @@ func (b *Books) meet(ctx context.Context, in PartnerInfo) (Partner, error) {
 	return b.addTo(ctx, p, in)
 }
 
+// meetSupplier is meet for who sent a bill.
+func (b *Books) meetSupplier(ctx context.Context, in PartnerInfo) (Partner, error) {
+	p, _, err := b.sameSupplier(ctx, in)
+	if err != nil {
+		return p, err
+	}
+	return b.addTo(ctx, p, in)
+}
+
 // addTo adds to a partner what was not known before.
 func (b *Books) addTo(ctx context.Context, p Partner, in PartnerInfo) (Partner, error) {
 	var err error

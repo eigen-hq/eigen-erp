@@ -640,7 +640,7 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	} else if d.Supplier.Name != "" && !d.Own(k) {
 		if e.Partner == 0 {
 			s := d.Supplier
-			if old, fresh, err := b.sameOrNew(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
+			if old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
 				if old.Party.Email == "" && b.sells(ctx, old.ID) {
 					s.Email = "" // our invoices go to them: a bill does not say where
 				}
@@ -648,10 +648,10 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 					s.Phone, s.Email, s.Contact = "", "", "" // whoever changes the account does not say whom to call about it
 				}
 			}
-			if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
+			if p, err = b.meetSupplier(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 				// An odd VAT ID on a bill is a finding, no reason to stop.
 				s.VatID = ""
-				if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
+				if p, err = b.meetSupplier(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 					return err
 				}
 			}
