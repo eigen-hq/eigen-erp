@@ -94,6 +94,9 @@ func (b *Books) followUp(ctx context.Context, in sendIn) (Document, Mail, error)
 func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
+	if err := b.asSeen(ctx, "sendFollowUp", []string{ref("document", in.ID)}, in.ID); err != nil {
+		return DocumentView{}, err
+	}
 	d, m, err := b.followUp(ctx, in)
 	if err != nil {
 		return DocumentView{}, err

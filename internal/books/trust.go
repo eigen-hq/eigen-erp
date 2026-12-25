@@ -191,6 +191,26 @@ func (b *Books) movesBack(ctx context.Context, act int64) bool {
 	return false
 }
 
+// asSeen holds what a person agreed to for later to what they saw: when the paper, whom it goes to or the
+// letterhead changed after their yes, it does not leave, and the card is back and says why.
+func (b *Books) asSeen(ctx context.Context, op string, refs []string, docs ...int64) error {
+	args := append([]any{op, store.Now()}, anys(refs)...)
+	said, err := store.All[string](ctx, b.DB, `SELECT decided_at FROM proposal WHERE op=? AND state='timed' AND until<=? AND ref IN (`+marks(len(refs))+`) LIMIT 1`, args...)
+	if err != nil || len(said) == 0 {
+		return err // it was not agreed for later, or they press it now
+	}
+	in := marks(len(docs))
+	args = append(append([]any{said[0]}, anys(docs)...), anys(docs)...)
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM kit_change c JOIN kit_act a ON a.id=c.act WHERE a.at>? AND (
+		c.tbl='document' AND c.rid IN (`+in+`) AND (json_type(c.after,'$.doc') IS NOT NULL OR json_type(c.after,'$.partner') IS NOT NULL)
+		OR c.tbl='partner' AND c.rid IN (SELECT partner FROM document WHERE id IN (`+in+`)) AND json_type(c.after,'$.party') IS NOT NULL
+		OR c.tbl='setting' AND c.rid IN (SELECT id FROM setting WHERE name IN ('seller','greeting','advisor')))`, args...)
+	if err != nil || n == 0 {
+		return err
+	}
+	return fault.New(409, "changed-since", "Das ist noch nicht hinausgegangen. | Nach deinem Ja hat sich daran etwas geändert, und so hast du es nicht gesehen. | Sieh es dir noch einmal an und sag dann Ja.", "This has not left yet. | Something about it changed after your yes, and you have not seen it like this. | Look at it once more, then say yes.")
+}
+
 // settleBack works out again what is paid on the papers whose payments an undo moved: others may have
 // come since.
 func (b *Books) settleBack(c store.Changed) {

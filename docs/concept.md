@@ -63,6 +63,18 @@ person has picked one for that bill. Both are shown, the one a person confirmed 
 was prepared for the other one no longer counts. `payables` decides it once (`internal/books/account.go`), and the list, the
 card, the QR code and the file for the bank all follow.
 
+**What waits, in one place.** Besides the cards there is what only a person can do or say: send a prepared transfer at
+the bank, find a receipt, say what money was for, who sat at the table. `Waiting` (`internal/books/waiting.go`) lists it for
+the first page and, through `listWaiting`, for the place where the platform shows what waits in all apps. A card has
+buttons there only when its title and reason are enough to decide. What goes to a customer is read first.
+
+**A yes for later** (Monday at eight) holds for what was seen. When the paper, the recipient or the letterhead changes in
+between, nothing leaves, and the card is back with the reason.
+
+**A transfer that never left.** Prepared or even sent, it is not forgotten: when a later statement does not show it, the
+bill is to be paid again, and the card says to look at the bank first. Where no statement ever comes in, the person's
+word counts and the bill is paid.
+
 **Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
 asking, and the numbers of invoices. Everyone else sees them and who to ask.
 

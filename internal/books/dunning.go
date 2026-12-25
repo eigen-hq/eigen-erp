@@ -172,6 +172,9 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
+	if err := b.asSeen(ctx, "sendReminder", []string{ref("document", docs[0].ID)}, in.Documents...); err != nil {
+		return v, err
+	}
 	for _, d := range docs {
 		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=? AND day=?`, d.ID, v.Letter.Date.String())
 		if err != nil {

@@ -967,6 +967,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	}
 	b.once.Lock()
 	defer b.once.Unlock()
+	if err := b.asSeen(ctx, "sendDocument", []string{ref("document", in.ID)}, in.ID); err != nil {
+		return DocumentView{}, err
+	}
 	d, err := b.document(ctx, in.ID)
 	if err != nil {
 		return DocumentView{}, err

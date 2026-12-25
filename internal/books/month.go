@@ -332,6 +332,9 @@ func (b *Books) monthOps() {
 	op.Add(b.R, op.Op{Name: "handOverMonth", Kind: op.Reach, Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen.",
 		About: "Sends a month to the tax advisor: the bookings for DATEV, customers and suppliers, all papers. What came in late for earlier months goes along. Papers that were handed over do not change any more."},
 		func(ctx context.Context, in handIn) (MonthView, error) {
+			if err := b.asSeen(ctx, "handOverMonth", []string{"month/" + in.Month}); err != nil {
+				return MonthView{}, err
+			}
 			if err := b.handOver(ctx, in); err != nil {
 				return MonthView{}, err
 			}

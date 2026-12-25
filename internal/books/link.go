@@ -659,6 +659,9 @@ func (b *Books) linkOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
+			if err := b.asSeen(ctx, "answerQuestion", []string{ref("reply", r.ID), ref("document", id)}, id); err != nil {
+				return DocumentView{}, err
+			}
 			d, err := b.document(ctx, id)
 			if err != nil {
 				return DocumentView{}, err

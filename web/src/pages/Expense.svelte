@@ -57,6 +57,16 @@
   const meal = $derived(splits.some((s) => s.category === "entertainment"));
   const one = $derived(e && e.doc.splits.length <= 1 ? e.doc.splits[0] : undefined);
   const unread = $derived(!!e && !e.readBy);
+  /** The discount as it stands on the paper: so much within so many days. Half of it is not saved yet. */
+  let half = $state<{ rate?: number; days?: number }>({});
+  const early = $derived({ rate: half.rate ?? e?.doc.early?.rate ?? 0, days: half.days ?? e?.doc.early?.days ?? 0 });
+  function cut(x: { rate?: number; days?: number }) {
+    half = { ...half, ...x };
+    const none = !(x.rate ?? x.days);
+    if (!none && !(early.rate && early.days)) return;
+    change({ early: none ? { rate: 0, days: 0 } : { ...early } });
+    half = {};
+  }
   const off = $derived((e?.findings ?? []).filter((f) => !f.fine));
   const rest = $derived(e ? Math.round((e.gross - e.paid) * 100) / 100 : 0);
   const done = $derived(!!e && (rest <= 0 || e.how === "cash"));
@@ -117,6 +127,8 @@
           {#if e.pay?.accounts}
             <Which accounts={e.pay.accounts} value={to ?? e.pay.accounts.best} pick={(x) => (to = x)} />
           {:else if e.how === "transfer" && !done && e.pay?.iban && e.doc.iban && iban(e.pay.iban) !== iban(e.doc.iban)}<p class="off"><Icon name="info" size={16} /><span>{t(`Das Geld geht an ${iban(e.pay.iban)}, nicht an das Konto auf der Rechnung. So ist es entschieden.`, `The money goes to ${iban(e.pay.iban)}, not to the account on the bill. That was decided.`)}</span></p>{/if}
+          {#if e.pay?.saves && !e.pay.ready}<p class="off"><Icon name="info" size={16} /><span>{t(`Bis ${day(e.pay.early!)} bezahlt spart es ${exact(e.pay.saves)} Skonto.`, `Paid by ${day(e.pay.early!)} it saves ${exact(e.pay.saves)}.`)}</span></p>{/if}
+          {#if e.pay?.missed}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung vom ${day(e.pay.missed)} steht nicht auf dem Kontoauszug. Schau bei der Bank nach, bevor du noch einmal bezahlst.`, `A transfer of ${day(e.pay.missed)} does not show on the bank statement. Look at your bank before you pay again.`)}</span></p>{/if}
           {#if e.pay?.stale}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung an ${iban(e.pay.stale)} war schon vorbereitet und gilt nicht mehr. Hast du sie bei der Bank schon abgeschickt?`, `A transfer to ${iban(e.pay.stale)} was prepared already and no longer counts. Have you sent it at the bank?`)} <a class="lk" href="/expenses?pay">{t("Dann sag es hier", "Then say so here")}</a></span></p>{/if}
           {#if e.state !== "gone" && !e.handed}<div class="acts">
             {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => (e.findings.some((f) => f.code === "new-iban" && !f.fine) ? api.acceptAccount({ id }) : api.acceptExpense({ id })), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{e.findings.some((f) => f.code === "new-iban" && !f.fine) ? t("Konto stimmt", "It is right") : guess && e.gross && off.length === 1 ? t(`Mit ${exact(e.gross)} eintragen`, `Enter it as ${exact(e.gross)}`) : off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
@@ -149,7 +161,8 @@
               {#if abroad && abroad.by !== "bank"}<div class="field"><span>{t("In Euro", "In euros")}</span><Num money value={guess ? undefined : e.gross} placeholder={e.gross ? t(`etwa ${exact(e.gross)}`, `about ${exact(e.gross)}`) : ""} change={(v) => (v ?? 0) !== (abroad.euros ?? 0) && change({ euros: v ?? 0 }, true)} label={t("In Euro", "In euros")} /></div>{/if}
               <label class="field"><span>{t("Nummer", "Number")}</span><input value={e.number ?? ""} onchange={(x) => change({ number: x.currentTarget.value })} /></label>
               <label class="field"><span>{t("Vom", "Dated")}</span><input type="date" value={e.day ?? ""} onchange={(x) => change({ date: x.currentTarget.value })} /></label>
-              {#if e.how === "transfer"}<label class="field"><span>{e.due && !e.doc.due ? t("Fällig (angenommen)", "Due (assumed)") : t("Fällig", "Due")}</span><input type="date" value={e.due ?? ""} onchange={(x) => change({ due: x.currentTarget.value })} /></label>{/if}
+              {#if e.how === "transfer"}<label class="field"><span>{e.due && !e.doc.due ? t("Fällig (angenommen)", "Due (assumed)") : t("Fällig", "Due")}</span><input type="date" value={e.due ?? ""} onchange={(x) => change({ due: x.currentTarget.value })} /></label>
+                <div class="field wide"><span>{t("Skonto", "Discount for paying soon")}</span><div class="skonto"><Num late value={early.rate || undefined} change={(v) => cut({ rate: v ?? 0 })} label={t("Skonto in Prozent", "Discount in per cent")} /><span>{t("% in", "% within")}</span><Num late digits={0} value={early.days || undefined} change={(v) => cut({ days: v ?? 0 })} label={t("Tage für das Skonto", "Days for the discount")} /><span>{t("Tagen", "days")}</span></div></div>{/if}
               {#if one}
                 <label class="field"><span>{t("Art", "Kind")}</span><select value={one.category || "other"} onchange={(x) => change({ category: x.currentTarget.value as Change["category"] })}>{#each kinds.value?.categories ?? [] as c (c.key)}<option value={c.key}>{c.name}</option>{/each}</select></label>
                 <label class="field"><span>{t("Steuer darin", "Tax in it")}</span><select value={one.tax || "none"} onchange={(x) => change({ tax: x.currentTarget.value as Change["tax"] })}>{#each taxes as x (x[0])}<option value={x[0]}>{x[1]}</option>{/each}</select></label>
@@ -220,6 +233,21 @@
     color: var(--t2);
     font-size: var(--t-body);
     font-weight: 500;
+  }
+  .seg > button {
+    padding: 0 10px; /* all four side by side */
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+  .skonto {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .skonto :global(.num) {
+    width: 4.5em;
+    text-align: right;
   }
   .lines li {
     display: flex;

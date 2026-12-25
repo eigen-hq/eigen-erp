@@ -195,10 +195,10 @@ test("a customer answers a mail, and what I do not know keeps the answer here", 
   await card(page, /^Café Lindgren schreibt zu Angebot/);
   const answer = page.getByLabel("Deine Antwort");
   await expect(page.getByText("Ginge die Theke auch in Nussbaum")).toBeVisible();
-  await page.getByRole("button", { name: "Antwort senden" }).click();
+  await page.locator(".ready").getByRole("button", { name: "Senden", exact: true }).click();
   await expect(page.getByText("In der Antwort ist noch eine Lücke.")).toBeVisible();
   await answer.fill((await answer.inputValue()).replace(/\[\?.*\?\]/, "um 900 Euro"));
-  await page.getByRole("button", { name: "Antwort senden" }).click();
+  await page.locator(".ready").getByRole("button", { name: "Senden", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
   await page.goto("/income/18");
   await page.locator("aside summary").filter({ hasText: "Antwort" }).click();

@@ -1995,7 +1995,7 @@ export interface paths {
         put?: never;
         /**
          * Carried out transfers at the bank
-         * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Nothing counts as paid by that: the statement tells.
+         * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so.
          */
         post: operations["sentPayments"];
         delete?: never;
@@ -2605,6 +2605,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -2966,6 +2968,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -6664,6 +6668,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -9264,6 +9270,12 @@ export interface operations {
                     date?: string;
                     /** @description a day, such as 2026-03-31; empty: none */
                     due?: string;
+                    /** @description a discount for paying soon that the paper offers (Skonto): rate and days from its date */
+                    early?: {
+                        /** @description per cent, such as 19 */
+                        rate?: number;
+                        days?: number;
+                    };
                     /** @description in a few words what it is for */
                     text?: string;
                     /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
@@ -9578,6 +9590,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -9982,6 +9996,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -11685,6 +11701,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -13108,6 +13126,15 @@ export interface operations {
                             line?: number;
                             /** @description what is missing, for the person */
                             says: string;
+                        }[];
+                        /** @description what only a person can do or say, besides the prepared steps that wait for a yes: a transfer at the bank, a missing receipt */
+                        todo: {
+                            /** @description what it is about; it opens there */
+                            ref: string;
+                            title: string;
+                            why: string;
+                            due?: string;
+                            urgent?: boolean;
                         }[];
                         /** @description nothing has happened here yet */
                         empty: boolean;
@@ -14879,6 +14906,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -18805,7 +18834,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        /** @description they count as paid now, because no bank statement ever came in that could tell */
+                        paid: boolean;
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
@@ -20314,6 +20346,12 @@ export interface operations {
                         date?: string;
                         /** @description a day, such as 2026-03-31; empty: none */
                         due?: string;
+                        /** @description a discount for paying soon that the paper offers (Skonto): rate and days from its date */
+                        early?: {
+                            /** @description per cent, such as 19 */
+                            rate?: number;
+                            days?: number;
+                        };
                         /** @description in a few words what it is for */
                         text?: string;
                         /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
@@ -20629,6 +20667,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -21037,6 +21077,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */

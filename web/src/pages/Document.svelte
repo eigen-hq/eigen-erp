@@ -30,6 +30,8 @@
   const read = data(() => api.getDocument({ id, page: true }), ["document", "payment", "reminder", "partner", "setting", "link", "reply", "post"]);
   // What came back from the customer waits here too, not only on the desk.
   const desk = data(async () => (await api.listProposals({})) as { proposals: P[] }, ["proposal"]);
+  // Said yes to, and not on its way yet: it can still be stopped here.
+  const timed = data(async () => (await api.listProposals({ ref: `document/${id}`, state: "timed" })) as { proposals: P[] }, ["proposal"]);
   const d = $derived(read.value?.id === id ? read.value : undefined);
   $effect(() => {
     talk.ref = `document/${id}`;
@@ -209,6 +211,7 @@
           </div>
         </div>
         {#each ready as p (p.id)}<section class="card ready"><Proposal {p} again={() => (desk.again(), read.again())} /></section>{/each}
+        {#each timed.value?.proposals ?? [] as p (p.id)}<section class="card"><Proposal {p} again={() => (timed.again(), desk.again(), read.again())} /></section>{/each}
         {#if d.job}<div class="card"><Job j={d.job} /></div>{/if}
         <div class="card"><Life {steps} /></div>
         {#if draft}<div class="card"><Along {d} {change} /></div>{/if}

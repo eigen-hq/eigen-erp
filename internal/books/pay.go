@@ -56,10 +56,12 @@ type Payable struct {
 	// Accounts: the bill names another one than the contact has, and nobody has said which counts.
 	Accounts *Accounts `json:"accounts,omitempty" jsonschema:"the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both"`
 	// Stale is the account of a transfer that was prepared before the account changed.
-	Stale   string `json:"stale,omitempty" jsonschema:"a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again"`
-	Text    string `json:"text" jsonschema:"what stands on the transfer"`
-	Ready   string `json:"ready,omitempty" jsonschema:"the day it was prepared for the bank; the statement will tell when it left"`
-	Sent    bool   `json:"sent,omitempty" jsonschema:"somebody said that the bank has it"`
+	Stale string `json:"stale,omitempty" jsonschema:"a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again"`
+	Text  string `json:"text" jsonschema:"what stands on the transfer"`
+	Ready string `json:"ready,omitempty" jsonschema:"the day it was prepared for the bank; the statement will tell when it left"`
+	Sent  bool   `json:"sent,omitempty" jsonschema:"somebody said that the bank has it"`
+	// Missed is the day of a transfer the statement should show by now and does not.
+	Missed  string `json:"missed,omitempty" jsonschema:"a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again"`
 	Page    int64  `json:"page,omitempty"`
 	Partner int64  `json:"partner,omitempty"`
 	// Fresh: nothing ever went to this account.
@@ -104,7 +106,7 @@ func (b *Books) payables(ctx context.Context, only int64) ([]Payable, error) {
 		return nil, err
 	}
 	today := b.Today()
-	known, err := store.One[string](ctx, b.DB, `SELECT coalesce(max(balance_day),'') FROM account`)
+	known, err := b.shownUntil(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -128,8 +130,8 @@ func (b *Books) payables(ctx context.Context, only int64) ([]Payable, error) {
 				p.Sum, p.Early = r.Rest-p.Saves, until.String()
 			}
 		}
-		if t, err := sales.ParseDay(p.Ready); err == nil && !t.IsZero() && t.Until(today) > 5 && (known == "" || known > p.Ready) {
-			p.Ready, p.Sent = "", false // the statement says that it never left the account
+		if t, err := sales.ParseDay(p.Ready); err == nil && !t.IsZero() && !known.IsZero() && t.Until(known) > 4 {
+			p.Missed, p.Ready, p.Sent = p.Ready, "", false // the statement says that it never left the account
 		}
 		if p.IBAN, p.Accounts = accountFor(r.IBAN, r.IBANs, r.Said); p.Sent {
 			p.IBAN, p.Accounts = r.To, nil // it went where it went
@@ -183,39 +185,110 @@ func (b *Books) payOps() {
 		Batches []Batch `json:"batches" jsonschema:"what was prepared together, the newest first"`
 	}
 	op.Add(b.R, op.Op{Name: "sentPayments", Kind: op.Write, Title: text("Überweisungen bei der Bank abgeschickt", "Carried out transfers at the bank"),
-		About: "Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Nothing counts as paid by that: the statement tells."},
+		About: "Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so."},
 		func(ctx context.Context, in struct {
 			Batch    int64 `json:"batch" jsonschema:"those that were prepared together, from getPayments"`
 			Transfer int64 `json:"transfer,omitempty" jsonschema:"only this one of them, by its id; a stale one is only noted when it is named here"`
-		}) (struct{}, error) {
+		}) (atBank, error) {
+			b.once.Lock()
+			defer b.once.Unlock()
 			all, err := b.batches(ctx, `state='ready' AND batch=?`, in.Batch)
 			if err != nil {
-				return struct{}{}, err
+				return atBank{}, err
 			}
 			var names []string
 			var ids []int64
+			var sent []Transfer
 			for _, x := range all {
 				for _, t := range x.Transfers {
 					if t.ID == in.Transfer || in.Transfer == 0 && !t.Stale {
-						names, ids = append(names, t.Name), append(ids, t.ID)
+						names, ids, sent = append(names, t.Name), append(ids, t.ID), append(sent, t)
 					}
 				}
 			}
 			if len(ids) == 0 {
-				return struct{}{}, fault.New(409, "none-ready", "Hier wartet nichts mehr auf die Bank. | Die Überweisungen sind schon abgeschickt oder stehen auf dem Kontoauszug. | Du musst nichts tun.", "Nothing waits for the bank here any more. | The transfers were sent already, or they are on the statement. | There is nothing to do.")
+				return atBank{}, fault.New(409, "none-ready", "Hier wartet nichts mehr auf die Bank. | Die Überweisungen sind schon abgeschickt oder stehen auf dem Kontoauszug. | Du musst nichts tun.", "Nothing waits for the bank here any more. | The transfers were sent already, or they are on the statement. | There is nothing to do.")
 			}
 			store.Note(ctx, "payments", strings.Join(names, ", "))
-			if _, _, err = b.DB.Exec(ctx, `UPDATE transfer SET state='sent' WHERE id IN (`+marks(len(ids))+`)`, anys(ids)...); err != nil {
-				return struct{}{}, err
+			known, err := b.shownUntil(ctx)
+			if err != nil {
+				return atBank{}, err
 			}
-			return struct{}{}, b.askAccounts(ctx)
+			return atBank{Paid: known.IsZero()}, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if _, _, err := b.DB.Exec(ctx, `UPDATE transfer SET state='sent' WHERE id IN (`+marks(len(ids))+`)`, anys(ids)...); err != nil {
+					return err
+				}
+				for _, t := range sent {
+					if !known.IsZero() {
+						break // the statement will tell
+					}
+					if err := b.paidByWord(ctx, t); err != nil {
+						return err
+					}
+				}
+				return b.askAccounts(ctx)
+			})
 		})
 	op.Add(b.R, op.Op{Name: "getPayments", Kind: op.Read, Title: text("Vorbereitete Überweisungen ansehen", "See prepared transfers"),
 		About: "Transfers that were prepared for the bank, that nobody has carried out yet as far as we know and that have not shown up on the account yet, with their QR codes and the file for the bank."},
 		func(ctx context.Context, _ app.None) (batches, error) {
-			l, err := b.batches(ctx, `state='ready' AND day>=?`, b.Today().Plus(-5).String())
+			l, err := b.waitingBatches(ctx)
 			return batches{Batches: l}, err
 		})
+}
+
+type atBank struct {
+	Paid bool `json:"paid" jsonschema:"they count as paid now, because no bank statement ever came in that could tell"`
+}
+
+// waitingBatches are the transfers a person still has to carry out: those of what is open, however long they lie there.
+func (b *Books) waitingBatches(ctx context.Context) ([]Batch, error) {
+	l, err := b.batches(ctx, `state='ready'`)
+	if err != nil || len(l) == 0 {
+		return l, err
+	}
+	due, err := b.payables(ctx, 0)
+	out := []Batch{}
+	for _, x := range l {
+		x.Transfers = slices.DeleteFunc(x.Transfers, func(t Transfer) bool {
+			return !slices.ContainsFunc(due, func(p Payable) bool { return p.Ref == t.about() && (p.Ready != "" || p.Stale != "") })
+		})
+		if len(x.Transfers) > 0 {
+			out = append(out, x)
+		}
+	}
+	return out, err
+}
+
+// about is what a transfer pays.
+func (t Transfer) about() string {
+	if t.Document != 0 {
+		return ref("document", t.Document)
+	}
+	return ref("expense", t.Expense)
+}
+
+// paidByWord settles what a transfer paid because a person said it is out, with the discount it took.
+func (b *Books) paidByWord(ctx context.Context, t Transfer) error {
+	o, err := b.openPaper(ctx, t.about())
+	if err != nil {
+		return err
+	}
+	return b.addPayment(ctx, t.about(), 0, t.Day, min(t.Sum, o.Rest), max(0, o.Rest-t.Sum), "word")
+}
+
+// shownUntil is the last day the statements of the account we pay from cover; empty where none ever came in.
+func (b *Books) shownUntil(ctx context.Context) (sales.Day, error) {
+	c, err := b.company(ctx)
+	if err != nil {
+		return sales.Day{}, err
+	}
+	day, err := store.One[string](ctx, b.DB, `SELECT coalesce((SELECT balance_day FROM account WHERE iban<>'' AND iban=? AND balance_day<>'' LIMIT 1), (SELECT max(balance_day) FROM account), '')`, c.Seller.IBAN)
+	if err != nil {
+		return sales.Day{}, err
+	}
+	d, _ := sales.ParseDay(day)
+	return d, nil
 }
 
 // batches are prepared transfers as they lie there, the newest first. One whose account changed since carries
@@ -235,11 +308,7 @@ func (b *Books) batches(ctx context.Context, where string, args ...any) ([]Batch
 			out = append(out, Batch{Batch: t.Batch, File: t.File})
 		}
 		x := &out[len(out)-1]
-		about := ref("expense", t.Expense)
-		if t.Document != 0 {
-			about = ref("document", t.Document)
-		}
-		if t.Stale = slices.ContainsFunc(due, func(p Payable) bool { return p.Ref == about && p.Stale != "" }); t.Stale {
+		if t.Stale = slices.ContainsFunc(due, func(p Payable) bool { return p.Ref == t.about() && p.Stale != "" }); t.Stale {
 			x.File = 0
 		} else {
 			t.Code, _ = pay.GiroCode(t.Name, t.IBAN, t.BIC, t.Sum, t.Text)
@@ -366,7 +435,7 @@ func (b *Books) payDue(ctx context.Context) error {
 		return err
 	}
 	soon := b.Today().Plus(4).String()
-	var refs, names, fresh []string
+	var refs, names, fresh, missed []string
 	var sum, saves amount.Cents
 	for _, p := range l {
 		if p.Ready != "" || p.IBAN == "" || p.Printed != "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
@@ -375,7 +444,9 @@ func (b *Books) payDue(ctx context.Context) error {
 		if refs = append(refs, p.Ref); !slices.Contains(names, p.Name) {
 			names = append(names, p.Name)
 		}
-		sum, saves = sum+p.Sum, saves+p.Saves
+		if sum, saves = sum+p.Sum, saves+p.Saves; p.Missed != "" && !slices.Contains(missed, p.Name) {
+			missed = append(missed, p.Name)
+		}
 		if p.Fresh {
 			fresh = append(fresh, p.Name+" ("+spaced(p.IBAN)+")")
 		}
@@ -392,6 +463,10 @@ func (b *Books) payDue(ctx context.Context) error {
 	if len(fresh) > 0 {
 		why.De += " Zum ersten Mal auf dieses Konto: " + strings.Join(fresh, ", ") + ". Hast du das bestellt?"
 		why.En += " For the first time to this account: " + strings.Join(fresh, ", ") + ". Did you order that?"
+	}
+	if len(missed) > 0 {
+		why.De += " Schau vorher bei deiner Bank nach: Für " + strings.Join(missed, ", ") + " war schon einmal eine Überweisung fertig, auf dem Kontoauszug steht sie aber nicht."
+		why.En += " Look at your bank first: a transfer for " + strings.Join(missed, ", ") + " was ready once before, but the statement does not show it."
 	}
 	if saves > 0 {
 		why.De += " Das Skonto spart " + saves.Text("de", "EUR") + "."

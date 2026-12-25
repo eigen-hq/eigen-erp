@@ -34,7 +34,7 @@
         key: "p" + i,
         label: label[i]!,
         tone: i ? ("" as const) : ("warn" as const),
-        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.accounts ? t("zwei Konten, welches gilt?", "two accounts, which one?") : p.stale ? t("neues Konto, neu überweisen", "new account, transfer anew") : p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
+        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.accounts ? t("zwei Konten, welches gilt?", "two accounts, which one?") : p.missed ? t("steht nicht auf dem Auszug", "not on the statement") : p.stale ? t("neues Konto, neu überweisen", "new account, transfer anew") : p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
       }))
       .filter((l) => l.blocks.length);
   });

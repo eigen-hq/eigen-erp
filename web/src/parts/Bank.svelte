@@ -13,7 +13,11 @@
   const x = $derived(ready[Math.min(at, ready.length - 1)]);
   const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
   const doing = new Doing();
-  const sent = (transfer?: number) => doing.do(async () => (await api.sentPayments({ batch: batch.batch, transfer }), tell(t("Gut. Der nächste Kontoauszug bestätigt es.", "Good. The next statement will confirm it."), { undo: true })), true);
+  const sent = (transfer?: number) =>
+    doing.do(async () => {
+      const { paid } = await api.sentPayments({ batch: batch.batch, transfer });
+      tell(paid ? t("Gut, als bezahlt eingetragen.", "Good, entered as paid.") : t("Gut. Der nächste Kontoauszug bestätigt es.", "Good. The next statement will confirm it."), { undo: true });
+    }, true);
 </script>
 
 {#if ready.length || old.length}

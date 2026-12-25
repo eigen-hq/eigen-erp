@@ -133,6 +133,7 @@ func TestTwoAccountsAreAsked(t *testing.T) {
 func TestPreparedTransferAndAnotherAccount(t *testing.T) {
 	t.Parallel()
 	o, id, partner := steel(t)
+	o.statement(sales.On(2026, 3, 1), 100000)
 	other := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Lack Meier"},"number":"7","date":"2026-03-01","due":"2026-03-04","gross":50,"category":"goods","how":"transfer","iban":"`+third+`"}`)
 	refs := `{"refs":["expense/` + num(id) + `","expense/` + num(other.ID) + `"]}`
 	b := do[Batch](o, "preparePayments", refs)

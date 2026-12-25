@@ -158,6 +158,12 @@ export const pageOf = (ref: string): string | undefined => {
       return "/regular";
     case "payments":
       return "/expenses";
+    case "transfers":
+      return "/expenses?pay";
+    case "account":
+      return "/account";
+    case "start":
+      return "/?hello";
     case "howto":
       return "/settings/tax";
     case "list":
@@ -169,7 +175,7 @@ export const pageOf = (ref: string): string | undefined => {
 };
 things(pageOf);
 
-export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", alone: "ai" };
+export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", transfers: "out", account: "card", alone: "ai" };
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);

@@ -287,12 +287,12 @@ func (b *Books) propose(ctx context.Context, p desk.Proposal, input any, title, 
 	}
 	l := b.Lang()
 	p.Input, p.Title, p.Why, p.Without = raw, title.In(l), why.In(l), without.In(l)
-	// The same question is not asked twice, and a no stays a no.
+	// The same question is not asked twice, a no stays a no, and a yes for later stays a yes.
 	old, err := store.All[struct {
 		State string `json:"state"`
 		Input string `json:"input"`
 		Why   string `json:"why"`
-	}](ctx, b.DB, `SELECT state, input, why FROM proposal WHERE ref=? AND kind=? AND op=? AND state IN ('open','later','no') ORDER BY id DESC LIMIT 1`, p.Ref, p.Kind, p.Op)
+	}](ctx, b.DB, `SELECT state, input, why FROM proposal WHERE ref=? AND kind=? AND op=? AND state IN ('open','later','timed','no') ORDER BY id DESC LIMIT 1`, p.Ref, p.Kind, p.Op)
 	if err != nil {
 		return err
 	}

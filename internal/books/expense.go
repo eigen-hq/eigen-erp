@@ -121,6 +121,7 @@ type ExpenseInfo struct {
 	Number   string          `json:"number,omitempty" jsonschema:"the number on the paper"`
 	Date     sales.Day       `json:"date,omitzero"`
 	Due      sales.Day       `json:"due,omitzero"`
+	Early    sales.Early     `json:"early,omitzero" jsonschema:"a discount for paying soon that the paper offers (Skonto): rate and days from its date"`
 	Text     string          `json:"text,omitempty" jsonschema:"in a few words what it is for"`
 	Gross    amount.Cents    `json:"gross" jsonschema:"the whole sum with tax as it is printed, in the currency of the paper, always above zero"`
 	Currency string          `json:"currency,omitempty" jsonschema:"three letters, when the paper is not in euros; gross and splits are then in it"`
@@ -141,7 +142,7 @@ type ExpenseInfo struct {
 
 func (e Expense) info() ExpenseInfo {
 	d := e.Doc.Printed()
-	in := ExpenseInfo{Supplier: d.Supplier, Number: d.Number, Date: d.Date, Due: d.Due, Text: d.Text, Gross: d.Gross, Splits: d.Splits, Credit: d.Credit, IBAN: d.IBAN, How: e.How, Person: e.Person, Project: e.Project, Note: e.Note}
+	in := ExpenseInfo{Supplier: d.Supplier, Number: d.Number, Date: d.Date, Due: d.Due, Early: d.Early, Text: d.Text, Gross: d.Gross, Splits: d.Splits, Credit: d.Credit, IBAN: d.IBAN, How: e.How, Person: e.Person, Project: e.Project, Note: e.Note}
 	if d.Abroad() {
 		in.Currency = d.Currency
 		if d.Foreign != nil {
@@ -568,6 +569,9 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	}
 	if d.Abroad() { // what is said is what is printed; the euros follow
 		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Euros: in.Euros.Abs(), Quote: expense.Upright(d.Currency, in.Rate)}
+	}
+	if d.Early = in.Early; in.Early.Rate < 0 || in.Early.Rate >= 5000 || in.Early.Days < 0 || in.Early.Days > 365 {
+		return fault.Bad("Wie viel Skonto ist das? | So hoch oder so lange gibt es keins. | Trag ein, was auf der Rechnung steht, zum Beispiel 2 % in 10 Tagen.", "How much is that discount? | None is that high or lasts that long. | Enter what the bill says, such as 2 % within 10 days.")
 	}
 	d.Meal = meal(d.Meal, in.Occasion, in.Guests, who.From(ctx).Name, b.Today())
 	if d.Supplier.Name != e.Doc.Supplier.Name {

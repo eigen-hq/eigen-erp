@@ -107,4 +107,13 @@
   :global(.field > input) {
     min-width: 0;
   }
+  /* A round button is as wide as it is high, the large one too. */
+  :global(.b.l.round) {
+    width: var(--h-l);
+  }
+  @media (max-width: 720px) {
+    :global(.b.l.round) {
+      width: 44px;
+    }
+  }
 </style>

@@ -135,6 +135,9 @@ func (b *Books) order(ctx context.Context, in sendIn) (d Document, o paper.Order
 func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
+	if err := b.asSeen(ctx, "confirmOrder", []string{ref("document", in.ID)}, in.ID); err != nil {
+		return DocumentView{}, err
+	}
 	d, o, c, m, err := b.order(ctx, in)
 	if err != nil {
 		return DocumentView{}, err

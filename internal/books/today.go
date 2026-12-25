@@ -36,7 +36,17 @@ type Today struct {
 	Reading    int             `json:"reading" jsonschema:"bills being read right now"`
 	Unclear    int             `json:"unclear" jsonschema:"movements on the account nobody has explained"`
 	Gaps       []Gap           `json:"gaps" jsonschema:"what is missing before the first invoice may go out"`
+	Todo       []Todo          `json:"todo" jsonschema:"what only a person can do or say, besides the prepared steps that wait for a yes: a transfer at the bank, a missing receipt"`
 	Empty      bool            `json:"empty" jsonschema:"nothing has happened here yet"`
+}
+
+// Todo is something that waits for a person and is no card.
+type Todo struct {
+	Ref    string `json:"ref" jsonschema:"what it is about; it opens there"`
+	Title  string `json:"title"`
+	Why    string `json:"why"`
+	Due    string `json:"due,omitempty"`
+	Urgent bool   `json:"urgent,omitempty"`
 }
 
 // Heap is some papers and what they come to.
@@ -54,7 +64,7 @@ func (b *Books) todayOps() {
 }
 
 func (b *Books) today(ctx context.Context) (Today, error) {
-	v := Today{Past: []outlook.Point{}, Gaps: []Gap{}}
+	v := Today{Past: []outlook.Point{}, Gaps: []Gap{}, Todo: []Todo{}}
 	today := b.Today()
 	c, err := b.companyView(ctx)
 	if err != nil {
@@ -83,6 +93,13 @@ func (b *Books) today(ctx context.Context) (Today, error) {
 	drafts, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE state='draft'`)
 	v.Empty = n == 0 && (drafts == 0 || len(v.Gaps) > 0)
 	v.Says = v.words().In(b.lang(ctx))
+	if err != nil {
+		return v, err
+	}
+	l, err := b.Waiting(ctx)
+	for _, w := range l {
+		v.Todo = append(v.Todo, Todo{w.Ref, w.Title, w.Why, w.Due, w.Urgent})
+	}
 	return v, err
 }
 
