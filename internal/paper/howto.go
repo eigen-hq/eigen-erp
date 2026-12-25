@@ -2,6 +2,7 @@ package paper
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -102,9 +103,9 @@ func (h Howto) PDF(look Look) ([]byte, error) {
 	s := h.Seller
 	if err := howto.Execute(&html, struct {
 		Howto
-		Logo string
-		Foot [][]string
-	}{h, look.Logo, [][]string{
+		Logo, Color string
+		Foot        [][]string
+	}{h, look.Logo, cmp.Or(look.Color, "#17181c"), [][]string{
 		filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)),
 		filled(label("Steuernummer", s.TaxNumber), label("USt-IdNr.", s.VatID), s.Register),
 		filled(fmt.Sprintf("Fassung %d vom %s", h.Version, h.Day.Text("de")), "Geschrieben von "+h.App),

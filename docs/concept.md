@@ -71,6 +71,9 @@ where that went by itself. New operations of this sort go into `internal/books/t
    is there, otherwise here.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
    and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
+6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
+   fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
+   and it says so.
 
 ## What it is not
 
@@ -88,6 +91,7 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
 | Account | What happened on the bank account? | Each movement next to its paper |
 | Months | Is the tax advisor served? | A folder per month |
+| Year | How is the business going? | What came in beside what went out, month by month |
 
 ## Rules of the law that shape it
 
@@ -97,4 +101,11 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 - E-invoices: every company must be able to receive them since 2025. Sending is a duty from 2027 above
   800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
 - Expenses above 250 € give back tax only with number, tax number and our name on them.
-- Tax offices may ask for the data: one export holds everything, readable without this app.
+- Tax offices may ask for the data (§ 147 (6) AO): one ZIP for one or more years holds everything, readable
+  without this app. Tables as CSV, an `index.xml` after the GDPdU standard for the auditor's program, every
+  paper as the file it is. Hours carry no names unless someone chooses that. The file goes after three days.
+  The DTD beside it is our own, for the elements we use: the publisher does not allow copying the original.
+  When the ordinance on one interface for all bookkeeping programs (§ 147b AO, DSFinVBV) is in force, it goes in there.
+- Every company has to describe how it handles papers (Verfahrensdokumentation, GoBD 10.1). The app writes
+  it from the settings and starts a new version when something that matters changed. The text about the app
+  is in `internal/paper/howto.html`: whoever changes how papers are handled changes it too.

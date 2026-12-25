@@ -10,7 +10,7 @@ p { orphans: 2; widows: 2; }
 .two .l { width: 48mm; color: #6b6e76; }
 .two .s { width: 24mm; }
 .do { page-break-inside: avoid; width: 100%; margin: 1mm 0 4mm 0; }
-.do td { padding: 2.6mm 4mm; border-left: 2pt solid $accent; background-color: #f5f5f6; vertical-align: top; }
+.do td { padding: 2.6mm 4mm; border-left: 2pt solid {{.Color}}; background-color: #f5f5f6; vertical-align: top; }
 .do b { font-weight: 600; }
 ul { margin: 0 0 3mm 0; padding-left: 5mm; }
 li { margin: 0 0 1.2mm 0; }
@@ -44,7 +44,7 @@ b { font-weight: 600; }
 
 <h2>2. Das Programm</h2>
 <p>Wir arbeiten mit {{.App}}, beim Schreiben dieser Fassung in der Version {{.Release}}, erreichbar unter {{.URL}}. Alle Angaben liegen in einer Datenbank, jede Datei daneben unter ihrer Prüfsumme (SHA-256). Summen, Steuern, Fristen und die Zuordnung von Zahlungen berechnet das Programm nach festen Regeln: Dieselben Angaben ergeben immer dasselbe.</p>
-{{if .Model}}<p>Ein KI-Modell liest Papiere, die keine lesbaren Daten mitbringen, schlägt die Art der Ausgabe vor und schreibt Entwürfe. Was es gelesen hat, prüft das Programm mit denselben Regeln wie jede andere Eingabe. Das Modell bucht nichts nach eigenem Ermessen und erfindet keine Zahlen. Assistenten arbeiten im Auftrag einer Person und mit deren Rechten. Das Protokoll sagt, wo einer beteiligt war.</p>
+{{if .Model}}<p>Ein KI-Modell liest Papiere, die keine lesbaren Daten mitbringen, schlägt die Art der Ausgabe vor und schreibt Entwürfe. Es kann sich verlesen. Deshalb prüft das Programm alles, was es gelesen hat, mit denselben Regeln wie jede andere Eingabe und rechnet die Summen nach. Fällt nichts auf, gilt der Beleg als geprüft, ohne dass eine Person ihn gesehen hat. Assistenten arbeiten im Auftrag einer Person und mit deren Rechten. Das Protokoll sagt, wo einer beteiligt war.</p>
 {{else}}<p>Ein KI-Modell ist nicht angeschlossen. Belege ohne lesbare Daten trägt eine Person ein.</p>
 {{end}}<p>{{if or .Contracts .Remind .Months}}Ohne Rückfrage gehen hinaus, weil wir das so eingestellt haben:{{else}}Rechnungen, Mahnungen und Monate für die Steuerberatung gehen nur hinaus, wenn eine Person zugestimmt hat.{{end}}</p>
 {{if or .Contracts .Remind .Months}}<ul>
@@ -74,7 +74,7 @@ b { font-weight: 600; }
 <li>ob der Betrag ungewöhnlich hoch, die Währung fremd oder das Datum unmöglich ist.</li>
 </ul>
 <p>Fällt nichts auf, ist der Beleg geprüft. Fällt etwas auf, legt das Programm ihn einer Person vor, und erst ihre Entscheidung gibt ihn frei. Ob die Ware oder Leistung wirklich ankam, kann das Programm nicht wissen. Ein aussortierter Beleg verschwindet aus den Listen, bleibt aber gespeichert.</p>
-<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.</td></tr></table>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.{{if .Model}} Und wer ab und zu Belege, an denen nichts auffiel, mit dem Papier vergleicht.{{end}}</td></tr></table>
 
 <h2>5. Papier und Fotos</h2>
 <p>Ein Foto oder Scan wird gespeichert, wie er aufgenommen wurde, ohne ihn zu verändern. Das Programm kann nicht prüfen, ob er mit dem Papier übereinstimmt.</p>

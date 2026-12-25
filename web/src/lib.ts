@@ -116,6 +116,8 @@ export const pageOf = (ref: string): string | undefined => {
       return "/regular";
     case "payments":
       return "/expenses";
+    case "howto":
+      return "/settings/tax";
     case "company":
     case "alone":
       return "/settings";
