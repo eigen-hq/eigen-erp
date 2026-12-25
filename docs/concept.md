@@ -92,7 +92,8 @@ who book their hours and hand in receipts without seeing everybody's money.
    takes it from there. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
    out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
    noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
-   itself. What is handed over goes with a delivery note to sign.
+   itself. What is handed over goes with a delivery note to sign. A draft nobody touched for three days comes back:
+   ready to send it waits for a yes, otherwise the first page says what it still needs.
    Mails go out in the company's name, and answers come to the company's own address. Where that mailbox is on the
    cell's mail server, an admin lets the app read along: it recognises a yes, a no, a word about a payment or a question,
    and lays the next step on the stack, for a question with a draft of the answer. What it does not know stands in
@@ -106,7 +107,7 @@ who book their hours and hand in receipts without seeing everybody's money.
    car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
    left the account; until then the sum is an estimate and says so.
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
-   is there, otherwise here. What was bought for the customer goes on the invoice too, once and with or without
+   is there, otherwise here; confirmed there, they are here as soon as somebody looks, and every morning. What was bought for the customer goes on the invoice too, once and with or without
    something on top, and a list of the hours goes along. How it was done the last time holds for the next.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
    and papers in DATEV's format. The advisor can look for themselves as a guest of the cell. Without one the
