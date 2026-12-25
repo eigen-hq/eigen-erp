@@ -35,8 +35,10 @@ type others struct {
 	tools map[string]cell.Tool
 	apps  map[string]otherApp
 	// away: there may be some, and they do not answer.
-	away  bool
-	until time.Time
+	away bool
+	// missing are apps this one works with that are not connected, or not yet.
+	missing []string
+	until   time.Time
 }
 
 type otherApp struct {
@@ -69,6 +71,11 @@ func (a *Agent) others(ctx context.Context) others {
 	default:
 		o = a.offer(ctx, all)
 		o.until = time.Now().Add(5 * time.Minute)
+		for _, app := range a.WorksWith {
+			if _, ok := o.apps[app]; !ok { // perhaps it was only just installed
+				o.missing, o.until = append(o.missing, app), time.Now().Add(20*time.Second)
+			}
+		}
 	}
 	a.mu.Lock()
 	if a.other == nil {
@@ -78,6 +85,42 @@ func (a *Agent) others(ctx context.Context) others {
 	a.other[sub] = o
 	a.mu.Unlock()
 	return o
+}
+
+// lacking tells the model where it cannot look right now, so that it never takes that for nothing being there.
+func (o others) lacking() string {
+	switch {
+	case o.away:
+		return "\n\nThe company's other apps do not answer at the moment. If something would come from one of them, say that you cannot look there right now."
+	case len(o.missing) > 0:
+		return "\n\nNot connected to this app, or not yet: " + strings.Join(o.missing, ", ") + ". When something would come from there, say that you cannot look there, never that there is nothing."
+	}
+	return ""
+}
+
+// OtherApp is one of the company's other apps, as far as the person may use it.
+type OtherApp struct {
+	Name, Title, URL string
+	// Tools are the names of what it can do, such as crm_getCompany.
+	Tools []string
+}
+
+// OtherApps says which other apps the person in ctx can use from here. It remembers for a few minutes.
+func (a *Agent) OtherApps(ctx context.Context) []OtherApp {
+	o := a.others(ctx)
+	by := map[string]*OtherApp{}
+	for _, t := range slices.Sorted(maps.Keys(o.tools)) {
+		app, _, _ := strings.Cut(t, "_")
+		if by[app] == nil {
+			by[app] = &OtherApp{Name: app, Title: cmp.Or(o.apps[app].Title, app), URL: o.apps[app].URL}
+		}
+		by[app].Tools = append(by[app].Tools, t)
+	}
+	out := []OtherApp{}
+	for _, app := range slices.Sorted(maps.Keys(by)) {
+		out = append(out, *by[app])
+	}
+	return out
 }
 
 // offer picks what the agent may use: everything of an app that asks a person by itself before

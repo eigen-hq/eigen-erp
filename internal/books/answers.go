@@ -227,7 +227,7 @@ func (b *Books) wrote(ctx context.Context, on Sent, m mail.Mail) error {
 	}
 	ctx = who.With(ctx, who.Person{Name: strings.TrimPrefix(in.Name+", "+d.Doc.Buyer.Name, ", "), Lang: b.Lang(), Via: guest})
 	ctx = store.Begin(ctx, &store.Act{Op: "customerReply", Title: text("Der Kunde hat geschrieben", "The customer wrote"), Lasting: "Das hat der Kunde geschrieben."})
-	store.Note(ctx, on.Ref, b.nameOf(d))
+	store.Note(ctx, on.Ref, b.noted(d))
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if err := b.saw(ctx, m); err != nil {
 			return err
@@ -356,11 +356,11 @@ func (b *Books) next(ctx context.Context, d Document, r Reply, m meant) error {
 		if _, day, err := b.stale(ctx, 0); err != nil {
 			return err
 		} else if x, err := sales.ParseDay(day); err == nil && !x.IsZero() {
-			why = text("Auf dem Konto sehe ich das Geld noch nicht, mein letzter Auszug ist vom "+x.Text("de")+".", "I do not see the money on the account yet, my last statement is of "+x.Text("en")+".")
+			why = text("Auf dem Konto sehe ich das Geld noch nicht, mein letzter Auszug ist vom "+x.Long("de")+".", "I do not see the money on the account yet, my last statement is of "+x.Text("en")+".")
 		}
 		return b.propose(ctx, desk.Proposal{Op: "waitWithReminder", Kind: "pays", Ref: on, Rank: 60}, map[string]any{"id": d.ID, "until": until.String(), "reply": r.ID},
 			text(name+" schreibt, das Geld sei unterwegs: "+what.De, name+" writes that the money is on its way: "+what.En),
-			text(why.De+" Ich warte bis "+until.Text("de")+" mit der nächsten Erinnerung.", why.En+" I will wait with the next reminder until "+until.Text("en")+"."),
+			text(why.De+" Ich warte bis "+until.Long("de")+" mit der nächsten Erinnerung.", why.En+" I will wait with the next reminder until "+until.Text("en")+"."),
 			text("Ich erinnere wie geplant.", "I remind them as planned."))
 	}
 	title, came := text(name+" fragt etwas zu "+what.De, name+" has a question about "+what.En), text("Die Frage kam über die Seite des Kunden.", "The question came from the customer's page.")

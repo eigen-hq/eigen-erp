@@ -5,6 +5,7 @@ package einvoice
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -117,6 +118,11 @@ func build(d sales.Doc, p Profile) *lib.Invoice {
 	inv.Seller.FCTaxRegistration = d.Seller.TaxNumber
 	if d.Seller.Register != "" {
 		inv.Seller.SpecifiedLegalOrganization = &lib.SpecifiedLegalOrganization{ID: d.Seller.Register}
+	}
+	if inv.Seller.SpecifiedLegalOrganization == nil && inv.Seller.VATaxRegistration == "" {
+		// The norm wants one number to know a company by (BR-CO-26) and takes no tax number for it where the
+		// tax number belongs. Whoever has only that, or may not show the VAT ID here, is known by it.
+		inv.Seller.ID = []string{cmp.Or(d.Seller.TaxNumber, d.Seller.VatID)}
 	}
 	inv.Seller.Description = strings.Join(filled(d.Seller.Register, d.Seller.Directors), "\n")
 	contact := d.Seller.Contact

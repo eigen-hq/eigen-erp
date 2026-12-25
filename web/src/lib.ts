@@ -23,6 +23,7 @@ export type Price = Out<"listPrices">["prices"][number];
 export type Month = Out<"listMonths">["months"][number];
 export type Year = Out<"getYear">;
 export type Today = Out<"getToday">;
+export type Small = Out<"getSmallBusiness">;
 export type Company = Out<"getCompany">["company"];
 export type Contract = Out<"listContracts">["contracts"][number];
 export type Reminder = Out<"getReminder">;
@@ -129,11 +130,16 @@ export const monthOf = (d: Date) => months.format(d);
 export const onDay = (iso: string) => (Math.abs(daysTo(iso)) < 2 ? day(iso) : t(`am ${day(iso)}`, `on ${day(iso)}`));
 /** The same where a sentence begins. */
 export const OnDay = (iso: string) => onDay(iso).replace(/^./, (c) => c.toUpperCase());
+/** A day with its year, however near it is: for what is settled for good. */
+export const fullDay = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString(t("de-DE", "en-GB"), { day: "numeric", month: "long", year: "numeric" }).replace(" ", "\u00a0");
 export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */
 
 /** Where something is shown. */
+/** The month a stretch ends with: 2026-12 of 2026-Q4. */
+export const lastMonth = (period: string) => period.replace(/Q(\d)$/, (_, q) => String(+q * 3).padStart(2, "0"));
+
 export const pageOf = (ref: string): string | undefined => {
   const [kind, id] = ref.split("/");
   switch (kind) {
@@ -149,12 +155,24 @@ export const pageOf = (ref: string): string | undefined => {
       return "/account?entry=" + id;
     case "month":
       return "/months/" + id;
+    case "vat":
+      return "/months/" + lastMonth(id!);
+    case "year":
+      return "/years/" + id;
     case "contract":
       return "/regular";
     case "payments":
       return "/expenses";
+    case "transfers":
+      return "/expenses?pay";
+    case "account":
+      return "/account";
+    case "start":
+      return "/?hello";
     case "howto":
       return "/settings/tax";
+    case "list":
+      return { customers: "/customers", suppliers: "/suppliers", prices: "/settings/prices", invoices: "/income" }[id!];
     case "company":
     case "alone":
       return "/settings";
@@ -162,7 +180,7 @@ export const pageOf = (ref: string): string | undefined => {
 };
 things(pageOf);
 
-export const iconOf: Record<string, IconName> = { document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", contract: "turn", payments: "out", alone: "ai" };
+export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", year: "calendar", contract: "turn", payments: "out", transfers: "out", account: "card", alone: "ai" };
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);

@@ -309,7 +309,7 @@ func TestProjectInParts(t *testing.T) {
 	a = do[DocumentView](o, "billProject", `{"project":`+id+`,"sum":500}`).Document
 	do[DocumentView](o, "sendDocument", `{"id":`+num(a.ID)+`}`)
 	do[Paid](o, "recordPayment", `{"ref":"document/`+num(a.ID)+`"}`)
-	if f = do[DocumentView](o, "billProject", `{"project":`+id+`}`); f.Document.Step != sales.Final || f.Totals.Net != 200000 || f.Totals.Due != 178500 || f.Hours != 20 {
+	if f = do[DocumentView](o, "billProject", `{"project":`+id+`}`); f.Document.Step != sales.Final || f.Totals.Net != 200000 || f.Totals.Due != 178500 || f.Hours != 20000 {
 		t.Fatalf("%+v %+v", f.Document, f.Totals)
 	}
 	raw, _ := json.Marshal(f.Document.Doc.Before)

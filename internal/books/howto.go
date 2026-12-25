@@ -318,7 +318,7 @@ func (b *Books) writeHowto(ctx context.Context, c Company) error {
 	if err != nil {
 		return fmt.Errorf("howto: %w", err)
 	}
-	store.Note(ctx, "howto", fmt.Sprintf("%s %d", text("Fassung", "Version").In(b.Lang()), h.Version))
+	store.Note(ctx, "howto", fmt.Sprintf("%s %d", text("Fassung", "Version").Both(), h.Version))
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		file, err := b.keep(ctx, fmt.Sprintf("Verfahrensdokumentation, Fassung %d vom %s.pdf", h.Version, h.Day.String()), pdf)
 		if err != nil {

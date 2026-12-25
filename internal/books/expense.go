@@ -74,6 +74,7 @@ type ExpenseLine struct {
 	Number   string       `json:"number,omitempty"`
 	Text     string       `json:"text,omitempty"`
 	Category Category     `json:"category,omitempty"`
+	Kinds    []Category   `json:"kinds,omitempty" db:"kinds,json" jsonschema:"all of its kinds of cost, where there are several parts"`
 	Day      string       `json:"day,omitempty"`
 	Due      string       `json:"due,omitempty"`
 	Gross    amount.Cents `json:"gross"`
@@ -91,14 +92,38 @@ type ExpenseLine struct {
 }
 
 const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
-  coalesce(e.doc->>'$.splits[0].category','') AS category, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
+  coalesce(e.doc->>'$.splits[0].category','') AS category, (SELECT json_group_array(DISTINCT s.value->>'$.category') FROM json_each(e.doc,'$.splits') s) AS kinds, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
   (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
   CASE WHEN e.doc->'$.foreign' IS NOT NULL THEN e.doc->>'$.currency' ELSE '' END AS currency, CAST(round(coalesce(e.doc->>'$.foreign.gross',0)*100) AS INTEGER) AS printed,
   e.doc->'$.foreign' IS NOT NULL AND e.how IN ('card','transfer') AND coalesce(e.doc->>'$.foreign.by','') NOT IN ('bank','said') AS guess
   FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person LEFT JOIN kit_file f ON f.id=e.file `
 
 func (b *Books) expenses(ctx context.Context, where string, args ...any) ([]ExpenseLine, error) {
-	return store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT 1000`, args...)
+	l, _, err := b.expensesUpTo(ctx, onePage, where, args...)
+	return l, err
+}
+
+func (b *Books) expensesUpTo(ctx context.Context, most int, where string, args ...any) ([]ExpenseLine, bool, error) {
+	l, err := store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT `+itoa(most+1), args...)
+	return l[:min(most, len(l))], len(l) > most, err
+}
+
+// expenseQuery narrows a list of bills.
+type expenseQuery struct {
+	State    string   `json:"state,omitempty" jsonschema:"reading, look (somebody has to look at it first), ok, unpaid (of those that are ok) or gone; left out: all but gone"`
+	Partner  int64    `json:"partner,omitempty"`
+	Project  int64    `json:"project,omitempty"`
+	Category Category `json:"category,omitempty"`
+	From     string   `json:"from,omitempty"`
+	To       string   `json:"to,omitempty"`
+	Text     string   `json:"text,omitempty" jsonschema:"words that all stand in the supplier's name, the number, what it is for or the note, or the beginning of the sum"`
+}
+
+func (b *Books) findExpenses(ctx context.Context, most int, in expenseQuery) ([]ExpenseLine, bool, error) {
+	return b.expensesUpTo(ctx, most, `(?1='' AND e.state<>'gone' OR e.state=?1 OR ?1='unpaid' AND e.state='ok' AND e.gross<>e.paid AND e.how<>'cash') AND (?2=0 OR e.partner=?2) AND (?3=0 OR e.project=?3)
+		AND (?4='' OR EXISTS (SELECT 1 FROM json_each(e.doc,'$.splits') s WHERE s.value->>'$.category'=?4)) AND e.day>=?5 AND (?6='' OR e.day<=?6)
+		AND finds(?7, e.gross, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name), e.number, e.doc->>'$.text', e.note)`,
+		in.State, in.Partner, in.Project, string(in.Category), in.From, in.To, in.Text)
 }
 
 // ExpenseView is one with everything around it.
@@ -121,6 +146,7 @@ type ExpenseInfo struct {
 	Number   string          `json:"number,omitempty" jsonschema:"the number on the paper"`
 	Date     sales.Day       `json:"date,omitzero"`
 	Due      sales.Day       `json:"due,omitzero"`
+	Early    sales.Early     `json:"early,omitzero" jsonschema:"a discount for paying soon that the paper offers (Skonto): rate and days from its date"`
 	Text     string          `json:"text,omitempty" jsonschema:"in a few words what it is for"`
 	Gross    amount.Cents    `json:"gross" jsonschema:"the whole sum with tax as it is printed, in the currency of the paper, always above zero"`
 	Currency string          `json:"currency,omitempty" jsonschema:"three letters, when the paper is not in euros; gross and splits are then in it"`
@@ -141,7 +167,7 @@ type ExpenseInfo struct {
 
 func (e Expense) info() ExpenseInfo {
 	d := e.Doc.Printed()
-	in := ExpenseInfo{Supplier: d.Supplier, Number: d.Number, Date: d.Date, Due: d.Due, Text: d.Text, Gross: d.Gross, Splits: d.Splits, Credit: d.Credit, IBAN: d.IBAN, How: e.How, Person: e.Person, Project: e.Project, Note: e.Note}
+	in := ExpenseInfo{Supplier: d.Supplier, Number: d.Number, Date: d.Date, Due: d.Due, Early: d.Early, Text: d.Text, Gross: d.Gross, Splits: d.Splits, Credit: d.Credit, IBAN: d.IBAN, How: e.How, Person: e.Person, Project: e.Project, Note: e.Note}
 	if d.Abroad() {
 		in.Currency = d.Currency
 		if d.Foreign != nil {
@@ -168,14 +194,15 @@ func (b *Books) expenseOps() {
 	type taken struct {
 		Files []Taken `json:"files"`
 	}
-	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Title: text("Papiere angenommen", "Took in papers"),
+	type takeIn struct {
+		Files   []int64 `json:"files" jsonschema:"uploaded files, by number"`
+		Project int64   `json:"project,omitempty" jsonschema:"the project it was bought for"`
+		Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
+		Note    string  `json:"note,omitempty"`
+	}
+	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"),
 		About: "Takes files that were uploaded: bills, receipts, photos of them, e-invoices and bank statements. It sees by itself what each one is, reads, checks and sorts it, which takes a few seconds; getExpense then shows the result."},
-		func(ctx context.Context, in struct {
-			Files   []int64 `json:"files" jsonschema:"uploaded files, by number"`
-			Project int64   `json:"project,omitempty" jsonschema:"the project it was bought for"`
-			Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
-			Note    string  `json:"note,omitempty"`
-		}) (taken, error) {
+		func(ctx context.Context, in takeIn) (taken, error) {
 			var out taken
 			for _, id := range in.Files {
 				t, err := b.takeIn(ctx, id, "upload", "", store.Set{"project": null(in.Project), "person": null(in.Person), "note": in.Note})
@@ -185,26 +212,16 @@ func (b *Books) expenseOps() {
 				out.Files = append(out.Files, t)
 			}
 			return out, nil
-		})
+		}, op.May(func(ctx context.Context, in takeIn) error { return b.mayTake(ctx, in.Files...) }))
 	type list struct {
 		Expenses []ExpenseLine `json:"expenses"`
+		More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 	}
 	op.Add(b.R, op.Op{Name: "listExpenses", Kind: op.Read, Title: text("Ausgaben ansehen", "See expenses"),
 		About: "Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid. Narrow it by state, supplier, project, category, days or words."},
-		func(ctx context.Context, in struct {
-			State    string   `json:"state,omitempty" jsonschema:"reading, look, ok, unpaid or gone; left out: all but gone"`
-			Partner  int64    `json:"partner,omitempty"`
-			Project  int64    `json:"project,omitempty"`
-			Category Category `json:"category,omitempty"`
-			From     string   `json:"from,omitempty"`
-			To       string   `json:"to,omitempty"`
-			Text     string   `json:"text,omitempty"`
-		}) (list, error) {
-			l, err := b.expenses(ctx, `(?1='' AND e.state<>'gone' OR e.state=?1 OR ?1='unpaid' AND e.state<>'gone' AND e.gross<>e.paid) AND (?2=0 OR e.partner=?2) AND (?3=0 OR e.project=?3)
-				AND (?4='' OR EXISTS (SELECT 1 FROM json_each(e.doc,'$.splits') s WHERE s.value->>'$.category'=?4)) AND e.day>=?5 AND (?6='' OR e.day<=?6)
-				AND (?7='' OR p.name LIKE '%'||?7||'%' OR e.number LIKE '%'||?7||'%' OR e.doc LIKE '%'||?7||'%')`,
-				in.State, in.Partner, in.Project, string(in.Category), in.From, in.To, in.Text)
-			return list{l}, err
+		func(ctx context.Context, in expenseQuery) (list, error) {
+			l, more, err := b.findExpenses(ctx, onePage, in)
+			return list{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),
 		About: "One bill or receipt: what it says, what we noticed about it, how it was or will be paid."},
@@ -423,17 +440,22 @@ func (b *Books) expenseView(ctx context.Context, id int64) (ExpenseView, error) 
 	return v, nil
 }
 
+// billName is how the log and the cards name a bill, in the language of whoever reads it.
 func (b *Books) billName(ctx context.Context, e Expense) string {
+	return text(b.billIn(ctx, e, "de"), b.billIn(ctx, e, "en")).Both()
+}
+
+func (b *Books) billIn(ctx context.Context, e Expense, lang string) string {
 	name := e.Doc.Supplier.Name
 	if name == "" && e.File != 0 {
 		if f, err := b.Files.Get(ctx, e.File); err == nil {
 			name = f.Name
 		}
 	}
-	if p := printed(e.Doc, b.Lang()); p != "" && !e.Doc.Foreign.Final() {
+	if p := printed(e.Doc, lang); p != "" && !e.Doc.Foreign.Final() {
 		name += ", " + p
 	} else if e.Doc.Gross != 0 {
-		name += ", " + e.Doc.Gross.Text(b.Lang(), "EUR")
+		name += ", " + e.Doc.Gross.Text(lang, "EUR")
 	}
 	return name
 }
@@ -568,6 +590,9 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	}
 	if d.Abroad() { // what is said is what is printed; the euros follow
 		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Euros: in.Euros.Abs(), Quote: expense.Upright(d.Currency, in.Rate)}
+	}
+	if d.Early = in.Early; in.Early.Rate < 0 || in.Early.Rate >= 5000 || in.Early.Days < 0 || in.Early.Days > 365 {
+		return fault.Bad("Wie viel Skonto ist das? | So hoch oder so lange gibt es keins. | Trag ein, was auf der Rechnung steht, zum Beispiel 2 % in 10 Tagen.", "How much is that discount? | None is that high or lasts that long. | Enter what the bill says, such as 2 % within 10 days.")
 	}
 	d.Meal = meal(d.Meal, in.Occasion, in.Guests, who.From(ctx).Name, b.Today())
 	if d.Supplier.Name != e.Doc.Supplier.Name {
@@ -798,8 +823,11 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 			break
 		}
 	}
-	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, in, title, why,
-		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
+	without := text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it and do not ask about it again.")
+	if kind == "account" {
+		without = text("Diese Rechnung bleibt liegen.", "This bill stays unpaid.")
+	}
+	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, in, title, why, without)
 }
 
 // onlyEuros says whether nothing else keeps a paper than what it cost in euros.
@@ -918,5 +946,5 @@ func spaced(iban string) string {
 	for part := range slices.Chunk([]byte(iban), 4) {
 		out = append(out, string(part))
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, "\u00a0") // one number, so it stays on one line
 }

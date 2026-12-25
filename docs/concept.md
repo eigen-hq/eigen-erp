@@ -31,8 +31,8 @@ folder on the desk.
 - **Pictures before tables.** The money on the account as a curve that goes on into the next weeks.
   Invoices on their way as papers on a time line. A project as a glass that fills. A month as a folder
   that is complete, or shows the gap.
-- **It says what it did, and everything can be taken back**, except what the law forbids to take back: an
-  issued invoice is cancelled with a second paper, never changed.
+- **It says what it did, and everything can be taken back**, except what the law forbids to take back (an
+  issued invoice is cancelled with a second paper, never changed) and what somebody outside already has.
 
 ## Who decides what
 
@@ -63,6 +63,18 @@ person has picked one for that bill. Both are shown, the one a person confirmed 
 was prepared for the other one no longer counts. `payables` decides it once (`internal/books/account.go`), and the list, the
 card, the QR code and the file for the bank all follow.
 
+**What waits, in one place.** Besides the cards there is what only a person can do or say: send a prepared transfer at
+the bank, find a receipt, say what money was for, who sat at the table. `Waiting` (`internal/books/waiting.go`) lists it for
+the first page and, through `listWaiting`, for the place where the platform shows what waits in all apps. A card has
+buttons there only when its title and reason are enough to decide. What goes to a customer is read first.
+
+**A yes for later** (Monday at eight) holds for what was seen. When the paper, the recipient or the letterhead changes in
+between, nothing leaves, and the card is back with the reason.
+
+**A transfer that never left.** Prepared or even sent, it is not forgotten: when a later statement does not show it, the
+bill is to be paid again, and the card says to look at the bank first. Where no statement ever comes in, the person's
+word counts and the bill is paid.
+
 **Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
 asking, and the numbers of invoices. Everyone else sees them and who to ask.
 
@@ -80,27 +92,68 @@ who book their hours and hand in receipts without seeing everybody's money.
    takes it from there. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
    out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
    noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
-   itself. What is handed over goes with a delivery note to sign.
+   itself. What is handed over goes with a delivery note to sign. A draft nobody touched for three days comes back:
+   ready to send it waits for a yes, otherwise the first page says what it still needs.
    Mails go out in the company's name, and answers come to the company's own address. Where that mailbox is on the
    cell's mail server, an admin lets the app read along: it recognises a yes, a no, a word about a payment or a question,
    and lays the next step on the stack, for a question with a draft of the answer. What it does not know stands in
    brackets, and with those nothing goes out. A mail that did not arrive is noticed, and nobody is reminded of
    something they never got or while it is our turn to answer.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
-   three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
+   three tones, knows what the law allows. No reminder goes out before it says who writes and where the money goes. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
    out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
    car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
    left the account; until then the sum is an estimate and says so.
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
-   is there, otherwise here. What was bought for the customer goes on the invoice too, once and with or without
+   is there, otherwise here; confirmed there, they are here as soon as somebody looks, and every morning. What was bought for the customer goes on the invoice too, once and with or without
    something on top, and a list of the hours goes along. How it was done the last time holds for the next.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
-   and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
+   and papers in DATEV's format. The advisor can look for themselves as a guest of the cell. Without one the
+   advance VAT return is here: the sum, until when, and a file that fills in the form at ELSTER. A person signs in
+   there and sends it. What comes in later and changes a month that was reported is said at once; a bill that is
+   only late counts with the month it is here, so nothing has to be corrected. Once it is reported the money stands
+   among what we have to pay and goes to the bank like a bill, unless the tax office takes it itself; the account of
+   the tax office and the way are learned from the last time (`internal/books/taxpay.go`). Whoever has a month longer
+   pays an eleventh of last year ahead (§ 47 UStDV): it is worked out, asked for in time, and taken off in December.
+   How a company stands to the tax office changes from a day on, and every look at a month sees it as it was then
+   (`internal/books/taxset.go`): what is reported stays, and nothing is reported twice or never.
+   A small business without VAT (§ 19 UStG) is told in time when it is none any more: from January after a year with
+   more than 25,000 euros, at once with 100,000. One yes settles the day, also ahead of time. From then on it is the
+   day the work was done that decides about the tax on a paper, and an invoice that went out without it is written
+   again (`internal/books/small.go`). The limits count the whole year, so who starts here within one is asked what came
+   in before.
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
+
+## Coming over from another program
+
+Nobody starts from nothing, and nobody types 200 customers in. One page (`/bring`) takes what the program before
+gives out, or a table somebody kept: customers, suppliers, prices, invoices that are not paid yet.
+
+- **It finds out what a list is.** Which columns mean what is decided by rules (`internal/bring`); only a list with
+  names nobody expects goes to the model, which names the columns and reads no row. How it read them is said.
+- **It asks for what it does not find.** A column it needs and cannot name is asked for with the names in the list to
+  tap, and a list of invoices with only sums asks for the last number.
+- **It is shown before it is taken.** What is new, what is known already, what stays out and why. All of it is one act and
+  can be taken back at once.
+- **Who is here already is not added twice,** and nothing we know is overwritten: a list fills gaps. Another account
+  than the one we know is not taken. People are recognised by their VAT ID, by the number the old program gave them, or by
+  name and address. A newer list takes off what it says is paid by now.
+- **An open invoice is here to be paid.** Its revenue, its tax and its booking belong to the program that wrote it, so it
+  counts in no month and no year here. Payments find it and reminders go out, the first one always with a yes. Who
+  pays tax only once the money comes pays it here. Paid invoices stay where they are.
+- **Without a list, the papers do:** PDFs of the open invoices, read like bills are, but only those we wrote ourselves.
+- **Our numbers go on** from the highest one in the list, as long as nothing was written here and an admin does it.
+
+## Finding things
+
+There is one search (`internal/books/find.go`, `web/src/find.ts`): every word has to stand somewhere in what the row shows,
+in any order, with or without capitals and accents, and a sum is found by how it begins. Pages, the table for Excel and
+an assistant give the same rows for the same words; a test holds both sides to it. Every list goes to Excel as it
+stands, with the columns people sort by.
 
 ## The customer's page
 
@@ -123,8 +176,8 @@ banking app needs, the files, and whether it is paid. It looks like the company'
 
 ## What it is not
 
-No ledger, no balance sheet, no tax return: the tax advisor does that, and hands-on bookkeeping
-programs do it better. No warehouse, no production. No payroll (HR hands over to it). No customer
+No ledger, no balance sheet, no tax return for the year: the tax advisor does that, and hands-on bookkeeping
+programs do it better. Nothing is sent to the tax office from here: that takes the company's own certificate. No warehouse, no production. No payroll (HR hands over to it). No customer
 history (the CRM has it). Each of these is reached through its app, not rebuilt.
 
 ## The screens
@@ -136,7 +189,7 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Money out | What do we spend, and what do we have to pay? | Where the money goes, and the next payments |
 | Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
 | Account | What happened on the bank account? | Each movement next to its paper |
-| Months | Is the tax advisor served? | A folder per month |
+| Months | Is the tax advisor served, or the tax office? | A folder per month |
 | Year | How is the business going? | What came in beside what went out, month by month |
 
 ## Rules of the law that shape it

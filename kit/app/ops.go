@@ -1,10 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"slices"
 
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
@@ -38,6 +38,7 @@ type Me struct {
 	Still  *fault.Said `json:"still,omitempty" jsonschema:"why the agent does nothing right now; missing while it works"`
 	Speech bool        `json:"speech" jsonschema:"spoken words can be written down"`
 	Tools  bool        `json:"tools" jsonschema:"other apps of the cell can be used from here"`
+	Team   bool        `json:"team" jsonschema:"people see each other's prepared steps here and can hand them on"`
 	// More is what this app adds.
 	More map[string]any `json:"more"`
 }
@@ -57,6 +58,7 @@ type Colleagues struct {
 // Acts is a stretch of the log.
 type Acts struct {
 	Acts []store.Entry `json:"acts"`
+	More bool          `json:"more,omitempty" jsonschema:"there are older ones: ask again with before"`
 }
 
 // Changes is what one act did.
@@ -73,7 +75,7 @@ func (k *Kit) operations() {
 	op.Add(k.R, op.Op{Name: "getMe", Kind: op.Read, Title: words.T{De: "Wer ich bin", En: "Who I am"},
 		About: "Who is signed in, the company, and what works here (a model, speech, other apps)."},
 		func(ctx context.Context, _ None) (Me, error) {
-			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != ""}
+			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != "", Team: k.Desk.Shared(ctx)}
 			if f := k.AI.Still(); f != nil {
 				s := f.Say(m.Person.Lang)
 				m.Still = &s
@@ -96,11 +98,29 @@ func (k *Kit) operations() {
 	op.Add(k.R, op.Op{Name: "listLog", Kind: op.Read, Title: words.T{De: "Verlauf ansehen", En: "See what was done"},
 		About: "What was done here, newest first: when, by whom, through what (page, chat, assistant, auto: the agent by itself, rule), and whether it was undone. Use it to answer what happened and to find the act to undo."},
 		func(ctx context.Context, in store.LogQuery) (Acts, error) {
-			es, err := k.DB.Log(ctx, in, who.From(ctx).Lang)
-			if k.App.MayAct != nil {
-				es = slices.DeleteFunc(es, func(e store.Entry) bool { return !k.App.MayAct(ctx, e) })
+			most := min(cmp.Or(max(in.Limit, 0), 50), 1000)
+			var out Acts
+			// What this person may not see leaves no gap: it reads on until the page is full.
+			for in.Limit = most + 1; ; {
+				es, err := k.DB.Log(ctx, in, who.From(ctx).Lang)
+				if err != nil {
+					return out, err
+				}
+				for _, e := range es {
+					if k.App.MayAct != nil && !k.App.MayAct(ctx, e) {
+						continue
+					}
+					if len(out.Acts) == most {
+						out.More = true
+						return out, nil
+					}
+					out.Acts = append(out.Acts, e)
+				}
+				if len(es) < in.Limit {
+					return out, nil
+				}
+				in.Before = es[len(es)-1].ID
 			}
-			return Acts{es}, err
 		})
 	op.Add(k.R, op.Op{Name: "getAct", Kind: op.Read, Title: words.T{De: "Änderung im Einzelnen ansehen", En: "See one change in detail"},
 		About: "What one act changed, row by row, before and after."},

@@ -14,8 +14,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the image has none
@@ -44,16 +46,33 @@ type App struct {
 	Setup func(k *Kit) error
 	// Prompt tells the agent what the app is about.
 	Prompt func(ctx context.Context, k *Kit) string
+	// Answers is where people reach the company, such as the address on its invoices: mail from the app's own
+	// address (Cell.Post) says so, because that address takes none. Without it answers go to whoever sent the
+	// mail, if they have an address at the same domain.
+	Answers func(ctx context.Context, k *Kit) mail.Who
+	// WorksWith are the catalog names of the apps whose tools the agent uses, as in access.appTools of
+	// cell.yaml. While one of them is not connected, the agent says so instead of that there is nothing.
+	WorksWith []string
 	// Features adds what the page has to know at its start to getMe.
 	Features func(ctx context.Context, k *Kit) map[string]any
-	// Public adds addresses that need no sign-in. Wrap them in k.Limit.
+	// Public adds addresses that need no sign-in: Visit, Form, k.Front. Anything else goes in k.Limit.
 	Public func(k *Kit, mux *http.ServeMux)
+	// House is what visitors see of the company beside its name.
+	House func(ctx context.Context, k *Kit) House
+	// Calendar is what the person in ctx has in their days here, for their own calendar; nil: there is none to subscribe to.
+	Calendar func(ctx context.Context, k *Kit) ([]Entry, error)
 	// MayRead answers which of these ids of Knowledge a person may read; nil: all.
 	MayRead func(ctx context.Context, p who.Person, ids []string) []string
 	// MayFile says whether the person in ctx may open a file; nil: whoever may open the app.
 	MayFile func(ctx context.Context, f files.File) error
 	// MayAct says whether the person in ctx may see this act of the log and take it back; nil: whoever may open the app.
 	MayAct func(ctx context.Context, e store.Entry) bool
+	// Waiting adds what waits for the person in ctx and is no card. It is asked often: quick, and without a model.
+	Waiting func(ctx context.Context, k *Kit) ([]Waiting, error)
+	// Short says how a card looks away from the app, where people see what waits for them everywhere; nil: they open the app.
+	Short func(ctx context.Context, p desk.Proposal) Short
+	// Shortcuts are what a long press on the app's icon offers on a phone, at most four.
+	Shortcuts []Shortcut
 	// Demo fills an empty app with example data; DemoPeople are there then, the first one signed in.
 	Demo       func(ctx context.Context, k *Kit) error
 	DemoPeople []who.Person
@@ -77,6 +96,10 @@ type Kit struct {
 	Config Config
 	Log    *slog.Logger
 	Demo   bool
+
+	built  func() (built, error)
+	packed sync.Map       // file of the page → packed
+	forms  *http.ServeMux // what Form opened, for Web
 }
 
 // Config is the app's settings, from the environment.
@@ -108,6 +131,7 @@ func number(key string, def int) int {
 func Main(a App) {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	slog.SetDefault(log)
+	tame()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	cmd := "serve"
@@ -223,8 +247,9 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 	if h := env("SMTP_HOST", ""); h != "" {
 		k.Cell.Post = &mail.Box{SMTP: mail.Server{Host: h, Port: number("SMTP_PORT", 2525), TLS: env("SMTP_TLS", "none")}, User: env("SMTP_USER", ""), Password: env("SMTP_PASSWORD", ""), Address: env("MAIL_FROM", env("SMTP_USER", "")), Name: a.Title,
 			IMAP: mail.Server{Host: env("SHARED_IMAP_HOST", ""), Port: number("SHARED_IMAP_PORT", 993), TLS: "tls"}}
+		k.Cell.Post.Answers = func(ctx context.Context) []mail.Who { return k.answers(ctx) }
 	}
-	k.Agent = &agent.Agent{R: k.R, AI: k.AI, Hub: k.Hub, Files: k.Files, App: a.Title, Company: func() string { return k.Company(context.Background()) }, Zone: k.Jobs.Zone, Base: ctx, Cell: k.Cell,
+	k.Agent = &agent.Agent{R: k.R, AI: k.AI, Hub: k.Hub, Files: k.Files, App: a.Title, Company: func() string { return k.Company(context.Background()) }, Zone: k.Jobs.Zone, Base: ctx, Cell: k.Cell, WorksWith: a.WorksWith,
 		Prompt: func(ctx context.Context) string {
 			if a.Prompt == nil {
 				return ""
@@ -232,12 +257,20 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 			return a.Prompt(ctx, k)
 		}}
 	k.Agent.Register(k.Desk)
+	k.Desk.Person = k.Auth.Active
 	k.operations()
+	k.waiting()
+	k.routines()
+	k.logos()
+	k.calendar()
+	k.sayingLater()
 	if a.Setup != nil {
 		if err := a.Setup(k); err != nil {
 			return nil, err
 		}
 	}
+	k.tellLater()
+	k.built = sync.OnceValues(k.build)
 	db.OnChange(func(c store.Changed) { k.Hub.Send(live.Event{Name: "changed", Data: c}) })
 	k.Jobs.Every("wake", time.Minute, k.Desk.Wake)
 	return k, nil
@@ -282,7 +315,7 @@ func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port st
 			return err
 		}
 	}
-	s := &http.Server{Addr: ":" + port, Handler: k.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
+	s := &http.Server{Addr: ":" + port, Handler: k.Web(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
 	done := make(chan error, 2)
 	go func() { done <- s.ListenAndServe() }()
 	go func() { done <- k.Jobs.Run(ctx) }()
@@ -298,4 +331,34 @@ func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port st
 	defer cancel()
 	_ = s.Shutdown(end)
 	return err
+}
+
+// tame keeps the program small: garbage goes at half the usual size, which costs nothing one can measure,
+// and well before the container is full. The reader of PDFs beside it needs room too (scan).
+// GOGC and GOMEMLIMIT win.
+func tame() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
+	raw, _ := os.ReadFile("/sys/fs/cgroup/memory.max")
+	if n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(n / 3 * 2)
+	}
+}
+
+// answers is where an answer to a mail from the app's own address goes.
+func (k *Kit) answers(ctx context.Context) []mail.Who {
+	own := k.Cell.Post.Address
+	if k.App.Answers != nil {
+		if w := k.App.Answers(ctx, k); w.Address != "" && !strings.EqualFold(w.Address, own) {
+			return []mail.Who{w}
+		}
+	}
+	// Somebody's address outside the company is theirs alone, and stays inside.
+	p := who.From(ctx)
+	_, theirs, ok := strings.Cut(p.Email, "@")
+	if _, ours, _ := strings.Cut(own, "@"); !ok || !strings.EqualFold(theirs, ours) || strings.EqualFold(p.Email, own) {
+		return nil
+	}
+	return []mail.Who{{Name: p.Name, Address: p.Email}}
 }

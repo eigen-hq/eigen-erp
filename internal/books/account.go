@@ -152,7 +152,7 @@ func (b *Books) whichAccount(p Payable, bills []string, stale bool) (title, why 
 	why = text(counted(len(bills), "Die Rechnung "+list+" nennt", "Die Rechnungen "+list+" nennen")+" ein anderes Konto, als beim Kontakt steht.",
 		counted(len(bills), "The bill "+list+" names", "The bills "+list+" name")+" another account than the contact has.")
 	if since, err := sales.ParseDay(a.Since); a.Best != "" && err == nil {
-		why.De += " Das beim Kontakt hat zuletzt jemand von euch bestätigt, am " + since.Text("de") + ". Ich empfehle dieses."
+		why.De += " Das beim Kontakt hat zuletzt jemand von euch bestätigt, am " + since.Long("de") + ". Ich empfehle dieses."
 		why.En += " One of you confirmed the contact's last, on " + since.Text("en") + ". I recommend that one."
 	} else {
 		why.De += " Bestätigt hat noch niemand eins davon. Ruf dort am besten kurz an, unter einer Nummer, die du schon kennst."
@@ -253,20 +253,7 @@ func (b *Books) accountOps() {
 	op.Add(b.R, op.Op{Name: "chooseAccount", Kind: op.Reach, Title: text("Konto für eine Zahlung gewählt", "Picked the account for a payment"),
 		About: "For bills whose payable has accounts: the bill names another account than the contact has, and only the person says which one counts. Show both, recommend the one a person confirmed last, never decide it yourself. It holds for these bills only and for everything about them: card, QR code and the file for the bank. Did they ask for the transfer, say prepare, and the same yes prepares it."},
 		edit(b, b.chooseAccount),
-		op.Card(func(ctx context.Context, in chooseIn) (string, string) {
-			if len(in.Bills) == 0 {
-				return "", ""
-			}
-			e, err := b.expense(ctx, in.Bills[0])
-			if err != nil {
-				return "", ""
-			}
-			p, err := b.partner(ctx, e.Partner)
-			if err != nil {
-				return "", ""
-			}
-			return text("Auf welches Konto soll das Geld für "+p.Name+"?", "Which account should the money for "+p.Name+" go to?").In(b.Lang()), ref("partner", p.ID)
-		}))
+		asks(b.askChoice))
 }
 
 // atTheBank keeps a transfer that is on its way from being made out once more.

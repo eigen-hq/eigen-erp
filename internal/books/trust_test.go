@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 const (
@@ -99,7 +101,7 @@ func TestAIAsksFirst(t *testing.T) {
 	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
 	refused("acceptExpense", `{"id":`+num(id)+`}`, "acceptAccount")
 	c := o.card("account")
-	if w = waits("acceptAccount", `{"id":`+num(id)+`}`); w.Title != c.Title {
+	if w = waits("acceptAccount", `{"id":`+num(id)+`}`); words.Read(w.Title, "de") != c.Title {
 		t.Fatalf("another question: %q, %q", w.Title, c.Title)
 	}
 	do[desk.Accepted](o, "acceptProposal", `{"id":`+num(w.Proposal)+`}`)
@@ -178,10 +180,6 @@ func TestAdminsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := o.Files.Put(o.ctx, "alt.pdf", bytes.NewReader(pdf))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, x := range []struct {
 		admin bool
 		next  string
@@ -189,12 +187,51 @@ func TestAdminsOnly(t *testing.T) {
 		if o.ctx = who.With(t.Context(), p); x.admin {
 			o.ctx = mia
 		}
+		f, err := o.Files.Put(o.ctx, "alt.pdf", bytes.NewReader(pdf))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, _, err := o.DB.Exec(o.ctx, `UPDATE setting SET value=json_remove(value,'$.iban') WHERE name='seller'`); err != nil {
 			t.Fatal(err)
 		}
 		v = do[CompanyView](o, "learnCompany", `{"file":`+num(f.ID)+`}`)
 		if v.Next.Invoice != x.next || (v.Company.Seller.IBAN != "") != x.admin {
 			t.Fatalf("%+v %+v", v.Next, v.Company.Seller)
+		}
+	}
+}
+
+// What somebody gave to nobody but the agent is theirs. Part of the books, it is the company's.
+func TestAFileIsTheirsUntilItIsHandedIn(t *testing.T) {
+	o := newOffice(t)
+	mia, tom := o.ctx, who.With(o.ctx, who.Person{Sub: "tom", Name: "Tom", Lang: "de"})
+	f, err := o.Files.Put(mia, "rechnung.pdf", strings.NewReader("%PDF-1.4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.MayFile(mia, f) != nil || o.MayFile(tom, f) == nil {
+		t.Error("whoever brought a file opens it, and nobody else")
+	}
+	o.ctx = tom
+	for name, in := range map[string]string{"takeIn": `{"files":[%s]}`, "readList": `{"file":%s}`, "bringList": `{"file":%s}`, "readInvoices": `{"files":[%s]}`, "learnCompany": `{"file":%s}`,
+		"bringInvoices": `{"invoices":[{"number":"7","customer":"Weg GmbH","day":"2026-01-05","gross":10,"file":%s}]}`, "updateCompany": `{"change":{"look":{"logo":%s}}}`} {
+		o.refused(name, fmt.Sprintf(in, num(f.ID)), "not-handed-in")
+	}
+	o.ctx = mia
+	do[any](o, "takeIn", `{"files":[`+num(f.ID)+`]}`)
+	if err := o.MayFile(tom, f); err != nil {
+		t.Error("a paper of the books stays closed to a colleague:", err)
+	}
+}
+
+// Every place that keeps a file is one a colleague may open it from; the export has a door of its own.
+func TestFiledKnowsEveryPlace(t *testing.T) {
+	o := newOffice(t)
+	for _, c := range strings.Fields(one[string](o, `SELECT group_concat(m.name||'.'||c.name, ' ') FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type='table' AND m.name NOT LIKE 'kit_%' AND m.name<>'x_export' AND c.name IN ('file','files','pdf','xml','pages')`)) {
+		table, column, _ := strings.Cut(c, ".")
+		if !regexp.MustCompile(`FROM ` + table + `\b[^.]*\b` + column + `\b`).MatchString(filed) {
+			t.Error("filed does not look at", c)
 		}
 	}
 }

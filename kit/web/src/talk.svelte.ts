@@ -1,6 +1,11 @@
 // The talk with the app's agent: one at a time, open over any page.
-import { asFault, call, upload, type Fault, type Uploaded } from "./api.ts";
+import { asFault, call, post, upload, whole, type Fault, type Uploaded } from "./api.ts";
 import type { TalkEvent } from "./data.svelte.ts";
+import { laters } from "./later.svelte.ts";
+import { net } from "./net.svelte.ts";
+import { tell } from "./say.svelte.ts";
+import { spoken } from "./voice.ts";
+import { t } from "./words.ts";
 
 export type Step = { op: string; title: string; ok: boolean };
 export type Turn = { id: number; role: "user" | "agent"; text?: string; steps?: Step[]; cards?: number[]; files?: { id?: number; name: string; mime: string }[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string }; at: string };
@@ -33,8 +38,12 @@ class Talk {
     return !!this.live;
   }
 
-  async say(text: string) {
-    const files = this.files.filter((f): f is Uploaded => "id" in f), about = this.about?.ref ?? this.ref;
+  /** ref: the thing it is about, such as invoice/12, where that is not what the page shows. */
+  async say(text: string, o: { ref?: string } = {}) {
+    const files = this.files.filter((f): f is Uploaded => "id" in f), about = o.ref ?? this.about?.ref ?? this.ref;
+    const said = { talk: this.id || undefined, text, files: files.map((f) => f.id), ref: about || undefined };
+    const wait = "sayLater" in laters();
+    if (wait && (net.away || files.some((f) => spoken(f.name)))) return this.later(said);
     this.open = true;
     this.fault = undefined;
     this.turns = [...this.turns, { id: -Date.now(), role: "user", text, files, at: new Date().toISOString() }];
@@ -42,7 +51,7 @@ class Talk {
     this.files = [];
     this.about = undefined;
     try {
-      const r = await call<Whole>("say", { talk: this.id || undefined, text, files: files.map((f) => f.id), ref: about || undefined });
+      const r = await post<Whole>("say", await whole(said), {}, 15_000);
       this.id = r.talk.id;
       sessionStorage.setItem(KEY, String(this.id));
       // What came before the number was known is in the talk itself.
@@ -50,10 +59,30 @@ class Talk {
       if (!now.running) this.took(now);
     } catch (e) {
       this.live = undefined;
-      this.fault = asFault(e);
-      this.draft = text; // nothing typed is lost
       this.turns = this.turns.slice(0, -1);
+      const fault = asFault(e);
+      if (wait && fault.code === "away") return this.later({ ...said, tried: true });
+      this.fault = fault;
+      this.draft = text; // nothing typed is lost
     }
+  }
+  /** Without a network it waits on this device; the agent answers once it arrives. */
+  private async later(said: { text: string; tried?: boolean }) {
+    this.files = [];
+    this.about = undefined;
+    this.open = this.turns.length > 0;
+    try {
+      if ((await call("sayLater", said)) !== undefined) this.arrived();
+    } catch (e) {
+      this.fault = asFault(e);
+      this.draft = said.text;
+      this.open = true;
+    }
+  }
+  /** What waited is with the agent now. */
+  arrived() {
+    const press = () => void call<{ talks: Head[] }>("listTalks").then(({ talks }) => talks[0] && this.show(talks[0].id));
+    tell(t("Ist angekommen. Ich kümmere mich darum.", "It arrived. I am taking care of it."), { button: { label: t("Ansehen", "Show"), press } });
   }
 
   heard(e: TalkEvent) {
@@ -66,7 +95,8 @@ class Talk {
 
   private took(w: Whole) {
     this.id = w.talk.id;
-    this.turns = w.turns;
+    // What was just said stays the same thing on the page when it comes back with its number: a file opened from it finds its way back.
+    this.turns = w.turns.map((x, i) => ((this.turns[i]?.id ?? 0) < 0 ? { ...x, id: this.turns[i]!.id } : x));
     this.live = w.running ? (this.live ?? { text: "", steps: [], cards: [] }) : undefined;
   }
   async load(id: number) {

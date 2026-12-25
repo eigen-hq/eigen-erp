@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // The people of the cell, brought by the platform before they first sign in
@@ -28,7 +29,8 @@ type scimUser struct {
 		Value   string `json:"value"`
 		Primary bool   `json:"primary,omitempty"`
 	} `json:"emails,omitempty"`
-	Active *bool `json:"active"`
+	Language string `json:"preferredLanguage,omitempty"`
+	Active   *bool  `json:"active"`
 }
 
 var scimFilter = regexp.MustCompile(`(?i)^(externalId|userName) eq "((?:[^"\\]|\\.)*)"$`)
@@ -61,9 +63,10 @@ func (a *Auth) scim(mux *http.ServeMux) {
 		Email  string `json:"email"`
 		Name   string `json:"name"`
 		Active bool   `json:"active"`
+		Home   string `json:"home"`
 	}
 	show := func(p person) scimUser {
-		u := scimUser{Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, ID: p.Sub, ExternalID: p.Sub, UserName: p.Email, DisplayName: p.Name, Active: &p.Active}
+		u := scimUser{Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, ID: p.Sub, ExternalID: p.Sub, UserName: p.Email, DisplayName: p.Name, Language: p.Home, Active: &p.Active}
 		u.Name.Formatted = p.Name
 		u.Emails = append(u.Emails, struct {
 			Value   string `json:"value"`
@@ -72,7 +75,7 @@ func (a *Auth) scim(mux *http.ServeMux) {
 		return u
 	}
 	find := func(ctx context.Context, where string, args ...any) ([]person, error) {
-		return store.All[person](ctx, a.DB, `SELECT sub, email, name, active FROM kit_person WHERE gone = 0 AND `+where, args...)
+		return store.All[person](ctx, a.DB, `SELECT sub, email, name, active, home FROM kit_person WHERE gone = 0 AND `+where, args...)
 	}
 	on("GET /scim/v2/Users", func(w http.ResponseWriter, r *http.Request) error {
 		q := r.URL.Query()
@@ -129,15 +132,19 @@ func (a *Auth) scim(mux *http.ServeMux) {
 				refuse(w, http.StatusBadRequest, "a user with an externalId")
 				return nil
 			}
-			p := person{Sub: u.ExternalID, Email: strings.ToLower(u.UserName), Name: u.DisplayName, Active: u.Active == nil || *u.Active}
+			p := person{Sub: u.ExternalID, Email: strings.ToLower(u.UserName), Name: u.DisplayName, Active: u.Active == nil || *u.Active, Home: tag(u.Language)}
 			if p.Sub == "" {
 				p.Sub = r.PathValue("id")
 			}
 			if p.Name == "" {
 				p.Name = u.Name.Formatted
 			}
-			if _, _, err := a.DB.Exec(r.Context(), `INSERT INTO kit_person (sub, email, name, active) VALUES (?, ?, ?, ?)
-				ON CONFLICT (sub) DO UPDATE SET email = excluded.email, name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END, active = excluded.active, gone = 0`, p.Sub, p.Email, p.Name, p.Active); err != nil {
+			lang := ""
+			if p.Home != "" {
+				lang = words.Pick(p.Home)
+			}
+			if _, _, err := a.DB.Exec(r.Context(), `INSERT INTO kit_person (sub, email, name, active, lang, home) VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT (sub) DO UPDATE SET email = excluded.email, name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END, active = excluded.active, gone = 0, gone_at = '', `+spoken, p.Sub, p.Email, p.Name, p.Active, lang, p.Home); err != nil {
 				return err
 			}
 			if !p.Active {
@@ -149,10 +156,11 @@ func (a *Auth) scim(mux *http.ServeMux) {
 	}
 	on("POST /scim/v2/Users", put(http.StatusCreated))
 	on("PUT /scim/v2/Users/{id}", put(http.StatusOK))
-	// Someone who left stays by name: what they did keeps its author.
+	// Someone who left stays by name: what they did keeps its author. The rest of what the app knows
+	// about them goes a month later (store.Age), in case it was a mistake.
 	on("DELETE /scim/v2/Users/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		a.end(r.Context(), `sub = ?`, r.PathValue("id"))
-		if _, _, err := a.DB.Exec(r.Context(), `UPDATE kit_person SET active = 0, gone = 1 WHERE sub = ?`, r.PathValue("id")); err != nil {
+		if _, _, err := a.DB.Exec(r.Context(), `UPDATE kit_person SET active = 0, gone = 1, gone_at = ? WHERE sub = ? AND gone = 0`, store.Now(), r.PathValue("id")); err != nil {
 			return err
 		}
 		answer(w, http.StatusNoContent, nil)

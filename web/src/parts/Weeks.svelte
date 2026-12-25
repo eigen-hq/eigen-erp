@@ -109,7 +109,7 @@
   small.on {
     color: var(--ink);
   }
-  @container (max-width: 560px) {
+  @container (max-width: 35rem) {
     .weeks {
       grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     }

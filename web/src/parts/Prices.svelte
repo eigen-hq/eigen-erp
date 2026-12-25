@@ -4,14 +4,15 @@
   import { data, Doing, shortDay, t, tell, wrong } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { api, plural, one, units, type Price } from "../lib.ts";
+  import Excel from "./Excel.svelte";
   import Num from "./Num.svelte";
   import PricesSheet from "./PricesSheet.svelte";
   const read = data(() => api.listPrices({}), ["price", "document"]);
   const all = $derived((read.value?.prices ?? []).toSorted((a, b) => a.title.localeCompare(b.title)));
   let find = $state(""), sheet = $state(false), fresh = $state<{ title: string; unit: string; price?: number }>();
-  const fits = (p: Price) => find.toLowerCase().split(/\s+/).every((w) => `${p.title} ${p.text ?? ""}`.toLowerCase().includes(w));
-  const shown = $derived(all.filter(fits)), house = $derived(shown.filter((p) => p.set || (p.times ?? 0) > 1)), once = $derived(shown.filter((p) => !p.set && (p.times ?? 0) < 2));
+  const shown = $derived(all.filter((p) => finds(find, p.price, p.title, p.text))), house = $derived(shown.filter((p) => p.set || (p.times ?? 0) > 1)), once = $derived(shown.filter((p) => !p.set && (p.times ?? 0) < 2));
   const doing = new Doing();
   const same = (p: Price) => ({ title: p.title, text: p.text, unit: p.unit, price: p.price, vat: p.vat });
   async function save(p: Price, c: Partial<Price>) {
@@ -58,6 +59,7 @@
     <div class="acts">
       <button class="b" onclick={() => (fresh = { title: "", unit: "piece" })}><Icon name="plus" size={14} />{t("Neuer Preis", "New price")}</button>
       {#if house.length > 1}<button class="b" onclick={() => (sheet = true)}>{t("Alle anpassen", "Adjust them all")}</button>{/if}
+      <a class="b" href="/bring">{t("Liste übernehmen", "Import a list")}</a>
       {#if all.length > 10}<input class="in find" type="search" bind:value={find} placeholder={t("Suchen", "Search")} aria-label={t("Preise durchsuchen", "Search the prices")} />{/if}
     </div>
     {#if fresh}
@@ -73,6 +75,7 @@
     {#if house.length}<ul>{#each house as p (p.title + p.unit)}{@render row(p)}{/each}</ul>
     {:else if !once.length}<p class="mute none">{find ? t("Dazu gibt es keinen Preis.", "There is no price like that.") : t("Noch leer. Nach der ersten Rechnung steht hier, was ihr genommen habt.", "Still empty. After your first invoice it says here what you charged.")}</p>{/if}
     {#if once.length}<details open={!!find || !house.length}><summary>{t(`Erst einmal berechnet (${once.length})`, `Billed once so far (${once.length})`)}</summary><ul>{#each once as p (p.title + p.unit)}{@render row(p)}{/each}</ul></details>{/if}
+    <Excel count={plural(house.length + once.length, ["Preis", "Preise"], ["price", "prices"])} none={!house.length && !once.length} ask={{ list: "prices", text: find.trim() }} />
   </section>
 {/if}
 {#if sheet}<PricesSheet onclose={() => (sheet = false)} />{/if}

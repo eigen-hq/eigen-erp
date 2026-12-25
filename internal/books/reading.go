@@ -55,7 +55,7 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		act.Title = text("Beleg angenommen, noch nicht gelesen", "Took a paper in, not read yet")
 	}
 	if no := (illegible{}); errors.As(err, &no) {
-		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.In(b.Lang())}, no.why)
+		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.Both()}, no.why)
 	} else if err != nil {
 		return b.later(ctx, e, err)
 	}

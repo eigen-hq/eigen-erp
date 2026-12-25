@@ -13,7 +13,7 @@ metadata:
 spec:
   title: Eigen ERP
   usedFor: Invoices, expenses and projects
-  version: '0.2.1'
+  version: '0.3.0'
   autoUpdate: true
   architectures: [amd64, arm64]
   source:
@@ -22,6 +22,8 @@ spec:
       env:
         - { name: APP_URL, value: '{{ .access.url }}' }
         - { name: COMPANY_NAME, value: '{{ .cell.company }}' }
+        # What it writes to nobody in particular is in the company's language.
+        - { name: COMPANY_LANG, value: '{{ .cell.language }}' }
         # What locks people's sign-ins on the disk.
         - name: SECRET_KEY
           valueFrom: { secretKeyRef: { name: '{{ .secrets.key }}', key: password } }
@@ -105,6 +107,7 @@ spec:
       - { app: hr }
   mcp:
     path: /mcp
+    waiting: listWaiting
   health:
     path: /healthz
     timeoutSeconds: 120

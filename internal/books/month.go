@@ -87,24 +87,13 @@ func parseMonth(s string) (from, to sales.Day, err error) {
 func monthName(m, lang string) string {
 	from, _, _ := parseMonth(m)
 	if lang == "de" {
-		return []string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}[from.Month()-1] + " " + itoa(from.Year())
+		return sales.MonthDE(from.Month()) + " " + itoa(from.Year())
 	}
 	return from.Format("January 2006")
 }
 
-// taxPaid is the tax in a payment y on a document d. It counts once the money is there where the company
-// pays tax that way, and always for what was paid before the work was done (§ 13 UStG).
-const taxPaid = `CAST(round(1.0*y.sum*(d.gross-d.net)/nullif(d.gross,0)) AS INTEGER) * CASE WHEN d.gross<0 THEN -1 ELSE 1 END`
-
-// givenUp adds up what was given up of invoices: it was no income after all, and its tax comes back,
-// unless it was never due.
-const givenUp = `coalesce(sum(CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER)),0) AS net,
-	coalesce(sum(CASE WHEN d.step<>'part' THEN l.sum-CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER) END),0) AS tax FROM loss l JOIN document d ON d.id=l.document`
-
-type given struct {
-	Net amount.Cents `json:"net"`
-	Tax amount.Cents `json:"tax"`
-}
+// givenUp adds up what was given up of invoices: it was no income after all.
+const givenUp = `coalesce(sum(CAST(round(1.0*l.sum*d.net/nullif(d.gross,0)) AS INTEGER)),0) AS net FROM loss l JOIN document d ON d.id=l.document`
 
 // month works out how a month stands.
 func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
@@ -126,37 +115,32 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		v.HandedAt, v.SentTo, v.Files = row[0].HandedAt, row[0].SentTo, row[0].Files
 	}
 
-	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ?`, from.String(), to.String())
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
 	for _, d := range docs {
 		v.In += d.Net
 		v.Papers++
-		if !c.Tax.Paid && d.Step != sales.Part {
-			v.Tax += d.Gross - d.Net
-		}
 		if d.Handed == "" {
 			v.Fresh++
 		}
 	}
-	t, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(`+taxPaid+`),0) FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part') AND y.day BETWEEN ? AND ?`, c.Tax.Paid, from.String(), to.String())
+	tax, err := b.taxedBetween(ctx, c, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
-	v.Tax += t
-	gone, err := store.One[given](ctx, b.DB, `SELECT `+givenUp+` WHERE l.day BETWEEN ? AND ?`, from.String(), to.String())
+	v.Tax = taxOf(c, tax)
+	gone, err := store.One[amount.Cents](ctx, b.DB, `SELECT `+givenUp+` WHERE l.day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
-	v.In -= gone.Net
-	if !c.Tax.Paid {
-		v.Tax -= gone.Tax
-	}
+	v.In -= gone
 	bills, err := store.All[Expense](ctx, b.DB, expenseCols+`WHERE state='ok' AND day BETWEEN ? AND ?`, from.String(), to.String())
 	if err != nil {
 		return v, err
 	}
+	small := c.Tax.smallOn(from.Format("2006-01") + "-31")
 	costs := map[string]amount.Cents{}
 	for _, e := range bills {
 		sign := amount.Cents(1)
@@ -166,9 +150,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		for _, s := range e.Doc.Splits {
 			costs[s.Category] += sign * s.Net
 			v.Out += sign * s.Net
-			if !c.Tax.Small {
-				v.Tax -= sign * s.Vat
-			} else {
+			if small { // no tax comes back, so it is a cost like the rest
 				costs[s.Category] += sign * s.Vat
 				v.Out += sign * s.Vat
 			}
@@ -242,7 +224,7 @@ func (b *Books) monthGaps(ctx context.Context, name string, from, to sales.Day) 
 		}
 		for _, a := range l {
 			if a.BalanceDay < to.String() {
-				add("statement", ref("account", a.ID), a.Name, a.BalanceDay, 0, text("Der Kontoauszug bis "+to.Text("de")+" fehlt noch.", "The bank statement up to "+to.Text("en")+" is still missing."))
+				add("statement", ref("account", a.ID), a.Name, a.BalanceDay, 0, text("Der Kontoauszug bis "+to.Long("de")+" fehlt noch.", "The bank statement up to "+to.Text("en")+" is still missing."))
 			}
 		}
 	}
@@ -351,13 +333,14 @@ func (b *Books) monthOps() {
 	op.Add(b.R, op.Op{Name: "handOverMonth", Kind: op.Reach, Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen.",
 		About: "Sends a month to the tax advisor: the bookings for DATEV, customers and suppliers, all papers. What came in late for earlier months goes along. Papers that were handed over do not change any more."},
 		func(ctx context.Context, in handIn) (MonthView, error) {
+			if err := b.asSeen(ctx, "handOverMonth", []string{"month/" + in.Month}); err != nil {
+				return MonthView{}, err
+			}
 			if err := b.handOver(ctx, in); err != nil {
 				return MonthView{}, err
 			}
 			return b.month(ctx, in.Month)
-		}, op.Card(func(ctx context.Context, in handIn) (string, string) {
-			return text("Unterlagen für "+monthName(in.Month, "de")+" übergeben", "Hand over the papers for "+monthName(in.Month, "en")).In(b.lang(ctx)), "month/" + in.Month
-		}))
+		}, asks(b.askHandOver))
 }
 
 // handOver makes the files of a month and sends them.
@@ -384,7 +367,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 			return err
 		}
 	}
-	store.Note(ctx, "month/"+in.Month, monthName(in.Month, b.Lang()))
+	store.Note(ctx, "month/"+in.Month, text(monthName(in.Month, "de"), monthName(in.Month, "en")).Both())
 	ctx = firm(ctx)
 	var made []files.File
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
@@ -515,7 +498,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		return g, nil
 	}
 
-	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND handed='' AND day<=? ORDER BY day, id`, to.String())
+	docs, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND handed='' AND day<=? ORDER BY day, id`, to.String())
 	if err != nil {
 		return nil, err
 	}
@@ -606,7 +589,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 			return nil, err
 		}
 		for _, s := range e.Doc.Splits {
-			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
+			if c.Tax.smallOn(e.Day) { // no tax comes back, so it is a cost like the rest
 				s.Net, s.Vat = s.Gross(), 0
 				if s.Tax == expense.Full || s.Tax == expense.Reduced {
 					s.Tax = expense.None

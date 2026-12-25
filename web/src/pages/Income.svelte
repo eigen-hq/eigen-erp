@@ -4,8 +4,11 @@
   import { data, daysTo, Doing, go, shortDay, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
+  import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { about, api, days, plural, type Row } from "../lib.ts";
+  import Excel from "../parts/Excel.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
   import Papers from "../parts/Papers.svelte";
 
@@ -44,9 +47,11 @@
     ["paid", t("Bezahlt", "Paid"), (p) => p.state === "paid"],
   ];
   let pick = $state("all"), q = $state("");
+  // A long list has the newest; a search looks at all of them.
+  const older = data(async () => (read.value?.more && q.trim() ? api.listDocuments({ text: q.trim() }) : undefined));
   const shown = $derived.by(() => {
-    const f = filters.find((x) => x[0] === pick)![2], w = q.trim().toLowerCase();
-    return all.filter((p) => f(p) && (!w || [p.name, p.title, p.number].some((x) => x?.toLowerCase().includes(w))));
+    const f = filters.find((x) => x[0] === pick)![2];
+    return (older.value?.papers ?? all).filter((p) => f(p) && finds(q, p.gross, p.name, p.title, p.number));
   });
   const doing = new Doing();
   const write = (kind: "invoice" | "quote") => doing.do(async () => go("/income/" + (await api.createDocument({ kind, lines: [] })).id));
@@ -65,21 +70,22 @@
     <div class="acts">
       <button class="b p l" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button>
       <button class="b l" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>
+      {#if all.length}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Offene Rechnungen mitbringen", "Bring open invoices along"), hint: t("Eine Liste aus dem Programm von vorher.", "A list from the program before."), press: () => void go("/bring") }]}><Icon name="dots" size={16} /></Menu>{/if}
     </div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="320px"></div>
   {:else if !all.length}
-    <section class="card"><Empty mood="hello" title={t("Schreib deine erste Rechnung.", "Write your first invoice.")} text={t("Sag mir einfach, was du für wen gemacht hast. Oder fang mit einem leeren Blatt an.", "Just tell me what you did for whom. Or start with an empty sheet.")} /></section>
+    <section class="card"><Empty mood="hello" title={t("Schreib deine erste Rechnung.", "Write your first invoice.")} text={t("Sag mir einfach, was du für wen gemacht hast. Oder fang mit einem leeren Blatt an.", "Just tell me what you did for whom. Or start with an empty sheet.")}><a class="b" href="/bring">{t("Offene Rechnungen mitbringen", "Bring open invoices along")}</a></Empty></section>
   {:else}
     {#if lanes.length}<section class="card"><p class="ct">{t("Wann das Geld kommt", "When the money comes")}</p><Lanes {lanes} label={t("Offene Rechnungen nach Fälligkeit", "Open invoices by the day they are due")} /></section>{/if}
     <section class="card">
       <div class="bar">
         <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>
-        <input class="in" type="search" bind:value={q} placeholder={t("Name, Titel oder Nummer", "Name, title or number")} aria-label={t("Suchen", "Search")} />
+        <input class="in" type="search" bind:value={q} placeholder={t("Name, Titel oder Betrag", "Name, title or sum")} aria-label={t("Suchen", "Search")} />
       </div>
       {#if shown.length}<Papers papers={shown} />{:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-      <p class="mute small">{plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])}</p>
+      <Excel count={plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])} none={!shown.length} more={read.value.more && !q.trim()} ask={{ list: "sales", text: q.trim(), ...(pick === "quotes" ? { kind: "quote" } : pick === "all" ? {} : { state: pick === "drafts" ? "draft" : pick }) }} />
     </section>
   {/if}
 </div>
@@ -103,5 +109,10 @@
   }
   .none {
     padding: 24px 0;
+  }
+  @container (max-width: 34rem) {
+    .bar .in {
+      max-width: none;
+    }
   }
 </style>

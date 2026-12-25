@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -82,22 +84,28 @@ func TestHoursFromElsewhere(t *testing.T) {
 		Release bool     `json:"release,omitempty"`
 	}
 	type none struct{}
+	var mu sync.Mutex // the app is asked in the background, too
 	var kept []project
 	var marks []mark
+	var later []entry
 	s := mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil)
 	mcp.AddTool(s, &mcp.Tool{Name: "hr_keepProject"}, func(_ context.Context, _ *mcp.CallToolRequest, in project) (*mcp.CallToolResult, none, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		kept = append(kept, in)
 		return nil, none{}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "hr_listProjectTime"}, func(_ context.Context, _ *mcp.CallToolRequest, in ask) (*mcp.CallToolResult, entries, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		if !slices.ContainsFunc(kept, func(p project) bool { return p.Source == in.Source && p.External == in.External }) {
 			return nil, entries{}, errors.New("no such project")
 		}
 		jonas := person{"jonas", "Jonas Becker"}
-		return nil, entries{Minutes: 570, Entries: []entry{
+		return nil, entries{Minutes: 570, Entries: append(later, []entry{
 			{ID: "t7f3", Person: jonas, Date: "2026-02-26", Minutes: 480, Activity: "Montage", Note: "Regale", Billable: true, State: "approved"},
 			{ID: "t7f4", Person: jonas, Date: "2026-02-27", Minutes: 90, Activity: "Montage", Billable: true, State: "open"},
-		}}, nil
+		}...)}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "hr_markTimeBilled"}, func(_ context.Context, _ *mcp.CallToolRequest, in mark) (*mcp.CallToolResult, none, error) {
 		marks = append(marks, in)
@@ -108,7 +116,10 @@ func TestHoursFromElsewhere(t *testing.T) {
 
 	// The app comes later than the project: the first look tells it, the next one brings the hours.
 	o.others(s)
-	do[struct{}](o, "fetchTime", `{}`)
+	if v := do[ProjectView](o, "getProject", `{"id":`+num(id)+`}`); v.Elsewhere != "hr" { // before the first hour, too
+		t.Fatalf("time is booked in %q", v.Elsewhere)
+	}
+	o.soon("the project is told", func() bool { mu.Lock(); defer mu.Unlock(); return len(kept) == 1 })
 	if len(kept) != 1 || kept[0].Name != "Umbau Café" || len(kept[0].Activities) != 1 || kept[0].Activities[0].ID != "Montage" || !slices.Equal(kept[0].Managers, []string{"mia"}) {
 		t.Fatalf("%+v", kept)
 	}
@@ -127,7 +138,33 @@ func TestHoursFromElsewhere(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Later somebody looks, and they are there without a press. An AI looks once and gets them with its answer.
+	look := func() { o.looksMu.Lock(); clear(o.looks); o.looksMu.Unlock() }
+	look()
+	do[ProjectView](o, "getProject", `{"id":`+num(id)+`}`)
+	o.soon("the hours are here", func() bool { return do[ProjectView](o, "getProject", `{"id":`+num(id)+`}`).Sum.Worked == 570 })
+	acts := func() int { return one[int](o, `SELECT count(*) FROM kit_act WHERE op='fetchTime'`) }
+	was := acts()
+	look()
+	v, err := o.R.Run(who.As(o.ctx, who.Assistant), "getProject", json.RawMessage(`{"id":`+num(id)+`}`))
+	if err != nil || v.(ProjectView).Sum.Open != 480 || acts() != was {
+		t.Fatalf("%v %+v, %d entries in the log for nothing new", err, v, acts()-was)
+	}
+	// In the morning nobody has to look: whoever leads the project is asked for.
+	mu.Lock()
+	later = []entry{{ID: "t7f5", Person: person{"lea", "Lea Vogt"}, Date: "2026-03-01", Minutes: 30, Billable: false, State: "approved"}}
+	mu.Unlock()
+	if _, _, err := o.DB.Exec(o.ctx, `INSERT INTO kit_person (sub, username, name, active) VALUES ('mia','mia','Mia Sommer',1) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	o.job(o.fetchHours)
+	if n := one[int](o, `SELECT sum(minutes) FROM worked`); n != 600 || acts() != was+1 {
+		t.Fatalf("%d minutes, %d entries in the log", n, acts()-was)
+	}
 	d := do[DocumentView](o, "billProject", `{"project":`+num(id)+`}`)
+	if d.Hours != 8000 {
+		t.Fatalf("%s hours", d.Hours.Decimal())
+	}
 	if d.Document.Net != 64000 { // eight confirmed hours; the open ones wait
 		t.Fatalf("%+v", d.Document)
 	}
@@ -135,6 +172,9 @@ func TestHoursFromElsewhere(t *testing.T) {
 	tell()
 	if len(marks) != 1 || !slices.Equal(marks[0].IDs, []string{"t7f3"}) || marks[0].Invoice.Number != d.Document.Number || !strings.HasSuffix(marks[0].Invoice.URL, "/income/"+num(d.Document.ID)) || marks[0].Release {
 		t.Fatalf("%+v", marks)
+	}
+	if _, err := o.R.Run(o.ctx, "billProject", json.RawMessage(`{"project":`+num(id)+`}`)); err == nil || !strings.Contains(err.Error(), "about 1.5 h, and only confirmed ones") {
+		t.Fatal(err)
 	}
 	do[Cancelled](o, "cancelInvoice", `{"id":`+num(d.Document.ID)+`}`)
 	tell()

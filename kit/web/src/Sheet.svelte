@@ -4,10 +4,14 @@
   import type { Snippet } from "svelte";
   import { dialog } from "./dialog.ts";
   import { more } from "./more.ts";
+  import { soon } from "./say.svelte.ts";
   import { t } from "./words.ts";
   /** A sheet lies over everything, the line and the bar on a phone too, wherever in the page it was opened. */
   function over(box: HTMLElement) {
     document.body.append(box);
+    // A field that asks for it has the keyboard first.
+    if (!box.querySelector("[data-first]")) box.querySelector("[autofocus]")?.setAttribute("data-first", "");
+    soon(); // what was said before does not lie over the title
     const open = dialog(box.querySelector<HTMLElement>('[role="dialog"]')!);
     return { destroy: () => (open.destroy(), box.remove()) };
   }
@@ -19,12 +23,12 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="back" onclick={onclose}></div>
   <div class="sheet" class:wide role="dialog" aria-label={title} tabindex="-1">
-    <header>
-      <span class="t">{@render lead?.()}<span>{title}</span></span>
+    <div class="top">
+      <h2 class="t">{@render lead?.()}<span>{title}</span></h2>
       <button class="x" aria-label={t("Schließen", "Close")} onclick={onclose}><Icon name="x" size={14} /></button>
-    </header>
+    </div>
     <div class="body" use:more={"y"}>{@render children()}</div>
-    {#if foot}<footer class="acts">{@render foot()}</footer>{/if}
+    {#if foot}<div class="foot acts">{@render foot()}</div>{/if}
   </div>
 </div>
 
@@ -57,7 +61,7 @@
   .wide {
     width: min(760px, calc(100vw - var(--nav-w) - 2 * var(--s5)));
   }
-  header {
+  .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -90,7 +94,7 @@
     padding: 2px var(--s5);
     overflow-y: auto;
   }
-  footer {
+  .foot {
     flex: none;
     padding-top: var(--s4);
   }

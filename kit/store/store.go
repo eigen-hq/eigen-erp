@@ -39,6 +39,7 @@ type DB struct {
 	mu     sync.Mutex
 	heard  []func(Changed)
 	logged map[string]table
+	copy   *time.Timer // makes the copy at rest anew after something was forgotten
 }
 
 // Changed is what one write touched, for live pages and the index.
@@ -76,7 +77,9 @@ func Open(ctx context.Context, dir string, parts ...Part) (*DB, error) {
 	open := func(extra string) (*sql.DB, error) {
 		return sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)"+extra)
 	}
-	w, err := open("&_pragma=journal_mode(WAL)&_txlock=immediate")
+	// What is deleted is written over: a name someone had us forget must not lie in a free page.
+	const write = "&_pragma=journal_mode(WAL)&_pragma=secure_delete(1)&_txlock=immediate"
+	w, err := open(write)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +90,7 @@ func Open(ctx context.Context, dir string, parts ...Part) (*DB, error) {
 			return nil, fmt.Errorf("opening %s: %w", path, errors.Join(err, back))
 		}
 		slog.Error("the database was damaged and is back from its copy", "path", path, "error", err)
-		if w, err = open("&_pragma=journal_mode(WAL)&_txlock=immediate"); err != nil {
+		if w, err = open(write); err != nil {
 			return nil, err
 		}
 	}
@@ -103,7 +106,14 @@ func Open(ctx context.Context, dir string, parts ...Part) (*DB, error) {
 	return d, nil
 }
 
-func (d *DB) Close() error { return errors.Join(d.read.Close(), d.write.Close()) }
+func (d *DB) Close() error {
+	d.mu.Lock()
+	if d.copy != nil {
+		d.copy.Stop()
+	}
+	d.mu.Unlock()
+	return errors.Join(d.read.Close(), d.write.Close())
+}
 
 func (d *DB) migrate(ctx context.Context, parts []Part) error {
 	if _, err := d.write.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS kit_migration (part TEXT NOT NULL, name TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (part, name))`); err != nil {
@@ -214,7 +224,21 @@ func Note(ctx context.Context, ref, name string) {
 type txKey struct{}
 
 // Tx is a transaction that reads and writes.
-type Tx struct{ *sql.Tx }
+type Tx struct {
+	*sql.Tx
+	after []func(ctx context.Context)
+}
+
+// After runs f once what was written under this context is there for good: when its transaction is
+// through, or now where it is in none. When the transaction fails, f never runs. The context f gets is
+// in no transaction and goes on when the caller hangs up.
+func (d *DB) After(ctx context.Context, f func(ctx context.Context)) {
+	if tx, ok := ctx.Value(txKey{}).(*Tx); ok {
+		tx.after = append(tx.after, f)
+		return
+	}
+	f(context.WithoutCancel(ctx))
+}
 
 // Do runs f in one transaction and logs what it changed. Called inside
 // another Do it joins that transaction.
@@ -244,7 +268,8 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 	if _, err := sqltx.ExecContext(ctx, `UPDATE kit_now SET act=?`, id); err != nil {
 		return err
 	}
-	if err := f(context.WithValue(ctx, txKey{}, &Tx{sqltx}), &Tx{sqltx}); err != nil {
+	tx := &Tx{Tx: sqltx}
+	if err := f(context.WithValue(ctx, txKey{}, tx), tx); err != nil {
 		return err
 	}
 	rows, err := sqltx.QueryContext(ctx, `SELECT DISTINCT tbl FROM kit_change WHERE id>? ORDER BY tbl`, before)
@@ -274,6 +299,9 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 	}
 	if fresh {
 		a.id = id
+	}
+	for _, f := range tx.after {
+		f(context.WithoutCancel(ctx))
 	}
 	if len(tables) > 0 {
 		d.mu.Lock()

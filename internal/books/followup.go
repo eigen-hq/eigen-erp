@@ -32,12 +32,15 @@ func (b *Books) askOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"),
 		About: "Mails a customer a kind question about a quote they have not answered, with the quote and the link to it once more. Leave out subject and text for the usual ones. A rule prepares this once for each quote after a week; use it earlier when the person wants to."},
-		b.sendFollowUp, op.Card(func(ctx context.Context, in sendIn) (string, string) {
-			d, err := b.document(ctx, in.ID)
-			if err != nil {
-				return "", ""
+		b.sendFollowUp, asks(b.askFollowUp), op.May(func(ctx context.Context, in sendIn) error { // an AI hears what is missing before it asks for a yes
+			if !byAI(ctx) {
+				return nil
 			}
-			return text("Nach dem "+b.nameIn(d, "de")+" fragen", "Ask about "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
+			d, m, err := b.followUp(ctx, in)
+			if err == nil && m.To == "" {
+				err = noAddress(d.Doc.Buyer.Name)
+			}
+			return cmp.Or(err, b.canMail())
 		}))
 }
 
@@ -94,6 +97,9 @@ func (b *Books) followUp(ctx context.Context, in sendIn) (Document, Mail, error)
 func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
+	if err := b.asSeen(ctx, "sendFollowUp", []string{ref("document", in.ID)}, in.ID); err != nil {
+		return DocumentView{}, err
+	}
 	d, m, err := b.followUp(ctx, in)
 	if err != nil {
 		return DocumentView{}, err
@@ -119,7 +125,7 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
 		return DocumentView{}, unsent("Die Nachfrage", "The question", err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"asked_at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}
@@ -180,11 +186,11 @@ func (b *Books) askAll(ctx context.Context) error {
 			}
 		}
 		name, money := d.Doc.Buyer.Name, d.Doc.Totals().Due
-		why := text(fmt.Sprintf("Das Angebot über %s liegt seit %d Tagen dort, und es kam noch nichts zurück.", money.Text("de", "EUR"), quiet), fmt.Sprintf("The quote over %s has been there for %d days, and nothing came back yet.", money.Text("en", "EUR"), quiet))
+		why := text(fmt.Sprintf("Das Angebot über %s liegt seit %d Tagen dort, und es kam noch nichts zurück.", money.Text("de", "EUR"), quiet), fmt.Sprintf("The quote for %s has been there for %d days, and nothing came back yet.", money.Text("en", "EUR"), quiet))
 		if left <= askBefore {
-			why = text(fmt.Sprintf("Das Angebot über %s gilt nur noch bis %s, und es kam noch nichts zurück.", money.Text("de", "EUR"), d.Doc.Due.Text("de")), fmt.Sprintf("The quote over %s is only good until %s, and nothing came back yet.", money.Text("en", "EUR"), d.Doc.Due.Text("en")))
+			why = text(fmt.Sprintf("Das Angebot über %s gilt nur noch bis %s, und es kam noch nichts zurück.", money.Text("de", "EUR"), d.Doc.Due.Long("de")), fmt.Sprintf("The quote for %s is only good until %s, and nothing came back yet.", money.Text("en", "EUR"), d.Doc.Due.Text("en")))
 		}
-		what := cmp.Or(d.Title, paper.NameOf(sales.Quote, "", b.Lang())+" "+d.Number)
+		what := cmp.Or(d.Title, text(paper.NameOf(sales.Quote, "", "de"), paper.NameOf(sales.Quote, "", "en")).Both()+" "+d.Number)
 		if err := b.propose(ctx, desk.Proposal{Op: "sendFollowUp", Kind: "quote", Ref: ref("document", d.ID), Rank: 30}, in,
 			text(fmt.Sprintf("Bei %s nachfragen: %s", name, what), fmt.Sprintf("Ask %s: %s", name, what)), why,
 			text("Der Auftrag geht vielleicht verloren, nur weil die Mail untergegangen ist.", "The job may be lost only because the mail got buried.")); err != nil {

@@ -14,7 +14,8 @@ export type Leads = (address: string) => boolean;
 /** Where the things an answer names are in this app: "company/12" to a path. Set once by the app. */
 let where: (ref: string) => string | undefined = () => undefined;
 export const things = (f: (ref: string) => string | undefined) => (where = f);
-export const pathOf = (ref: string) => where(ref);
+// A prepared step has its own page in every app.
+export const pathOf = (ref: string) => (/^proposal\/\d+$/.test(ref) ? ref.replace("proposal", "/proposals") : where(ref));
 
 /** The inline marks of one line. */
 export function inline(text: string, leads: Leads = () => false): Inline[] {
@@ -28,7 +29,7 @@ export function inline(text: string, leads: Leads = () => false): Inline[] {
     say(text.slice(at, m.index));
     at = m.index + m[0].length;
     if (m.groups?.name !== undefined) {
-      const to = m.groups.to!, href = to.startsWith("#") ? where(to.slice(1)) : /^https:\/\//.test(to) ? to : undefined;
+      const to = m.groups.to!, href = to.startsWith("#") ? pathOf(to.slice(1)) : /^https:\/\//.test(to) ? to : undefined;
       href ? out.push({ t: "link", v: m.groups.name, href }) : say(m.groups.name);
     } else if (m[1] !== undefined) leads(m[1]) ? link(m[1]) : out.push({ t: "code", v: m[1] });
     else if (m.groups?.bold !== undefined) out.push({ t: "bold", parts: inline(m.groups.bold, leads) });

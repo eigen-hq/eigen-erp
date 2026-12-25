@@ -101,13 +101,13 @@
   }
   text {
     fill: var(--ink);
-    font-size: 17px;
+    font-size: 1.0625rem;
     font-weight: 600;
     text-anchor: middle;
   }
   .u {
     fill: var(--mute);
-    font-size: 8.5px;
+    font-size: 0.5312rem;
     font-weight: 400;
   }
   small {

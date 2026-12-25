@@ -35,6 +35,7 @@ func TestTransfersOnTheirWay(t *testing.T) {
 	if v := do[Today](o, "getToday", `{}`); v.ToPay != (Heap{1, 10000}) || v.Prepared != (Heap{1, 10000}) {
 		t.Errorf("to pay %+v, prepared %+v", v.ToPay, v.Prepared)
 	}
+	o.statement(sales.On(2026, 3, 1), 100000) // statements come in here, so only they say what is paid
 	do[struct{}](o, "sentPayments", `{"batch":`+num(b.Batch)+`}`)
 	o.refused("sentPayments", `{"batch":`+num(b.Batch)+`}`, "none-ready")
 	o.refused("preparePayments", `{"refs":["`+l[1].Ref+`"]}`, "at-the-bank")

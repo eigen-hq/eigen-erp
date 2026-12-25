@@ -27,6 +27,14 @@
     await tick();
     desk?.focus({ preventScroll: true }); // whoever works with the keyboard goes on with the next one
   }
+  // The dots are one stop for the keyboard; the arrows walk along them.
+  function walk(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    show(to);
+    (e.currentTarget.parentElement!.children[(to + all.length) % all.length] as HTMLElement).focus();
+  }
   const icon = (p: P) => iconOf[(p.kind === "alone" ? "alone" : (p.ref ?? "").split("/")[0]) ?? ""] ?? "todo";
   const hour = new Date().getHours();
 </script>
@@ -46,7 +54,7 @@
       {#if all.length > 1}
         <nav aria-label={t("Der Stapel", "The pile")}>
           <span>{t(`${i + 1} von ${all.length}`, `${i + 1} of ${all.length}`)}</span>
-          <span class="dots">{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
+          <span class="dots" role="group" aria-label={t("Alle auf dem Stapel", "All on the pile")}>{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} tabindex={n === i ? 0 : -1} onkeydown={walk} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
           <button class="b round" aria-label={t("Voriges", "Previous")} onclick={() => show(i - 1)}><Icon name="back" size={14} /></button>
           <button class="b round" aria-label={t("Nächstes", "Next")} onclick={() => show(i + 1)}><Icon name="arrow" size={14} /></button>
         </nav>

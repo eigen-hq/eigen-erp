@@ -1,7 +1,7 @@
 <script lang="ts">
   // One project: how full the glass is, who worked when, what is billed and
   // what is not. From here the invoice is one step.
-  import { data, day, Doing, first, t, talk, tell } from "@cell/app";
+  import { data, day, Doing, first, t, talk, tell, titled } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
   import Menu from "@cell/app/Menu.svelte";
@@ -27,6 +27,7 @@
     return () => (talk.ref = "");
   });
   const p = $derived(d?.project), s = $derived(d?.sum);
+  titled(() => p?.name);
   const over = $derived(p?.minutes && s ? s.worked - p.minutes : 0);
   const each = $derived(p?.billing === "fixed" && s && p.price && s.worked ? p.price / (Math.max(s.worked, p.minutes ?? 0) / 60) : 0);
   let sheet = $state<"" | "bill" | "time" | "edit">(""), w = $state<Out<"getProject">["worked"][number]>();
@@ -88,6 +89,11 @@
           {#if !all && byDay.length > 5}<button class="b sm" onclick={() => (all = true)}>{t(`Alle ${byDay.length} Tage zeigen`, `Show all ${byDay.length} days`)}</button>{/if}
         </div>
       </section>
+    {:else if d.elsewhere && p.state === "open"}
+      <section class="card">
+        <p class="ct">{t("Wer wann daran gearbeitet hat", "Who worked on it when")}</p>
+        <p class="t2">{t("Noch niemand. Wer in eurer Zeiterfassung Stunden auf dieses Projekt bucht, steht gleich danach hier.", "Nobody yet. Whoever books hours on this project in your time tracking is here a moment later.")}</p>
+      </section>
     {/if}
     {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={9} /></section>{/if}
     <section class="card">
@@ -124,7 +130,7 @@
     padding: 32px 36px;
   }
   h1 {
-    font-size: var(--t-h1, 32px);
+    font-size: var(--t-h1, 2rem);
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.15;
@@ -194,7 +200,7 @@
     color: var(--t2);
     font-weight: 500;
   }
-  @container (max-width: 620px) {
+  @container (max-width: 38.75rem) {
     .hero {
       position: relative;
       display: block;
@@ -213,7 +219,7 @@
       padding-right: 92px;
     }
     h1 {
-      font-size: 24px;
+      font-size: 1.5rem;
     }
     .day {
       grid-template-columns: minmax(0, 1fr);

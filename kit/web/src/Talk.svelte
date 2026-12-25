@@ -7,8 +7,10 @@
   import Card from "./Proposal.svelte";
   import Fault from "./Fault.svelte";
   import Prose from "./Prose.svelte";
+  import { announce } from "./dialog.ts";
   import { onChange } from "./data.svelte.ts";
-  import { talk, type Head, type Step } from "./talk.svelte.ts";
+  import { talk, type Head, type Step, type Turn } from "./talk.svelte.ts";
+  import { view } from "./view.svelte.ts";
   import { ago, t } from "./words.ts";
 
   let box = $state<HTMLElement>(), past = $state.raw<Head[]>();
@@ -32,19 +34,28 @@
     void talk.turns.length, talk.live?.text, talk.live?.steps.length, cards;
     if (stick && box) requestAnimationFrame(() => box && (box.scrollTop = box.scrollHeight));
   });
+  // Word by word would be read over and over: the answer is said once, when it is there.
+  let was = talk.busy;
+  $effect(() => {
+    const busy = talk.busy, last = talk.turns.at(-1);
+    if (busy && !was) announce(t("Ich denke nach.", "Thinking."));
+    else if (!busy && was && last?.role === "agent") announce([last.text, last.cards?.length ? t("Dazu gibt es etwas zu entscheiden.", "There is something to decide.") : "", last.fault?.error].filter(Boolean).join(" "));
+    was = busy;
+  });
   const history = async () => (past = past ? undefined : (await call<{ talks: Head[] }>("listTalks")).talks);
+  const kept = (x: Turn) => (x.files ?? []).flatMap((f) => (f.id ? [{ ...f, id: f.id }] : []));
   /** Steps as one line: each thing once, in the order it was done. */
   const did = (s: Step[]) => [...new Set(s.map((x) => x.title))].join(" · ");
 </script>
 
 <section class="talk" aria-label={t("Gespräch", "Talk")}>
-  <header>
+  <div class="top">
     <button class="b sm" aria-expanded={!!past} onclick={history}><Icon name="clock" size={14} />{t("Frühere", "Earlier")}</button>
     <span class="grow"></span>
     {#if talk.id}<button class="b sm" onclick={() => ((past = undefined), talk.fresh(), talk.focus++)}>{t("Neu anfangen", "Start anew")}</button>{/if}
     <button class="b sm round" aria-label={t("Schließen", "Close")} onclick={() => (talk.open = false)}><Icon name="caret" size={14} /></button>
-  </header>
-  <div class="body" bind:this={box} onscroll={() => (stick = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 60)} aria-live="polite">
+  </div>
+  <div class="body" bind:this={box} onscroll={() => (stick = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 60)}>
     {#if past}
       <div class="rows past">
         {#each past as h (h.id)}
@@ -59,7 +70,10 @@
         {#if x.role === "user"}
           <div class="me">
             {#each x.files ?? [] as f, i (i)}
-              {#if f.mime.startsWith("image/") && f.id}<a href={fileURL(f.id)} target="_blank" rel="noreferrer"><img src={fileURL(f.id)} alt={f.name} /></a>{:else}<span class="tag"><Icon name="clip" size={12} />{f.name}</span>{/if}
+              {#if f.id}
+                {@const open = () => view({ ...f, id: f.id! }, kept(x))}
+                {#if f.mime.startsWith("image/")}<button class="pic" title={f.name} onclick={open}><img src={fileURL(f.id)} alt={f.name} /></button>{:else}<button class="tag" onclick={open}><Icon name="clip" size={12} /><span class="cut">{f.name}</span></button>{/if}
+              {:else}<span class="tag"><Icon name="clip" size={12} />{f.name}</span>{/if}
             {/each}
             {#if x.text}<p>{x.text}</p>{/if}
           </div>
@@ -95,7 +109,7 @@
     animation: sheetin 0.3s var(--ease) both;
     overflow: hidden;
   }
-  header {
+  .top {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -110,6 +124,10 @@
     justify-content: center;
   }
   .body {
+    /* The line lies below the talk here, not over it: a card's buttons stay at the very end. */
+    --dock: 14px;
+    --away: 0px;
+    --under: var(--surface);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
@@ -136,6 +154,21 @@
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .me button {
+    max-width: 100%;
+    border: 0;
+  }
+  .me .tag {
+    height: 30px;
+  }
+  button.tag:hover {
+    color: var(--ink);
+  }
+  .pic {
+    padding: 0;
+    border-radius: 14px;
+    background: none;
   }
   .me img {
     display: block;

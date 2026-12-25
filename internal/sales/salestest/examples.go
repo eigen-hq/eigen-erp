@@ -63,6 +63,18 @@ func All() map[string]sales.Doc {
 		"export":     one(vat.Export, "CH", ""),
 		"abroad":     one(vat.Abroad, "CH", ""),
 		"long":       with(long),
+		// One person without an entry in a register and without a VAT ID: the tax number is all there is.
+		"only-tax-number": with(func(d *sales.Doc) { d.Seller.VatID, d.Seller.Register, d.Seller.Directors = "", "", "" }),
+		"abroad-alone": func() sales.Doc {
+			d := one(vat.Abroad, "CH", "")
+			d.Seller.Register, d.Seller.Directors = "", ""
+			return d
+		}(),
+		"abroad-vat-id": func() sales.Doc {
+			d := one(vat.Abroad, "CH", "")
+			d.Seller.Register, d.Seller.Directors, d.Seller.TaxNumber = "", "", ""
+			return d
+		}(),
 	}
 }
 

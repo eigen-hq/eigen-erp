@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -343,6 +344,10 @@ func Plain(source string) string {
 	}
 }
 
+// methodIn finds what a calendar file asks for. Its part of a mail has to say the same, or a calendar takes
+// a cancellation for an invitation.
+var methodIn = regexp.MustCompile(`(?m)^METHOD:([A-Z-]+)`)
+
 // Calendar reads the meetings of an iCalendar file.
 func Calendar(data []byte, method string) []Invite {
 	c, err := ics.ParseCalendar(bytes.NewReader(data))
@@ -412,9 +417,12 @@ type Out struct {
 	InReplyTo  string
 	References []string
 	Files      []Attachment
+	// Unsubscribe says where one stops mails that go to many: links and addresses, https://… or mailto:….
+	// Behind a link a POST with List-Unsubscribe=One-Click has to be enough.
+	Unsubscribe []string
 	// Auto marks a mail no person looked at, so no machine answers it.
 	Auto bool
-	// Calendar is an iCalendar file that comes as an invitation (method REQUEST).
+	// Calendar is an iCalendar file: an invitation, a change or a cancellation, by its METHOD.
 	Calendar []byte
 }
 
@@ -461,6 +469,12 @@ func (m *Out) Build(b *Box) (raw []byte, to []string, err error) {
 	if m.Auto {
 		h.Set("Auto-Submitted", "auto-generated")
 	}
+	if len(m.Unsubscribe) > 0 { // RFC 2369 and RFC 8058
+		h.Set("List-Unsubscribe", "<"+strings.Join(m.Unsubscribe, ">, <")+">")
+		if slices.ContainsFunc(m.Unsubscribe, func(u string) bool { return strings.HasPrefix(u, "https://") }) {
+			h.Set("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+		}
+	}
 	var buf bytes.Buffer
 	text := map[string]string{"charset": "utf-8"}
 	if len(m.Files) == 0 && m.Calendar == nil {
@@ -499,7 +513,11 @@ func (m *Out) Build(b *Box) (raw []byte, to []string, err error) {
 		return nil, nil, err
 	}
 	if m.Calendar != nil {
-		if err := part("text/calendar", map[string]string{"charset": "utf-8", "method": "REQUEST"}, m.Calendar); err != nil {
+		method := "REQUEST"
+		if x := methodIn.FindSubmatch(m.Calendar); x != nil {
+			method = string(x[1])
+		}
+		if err := part("text/calendar", map[string]string{"charset": "utf-8", "method": method}, m.Calendar); err != nil {
 			return nil, nil, err
 		}
 	}

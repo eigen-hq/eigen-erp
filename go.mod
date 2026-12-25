@@ -6,12 +6,15 @@ require (
 	github.com/boxesandglue/boxesandglue v0.2.117
 	github.com/boxesandglue/htmlbag v0.0.118
 	github.com/eigen-hq/eigen-kit v0.0.0
+	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/speedata/barcode v1.1.1
 	github.com/speedata/einvoice v0.1.3
 	golang.org/x/image v0.49.0
+	golang.org/x/text v0.45.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -27,7 +30,6 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/coreos/go-oidc/v3 v3.22.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/emersion/go-imap/v2 v2.0.0-beta.10 // indirect
 	github.com/emersion/go-message v0.18.2 // indirect
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 	github.com/emersion/go-smtp v0.26.0 // indirect
@@ -47,17 +49,16 @@ require (
 	github.com/speedata/hyphenation v1.0.5 // indirect
 	github.com/speedata/pdfdisassembler v0.0.9 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
+	github.com/thedatashed/xlsxreader v1.2.8 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.64.0 // indirect
 )
 
 replace github.com/eigen-hq/eigen-kit => ./kit

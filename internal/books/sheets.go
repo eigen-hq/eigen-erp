@@ -31,11 +31,11 @@ type sheet struct {
 
 const (
 	within    = ` BETWEEN ?1 AND ?2`
-	yearDocs  = `SELECT id FROM document WHERE issued_at<>'' AND day` + within
+	yearDocs  = `SELECT id FROM document WHERE issued_at<>'' AND brought=0 AND day` + within
 	yearBills = `SELECT id FROM expense WHERE state<>'gone' AND (day` + within + ` OR day='' AND substr(at,1,10)` + within + `)`
 	// and with a paper every other one it stands for or is accounted for in
 	docs = `WITH RECURSIVE d(id) AS (
-	  SELECT id FROM document WHERE issued_at<>'' AND (day` + within + ` OR id IN (SELECT document FROM payment WHERE document IS NOT NULL AND day` + within + `)
+	  SELECT id FROM document WHERE issued_at<>'' AND (brought=0 AND day` + within + ` OR id IN (SELECT document FROM payment WHERE document IS NOT NULL AND day` + within + `)
 	    OR id IN (SELECT document FROM reminder WHERE day` + within + `) OR id IN (SELECT document FROM loss WHERE day` + within + `))
 	  UNION SELECT x.refers FROM document x JOIN d ON x.id=d.id WHERE x.refers IS NOT NULL
 	  UNION SELECT x.merged FROM document x JOIN d ON x.id=d.id WHERE x.merged IS NOT NULL
@@ -59,7 +59,7 @@ const (
 func changes(names bool) string {
 	s := `SELECT c.id FROM kit_change c JOIN kit_act a ON a.id=c.act WHERE c.tbl='document' AND c.rid IN (` + docs + `) OR c.tbl='expense' AND (c.rid IN (` + bills + `) OR c.rid IN (` + dropped + `))
 	  OR c.tbl='entry' AND c.rid IN (` + moves + `) OR c.tbl='payment' AND c.rid IN (` + pays + `) OR c.tbl='loss' AND c.rid IN (` + losses + `)
-	  OR substr(a.at,1,10)` + within + ` AND (c.tbl IN ('setting','account','month','reminder','lost_paper','howto') OR c.tbl='payment' AND c.kind='d'
+	  OR substr(a.at,1,10)` + within + ` AND (c.tbl IN ('setting','account','month','reminder','lost_paper','howto','vat_return') OR c.tbl='payment' AND c.kind='d'
 	    OR c.tbl='partner' AND c.rid IN (` + people + `) OR c.tbl='contract' AND c.rid IN (` + contracts + `))`
 	if names {
 		s += ` OR c.tbl='worked' AND (c.rid IN (` + timeSpent + `) OR c.kind='d' AND substr(a.at,1,10)` + within + `)`
@@ -149,11 +149,11 @@ func (x *pack) sheets() []sheet {
 			}},
 		{Table: table("projekte", "Aufträge, auf die gebucht und abgerechnet wird", key(""), txt("Projektnummer", ""), txt("Name", ""), to("Kontakt", "Kontakte"), txt("Abrechnung", ""), eur("Stundensatz", "ohne Umsatzsteuer"), eur("Festpreis", "ohne Umsatzsteuer"), num("Geplante_Minuten", ""), txt("Stand", ""), txt("Angelegt", stamp)),
 			sql: `SELECT id, number, name, partner, ` + inGerman("billing", map[string]string{"hours": "nach Stunden", "fixed": "Festpreis", "none": "wird nicht berechnet"}) + `, rate, price, minutes, ` + inGerman("state", map[string]string{"open": "offen", "done": "fertig"}) + `, at FROM project WHERE id IN (` + jobsDone + `) ORDER BY id`},
-		{Table: table("ausgangsbelege", "Rechnungen, Stornos und Angebote, die verschickt wurden", key(""), txt("Art", "Rechnung, Abschlagsrechnung, Schlussrechnung, Storno oder Angebot"), txt("Belegnummer", ""), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", "bei Angeboten: gültig bis"), to("Kontakt", "Kontakte"), txt("Empfaenger", "Name auf dem Papier"), txt("Betreff", ""),
+		{Table: table("ausgangsbelege", "Rechnungen, Stornos und Angebote, die verschickt wurden", key(""), txt("Art", "Rechnung, Abschlagsrechnung, Schlussrechnung, Storno oder Angebot. Aus dem Programm davor: nur, was darauf noch bezahlt wurde, mit dem offenen Betrag; das Papier und seine Steuer stehen dort"), txt("Belegnummer", ""), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", "bei Angeboten: gültig bis"), to("Kontakt", "Kontakte"), txt("Empfaenger", "Name auf dem Papier"), txt("Betreff", ""),
 			to("Projekt", "Projekte"), to("Vertrag", "Vertraege"), to("Storniert", "Ausgangsbelege"), to("Ersetzt", "Ausgangsbelege"), to("Schlussrechnung", "Ausgangsbelege"), txt("Aus_Angebot", "Nummer des Angebots"), eur("Netto", "wie auf dem Papier"), eur("Steuer", ""), eur("Brutto", ""),
 			eur("Abschlaege_netto", "auf einer Schlussrechnung abgezogen, weil es auf Abschlagsrechnungen bezahlt wurde"), eur("Abschlaege_Steuer", ""), eur("Bezahlt", "Zahlungen und gewährtes Skonto"), txt("Stand", "heute"),
 			txt("Ausgestellt", stamp), txt("Verschickt", stamp), txt("Verschickt_an", ""), txt("Uebergeben_mit", "Monat, mit dem die Steuerberatung es bekam"), txt("Datei", "das Papier in diesem Paket"), txt("Datei_XML", "die E-Rechnung als Daten"), txt("SHA256", "Prüfsumme der Datei"), txt("Anlagen", "was mitging, in diesem Paket")),
-			sql: `SELECT d.id, ` + inGerman("CASE WHEN d.kind='invoice' THEN d.kind||d.step ELSE d.kind END", map[string]string{"invoice": "Rechnung", "invoicepart": "Abschlagsrechnung", "invoicefinal": "Schlussrechnung", "cancellation": "Storno", "quote": "Angebot"}) + `, d.number, d.day, d.doc->>'from', d.doc->>'to', d.due, d.partner, d.doc->'buyer'->>'name', d.title, d.project, d.contract, d.refers, d.replaces, d.merged, (SELECT number FROM document q WHERE q.id=d.quote),
+			sql: `SELECT d.id, ` + inGerman("CASE WHEN d.brought THEN 'brought' WHEN d.kind='invoice' THEN d.kind||d.step ELSE d.kind END", map[string]string{"brought": "Rechnung aus dem Programm davor", "invoice": "Rechnung", "invoicepart": "Abschlagsrechnung", "invoicefinal": "Schlussrechnung", "cancellation": "Storno", "quote": "Angebot"}) + `, d.number, d.day, d.doc->>'from', d.doc->>'to', d.due, d.partner, d.doc->'buyer'->>'name', d.title, d.project, d.contract, d.refers, d.replaces, d.merged, (SELECT number FROM document q WHERE q.id=d.quote),
 				d.doc, 0, 0, 0, 0, d.paid, ` + inGerman("d.state", map[string]string{"open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt", merged: "in der Schlussrechnung"}) + `, d.issued_at, d.sent_at, d.sent_to, d.handed, p.name, p.size, p.sha256, q.name, q.size, q.sha256,
 				(SELECT json_group_array(json_object('name', w.value->>'name', 'size', f.size, 'sha', f.sha256)) FROM json_each(d.doc, '$.with') w JOIN kit_file f ON f.id=w.value->>'file')
 				FROM document d LEFT JOIN kit_file p ON p.id=d.pdf LEFT JOIN kit_file q ON q.id=d.xml WHERE d.id IN (` + docs + `) ORDER BY d.id`,
@@ -339,11 +339,11 @@ func (x *pack) sheets() []sheet {
 }
 
 var tableNames = map[string]string{"document": "Ausgangsbelege", "expense": "Eingangsbelege", "entry": "Kontobewegungen", "payment": "Zahlungen", "loss": "Ausfaelle", "contract": "Vertraege", "partner": "Kontakte", "account": "Konten", "month": "Uebergaben",
-	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege", "reply": "Antworten"}
+	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege", "reply": "Antworten", "vat_return": "Umsatzsteuermeldungen"}
 
-var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Faellig", "net": "Netto", "gross": "Brutto", "paid": "Bezahlt", "number": "Belegnummer", "partner": "Kontakt", "project": "Projekt", "merged": "Schlussrechnung", "replaces": "Ersetzt", "carried": "Uebernommen", "step": "Schritt", "handed": "Uebergeben_mit", "purpose": "Zweck",
+var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Faellig", "net": "Netto", "gross": "Brutto", "paid": "Bezahlt", "number": "Belegnummer", "partner": "Kontakt", "project": "Projekt", "merged": "Schlussrechnung", "replaces": "Ersetzt", "carried": "Uebernommen", "step": "Schritt", "brought": "Aus_dem_Programm_davor", "handed": "Uebergeben_mit", "purpose": "Zweck",
 	"sum": "Betrag", "early": "Skonto", "how": "Zahlweg", "name": "Name", "balance": "Kontostand", "balance_day": "Stand_vom", "sent_at": "Verschickt", "sent_to": "Verschickt_an", "issued_at": "Ausgestellt", "why": "Zuordnung", "person": "Person", "minutes": "Minuten", "note": "Notiz", "title": "Betreff",
-	"customer": "Kundennummer", "supplier": "Lieferantennummer", "category": "Kostenart", "sha": "SHA256", "iban": "IBAN", "level": "Stufe", "until": "Frist", "sender": "Absender", "source": "Eingang", "read_by": "Gelesen"}
+	"customer": "Kundennummer", "supplier": "Lieferantennummer", "category": "Kostenart", "sha": "SHA256", "iban": "IBAN", "level": "Stufe", "until": "Frist", "sender": "Absender", "source": "Eingang", "read_by": "Gelesen", "period": "Zeitraum", "first": "Von", "last": "Bis", "lines": "Gemeldete_Zahlen"}
 
 var stateNames = map[string]string{"draft": "Entwurf", "open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", merged: "in der Schlussrechnung", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt",
 	"ok": "geprüft", "look": "wartet auf Durchsicht", "reading": "wird gelesen", "gone": "verworfen", "done": "erledigt", "on": "läuft", "paused": "ruht", "ended": "beendet"}

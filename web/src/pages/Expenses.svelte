@@ -5,17 +5,19 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, exact, plural, type Payable } from "../lib.ts";
+  import { finds } from "../find.ts";
+  import { about, api, exact, pageOf, plural, type In, type Payable } from "../lib.ts";
   import Bank from "../parts/Bank.svelte";
   import Bills from "../parts/Bills.svelte";
   import Costs from "../parts/Costs.svelte";
   import Drop from "../parts/Drop.svelte";
+  import Excel from "../parts/Excel.svelte";
   import Inbox from "../parts/Inbox.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
   import TripSheet from "../parts/TripSheet.svelte";
 
   const read = data(() => api.listExpenses({}), ["expense", "payment", "partner"]);
-  const pay = data(() => api.listPayables(), ["expense", "payment", "transfer", "document"]);
+  const pay = data(() => api.listPayables(), ["expense", "payment", "transfer", "document", "vat_return", "entry", "setting"]);
   const bank = data(() => api.getPayments(), ["transfer", "payment"]);
   const months = data(() => api.listMonths(), ["expense", "entry", "payment"]);
   const kinds = data(() => api.listCategories());
@@ -25,7 +27,6 @@
   const told = $derived((pay.value?.payables ?? []).filter((p) => p.ready && !p.sent)), gone = $derived((pay.value?.payables ?? []).filter((p) => p.sent));
   const sum = (l: Payable[]) => l.reduce((s, p) => s + p.sum, 0);
 
-  const page = (ref: string) => (ref.startsWith("document") ? ref.replace("document", "/income") : ref.replace("expense", "/expenses"));
   const lanes = $derived.by((): Lane[] => {
     const at = (p: Payable) => (!p.due ? 1 : daysTo(p.due) < 0 ? 0 : daysTo(p.due) < 7 ? 1 : daysTo(p.due) < 14 ? 2 : 3);
     const label = [t("Überfällig", "Overdue"), t("In den nächsten 7 Tagen", "In the next 7 days"), t("In der Woche danach", "The week after"), t("Später", "Later")];
@@ -34,7 +35,7 @@
         key: "p" + i,
         label: label[i]!,
         tone: i ? ("" as const) : ("warn" as const),
-        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.accounts ? t("zwei Konten, welches gilt?", "two accounts, which one?") : p.stale ? t("neues Konto, neu überweisen", "new account, transfer anew") : p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
+        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: pageOf(p.ref)!, name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.accounts ? t("zwei Konten, welches gilt?", "two accounts, which one?") : p.missed ? t("steht nicht auf dem Auszug", "not on the statement") : p.stale ? t("neues Konto, neu überweisen", "new account, transfer anew") : !p.iban && p.ref.startsWith("vat") ? t("Konto fehlt noch", "account missing") : p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
       }))
       .filter((l) => l.blocks.length);
   });
@@ -53,14 +54,16 @@
     ["unpaid", t("Unbezahlt", "Unpaid")],
     ["look", t("Anzusehen", "To look at")],
   ];
+  const within = () => (month ? { from: `${month}-01`, to: `${month}-31` } : {});
+  // A long list has the newest; a search or a kind of cost looks at all of them.
+  const older = data(async () => (read.value?.more && (q.trim() || kind || month) ? api.listExpenses({ text: q.trim(), category: kind as In<"listExpenses">["category"], ...within() }) : undefined));
   const shown = $derived.by(() => {
-    const w = q.trim().toLowerCase();
-    return all.filter(
+    return (older.value?.expenses ?? all).filter(
       (b) =>
-        (pick === "all" || (pick === "look" ? b.state === "look" || b.state === "reading" : b.state === "ok" && b.paid < b.gross && b.how !== "cash")) &&
-        (!kind || b.category === kind) &&
+        (pick === "all" || (pick === "look" ? b.state === "look" || b.state === "reading" : b.state === "ok" && b.paid !== b.gross && b.how !== "cash")) &&
+        (!kind || b.category === kind || (b.kinds as string[] | undefined)?.includes(kind)) &&
         (!month || (b.day ?? "").startsWith(month)) &&
-        (!w || [b.name, b.text, b.number].some((x) => x?.toLowerCase().includes(w))),
+        finds(q, b.gross, b.name, b.text, b.number),
     );
   });
   let list = $state<HTMLElement>();
@@ -75,19 +78,19 @@
     <h1 class="headline">
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
-    {#if due.length && told.length}<p class="lead">{t(`Dazu warten ${about(sum(told))} fertig vorbereitet auf das Abschicken bei der Bank.`, `Another ${about(sum(told))} are prepared and wait to be sent at the bank.`)}</p>
+    {#if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
     {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>{/if}
     <div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
-    <Drop title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
+    <Drop file={Number(at.query.get("file")) || undefined} title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
     <Inbox />
     {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
     {#if lanes.length}
       <section class="card">
         <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === due.length ? t("Alle überweisen", "Pay them all") : t(`${clear.length} von ${due.length} überweisen`, `Pay ${clear.length} of ${due.length}`)}</button>{/if}</div>
         {#if doing.fault}<Fault fault={doing.fault} small />{/if}
-        <Lanes {lanes} label={t("Offene Rechnungen nach Fälligkeit", "Open bills by the day they are due")} />
+        <Lanes {lanes} label={t("Offene Zahlungen nach Fälligkeit", "What is to be paid, by the day it is due")} />
       </section>
     {/if}
     {#if months.value?.months.some((m) => m.out)}<section class="card"><p class="ct">{t("Wohin das Geld geht", "Where the money goes")}</p><Costs months={months.value.months} pick={only} /></section>{/if}
@@ -98,10 +101,10 @@
         <div class="bar">
           <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>
           {#if kind}<button class="tag" onclick={() => ((kind = ""), (month = ""))}>{names[kind]}<Icon name="x" size={10} /></button>{/if}
-          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Nummer", "Name, purpose or number")} aria-label={t("Suchen", "Search")} />
+          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Betrag", "Name, purpose or sum")} aria-label={t("Suchen", "Search")} />
         </div>
         {#if shown.length}<Bills bills={shown} {names} />{:else if read.value}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-        <p class="mute small">{plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])}</p>
+        <Excel count={plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])} none={!shown.length} more={read.value?.more && !older.value} ask={{ list: "expenses", text: q.trim(), category: kind as In<"exportList">["category"], state: pick === "all" ? "" : pick, ...within() }} />
       {/if}
     </section>
   {/if}
@@ -132,6 +135,11 @@
   }
   .none {
     padding: 24px 0;
+  }
+  @container (max-width: 34rem) {
+    .bar .in {
+      max-width: none;
+    }
   }
   section {
     scroll-margin-top: 20px;

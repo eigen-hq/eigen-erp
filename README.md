@@ -23,17 +23,19 @@ The name is a working title. In the code it is only `erp`.
 - **Knows the customers.** Type a name: whom the CRM knows comes with address and VAT ID.
 - **Bills the work.** Hours come from the app people book them in, per project, and turn into the
   invoice at the end of the month.
+- **Takes over what you have.** Customers, prices and invoices that are not paid yet, from the list your old
+  program gives out or from a table of your own.
 - **Closes the month.** It says what is missing, asks for that, and sends the tax advisor bookings for
-  DATEV with every paper.
+  DATEV with every paper. Without a tax advisor it works out the VAT return and writes the file for ELSTER.
 
 Numbers are computed by rules with tests, never written by the model. An invoice that went out
-never changes; it is cancelled with a second paper. What goes out can be taken back for ten seconds.
+never changes; it is cancelled with a second paper. What stays in the house can be taken back; what goes out waits for a yes.
 
 What a person can do on a page, their own assistant can do over MCP, and an app over HTTP
 (`POST /api/<operation>`, described at `/api/openapi.json`): there is one list of operations behind all three.
 
 It is made for companies in Germany: German tax, German formats, pages in German and English. It
-does not do stock or production, payroll, or tax returns.
+does not do stock or production, payroll, or the tax return for the year.
 
 ## Try it
 

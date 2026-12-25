@@ -37,6 +37,7 @@ type Year struct {
 	Open      Heap           `json:"open" jsonschema:"invoices written up to the end of this year that are not paid today, with tax"`
 	Late      Heap           `json:"late" jsonschema:"of those, what is overdue"`
 	Years     []int          `json:"years" jsonschema:"the years there is something of, newest first"`
+	Small     *SmallView     `json:"small,omitempty" jsonschema:"for a business without VAT: how far it is to the limits"`
 }
 
 // YearNote is something the numbers leave out, and where it can be set right.
@@ -141,11 +142,10 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 	docs, err := store.All[struct {
 		Month  string       `json:"month"`
 		Net    amount.Cents `json:"net"`
-		Tax    amount.Cents `json:"tax"`
 		Papers int          `json:"papers"`
 		Fresh  int          `json:"fresh"`
-	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, coalesce(sum(CASE WHEN step<>'part' THEN gross-net END),0) AS tax, count(*) AS papers, sum(handed='') AS fresh
-		FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
+	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, count(*) AS papers, sum(handed='') AS fresh
+		FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -153,33 +153,16 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 		s := at(d.Month)
 		s.In, s.Papers = d.Net, d.Papers
 		s.Fresh += d.Fresh
-		if !c.Tax.Paid {
-			s.Tax += d.Tax
-		}
-	}
-	paid, err := store.All[struct {
-		Month string       `json:"month"`
-		Tax   amount.Cents `json:"tax"`
-	}](ctx, b.DB, `SELECT substr(y.day,1,7) AS month, coalesce(sum(`+taxPaid+`),0) AS tax
-		FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part') AND y.day BETWEEN ? AND ? GROUP BY 1`, c.Tax.Paid, from, to)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range paid {
-		at(p.Month).Tax += p.Tax
 	}
 	gone, err := store.All[struct {
-		Month string `json:"month"`
-		given
+		Month string       `json:"month"`
+		Net   amount.Cents `json:"net"`
 	}](ctx, b.DB, `SELECT substr(l.day,1,7) AS month, `+givenUp+` WHERE l.day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range gone {
-		s := at(g.Month)
-		if s.In -= g.Net; !c.Tax.Paid {
-			s.Tax -= g.Tax
-		}
+		at(g.Month).In -= g.Net
 	}
 	bills, err := store.All[struct {
 		Month string `json:"month"`
@@ -206,12 +189,11 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 	}
 	for _, p := range parts {
 		s := at(p.Month)
-		if c.Tax.Small { // no tax comes back, so it is a cost like the rest
-			p.Net, p.Vat = p.Net+p.Vat, 0
+		if c.Tax.smallOn(p.Month + "-31") { // no tax comes back, so it is a cost like the rest
+			p.Net += p.Vat
 		}
 		s.costs[p.Category] += p.Net
 		s.Out += p.Net
-		s.Tax -= p.Vat
 	}
 	plain, err := store.All[struct {
 		Month   string       `json:"month"`
@@ -299,6 +281,14 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 	if err != nil {
 		return out, err
 	}
+	taxes, err := b.taxedBetween(ctx, c, from, to)
+	if err != nil {
+		return out, err
+	}
+	tax := map[string][]taxed{}
+	for _, t := range taxes {
+		tax[t.Day[:7]] = append(tax[t.Day[:7]], t)
+	}
 	missing, err := b.monthMissing(ctx, from, to)
 	if err != nil {
 		return out, err
@@ -325,6 +315,7 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 		if s := sums[name]; s != nil {
 			m = s.Month
 		}
+		m.Tax = taxOf(c, tax[name])
 		m.HandedAt, m.SentTo, m.Missing = handed[name].HandedAt, handed[name].SentTo, missing[name]
 		over := end.Before(today.Time)
 		for _, a := range banks {
@@ -356,7 +347,7 @@ func (m Month) stands(over bool) string {
 
 // firstDay is when the first paper or movement here is from.
 func (b *Books) firstDay(ctx context.Context) (sales.Day, error) {
-	s, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
+	s, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(day),'') FROM (SELECT min(day) AS day FROM document WHERE issued_at<>'' AND brought=0 UNION ALL SELECT min(day) FROM expense WHERE state='ok' AND day<>'' UNION ALL SELECT min(day) FROM entry)`)
 	if err != nil {
 		return sales.Day{}, err
 	}
@@ -493,7 +484,7 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 	})
 
 	people, err := store.All[YearCustomer](ctx, b.DB, `SELECT coalesce(d.partner,0) AS id, coalesce(p.name, d.doc->>'$.buyer.name','') AS name, sum(d.sum) AS sum, sum(d.paper) AS papers, 0 AS share
-		FROM (SELECT partner, doc, net AS sum, kind='invoice' AS paper FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ?1 AND ?2
+		FROM (SELECT partner, doc, net AS sum, kind='invoice' AS paper FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day BETWEEN ?1 AND ?2
 			UNION ALL SELECT x.partner, x.doc, -CAST(round(1.0*l.sum*x.net/nullif(x.gross,0)) AS INTEGER), 0 FROM loss l JOIN document x ON x.id=l.document WHERE l.day BETWEEN ?1 AND ?2) d
 		LEFT JOIN partner p ON p.id=d.partner GROUP BY coalesce(d.partner, d.doc->>'$.buyer.name') HAVING sum(d.sum)<>0 ORDER BY 3 DESC, 1`, from, to)
 	if err != nil {
@@ -518,6 +509,13 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 	}
 	if v.Notes, err = b.yearNotes(ctx, c, from, to, sums); err != nil {
 		return v, err
+	}
+	if c.Tax.smallOn(from) {
+		small, err := b.smallView(ctx, c, y)
+		if err != nil {
+			return v, err
+		}
+		v.Small = &small
 	}
 	v.Means = text("Rechnungen und Belege ohne Umsatzsteuer nach ihrem Datum, auch wenn sie noch nicht bezahlt sind. Löhne kommen vom Konto. Das ist nicht das Ergebnis für das Finanzamt: Abschreibungen, Steuern auf den Gewinn, Kredite und was jemand privat entnimmt, sind nicht dabei.",
 		"Invoices and bills without VAT by their date, also when they are not paid yet. Wages come from the account. This is not the result for the tax office: depreciation, taxes on profit, loans and what someone takes out privately are not in it.").In(lang)
@@ -615,7 +613,7 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 	}
 	if x.Unclear > 0 {
 		say("unclear", text(counted(x.Unclear, "Eine Zahlung", "%d Zahlungen")+" über "+whole(x.Gone, "de")+counted(x.Unclear, " hat", " haben")+" noch keinen Beleg und "+counted(x.Unclear, "fehlt", "fehlen")+" deshalb in den Ausgaben.",
-			counted(x.Unclear, "One payment", "%d payments")+" over "+whole(x.Gone, "en")+counted(x.Unclear, " has", " have")+" no receipt yet and "+counted(x.Unclear, "is", "are")+" therefore missing in what was spent."))
+			counted(x.Unclear, "One payment", "%d payments")+" of "+whole(x.Gone, "en")+counted(x.Unclear, " has", " have")+" no receipt yet and "+counted(x.Unclear, "is", "are")+" therefore missing in what was spent."))
 	}
 	if x.Look > 0 {
 		say("look", text(counted(x.Look, "Ein Beleg wartet noch darauf, dass jemand ihn ansieht. Er zählt", "%d Belege warten noch darauf, dass jemand sie ansieht. Sie zählen")+" erst danach.",
@@ -628,7 +626,7 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 	if x.Banks == 0 && len(sums) > 0 {
 		say("wages", text("Ohne Kontoauszug weiß ich nichts von Löhnen und Abgaben. Gib mir einen, dann zählen sie mit.", "Without a bank statement I know nothing of wages and duties. Hand me one, and they count too."))
 	}
-	if c.Tax.Small && len(sums) > 0 {
+	if c.Tax.smallOn(to) && len(sums) > 0 {
 		say("small", text("Als Kleinunternehmer bekommt ihr keine Umsatzsteuer zurück, deshalb zählt sie bei den Ausgaben mit.", "As a small business you get no VAT back, so it counts in what was spent."))
 	}
 	return out, nil
@@ -661,13 +659,13 @@ func (v Year) words() words.T {
 	left := func(l string) string { return whole(v.Left.Abs(), l) }
 	switch {
 	case v.Left >= 0 && v.Running:
-		out = text(y+" bleiben bisher "+left("de")+" übrig", y+" leaves "+left("en")+" so far")
+		out = text(y+" bleiben bisher "+left("de")+" übrig", "You have "+left("en")+" left so far in "+y)
 	case v.Left >= 0:
-		out = text(y+" blieben "+left("de")+" übrig", y+" left "+left("en")+" over")
+		out = text(y+" blieben "+left("de")+" übrig", "You had "+left("en")+" left in "+y)
 	case v.Running:
-		out = text(y+" fehlen bisher "+left("de"), y+" is "+left("en")+" short so far")
+		out = text(y+" fehlen bisher "+left("de"), "You are "+left("en")+" short so far in "+y)
 	default:
-		out = text(y+" fehlten am Ende "+left("de"), y+" was "+left("en")+" short in the end")
+		out = text(y+" fehlten am Ende "+left("de"), "You were "+left("en")+" short at the end of "+y)
 	}
 	if b := v.Before; b != nil {
 		diff := v.Left - b.Left
@@ -712,8 +710,8 @@ func (b *Books) spending(ctx context.Context, y int, category string) (Spending,
 	v.Name = costName(category).Name[lang]
 	from, to := yearSpan(y)
 	cost := splitSum("net")
-	if c.Tax.Small {
-		cost += "+" + splitSum("vat")
+	for _, s := range c.Tax.smallSpans() { // by the month, like the sums of the year
+		cost += "+CASE WHEN substr(e.day,1,7)||'-01'>='" + s[0] + "' AND ('" + s[1] + "'='' OR substr(e.day,1,7)||'-31'<='" + s[1] + "') THEN " + splitSum("vat") + " ELSE 0 END"
 	}
 	type item struct {
 		SpendingItem

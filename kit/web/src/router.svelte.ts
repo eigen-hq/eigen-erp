@@ -2,7 +2,9 @@
 // frame stays and only the page changes.
 import { tick } from "svelte";
 import { moves } from "./alive.ts";
+import { ahead } from "./pages.svelte.ts";
 import { pathOf } from "./prose.ts";
+import { turn } from "./release.svelte.ts";
 
 let path = $state(location.pathname);
 let query = $state.raw(new URLSearchParams(location.search));
@@ -17,12 +19,20 @@ export const at = {
   },
 };
 
+let turns = 0;
 async function show(url: URL, top: number) {
+  const mine = ++turns, coming = ahead(url.pathname);
+  if (coming) {
+    // The page one leaves stays until the next one is here, unless that takes long.
+    await Promise.race([coming, new Promise((done) => setTimeout(done, 400))]);
+    if (mine !== turns) return;
+  }
   const set = async () => {
     path = url.pathname;
     query = url.searchParams;
     await tick();
-    scrollTo(0, top);
+    const part = top || !url.hash ? null : document.getElementById(url.hash.slice(1));
+    part ? part.scrollIntoView() : scrollTo(0, top);
   };
   if (url.pathname === path || !document.startViewTransition || !moves()) return set();
   const root = document.documentElement;
@@ -33,8 +43,27 @@ async function show(url: URL, top: number) {
   v.finished.then(over, over);
 }
 
-export function go(to: string, replace = false) {
+// What lies over the page has a step of its own in the browser's history, so
+// the way back closes it and leaves the page as it is.
+let shut: (() => void) | undefined, leaving: Promise<void> | undefined;
+/** Something opens over the page. close closes it, however it comes to that; the answer does it from here. */
+export function above(close: () => void): () => void {
+  history.pushState({ over: true }, "", location.href);
+  const mine = (shut = () => (close(), (shut = undefined)));
+  return () => {
+    if (shut !== mine) return;
+    mine();
+    leaving = new Promise((done) => addEventListener("popstate", () => ((leaving = undefined), done()), { once: true }));
+    history.back();
+  };
+}
+
+export function go(to: string, replace = false): Promise<void> {
+  if (leaving) return leaving.then(() => go(to, replace));
+  // The page one goes to takes the step of what lay over this one.
+  if (shut) shut(), (replace = true);
   const url = new URL(to, location.href);
+  if (turn(url, replace)) return new Promise(() => {}); // the browser loads it as a whole
   kept.set(location.pathname, scrollY);
   history[replace ? "replaceState" : "pushState"](null, "", url);
   return show(url, 0);
@@ -49,9 +78,20 @@ export function links(node: HTMLElement) {
     e.preventDefault();
     void go(a.href);
   };
-  const pop = () => void show(new URL(location.href), kept.get(location.pathname) ?? 0);
+  // Whoever is about to press gets the page sooner.
+  const near = (e: Event) => {
+    const a = (e.target as Element).closest?.("a");
+    if (a && !a.target && a.origin === location.origin) void ahead(a.pathname);
+  };
+  const pop = () => {
+    shut?.();
+    // A step without another page is one that lay over this one.
+    if (location.pathname !== path || new URLSearchParams(location.search).toString() !== query.toString()) void show(new URL(location.href), kept.get(location.pathname) ?? 0);
+  };
   history.scrollRestoration = "manual";
   node.addEventListener("click", click);
+  const soon = ["pointerover", "pointerdown", "focusin"];
+  for (const e of soon) node.addEventListener(e, near, { passive: true });
   addEventListener("popstate", pop);
   // Another app leads to a thing here by its ref: /to/company/12.
   if (path.startsWith("/to/")) {
@@ -59,5 +99,5 @@ export function links(node: HTMLElement) {
     path = location.pathname;
     query = new URLSearchParams(location.search);
   }
-  return { destroy: () => (node.removeEventListener("click", click), removeEventListener("popstate", pop)) };
+  return { destroy: () => (soon.forEach((e) => node.removeEventListener(e, near)), node.removeEventListener("click", click), removeEventListener("popstate", pop)) };
 }

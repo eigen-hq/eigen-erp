@@ -68,9 +68,9 @@
     position: relative;
     display: grid;
     align-content: center;
-    flex: 0 1 max(124px, calc(var(--w) * 100% - 6px));
+    flex: 0 1 max(min(100%, 7.75rem), calc(var(--w) * 100% - 6px));
     min-width: 0;
-    height: 72px;
+    min-height: 72px;
     padding: 8px 14px;
     border-radius: 6px;
     background: light-dark(#fff, #f1f0ee);
@@ -128,7 +128,7 @@
     transform-origin: left;
     animation-delay: calc(var(--i) * 60ms);
   }
-  @container (max-width: 620px) {
+  @container (max-width: 38.75rem) {
     section {
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;

@@ -13,7 +13,10 @@
     gap: 8px;
     color: var(--t2);
     font-size: var(--t-sm);
-    white-space: nowrap;
+    line-height: 1.35;
+  }
+  .dot {
+    flex: none;
   }
   .plain {
     background: var(--ink);

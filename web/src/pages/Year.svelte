@@ -1,24 +1,29 @@
 <script lang="ts">
   // How the business is going: a sentence, the year as a picture, and what is
   // behind it. Below, what the tax office may ask for.
-  import { data, day, go, num, t } from "@cell/app";
+  import { data, day, go, num, t, titled, wrong } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, plural } from "../lib.ts";
+  import { about, api, days, exact, fullDay, plural } from "../lib.ts";
   import Bars from "../parts/Bars.svelte";
   import Export from "../parts/Export.svelte";
   import Howto from "../parts/Howto.svelte";
+  import Limit from "../parts/Limit.svelte";
+  import Num from "../parts/Num.svelte";
   import SpendingSheet from "../parts/SpendingSheet.svelte";
   import YearBars from "../parts/YearBars.svelte";
-  let { year }: { year: number } = $props();
-  const read = data(() => api.getYear({ year }), ["document", "expense", "entry", "payment", "lost_paper", "account"]);
+  let { id: year }: { id: number } = $props();
+  const read = data(() => api.getYear({ year }), ["document", "expense", "entry", "payment", "lost_paper", "account", "setting"]);
   const y = $derived(read.value);
+  titled(() => String(year));
   const some = $derived(!!y && (y.in !== 0 || y.out !== 0));
   const buyers = $derived(y ? [...y.customers.map((c) => ({ category: String(c.id ?? ""), name: c.name, sum: c.sum })), ...(y.others.count ? [{ category: "", name: t(`${y.others.count} weitere`, `${y.others.count} more`), sum: y.others.sum }] : [])] : []);
   const best = $derived(y?.customers[0]);
   const where: Record<string, string> = { unclear: "/account", look: "/expenses", lost: "/income", wages: "/account", small: "/settings/tax" };
   let kind = $state("");
+  /** What came in before the books here began, for the limits of a small business. */
+  const before = (sum: number | undefined) => void api.updateCompany({ change: { tax: { earlier: sum === undefined ? null! : { year, sum } } } }).catch(wrong);
 </script>
 
 <div class="page">
@@ -37,7 +42,7 @@
     {:else}
       <section class="card">
         <dl class="sums">
-          <div><dt><i class="i"></i>{t("Eingenommen", "Earned")}</dt><dd class="t-num">{about(y.in)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.in)}</dd>{/if}</div>
+          <div><dt><i class="i"></i>{y.small ? t("Berechnet", "Billed") : t("Eingenommen", "Earned")}</dt><dd class="t-num">{about(y.in)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.in)}</dd>{/if}</div>
           <div><dt><i></i>{t("Ausgegeben", "Spent")}</dt><dd class="t-num">{about(y.out)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.out)}</dd>{/if}</div>
           <div><dt>{y.left < 0 ? t("Fehlt", "Short by") : t("Übrig", "Left over")}</dt><dd class="t-num">{about(Math.abs(y.left))}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.left)}</dd>{/if}</div>
         </dl>
@@ -47,6 +52,21 @@
           <details><summary>{t("Was diese Zahlen sind", "What these numbers are")}</summary><p class="t2 small">{y.means}</p></details>
         </div>
       </section>
+
+      {#if y.small}
+        <section class="card">
+          <p class="ct">{t("Ohne Umsatzsteuer als Kleinunternehmer", "Without VAT as a small business")}</p>
+          <Limit small={y.small} />
+          <p class="aside">{y.small.says}</p>
+          {#if y.small.since}
+            <label class="field before">
+              <span>{t(`Vor dem ${fullDay(y.small.since)} eingenommen`, `Taken in before ${fullDay(y.small.since)}`)}</span>
+              <Num late money value={y.small.earlier ?? undefined} label={t(`Vor dem ${fullDay(y.small.since)} eingenommen`, `Taken in before ${fullDay(y.small.since)}`)} change={before} />
+              <small>{y.small.earlier == null ? t("Das ganze Jahr zählt, und ich kenne nur, was seitdem kam. War es nichts, trag eine Null ein.", "The whole year counts, and I only know what came since. If it was nothing, enter a zero.") : t("Ist oben mitgezählt.", "It is counted above.")}</small>
+            </label>
+          {/if}
+        </section>
+      {/if}
 
       <div class="grid2">
         {#if buyers.length || y.pays.papers || y.open.count}
@@ -60,7 +80,7 @@
             {/if}
             {#if y.pays.papers || y.open.count}
               <section class="card">
-                <p class="ct">{t("Wie schnell das Geld kommt", "How fast the money comes")}</p>
+                <p class="ct">{t("Wie schnell Kunden zahlen", "How quickly customers pay")}</p>
                 {#if y.pays.days > 0}
                   <p class="fast"><b class="t-num">{days(y.pays.days)}</b><span class="t2">{t("dauert es im Schnitt, bis eine Rechnung bezahlt ist", "pass on average until an invoice is paid")}{#if y.pays.before}, {t(`${year - 1} waren es ${y.pays.before}`, `in ${year - 1} it was ${y.pays.before}`)}{/if}.</span></p>
                 {/if}
@@ -163,6 +183,14 @@
     font-size: var(--t-sm);
     line-height: 1.5;
   }
+  .before {
+    justify-self: start;
+    max-width: 420px;
+    margin-top: 18px;
+  }
+  .before :global(.num) {
+    max-width: 180px;
+  }
   .fast {
     display: flex;
     flex-wrap: wrap;
@@ -184,12 +212,12 @@
   .office {
     margin-top: 26px;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .sums {
       gap: 14px 20px;
     }
     .sums .t-num {
-      font-size: 20px;
+      font-size: 1.25rem;
     }
   }
 </style>

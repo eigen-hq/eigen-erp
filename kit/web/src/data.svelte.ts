@@ -1,6 +1,9 @@
 // What a page shows stays true by itself: the server says which tables
 // changed, and whoever shows something of them reads it again.
 import { asFault, type Fault } from "./api.ts";
+import { open, reach, type Hear } from "./live.ts";
+import { onBack } from "./net.svelte.ts";
+import { look } from "./release.svelte.ts";
 
 type Changed = { act: number; tables: string[]; ref?: string };
 export type TalkEvent = { talk: number; kind: "text" | "step" | "fault" | "done"; text?: string; steps?: { op: string; title: string; ok: boolean }[]; cards?: number[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string } };
@@ -8,45 +11,30 @@ export type TalkEvent = { talk: number; kind: "text" | "step" | "fault" | "done"
 const changed = new Set<(c: Changed) => void>();
 const talked = new Set<(e: TalkEvent) => void>();
 const back = new Set<() => void>();
-let source: EventSource | undefined;
+const hear: Hear = {
+  news: (name, data) => (name === "changed" ? changed.forEach((f) => f(data as Changed)) : talked.forEach((f) => f(data as TalkEvent))),
+  back: () => (look(), back.forEach((f) => f())),
+};
+onBack(() => (hear.back(), reach()));
 
-function open() {
-  if (source) return;
-  source = new EventSource("/api/live");
-  let first = true;
-  source.addEventListener("hello", () => {
-    // Back after a gap: whatever changed meanwhile was not heard.
-    if (!first) back.forEach((f) => f());
-    first = false;
-  });
-  source.addEventListener("changed", (e) => {
-    const c = JSON.parse((e as MessageEvent<string>).data) as Changed;
-    changed.forEach((f) => f(c));
-  });
-  source.addEventListener("talk", (e) => {
-    const c = JSON.parse((e as MessageEvent<string>).data) as TalkEvent;
-    talked.forEach((f) => f(c));
-  });
-}
-addEventListener("pagehide", () => (source?.close(), (source = undefined)));
-addEventListener("pageshow", (e) => e.persisted && (open(), back.forEach((f) => f())));
-
-/** Hears the agent's talk while a component is there. */
-export function onTalk(f: (e: TalkEvent) => void) {
+/** Hears the agent's talk while a component is there; again is for after a gap. */
+export function onTalk(f: (e: TalkEvent) => void, again?: () => void) {
   $effect(() => {
-    open();
+    open(hear);
     talked.add(f);
-    return () => void talked.delete(f);
+    if (again) back.add(again);
+    return () => (talked.delete(f), void (again && back.delete(again)));
   });
 }
-/** Hears any change to these tables while a component is there; also after a gap. */
-export function onChange(tables: string[], f: () => void) {
+/** Hears any change to these tables while a component is there, with what it was about; also after a gap. */
+export function onChange(tables: string[], f: (ref?: string) => void) {
   $effect(() => {
-    open();
-    const c = (x: Changed) => x.tables.some((t) => tables.includes(t)) && f();
+    open(hear);
+    const c = (x: Changed) => x.tables.some((t) => tables.includes(t)) && f(x.ref);
+    const b = () => f();
     changed.add(c);
-    back.add(f);
-    return () => (changed.delete(c), void back.delete(f));
+    back.add(b);
+    return () => (changed.delete(c), void back.delete(b));
   });
 }
 

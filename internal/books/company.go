@@ -3,12 +3,16 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/dunning"
+	"github.com/eigen-hq/eigen-erp/internal/elster"
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -43,13 +47,40 @@ type Look struct {
 
 // Tax is how the company stands to the tax office.
 type Tax struct {
-	Small bool    `json:"small,omitempty" jsonschema:"a small business that adds no tax (§ 19 UStG)"`
+	Small bool `json:"small,omitempty" jsonschema:"a small business that adds no tax (§ 19 UStG); with until it follows from the day"`
+	// From is only said, never kept.
+	From string `json:"from,omitempty" jsonschema:"only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet"`
+	// Until settles when that ends, also ahead of time.
+	Until string  `json:"until,omitempty" jsonschema:"the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness"`
 	Usual vat.Key `json:"usual,omitempty" jsonschema:"the tax most sales have"`
 	// Every says how often the advance return goes out: month, quarter, never.
 	Every string `json:"every,omitempty" jsonschema:"how often VAT is paid to the tax office: month, quarter or never"`
 	// Paid is right for small companies the tax office allowed it (Ist-Versteuerung).
 	Paid  bool `json:"paid,omitempty" jsonschema:"VAT is owed once customers have paid, not once they are billed (Ist-Versteuerung)"`
 	Later bool `json:"later,omitempty" jsonschema:"one month more time for it (Dauerfristverlängerung)"`
+	// Land says how to read the tax number, where the address does not say it already.
+	Land string `json:"land,omitempty" jsonschema:"the Land the tax office is in, such as BE or NW; only when it is another one than that of the address"`
+	// Office is where the tax is paid to.
+	Office TaxOffice `json:"office,omitzero" jsonschema:"how the VAT gets paid. Left empty it follows the last payment on the account"`
+	// Earlier counts for the limits of a small business in the year our books begin.
+	Earlier TaxEarlier `json:"earlier,omitzero" jsonschema:"for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year"`
+	// Past is how it was before, the oldest first.
+	Past []TaxWas `json:"past,omitempty" jsonschema:"how it was up to a day; the app keeps it by itself"`
+
+	all *Tax // everything, where the rest shows one day
+}
+
+// TaxOffice is where the tax is paid to, and who moves the money.
+type TaxOffice struct {
+	Name  string `json:"name,omitempty" jsonschema:"who the money goes to, as their letters say, such as Finanzamt Mitte"`
+	IBAN  string `json:"iban,omitempty" jsonschema:"the account of the tax office, from one of its letters"`
+	Debit bool   `json:"debit,omitempty" jsonschema:"the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred"`
+}
+
+// TaxEarlier is what came in somewhere else before our books began.
+type TaxEarlier struct {
+	Year int          `json:"year"`
+	Sum  amount.Cents `json:"sum" jsonschema:"what customers paid in that year before the first paper here, without tax"`
 }
 
 // Terms is what is agreed about paying.
@@ -110,8 +141,14 @@ func usual() Company {
 	return c
 }
 
-// company reads how the company wants it, with what is usual where nobody said.
+// company is the company as it stands today.
 func (b *Books) company(ctx context.Context) (Company, error) {
+	c, err := b.settings(ctx)
+	return c.on(b.Today()), err
+}
+
+// settings reads how the company wants it, with what is usual where nobody said.
+func (b *Books) settings(ctx context.Context) (Company, error) {
 	c := usual()
 	rows, err := store.All[struct {
 		Name  string          `json:"name"`
@@ -143,10 +180,16 @@ type CompanyView struct {
 	Mail bool    `json:"mail" jsonschema:"mail can be sent from here"`
 	// Links says whether customers can open their pages now, also where nobody set it.
 	Links bool `json:"links" jsonschema:"customers can open their own page for a paper"`
+	// Office is how the VAT gets paid as things stand, also where nobody said so.
+	Office TaxOffice `json:"office" jsonschema:"how the VAT gets paid as things stand, also when it only follows the last payment on the account"`
 	// Admins is empty for those who may change everything here.
 	Admins []string `json:"admins,omitempty" jsonschema:"only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may"`
 	// Page is an example of a letter, when asked for.
 	Page *paper.Page `json:"page,omitempty"`
+	// Soon is a change to the tax that is settled and has not begun.
+	Soon *TaxNext `json:"soon,omitempty" jsonschema:"what changes about the tax on a day to come"`
+	// Billed says that a change about being a small business needs its first day.
+	Billed bool `json:"billed,omitempty" jsonschema:"invoices went out already"`
 }
 
 // sample is an invoice as it would look today, to see the letterhead on it.
@@ -221,14 +264,7 @@ func (b *Books) companyOps() {
 				return CompanyView{}, err
 			}
 			return b.companyView(ctx)
-		}, op.Card(func(ctx context.Context, in nextNumber) (string, string) {
-			c, err := b.company(ctx)
-			if err != nil {
-				return "", ""
-			}
-			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
-			return text("Mit der Nummer "+write(in.Next)+" weitermachen?", "Go on with the number "+write(in.Next)+"?").In(b.Lang()), "company"
-		}))
+		}, asks(b.askNumber))
 }
 
 type nextNumber struct {
@@ -238,7 +274,7 @@ type nextNumber struct {
 
 // changeCompany keeps what is new about the company.
 func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (CompanyView, error) {
-	c, err := b.company(ctx)
+	c, err := b.settings(ctx)
 	if err != nil {
 		return CompanyView{}, err
 	}
@@ -246,8 +282,20 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	if c, err = change.On(c); err != nil {
 		return CompanyView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 	}
+	tax, _ := change.raw["tax"].(map[string]any)
+	if to, _ := tax["office"].(map[string]any); to["iban"] != nil && to["debit"] == nil && c.Tax.Office.IBAN != "" {
+		c.Tax.Office.Debit = false // whoever names an account transfers to it
+	}
 	if err := c.check(); err != nil {
 		return CompanyView{}, err
+	}
+	if err := b.keepPast(ctx, old, &c, tax); err != nil {
+		return CompanyView{}, err
+	}
+	if c.Look.Logo != old.Look.Logo {
+		if err := b.mayTake(ctx, c.Look.Logo); err != nil {
+			return CompanyView{}, err
+		}
 	}
 	if why, only := old.reserved(c); only && !who.From(ctx).Admin {
 		return CompanyView{}, b.adminsOnly(ctx, why)
@@ -271,12 +319,24 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 				return err
 			}
 		}
+		if old.Advisor.Email != c.Advisor.Email || !reflect.DeepEqual(old.Tax, c.Tax) {
+			return b.Jobs.Add(ctx, "who-reports", "", struct{}{}, time.Time{})
+		}
 		return nil
 	})
 	if err != nil {
 		return CompanyView{}, err
 	}
+	if len(old.sender()) > 0 && len(c.sender()) == 0 {
+		b.chaseSoon(ctx) // now it can say who writes and where the money goes
+	}
 	return b.companyView(ctx)
+}
+
+// sender is what is missing about us on a letter that asks for money.
+func (c Company) sender() []sales.Gap {
+	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
+	return slices.DeleteFunc(d.Gaps(), func(g sales.Gap) bool { return g.Where != "company" || g.Name == "seller-tax" })
 }
 
 func (c *Company) check() error {
@@ -295,6 +355,13 @@ func (c *Company) check() error {
 		}
 		c.Seller.IBAN = clean
 	}
+	if c.Tax.Office.IBAN != "" {
+		clean, err := pay.IBAN(c.Tax.Office.IBAN)
+		if err != nil {
+			return badIBAN(err)
+		}
+		c.Tax.Office.IBAN = clean
+	}
 	if c.Seller.VatID != "" {
 		clean, ok := vat.Shape(c.Seller.VatID)
 		if !ok {
@@ -305,8 +372,11 @@ func (c *Company) check() error {
 	if c.Look.Color != "" && !color.MatchString(c.Look.Color) {
 		c.Look.Color = ""
 	}
-	if c.Tax.Small {
-		c.Tax.Every = "never"
+	if _, err := sales.ParseDay(c.Tax.Until); err != nil {
+		c.Tax.Until = ""
+	}
+	if c.Tax.Land != "" && !elster.Known(c.Tax.Land) {
+		c.Tax.Land = ""
 	}
 	return nil
 }
@@ -338,11 +408,17 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 	if err != nil {
 		return CompanyView{}, err
 	}
-	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c)}
+	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c), Soon: c.taxNext(b.Today())}
+	if v.Billed, err = store.One[bool](ctx, b.DB, `SELECT EXISTS(SELECT 1 FROM document WHERE kind='invoice' AND issued_at<>'' AND brought=0)`); err != nil {
+		return v, err
+	}
 	if !who.From(ctx).Admin {
 		if v.Admins = b.admins(ctx); len(v.Admins) == 0 {
-			v.Admins = []string{text("Verwaltung", "admins").In(b.Lang())}
+			v.Admins = []string{text("Verwaltung", "admins").In(b.lang(ctx))}
 		}
+	}
+	if v.Office, err = b.taxOffice(ctx, c); err != nil {
+		return v, err
 	}
 	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
 	for _, g := range d.Gaps() {
@@ -395,6 +471,16 @@ func (b *Books) number(ctx context.Context, c Company, kind string, d sales.Day)
 	last, err := b.last(ctx, name)
 	if err != nil {
 		return "", err
+	}
+	for { // an invoice that was brought along may have it already
+		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE number=? COLLATE NOCASE`, write(last+1))
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			break
+		}
+		last++
 	}
 	_, _, err = b.DB.Exec(ctx, `INSERT INTO counter (name, last) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET last=excluded.last`, name, last+1)
 	return write(last + 1), err

@@ -1,0 +1,20 @@
+[
+  { "search": "", "texts": [], "found": true },
+  { "search": " - ", "texts": ["Weber"], "found": true },
+  { "search": "lindgren café", "texts": ["Café Lindgren"], "found": true },
+  { "search": "CAFE", "texts": ["Café Lindgren"], "found": true },
+  { "search": "lindgren weber", "texts": ["Café Lindgren", "Weber GmbH"], "found": true },
+  { "search": "lindgren holz", "texts": ["Café Lindgren", "Weber GmbH"], "found": false },
+  { "search": "mueller", "texts": ["Müller"], "found": true },
+  { "search": "MÜLLER", "texts": ["Mueller"], "found": true },
+  { "search": "muller", "texts": ["Müller"], "found": true },
+  { "search": "strasse", "texts": ["Straße 1"], "found": true },
+  { "search": "2026-017", "texts": ["RE 2026-017"], "found": true },
+  { "search": "%", "texts": ["Weber"], "found": true },
+  { "search": "grenwe", "texts": ["Lindgren Weber"], "found": false },
+  { "search": "1.190,00", "sum": 1190, "texts": ["Weber"], "found": true },
+  { "search": "1190", "sum": -1190, "texts": ["Weber"], "found": true },
+  { "search": "weber 1190", "sum": 1190, "texts": ["Weber"], "found": true },
+  { "search": "9,90", "sum": -9.9, "texts": ["Bank"], "found": true },
+  { "search": "190", "sum": 1190, "texts": ["Weber"], "found": false }
+]

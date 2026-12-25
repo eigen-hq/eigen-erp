@@ -82,7 +82,7 @@
     top: 3px;
     left: 0;
     color: var(--mute);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-variant-numeric: tabular-nums;
   }
   .months {
@@ -243,7 +243,7 @@
     border: 0;
     font-weight: 600;
   }
-  @container (max-width: 760px) {
+  @container (max-width: 47.5rem) {
     .plot {
       --plot: 180px;
       --foot: 30px;

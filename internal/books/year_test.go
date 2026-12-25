@@ -93,7 +93,7 @@ func TestYear(t *testing.T) {
 	}
 	o.refused("getYear", `{"year":26}`, "input")
 
-	for _, tax := range []string{`{}`, `{"paid":true}`, `{"paid":false,"small":true}`} {
+	for _, tax := range []string{`{}`, `{"paid":true}`, `{"paid":false,"small":true,"from":"2025-01-01"}`} {
 		do[CompanyView](o, "updateCompany", `{"change":{"tax":`+tax+`}}`)
 		l := do[struct {
 			Months []Month `json:"months"`

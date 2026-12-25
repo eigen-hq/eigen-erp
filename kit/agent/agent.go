@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,8 @@ type Agent struct {
 	Prompt func(ctx context.Context) string
 	// Cell leads to the other apps' tools; nil: there are none.
 	Cell *cell.Cell
+	// WorksWith are the catalog names of the apps whose tools it uses.
+	WorksWith []string
 	// Base is the context talks run under, so they outlive the request that started them.
 	Base context.Context
 
@@ -332,13 +336,25 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 				return err
 			}
 			m.Files[j].Data = data
-			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" && len(data) > 200_000 {
-				m.Files[j].Data = append(data[:200_000:200_000], []byte("\n[the rest is left out]")...)
+			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" {
+				most := 100_000
+				if slices.Contains([]string{".xlsx", ".xls", ".ods", ".csv", ".tsv", ".vcf"}, strings.ToLower(filepath.Ext(x.Name))) {
+					most = 12_000 // enough to see what it holds: an operation reads the whole of it by its number
+				}
+				text, err := files.Words(x.Name, data, most)
+				if err == nil && most < 100_000 && len(text) >= most {
+					text += "\n[These are the first rows. An operation that takes a file by its number reads all of it.]"
+				}
+				if err != nil { // the talk goes on without it
+					f := fault.Of(err).Say("en")
+					text = "[" + f.Error + " " + f.Detail + " " + f.Next + "]"
+				}
+				m.Files[j].Data = []byte(text)
 			}
 		}
 		msgs = append(msgs, m)
 	}
-	msgs = whole(msgs)
+	msgs = forgetThoughts(whole(msgs), true)
 	if ref != "" {
 		last := &msgs[len(msgs)-1]
 		last.Text += "\n\n[They are looking at " + ref + " while they write this.]"
@@ -347,9 +363,7 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 	if o.tool != nil {
 		tools = append(tools, *o.tool)
 	}
-	if o.away {
-		msgs[0].Text += "\n\nThe company's other apps do not answer at the moment. If something would come from one of them, say that you cannot look there right now."
-	}
+	msgs[0].Text += o.lacking()
 	return a.loop(ctx, "talk", msgs, tools, o, rounds,
 		func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
 		func(b body) error {
@@ -358,6 +372,23 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 			}
 			return a.keep(ctx, talk, b)
 		})
+}
+
+// forgetThoughts drops the model's reasoning, of earlier turns only or of all. Several models take their
+// reasoning back only below exactly what they read when they had it, and refuse the whole request
+// otherwise. Between two turns the hour changes, and what a tool said long ago is left out. Without
+// what they thought before, everything is fine: the words and the tools' answers stay.
+func forgetThoughts(msgs []ai.Msg, earlier bool) []ai.Msg {
+	end := len(msgs)
+	if earlier {
+		for end > 0 && msgs[end-1].Role != "user" {
+			end--
+		}
+	}
+	for i := range msgs[:end] {
+		msgs[i].Reasoning, msgs[i].Signature = "", ""
+	}
+	return msgs
 }
 
 // whole drops tool calls that never got their answer (the talk was stopped
@@ -478,11 +509,13 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 			} else {
 				if w, ok := out.(desk.Waiting); ok {
 					b.Cards = []int64{w.Proposal}
+					step.Title = words.T{De: "Vorbereitet, wartet auf dein Ja", En: "Prepared, waits for your yes"}.In(lang)
 				}
 				if text, err = json.Marshal(out); err != nil {
 					return err
 				}
 			}
+			text = words.ReadJSON(text, lang)
 			if len(text) > most {
 				text = append(text[:most:most], []byte("… [cut here: ask for less or for the next part]")...)
 			}

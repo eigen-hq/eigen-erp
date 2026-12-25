@@ -53,3 +53,26 @@ func TestOrderAndDelivery(t *testing.T) {
 		t.Fatal("the confirmation did not go out")
 	}
 }
+
+// One person with a trade needs nothing but a tax number, and whoever says no quantity means one.
+func TestOnlyATaxNumber(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Mia Sommer","vatId":"","register":"","directors":""}}}`)
+	d := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","price":1000}]}`)
+	if d.Document.Gross != 119000 || len(d.Gaps) != 0 {
+		t.Fatalf("%s, %+v", d.Document.Gross.Decimal(), d.Gaps)
+	}
+	if d = do[DocumentView](o, "sendDocument", `{"id":`+num(d.Document.ID)+`}`); d.Document.State != open || len(o.mails) != 1 {
+		t.Fatalf("%+v", d.Document)
+	}
+	// Into the EU without tax goes only with our own VAT ID, which is said before and not by the paper failing.
+	d = do[DocumentView](o, "createDocument", `{"customer":{"name":"Atelier Lyon","street":"Rue 1","zip":"69001","city":"Lyon","country":"FR","vatId":"FR40303265045","email":"a@lyon.example"},"from":"2026-03-02","lines":[{"title":"Beratung","price":500},{"title":"Entwurf","price":300}]}`)
+	if len(d.Gaps) != 1 || d.Gaps[0].Name != "seller-vat-id" {
+		t.Fatalf("%+v", d.Gaps)
+	}
+	// An AI hears it too, before anybody is asked for a yes that would do nothing.
+	if _, err := o.ai("sendDocument", `{"id":`+num(d.Document.ID)+`}`); err == nil || !strings.Contains(err.Error(), "Your VAT ID is missing") || one[int](o, `SELECT count(*) FROM proposal WHERE op='sendDocument'`) != 0 {
+		t.Fatal(err)
+	}
+}

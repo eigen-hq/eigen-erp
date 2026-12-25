@@ -52,7 +52,7 @@
     font-size: var(--t-sm);
   }
   .t-num {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   .leaf {
     border-radius: 6px;
@@ -65,7 +65,7 @@
   .leaf > span {
     color: #64676e;
   }
-  @container (max-width: 560px) {
+  @container (max-width: 35rem) {
     .pair {
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;

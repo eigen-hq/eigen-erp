@@ -33,6 +33,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/scan"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // TestMain answers as the process that reads PDFs, which starts this same program again.
@@ -64,7 +65,9 @@ func newOffice(t *testing.T) *office {
 			o.Now = func() time.Time { return o.now }
 			o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
 			return nil
-		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
+		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) },
+		Short:   func(ctx context.Context, p desk.Proposal) app.Short { return o.Short(ctx, p) },
+		Waiting: func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return o.Waiting(ctx) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +137,13 @@ func (o *office) statement(day sales.Day, balance amount.Cents, e ...bank.Entry)
 
 func (o *office) cards() []desk.Proposal {
 	o.t.Helper()
-	return do[struct {
+	all := do[struct {
 		Proposals []desk.Proposal `json:"proposals"`
 	}](o, "listProposals", `{}`).Proposals
+	for i := range all { // as somebody reads them whose page is German
+		all[i].Title, all[i].Why, all[i].Without = words.Read(all[i].Title, "de"), words.Read(all[i].Why, "de"), words.Read(all[i].Without, "de")
+	}
+	return all
 }
 
 func (o *office) card(kind string) desk.Proposal {
@@ -364,6 +371,9 @@ func TestContractsAndProjects(t *testing.T) {
 
 	v := do[ProjectView](o, "saveProject", `{"change":{"name":"Hotel am Markt","customer":{"name":"Hotel am Markt","street":"Markt 2","zip":"50667","city":"Köln","email":"info@hotel.example"},"rate":68,"minutes":2400,"activities":["Werkstatt","Montage"]}}`)
 	id := num(v.Project.ID)
+	if _, err := o.R.Run(o.ctx, "billProject", json.RawMessage(`{"project":`+id+`}`)); err == nil || !strings.Contains(err.Error(), "Nobody has booked time") {
+		t.Fatal(err)
+	}
 	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-25","minutes":450,"activity":"Werkstatt"}`)
 	do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":240,"activity":"Montage","person":"Jonas"}`)
 	w := do[Worked](o, "bookTime", `{"project":`+id+`,"day":"2026-02-26","minutes":60,"activity":"Werkstatt","free":true}`)
@@ -401,7 +411,7 @@ func TestMonth(t *testing.T) {
 	o.refused("handOverMonth", `{"month":"2026-03"}`, "month-running")
 	o.day(2026, 4, 3)
 	v := do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
-	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-3040 {
+	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-380-3040 { // less the tax on the discount
 		t.Fatalf("%+v", v)
 	}
 	id, _ := refID(v.Gaps[0].Ref, "entry")

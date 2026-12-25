@@ -84,13 +84,7 @@ func (b *Books) letterOps() {
 		})
 	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"),
 		About: "Mails a customer the written confirmation of their order (Auftragsbestätigung): what they took of an accepted quote, with prices, as a PDF. Whoever accepted on their own page got one already. Leave out subject and text for the usual ones."},
-		b.confirmOrder, op.Card(func(ctx context.Context, in sendIn) (string, string) {
-			d, err := b.document(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Auftrag bestätigen: "+b.nameIn(d, "de"), "Confirm the order: "+b.nameIn(d, "en")).In(b.Lang()), ref("document", d.ID)
-		}))
+		b.confirmOrder, asks(b.askOrder))
 	op.Add(b.R, op.Op{Name: "writeDelivery", Kind: op.Write, Title: text("Lieferschein geschrieben", "Wrote a delivery note"),
 		About: "Writes a delivery note (Lieferschein) for an accepted quote or an invoice: what is handed over, without prices, with a place to sign. It is kept with the paper as a PDF to print; nothing is sent."},
 		b.writeDelivery)
@@ -127,7 +121,7 @@ func (b *Books) order(ctx context.Context, in sendIn) (d Document, o paper.Order
 	money := d.Doc.Totals().Gross.Text(l, "EUR")
 	m = Mail{To: cmp.Or(strings.TrimSpace(in.To), d.SentTo, p.Party.Email), Subject: o.Name(), Text: text("Guten Tag", "Hello").In(l) + who + ",\n\n" +
 		text(fmt.Sprintf("vielen Dank für Ihren Auftrag%s über %s. Anbei bestätigen wir ihn Ihnen schriftlich.\n\nWenn etwas nicht so ist, wie wir es besprochen haben, sagen Sie uns bitte gleich Bescheid.", about.De, money),
-			fmt.Sprintf("thank you for your order%s over %s. Please find our written confirmation attached.\n\nIf anything is not as we agreed, please let us know right away.", about.En, money)).In(l) + "\n\n" + b.goodbye(c, l)}
+			fmt.Sprintf("thank you for your order%s. It comes to %s. Please find our written confirmation attached.\n\nIf anything is not as we agreed, please let us know right away.", about.En, money)).In(l) + "\n\n" + b.goodbye(c, l)}
 	m.Subject, m.Text = cmp.Or(strings.TrimSpace(in.Subject), m.Subject), cmp.Or(strings.TrimSpace(in.Text), m.Text)
 	return
 }
@@ -135,6 +129,9 @@ func (b *Books) order(ctx context.Context, in sendIn) (d Document, o paper.Order
 func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
+	if err := b.asSeen(ctx, "confirmOrder", []string{ref("document", in.ID)}, in.ID); err != nil {
+		return DocumentView{}, err
+	}
 	d, o, c, m, err := b.order(ctx, in)
 	if err != nil {
 		return DocumentView{}, err
@@ -167,7 +164,7 @@ func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, erro
 	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, f.ID); err != nil {
 		return DocumentView{}, unsent("Die Auftragsbestätigung", "The confirmation", err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterOrder, "day": o.Day.String(), "file": f.ID, "sent_to": m.To, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}
@@ -202,6 +199,9 @@ var staying = []string{"hour", "day", "month", "year", "km", "person"}
 
 func (b *Books) writeDelivery(ctx context.Context, in deliveryIn) (DocumentView, error) {
 	d, err := b.document(ctx, in.ID)
+	if err == nil {
+		err = d.notOurs()
+	}
 	if err != nil {
 		return DocumentView{}, err
 	}
@@ -250,7 +250,7 @@ func (b *Books) writeDelivery(ctx context.Context, in deliveryIn) (DocumentView,
 	if err != nil {
 		return DocumentView{}, err
 	}
-	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterDelivery, "day": x.Day.String(), "file": f.ID, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}

@@ -15,6 +15,7 @@
   <MailSheet
     title={t(`${v.name} über ${exact(v.total)}`, `${v.name}, ${exact(v.total)}`)}
     mail={v.mail}
+    partner={v.partner}
     files={[`${v.name}.pdf`]}
     yes={t("Jetzt senden", "Send now")}
     {onclose}

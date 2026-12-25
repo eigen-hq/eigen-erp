@@ -491,19 +491,24 @@ func (b *Books) split(ctx context.Context, d Document, p Payment) ([]sales.Group
 	if err != nil {
 		return nil, err
 	}
+	return receivedOf(d.Doc, earlier, p.Sum), nil
+}
+
+// receivedOf is what a payment means for the taxes of a document, after what came earlier.
+func receivedOf(d sales.Doc, earlier, sum amount.Cents) []sales.Group {
 	sign := amount.Cents(1)
-	if _, gross := d.Doc.Totals().Own(); gross < 0 {
+	if _, gross := d.Totals().Own(); gross < 0 {
 		sign = -1 // money that goes back
 	}
-	out := d.Doc.Received(sign * (earlier + p.Sum))
+	out := d.Received(sign * (earlier + sum))
 	if earlier == 0 {
-		return out, nil
+		return out
 	}
 	out = slices.Clone(out)
-	for _, g := range d.Doc.Received(sign * earlier) {
+	for _, g := range d.Received(sign * earlier) {
 		i := slices.IndexFunc(out, func(x sales.Group) bool { return x.Vat == g.Vat })
 		out[i].Net -= g.Net
 		out[i].Tax -= g.Tax
 	}
-	return out, nil
+	return out
 }

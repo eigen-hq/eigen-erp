@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { finds } from "../web/src/find.ts";
 
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
@@ -9,6 +11,16 @@ const card = async (page: Page, title: RegExp) => {
   await page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: title }).click();
   await expect(page.getByRole("region", { name: "Braucht dein Ja" }).getByRole("heading", { name: title })).toBeVisible();
 };
+
+test("the pages search as the server does: any order, any case, with or without accents, and by the sum", async ({ page }) => {
+  for (const x of JSON.parse(readFileSync("internal/books/testdata/finds.json", "utf8"))) expect(finds(x.search, x.sum ?? 0, ...x.texts), JSON.stringify(x)).toBe(x.found);
+  await page.goto("/account");
+  for (const [search, name] of [["388,18 BESCHLAEGE", "Beschläge Nord GmbH"], ["1.450", "Rheinauer Grundstücks GbR"]]) {
+    await page.getByRole("searchbox").fill(search!);
+    await expect(page.locator("details .mv").filter({ hasNotText: name! })).toHaveCount(0);
+    await expect(page.locator("details .mv").first()).toContainText(name!);
+  }
+});
 
 test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
   await card(page, /^Neues Konto für Holzhandel Krüger/);
@@ -46,7 +58,7 @@ test("a supplier has a new account: what was prepared stops, and one answer says
   await card(page, /^Werkzeug Maier KG bezahlen/);
   await page.getByRole("button", { name: "Vorbereiten" }).click();
   await expect(page).toHaveURL(/\/expenses/);
-  await page.getByRole("button", { name: "Codes zeigen" }).first().click();
+  await page.getByRole("button", { name: /^Codes? zeigen/ }).first().click();
   await expect(page.getByText("NL91 ABNA 0417 1643 00")).toBeVisible();
 });
 
@@ -90,6 +102,9 @@ test("a customer only the CRM knows gets an invoice, sent to someone it knows th
   // Answers take a moment: nothing that was typed meanwhile may go.
   await page.route("**/api/{getDocument,updateDocument}", (r) => new Promise((ok) => setTimeout(() => ok(r.continue()), 250)));
   await page.goto("/income");
+  await page.getByRole("radio", { name: "Offen" }).click();
+  const [list] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Als Excel herunterladen" }).click()]);
+  expect(list.suggestedFilename()).toMatch(/^Angebote und Rechnungen .*\.xlsx$/);
   await page.getByRole("button", { name: "Rechnung", exact: true }).click();
   await expect(page).toHaveURL(/\/income\/\d+$/);
   await page.getByRole("combobox", { name: "Kunde" }).fill("Hofgut");
@@ -121,10 +136,34 @@ test("hours on a project become an invoice", async ({ page }) => {
 test("the month goes to the tax advisor with its files", async ({ page }) => {
   await card(page, / an Frau Kern schicken/);
   await page.getByRole("button", { name: "Übergeben" }).click();
+  // The tax advisor has the papers now, so nothing offers to take that back.
+  await expect(page.locator("[aria-live=polite]").getByText("Der Monat ist übergeben.")).toBeVisible();
+  await expect(undo(page)).toHaveCount(0);
+  await page.goto("/months");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
+});
+
+test("without a tax advisor the VAT is there to be reported, with a file for ELSTER", async ({ page }) => {
+  const firm = (email: string) => page.request.post("/api/updateCompany", { data: { change: { advisor: { email } } } });
+  await firm("");
+  await page.goto("/months");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Die Umsatzsteuer für \S+ ist zu melden\.$/);
+  await page.getByRole("link", { name: /ans Finanzamt/ }).click();
+  // The month was handed over a moment ago, so the tax advisor has most likely reported it.
+  await page.getByText("Doch selbst melden").click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Datei laden" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^Umsatzsteuer \S+ \d{4}\.xml$/);
+  await page.getByText("Die Zahlen im Einzelnen").click();
+  await page.getByRole("button", { name: /^Umsätze zu 19 %/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Hotel am Markt GmbH");
+  await page.keyboard.press("Escape");
+  // The same on the stack: the yes there says that a person has sent it.
+  await card(page, /^Umsatzsteuer für .+ melden/);
+  await page.getByRole("button", { name: "Ist gemeldet" }).click();
   await expect(undo(page)).toBeVisible();
   await page.goto("/months");
-  // The page changes by itself once the mail has really gone.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Umsatzsteuer/);
+  await firm("kern@kanzlei-kern.example");
 });
 
 test("the year opens to what is behind it, and packs everything for the tax office", async ({ page }) => {
@@ -174,10 +213,10 @@ test("a customer answers a mail, and what I do not know keeps the answer here", 
   await card(page, /^Café Lindgren schreibt zu Angebot/);
   const answer = page.getByLabel("Deine Antwort");
   await expect(page.getByText("Ginge die Theke auch in Nussbaum")).toBeVisible();
-  await page.getByRole("button", { name: "Antwort senden" }).click();
+  await page.locator(".ready").getByRole("button", { name: "Senden", exact: true }).click();
   await expect(page.getByText("In der Antwort ist noch eine Lücke.")).toBeVisible();
   await answer.fill((await answer.inputValue()).replace(/\[\?.*\?\]/, "um 900 Euro"));
-  await page.getByRole("button", { name: "Antwort senden" }).click();
+  await page.locator(".ready").getByRole("button", { name: "Senden", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
   await page.goto("/income/18");
   await page.locator("aside summary").filter({ hasText: "Antwort" }).click();

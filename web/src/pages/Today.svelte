@@ -8,6 +8,7 @@
   import Curve from "../parts/Curve.svelte";
   import Drop from "../parts/Drop.svelte";
   import Stack from "../parts/Stack.svelte";
+  import Todo from "../parts/Todo.svelte";
   import Hello from "./Hello.svelte";
 
   let { me, now, open }: { me: Me; now: Data<Today>; open: Data<{ proposals: Proposal[] }> } = $props();
@@ -46,9 +47,10 @@
     </header>
 
     <Stack read={open} name={me.person.name} />
+    <Todo todo={d.todo.filter((x) => x.ref !== "start")} />
     {#if d.gaps.length}
       <section class="card need gaps">
-        <div><b>{t("Für gültige Rechnungen fehlt noch etwas", "Something is missing for valid invoices")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
+        <div><b>{t("Für Rechnungen und Erinnerungen fehlt noch etwas", "Something is missing for invoices and reminders")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
         <a class="b" href="/?hello">{t("Eintragen", "Enter it")}</a>
       </section>
     {/if}

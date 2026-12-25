@@ -12,6 +12,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -44,7 +45,7 @@ func (c Company) delicate(n Company) bool {
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
 		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
-		n.Online != c.Online ||
+		n.Online != c.Online || n.Tax.Office.IBAN != c.Tax.Office.IBAN && n.Tax.Office.IBAN != "" || n.Tax.Office.Debit && !c.Tax.Office.Debit ||
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Tax, c.Tax) || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
@@ -88,10 +89,53 @@ func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
 		"Only an admin changes this. | "+why.En+" | Ask "+en+".")
 }
 
+// filed says whether a file is part of the books: a paper, a picture of it, a letter, what went to the bank,
+// to the tax advisor or out by mail, what a customer attached, or the logo.
+const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SELECT 1 FROM document WHERE ?1 IN (pdf, xml)) OR EXISTS (SELECT 1 FROM reminder WHERE file=?1)
+  OR EXISTS (SELECT 1 FROM letter WHERE file=?1) OR EXISTS (SELECT 1 FROM transfer WHERE file=?1) OR EXISTS (SELECT 1 FROM statement WHERE file=?1) OR EXISTS (SELECT 1 FROM howto WHERE file=?1)
+  OR EXISTS (SELECT 1 FROM setting WHERE name='look' AND value->>'$.logo'=?1) OR EXISTS (SELECT 1 FROM month, json_each(files) f WHERE f.value->>'$.id'=?1)
+  OR EXISTS (SELECT 1 FROM post, json_each(files) f WHERE f.value=?1) OR EXISTS (SELECT 1 FROM reply, json_each(files) f WHERE f.value=?1) OR EXISTS (SELECT 1 FROM expense, json_each(pages) f WHERE f.value=?1)`
+
+// MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
+// of the books is the company's: whoever may open the app sees it.
+func (b *Books) MayFile(ctx context.Context, f files.File) error {
+	me := who.From(ctx).Sub
+	if f.By == "" || me == "" || f.By == me {
+		return nil
+	}
+	ours, err := store.One[bool](ctx, b.DB, filed, f.ID)
+	if err == nil && !ours {
+		err = fault.New(403, "not-handed-in", "Diese Datei hat jemand anderes mitgebracht. | Sie gehört noch zu keinem Beleg, deshalb sieht sie nur, wer sie hochgeladen hat. | Bitte um die Datei, oder lade sie selbst hoch.",
+			"Someone else brought this file along. | It does not belong to a paper yet, so only the person who uploaded it sees it. | Ask them for the file, or upload it yourself.")
+	}
+	return err
+}
+
+// mayTake says the same of files an operation is asked to work with.
+func (b *Books) mayTake(ctx context.Context, ids ...int64) error {
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		f, err := b.Files.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := b.MayFile(ctx, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
 // money or papers by taking back what a person decided.
 func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
-	if kind, _, _ := strings.Cut(e.Ref, "/"); byAI(ctx) && (kind == "partner" || kind == "expense") {
+	kind, what, _ := strings.Cut(e.Ref, "/")
+	if kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID) {
+		return false
+	}
+	if byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list") {
 		return !b.movesBack(ctx, e.ID)
 	}
 	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
@@ -100,7 +144,7 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
 		return who.From(ctx).Admin
 	}
-	now, err := b.company(ctx)
+	now, err := b.settings(ctx)
 	if err != nil {
 		return false
 	}
@@ -145,6 +189,20 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	return !byAI(ctx) || !now.delicate(old)
 }
 
+// countsBack says whether what made our numbers go on from the ones of the program before can be taken back:
+// by an admin, and before the first of our own.
+func (b *Books) countsBack(ctx context.Context, act int64) bool {
+	l, err := b.DB.Changes(ctx, act)
+	if err != nil {
+		return false
+	}
+	if !slices.ContainsFunc(l, func(c store.Change) bool { return c.Table == "setting" || c.Table == "counter" }) {
+		return true
+	}
+	n, err := b.written(ctx)
+	return err == nil && n == 0 && who.From(ctx).Admin
+}
+
 // movesBack says whether taking an act back changes where money for a contact or a bill, or our papers to them, go.
 func (b *Books) movesBack(ctx context.Context, act int64) bool {
 	l, err := b.DB.Changes(ctx, act)
@@ -173,10 +231,31 @@ func (b *Books) movesBack(ctx context.Context, act int64) bool {
 	return false
 }
 
+// asSeen holds what a person agreed to for later to what they saw: when the paper, whom it goes to or the
+// letterhead changed after their yes, it does not leave, and the card is back and says why.
+func (b *Books) asSeen(ctx context.Context, op string, refs []string, docs ...int64) error {
+	args := append([]any{op, store.Now()}, anys(refs)...)
+	said, err := store.All[string](ctx, b.DB, `SELECT decided_at FROM proposal WHERE op=? AND state='timed' AND until<=? AND ref IN (`+marks(len(refs))+`) LIMIT 1`, args...)
+	if err != nil || len(said) == 0 {
+		return err // it was not agreed for later, or they press it now
+	}
+	in := marks(len(docs))
+	args = append(append([]any{said[0]}, anys(docs)...), anys(docs)...)
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM kit_change c JOIN kit_act a ON a.id=c.act WHERE a.at>? AND (
+		c.tbl='document' AND c.rid IN (`+in+`) AND (json_type(c.after,'$.doc') IS NOT NULL OR json_type(c.after,'$.partner') IS NOT NULL)
+		OR c.tbl='partner' AND c.rid IN (SELECT partner FROM document WHERE id IN (`+in+`)) AND json_type(c.after,'$.party') IS NOT NULL
+		OR c.tbl='setting' AND c.rid IN (SELECT id FROM setting WHERE name IN ('seller','greeting','advisor')))`, args...)
+	if err != nil || n == 0 {
+		return err
+	}
+	return fault.New(409, "changed-since", "Das ist noch nicht hinausgegangen. | Nach deinem Ja hat sich daran etwas geändert, und so hast du es nicht gesehen. | Sieh es dir noch einmal an und sag dann Ja.", "This has not left yet. | Something about it changed after your yes, and you have not seen it like this. | Look at it once more, then say yes.")
+}
+
 // settleBack works out again what is paid on the papers whose payments an undo moved: others may have
-// come since.
+// come since. And what an undo took away is asked about no more.
 func (b *Books) settleBack(c store.Changed) {
-	if !slices.Contains(c.Tables, "payment") {
+	pays := slices.Contains(c.Tables, "payment")
+	if !pays && !slices.ContainsFunc(c.Tables, func(t string) bool { return slices.Contains(matters, t) }) {
 		return
 	}
 	ctx := who.With(context.Background(), who.Person{Via: who.Rule})
@@ -185,10 +264,42 @@ func (b *Books) settleBack(c store.Changed) {
 		return
 	}
 	go func() { // whoever hears of a change does not write in it
+		if err := b.dropLost(ctx); err != nil {
+			slog.Error("cards after an undo", "act", c.Act, "error", err)
+		}
+		if !pays {
+			return
+		}
 		if err := b.settleAll(ctx, c.Act); err != nil {
 			slog.Error("settle after an undo", "act", c.Act, "error", err)
 		}
 	}()
+}
+
+// matters are what cards ask about.
+var matters = []string{"document", "expense", "entry", "contract", "project", "partner"}
+
+// dropLost takes the cards off the stack whose matter is gone, and letters that name an invoice that is.
+func (b *Books) dropLost(ctx context.Context) error {
+	for _, t := range matters {
+		l, err := store.All[string](ctx, b.DB, `SELECT DISTINCT ref FROM proposal WHERE state IN ('open','later','timed') AND ref LIKE ?1||'/%' AND CAST(substr(ref, length(?1)+2) AS INTEGER) NOT IN (SELECT id FROM `+t+`)`, t)
+		if err != nil {
+			return err
+		}
+		if t == "document" {
+			more, err := store.All[string](ctx, b.DB, `SELECT DISTINCT p.ref FROM proposal p, json_each(p.input,'$.documents') d WHERE p.kind='reminder' AND p.state IN ('open','later','timed') AND d.value NOT IN (SELECT id FROM document)`)
+			if err != nil {
+				return err
+			}
+			l = append(l, more...)
+		}
+		for _, ref := range l {
+			if err := b.drop(ctx, ref); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (b *Books) settleAll(ctx context.Context, act int64) error {
@@ -236,45 +347,26 @@ func (e Expense) newAccount() string {
 	return ""
 }
 
+type companyChange struct {
+	Change Patch[Company] `json:"change"`
+}
+
+type accountChange struct {
+	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
+	IBAN string `json:"iban" jsonschema:"their new account"`
+}
+
 func (b *Books) trustOps() {
-	type change struct {
-		Change Patch[Company] `json:"change"`
-	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
 		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
-		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
-		op.Card(func(ctx context.Context, in change) (string, string) {
-			old, err := b.company(ctx)
-			if err != nil {
-				return "", ""
-			}
-			n, err := in.Change.On(old)
-			if err != nil {
-				return "", ""
-			}
-			t := text("Diese Angaben zur Firma ändern?", "Change these details of the company?")
-			switch {
-			case n.Seller.IBAN != old.Seller.IBAN:
-				t = text("Sollen Kunden künftig auf ein anderes Konto zahlen?", "Should customers pay to another account from now on?")
-			case n.Seller.Email != old.Seller.Email:
-				t = text("Sollen Kunden künftig an eine andere Adresse antworten?", "Should customers answer to another address from now on?")
-			case n.Advisor.Email != old.Advisor.Email:
-				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
-			case n.Alone != old.Alone:
-				t = text("Soll ich das künftig ohne Rückfrage verschicken?", "Should I send this without asking from now on?")
-			case n.Online != old.Online:
-				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
-			}
-			return t.In(b.Lang()), "company"
-		}))
+		edit(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
+			return b.changeCompany(ctx, in.Change)
+		}),
+		asks(b.askCompany))
 
-	type account struct {
-		ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
-		IBAN string `json:"iban" jsonschema:"their new account"`
-	}
 	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
 		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account."},
-		func(ctx context.Context, in account) (Partner, error) {
+		func(ctx context.Context, in accountChange) (Partner, error) {
 			clean, err := pay.IBAN(in.IBAN)
 			if err != nil {
 				return Partner{}, badIBAN(err)
@@ -292,13 +384,7 @@ func (b *Books) trustOps() {
 			}
 			return b.partner(ctx, p.ID)
 		},
-		op.Card(func(ctx context.Context, in account) (string, string) {
-			p, err := b.partner(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Geld für "+p.Name+" künftig auf ein anderes Konto?", "Money for "+p.Name+" to another account from now on?").In(b.Lang()), ref("partner", p.ID)
-		}))
+		asks(b.askAccount))
 
 	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),
 		About: "Says that a bill is right although it names another account than before: it can be paid there, and the account is the supplier's from now on. Everything else about a bill: acceptExpense."},
@@ -310,7 +396,7 @@ func (b *Books) trustOps() {
 			if err != nil {
 				return "", ""
 			}
-			return b.question(ctx, e).In(b.Lang()), ref("expense", e.ID)
+			return b.question(ctx, e).Both(), ref("expense", e.ID)
 		}))
 }
 

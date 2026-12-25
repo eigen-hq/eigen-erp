@@ -1,13 +1,15 @@
 <script lang="ts">
   import Icon from "@cell/ui/Icon.svelte";
   import Fault from "./Fault.svelte";
-  import { hush, news, undo } from "./say.svelte.ts";
+  import { lends } from "./dialog.ts";
+  import { hold, hush, news, undo } from "./say.svelte.ts";
   import { t } from "./words.ts";
 </script>
 
 <div class="toasts" aria-live="polite">
   {#each news.lines as l (l.id)}
-    <div class="toast" class:bad={l.fault}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="toast" class:bad={l.fault} use:lends onpointerenter={() => hold(l.id)} onfocusin={() => hold(l.id)} onpointerleave={() => hold(l.id, 4000)} onfocusout={() => hold(l.id, 4000)}>
       {#if l.fault}<Fault fault={l.fault} small />{:else}<span>{l.text}</span>{/if}
       {#if l.act}<button class="lk" onclick={() => (hush(l.id), undo(l.act!))}>{t("Rückgängig", "Undo")}</button>{/if}
       {#if l.button}<button class="lk" onclick={() => (hush(l.id), l.button!.press())}>{l.button.label}</button>{/if}

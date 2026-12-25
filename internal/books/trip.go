@@ -175,7 +175,7 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 			}
 		}
 		// The log is about the trip, also when it brings someone new.
-		store.Note(ctx, ref("expense", e.ID), p.Name+", "+sums.Total().Text(b.Lang(), "EUR"))
+		store.Note(ctx, ref("expense", e.ID), p.Name+", "+text(sums.Total().Text("de", "EUR"), sums.Total().Text("en", "EUR")).Both())
 		if p, err = b.traveller(ctx, in, true); err != nil {
 			return err
 		}

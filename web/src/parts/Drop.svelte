@@ -1,20 +1,23 @@
 <script lang="ts">
   // Drop it here, or pick it, or take a photo. The rest goes by itself.
   import { Doing, go, t, tell, upload } from "@cell/app";
+  import { onMount } from "svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
   import { api, plural } from "../lib.ts";
-  let { title, text = "", project, slim = false }: { title: string; text?: string; project?: number; slim?: boolean } = $props();
+  let { title, text = "", project, slim = false, file }: { title: string; text?: string; project?: number; slim?: boolean; /** One that is uploaded already, such as in the line below. */ file?: number } = $props();
   let over = $state(false), pick = $state<HTMLInputElement>(), now = $state(0);
   const doing = new Doing();
-  const take = (list: FileList | null | undefined) =>
+  const take = (list: FileList | null | undefined) => takeIn([...(list ?? [])]);
+  const takeIn = (files: (File | number)[]) =>
     doing.do(async () => {
-      const files = [...(list ?? [])];
       if (!files.length) return;
       now = files.length;
       try {
-        const up = await Promise.all(files.map(upload));
-        const { files: took } = await api.takeIn({ files: up.map((f) => f.id), project });
+        const ids = await Promise.all(files.map(async (f) => (typeof f === "number" ? f : (await upload(f)).id)));
+        const got = await api.takeIn({ files: ids, project });
+        if (!got) return; // no network: it waits on the device, and they were told
+        const took = got.files;
         const bills = took.filter((x) => x.kind === "expense"), twins = took.filter((x) => x.kind === "twin"), entries = took.filter((x) => x.kind === "statement");
         const says = [
           bills.length && t(bills.length === 1 ? "Der Beleg ist da, ich lese ihn." : `${bills.length} Belege sind da, ich lese sie.`, bills.length === 1 ? "Got the bill, I am reading it." : `Got ${bills.length} bills, I am reading them.`),
@@ -28,6 +31,7 @@
         if (pick) pick.value = "";
       }
     });
+  onMount(() => void (file && takeIn([file]).then(() => go(location.pathname, true))));
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -46,25 +47,31 @@ func (k *Kit) Handler() http.Handler {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	k.Auth.Handle(mux, k.failPage)
-	mux.HandleFunc("POST /api/{op}", k.signed(k.run))
+	mux.HandleFunc("POST /api/{op}", k.signed(k.later(k.run)))
 	mux.HandleFunc("GET /api/openapi.json", k.signed(func(w http.ResponseWriter, r *http.Request) error {
-		return answer(w, k.R.OpenAPI(k.App.Title, k.App.Version))
+		return answer(w, r, k.R.OpenAPI(k.App.Title, k.App.Version))
 	}))
 	mux.HandleFunc("GET /api/live", k.signed(func(w http.ResponseWriter, r *http.Request) error {
 		k.Hub.Serve(w, r, who.From(r.Context()).Sub)
 		return nil
 	}))
 	mux.HandleFunc("GET /api/log.csv", k.signed(k.exportLog))
+	mux.HandleFunc("GET /api/table/{file}", k.signed(k.sendTable))
 	mux.HandleFunc("POST /api/files", k.signed(k.upload))
 	mux.HandleFunc("GET /api/files/{id}", k.signed(k.download))
+	mux.HandleFunc("GET /api/files/{id}/pages", k.signed(k.pages))
+	mux.HandleFunc("GET /api/files/{id}/pages/{page}", k.signed(k.picture))
+	mux.HandleFunc("GET /api/logo/{domain}", k.signed(k.logo))
 	mux.HandleFunc("POST /api/hear", k.signed(k.hear))
 	mux.Handle("/mcp", k.mcp())
 	if k.Cell.KnowledgeKey != "" {
 		mux.HandleFunc("POST /knowledge/check", k.checkReaders)
 	}
+	k.outside(mux)
 	if k.App.Public != nil {
 		k.App.Public(k, mux)
 	}
+	k.install(mux)
 	mux.HandleFunc("/", k.page)
 	// Browsers say where a request comes from; one another site made is refused.
 	guard := http.NewCrossOriginProtection()
@@ -80,14 +87,14 @@ func (k *Kit) Handler() http.Handler {
 	})
 }
 
-func answer(w http.ResponseWriter, v any) error {
+func answer(w http.ResponseWriter, r *http.Request, v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(raw)
+	_, _ = w.Write(words.ReadJSON(raw, langOf(r)))
 	return nil
 }
 
@@ -153,11 +160,15 @@ func (k *Kit) run(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if act != nil && act.ID() != 0 {
-		// What to undo, for the page.
-		w.Header().Set("X-Act", strconv.FormatInt(act.ID(), 10))
+	undoable(w, act)
+	return answer(w, r, out)
+}
+
+// undoable tells the page which act it can offer to take back.
+func undoable(w http.ResponseWriter, a *store.Act) {
+	if a != nil && a.ID() != 0 && a.Lasting == "" && a.Counter == "" {
+		w.Header().Set("X-Act", strconv.FormatInt(a.ID(), 10))
 	}
-	return answer(w, out)
 }
 
 func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
@@ -182,7 +193,7 @@ func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
 			}
 			cs, _ := k.DB.Changes(ctx, e.ID)
 			raw, _ := json.Marshal(cs)
-			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, e.Note, e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(raw)})
+			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, words.Read(e.Note, p.Lang), e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(words.ReadJSON(raw, p.Lang))})
 		}
 	}
 }
@@ -201,21 +212,15 @@ func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return answer(w, out)
+	return answer(w, r, out)
 }
 
 func (k *Kit) download(w http.ResponseWriter, r *http.Request) error {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if k.App.MayFile != nil {
-		f, err := k.Files.Get(r.Context(), id)
-		if err != nil {
-			return err
-		}
-		if err := k.App.MayFile(r.Context(), f); err != nil {
-			return err
-		}
+	f, err := k.mayFile(r)
+	if err != nil {
+		return err
 	}
-	return k.Files.Serve(w, r, id)
+	return k.Files.Serve(w, r, f.ID)
 }
 
 // hear writes down what someone said into the line.
@@ -233,7 +238,7 @@ func (k *Kit) hear(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return answer(w, map[string]string{"text": text})
+	return answer(w, r, map[string]string{"text": text})
 }
 
 // checkReaders tells Knowledge which of these a person may read here.
@@ -262,7 +267,7 @@ func (k *Kit) checkReaders(w http.ResponseWriter, r *http.Request) {
 	if ids == nil {
 		ids = []string{}
 	}
-	_ = answer(w, map[string]any{"ids": ids})
+	_ = answer(w, r, map[string]any{"ids": ids})
 }
 
 // mcp offers the operations to people's own assistants and to other apps.
@@ -292,6 +297,7 @@ func (k *Kit) mcp() http.Handler {
 					if err != nil {
 						return nil, err
 					}
+					raw = words.ReadJSON(raw, m.p.Lang)
 					res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 					if raw[0] == '{' { // the protocol keeps structured answers to objects
 						res.StructuredContent = json.RawMessage(raw)
@@ -316,6 +322,29 @@ func (k *Kit) mcp() http.Handler {
 	})
 }
 
+// small is a file of the page packed for the way, made the first time someone asks; nil for what is packed
+// already, such as pictures and fonts. The platform's front door does not pack. Answers of operations go as
+// they are: their size would tell a listener whether what a stranger sent stands beside something secret.
+func (k *Kit) small(name string, raw []byte) []byte {
+	switch path.Ext(name) {
+	case ".js", ".css", ".svg", ".json":
+	default:
+		return nil
+	}
+	if len(raw) < 1000 {
+		return nil
+	}
+	if b, ok := k.packed.Load(name); ok {
+		return b.([]byte)
+	}
+	var b bytes.Buffer
+	z, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
+	_, _ = z.Write(raw)
+	_ = z.Close()
+	k.packed.Store(name, bytes.Clone(b.Bytes()))
+	return b.Bytes()
+}
+
 // page answers the built page: files as they are, anything else the page itself, which knows its own paths.
 func (k *Kit) page(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -334,6 +363,16 @@ func (k *Kit) page(w http.ResponseWriter, r *http.Request) {
 			} else {
 				w.Header().Set("Cache-Control", "public, max-age=3600")
 			}
+			w.Header().Add("Vary", "Accept-Encoding")
+			if small := k.small(name, raw); small != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(small)))
+				if r.Method == http.MethodGet {
+					_, _ = w.Write(small)
+				}
+				return
+			}
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(raw))
 			return
 		}
@@ -348,14 +387,14 @@ func (k *Kit) page(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	raw, err := fs.ReadFile(k.App.UI, "index.html")
+	page, err := k.built()
 	if err != nil {
 		http.Error(w, "this build has no page", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(raw)
+	_, _ = io.WriteString(w, page.Page)
 }
 
 // Limit lets each sender call a public address this often a minute.

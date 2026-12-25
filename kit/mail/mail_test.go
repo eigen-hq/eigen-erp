@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"strings"
@@ -147,5 +148,19 @@ func TestParts(t *testing.T) {
 	m, err := Parse([]byte("From: Shop <news@shop.de>\r\nTo: a@b.de\r\nList-Unsubscribe: <https://x>\r\nSubject: =?utf-8?q?Gr=C3=BC=C3=9Fe?=\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20260301T080000Z\r\nDTSTART:20260303T090000Z\r\nDTEND:20260303T100000Z\r\nSUMMARY:Kennenlernen\\, kurz\r\nORGANIZER;CN=Ben:mailto:ben@kunde.de\r\nATTENDEE;CN=Anna:mailto:anna@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
 	if err != nil || m.Bulk != "a newsletter" || m.Subject != "Grüße" || len(m.Invites) != 1 || m.Invites[0].Title != "Kennenlernen, kurz" || m.Invites[0].Guests[0].Address != "anna@example.com" || m.Invites[0].Method != "REQUEST" {
 		t.Errorf("%+v %v", m, err)
+	}
+}
+
+// Somebody who knows only the names of the servers is enough, and no password goes out in the open.
+func TestNamedServers(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // nothing is dialed: what does not answer on 465 is taken for 587
+	for _, c := range []struct{ in, out, wantIn, wantOut Server }{
+		{Server{Host: " imap.firma.example "}, Server{Host: "smtp.firma.example"}, Server{"imap.firma.example", 993, "tls"}, Server{"smtp.firma.example", 587, "starttls"}},
+		{Server{Host: "mail.firma.example:143"}, Server{Host: "mail.firma.example:465", TLS: "none"}, Server{"mail.firma.example", 143, "starttls"}, Server{"mail.firma.example", 465, "tls"}},
+	} {
+		if in, out := Named(ctx, c.in, c.out); in != c.wantIn || out != c.wantOut {
+			t.Errorf("%v %v: %v %v", c.in, c.out, in, out)
+		}
 	}
 }

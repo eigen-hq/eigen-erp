@@ -4,8 +4,11 @@
 package sales
 
 import (
+	"encoding/json"
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -69,7 +72,7 @@ type Line struct {
 	Title string `json:"title"`
 	Text  string `json:"text,omitempty"`
 	// Qty in thousandths, Unit one of Units.
-	Qty   amount.Qty   `json:"qty"`
+	Qty   amount.Qty   `json:"qty" jsonschema:"left out: 1"`
 	Unit  string       `json:"unit" jsonschema:"piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person"`
 	Price amount.Cents `json:"price" jsonschema:"for one, without tax, in euros"`
 	// Discount on this line.
@@ -79,6 +82,15 @@ type Line struct {
 	Optional bool `json:"optional,omitempty" jsonschema:"offered but not counted, on quotes only"`
 	// Bill is the company's own bill this line passes on. It stands nowhere on the paper.
 	Bill int64 `json:"bill,omitempty" jsonschema:"on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes"`
+}
+
+// UnmarshalJSON reads it. Whoever names a price and no quantity means one.
+func (l *Line) UnmarshalJSON(b []byte) error {
+	type line Line
+	x := line{Qty: amount.One}
+	err := json.Unmarshal(b, &x)
+	*l = Line(x)
+	return err
 }
 
 // Net is what the line comes to, without tax.
@@ -121,6 +133,8 @@ type Doc struct {
 	Sheet string `json:"sheet,omitempty"`
 	// With is what goes along with it.
 	With []Enclosure `json:"with,omitempty"`
+	// Given is what an invoice from another program came to, by its tax. It counts as it is.
+	Given []Group `json:"given,omitempty"`
 }
 
 // How the hours go along.
@@ -262,6 +276,16 @@ func (t Totals) Ask(share amount.Rate) (gross amount.Cents) {
 // treatment on the sum of its lines.
 func (d Doc) Totals() Totals {
 	var t Totals
+	if len(d.Given) > 0 {
+		t.Groups = slices.Clone(d.Given)
+		for _, g := range d.Given {
+			t.Net += g.Net
+			t.Tax += g.Tax
+		}
+		t.Gross = t.Net + t.Tax
+		t.Due = t.Gross
+		return t
+	}
 	at := map[vat.Key]int{}
 	for _, l := range d.Lines {
 		if l.Optional {
@@ -351,6 +375,42 @@ func UnitOf(key string) Unit {
 	return Units[0]
 }
 
+// spelled is how others write the units, small and without dots and blanks.
+var spelled = map[string][]string{
+	"piece":  {"stk", "stck", "st", "stueck", "pc", "pcs", "ea", "each", "unit", "units", "einheit", "einheiten", "anzahl", "x", "c62"},
+	"hour":   {"std", "stdn", "h", "hr", "hrs", "arbeitsstunde", "arbeitsstunden", "stündlich"},
+	"day":    {"d", "tagessatz", "tagessätze", "manntag", "manntage", "personentag", "personentage", "pt"},
+	"month":  {"mon", "mtl", "monatlich", "monthly"},
+	"year":   {"jährlich", "yearly"},
+	"flat":   {"pausch", "psch", "pauschale", "festpreis", "lumpsum", "fixed", "flat"},
+	"km":     {"kilometer"},
+	"m":      {"meter", "lfm", "lfdm", "laufmeter", "laufendermeter"},
+	"m2":     {"qm", "sqm", "quadratmeter"},
+	"m3":     {"cbm", "kubikmeter"},
+	"kg":     {"kilo", "kilogramm", "kilogram"},
+	"l":      {"ltr", "lt"},
+	"kwh":    {"kilowattstunde", "kilowattstunden"},
+	"person": {"pers", "pax", "teilnehmer", "teilnehmerin"},
+}
+
+// FindUnit reads a unit the way someone else wrote it: Stk., Std. or psch.
+func FindUnit(said string) (Unit, bool) {
+	s := strings.NewReplacer(".", "", " ", "", "\u00a0", "", "-", "").Replace(strings.ToLower(said))
+	for _, u := range Units {
+		if s == u.Key || s == strings.ToLower(u.Code) || slices.Contains(spelled[u.Key], s) {
+			return u, true
+		}
+		for _, names := range []map[string]string{u.One, u.Many} {
+			for _, n := range names {
+				if s == strings.ReplaceAll(strings.ToLower(n), " ", "") {
+					return u, true
+				}
+			}
+		}
+	}
+	return Units[0], false
+}
+
 // Day is a day without a time, as invoices know them.
 type Day struct{ time.Time }
 
@@ -391,6 +451,19 @@ func (d Day) Text(lang string) string {
 		return d.Format("2 January 2006")
 	}
 	return d.Format("02.01.2006")
+}
+
+// Long writes the day as people say it, with the name of the month: papers have the short one.
+func (d Day) Long(lang string) string {
+	if d.IsZero() || lang == "en" {
+		return d.Text(lang)
+	}
+	return strconv.Itoa(d.Day()) + ". " + MonthDE(d.Month()) + d.Format(" 2006")
+}
+
+// MonthDE is the German name of a month.
+func MonthDE(m time.Month) string {
+	return [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}[m-1]
 }
 
 // TextTo writes a span of days, naming the month or the year once when they are the same.

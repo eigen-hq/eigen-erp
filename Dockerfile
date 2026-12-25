@@ -36,7 +36,7 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go list -deps -f '{{with .Module}}{{if not
 # The PDF reader compiles itself once per kind of machine, which takes seconds and much memory. For
 # the kind this image is built on that is done here; elsewhere the first PDF takes that long.
 ARG BUILDARCH
-RUN mkdir -p /out/data /out/pdf && if [ "$TARGETARCH" = "$BUILDARCH" ]; then PDF_CACHE=/out/pdf /out/erp read-pdf </dev/null >/dev/null; fi
+RUN mkdir -p /out/data /out/pdf && if [ "$TARGETARCH" = "$BUILDARCH" ]; then PDF_CACHE=/out/pdf GODEBUG=cpu.bmi1=off /out/erp read-pdf </dev/null >/dev/null; fi
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 LABEL org.opencontainers.image.source=https://github.com/eigen-hq/eigen-erp \

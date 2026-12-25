@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { IconName } from "@cell/ui/icons";
-  export type Area = { href: string; label: string; icon: IconName; /** Something waits there: how many. */ count?: number };
+  export type Area = { href: string; label: string; icon: IconName; /** Something waits there: how many. That of the first area also stands on the app's icon and in the title. */ count?: number };
   export type Mood = "ok" | "warn" | "bad";
 </script>
 
@@ -9,15 +9,20 @@
   // page lies on with its light, the tabs of the open area, and the one line.
   import Icon from "@cell/ui/Icon.svelte";
   import Mark from "@cell/ui/Mark.svelte";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { alive } from "./alive.ts";
+  import { turned } from "./dialog.ts";
   import Aurora from "./Aurora.svelte";
   import Fault from "./Fault.svelte";
   import Line, { type Hit } from "./Line.svelte";
+  import type { Uploaded } from "./api.ts";
   import type { Me } from "./me.svelte.ts";
   import { strip } from "./more.ts";
+  import One from "./One.svelte";
   import { at, links } from "./router.svelte.ts";
+  import { named } from "./title.svelte.ts";
   import Toasts from "./Toasts.svelte";
+  import View from "./View.svelte";
   import { initials, t } from "./words.ts";
 
   let {
@@ -28,6 +33,7 @@
     mood = "ok",
     ideas,
     find,
+    offer,
     on = (a) => (a.href === "/" ? at.path === "/" : at.path === a.href || at.path.startsWith(a.href + "/")),
     children,
   }: {
@@ -40,15 +46,30 @@
     mood?: Mood;
     ideas: string[];
     find?: (q: string) => Promise<Hit[]>;
+    /** What the app does by itself with a file given to the line. */
+    offer?: (file: Uploaded) => Hit | undefined;
     on?: (a: Area) => boolean;
     children: Snippet;
   } = $props();
   let menu = $state(false);
+  const one = $derived(Number(/^\/proposals\/(\d+)$/.exec(at.path)?.[1] ?? 0));
   $effect(() => {
     void at.path;
     menu = false;
   });
+  // The browser's tab says where one is, and so does a screen reader once the page turned.
+  const page = $derived(named() ?? tabs.find((x) => x.href === at.path)?.label ?? (at.path.startsWith("/settings") ? t("Einstellungen", "Settings") : areas.find(on)?.label));
+  let before = "";
+  $effect(() => {
+    const path = at.path;
+    if (before && before !== path) turned(untrack(() => page));
+    before = path;
+  });
+  const waits = $derived(areas[0]?.count ?? 0);
+  $effect(() => void (waits ? navigator.setAppBadge?.(waits) : navigator.clearAppBadge?.())?.catch(() => {})); // the icon on a home screen
 </script>
+
+<svelte:head><title>{waits ? `(${waits}) ` : ""}{page ? `${page} | ` : ""}{title}</title></svelte:head>
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && (menu = false)} />
 
@@ -81,11 +102,12 @@
       {#if me.still && at.path === "/"}
         <div class="still"><section class="card need"><Fault fault={{ message: me.still.error, detail: "", next: "", raw: "", ...me.still }} /></section></div>
       {/if}
-      {@render children()}
+      {#if one}{#key one}<One id={one} home={areas[0]?.label ?? title} />{/key}{:else}{@render children()}{/if}
     </main>
   </div>
-  <Line {ideas} {find} speech={me.speech} model={me.model} />
+  <Line {ideas} {find} {offer} speech={me.speech} model={me.model} />
 </div>
+<View />
 <Toasts />
 
 <style>
@@ -133,7 +155,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 40px;
+    flex-wrap: wrap;
+    min-height: 40px;
     padding: 0 12px;
     margin-bottom: var(--s5);
     color: var(--white);

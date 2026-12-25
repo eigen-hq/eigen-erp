@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -43,8 +42,11 @@ type PriceInfo struct {
 	Text  string       `json:"text,omitempty" jsonschema:"the description under it"`
 	Unit  string       `json:"unit,omitempty" jsonschema:"piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person; piece when left out"`
 	Price amount.Cents `json:"price" jsonschema:"for one, without tax, in euros"`
-	Vat   vat.Key      `json:"vat,omitempty" jsonschema:"19 or 7, only when it is not what most sales have"`
+	Vat   vat.Key      `json:"vat,omitempty" jsonschema:"19, 7 or exempt, only when it is not what most sales have"`
 }
+
+// priceVats are the taxes that hang on what is sold; the others follow from who buys it.
+var priceVats = []vat.Key{vat.Full, vat.Reduced, vat.Exempt}
 
 // Raised is a price before and after.
 type Raised struct {
@@ -76,7 +78,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 	// Hours of a project and what was bought for it have their prices elsewhere; a part of a job has none.
 	lines, err := store.All[line](ctx, b.DB, `SELECT d.id, d.partner, coalesce(p.name,'') AS name, d.day, d.issued_at AS at, l.value AS line
 		FROM document d JOIN json_each(d.doc,'$.lines') l LEFT JOIN partner p ON p.id=d.partner
-		WHERE d.kind<>'cancellation' AND d.issued_at<>'' AND d.state<>'cancelled' AND d.step<>'part' AND d.day>=? AND NOT EXISTS (SELECT 1 FROM worked w WHERE w.document=d.id)
+		WHERE d.kind<>'cancellation' AND d.brought=0 AND d.issued_at<>'' AND d.state<>'cancelled' AND d.step<>'part' AND d.day>=? AND NOT EXISTS (SELECT 1 FROM worked w WHERE w.document=d.id)
 		ORDER BY d.day DESC, d.id DESC, l.key`, b.Today().Plus(-3*365).String())
 	if err != nil {
 		return nil, err
@@ -108,7 +110,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 		p := by[n]
 		if p == nil {
 			p = &Price{Title: l.Title, Text: l.Text, Unit: sales.UnitOf(l.Unit).Key, Price: l.Price}
-			if (l.Vat == vat.Full || l.Vat == vat.Reduced) && l.Vat != cmp.Or(c.Tax.Usual, vat.Full) {
+			if slices.Contains(priceVats, l.Vat) && l.Vat != cmp.Or(c.Tax.Usual, vat.Full) {
 				p.Vat = l.Vat
 			}
 			by[n] = p
@@ -142,13 +144,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 
 // has says whether every word of a search is in it.
 func (p Price) has(text string) bool {
-	in := strings.ToLower(p.Title + " " + p.Text)
-	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsSpace(r) || r == ',' }) {
-		if !strings.Contains(in, w) {
-			return false
-		}
-	}
-	return true
+	return finds(text, p.Price, p.Title, p.Text)
 }
 
 // priced gives lines without a price the one the company takes, and what else is known of it.
@@ -189,7 +185,7 @@ func (b *Books) priced(ctx context.Context, in Draft, lines []sales.Line) error 
 
 func (b *Books) setPrice(ctx context.Context, p PriceInfo, off bool) error {
 	p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
-	if p.Unit = sales.UnitOf(p.Unit).Key; p.Vat != vat.Full && p.Vat != vat.Reduced {
+	if p.Unit = sales.UnitOf(p.Unit).Key; !slices.Contains(priceVats, p.Vat) {
 		p.Vat = ""
 	}
 	if p.Title == "" || p.Price <= 0 && !off {

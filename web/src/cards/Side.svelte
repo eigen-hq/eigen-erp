@@ -24,12 +24,26 @@
     gap: 10px;
     font-size: var(--t-sm);
   }
+  /* A long paper stands in a pocket: cut off clean, and what one sees of it stays easy to read. */
   .desk {
+    position: relative;
+    max-width: 356px;
     max-height: 330px;
     margin: -8px;
     padding: 8px;
     overflow: hidden;
-    mask-image: linear-gradient(#000 82%, transparent);
+  }
+  .desk::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 10px;
+    border-bottom: 1px solid var(--hl3);
+    background: linear-gradient(transparent, #17181c1f);
+  }
+  .lk {
+    justify-self: start;
+    padding: 4px 0;
   }
   .say {
     display: grid;
@@ -37,7 +51,7 @@
     align-content: start;
     min-width: 0;
   }
-  @container (max-width: 640px) {
+  @container (max-width: 40rem) {
     .side {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;

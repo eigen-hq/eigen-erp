@@ -3,7 +3,13 @@
 // for something that is not there does not build:
 //   export const api = ops<paths>();
 //   await api.findCompanies({ q: "Müller" });
+import { untrack } from "svelte";
+import { hold, keepFile, keptURL, laters, whole } from "./later.svelte.ts";
+import { lost, reached } from "./net.svelte.ts";
+import { doubt } from "./release.svelte.ts";
 import { lang, t } from "./words.ts";
+
+export { whole } from "./later.svelte.ts";
 
 /** What did not work: what happened, why, and what helps. */
 export class Fault extends Error {
@@ -32,13 +38,15 @@ export const asFault = (e: unknown): Fault =>
         raw: e instanceof Error ? e.message : String(e),
       });
 
-const away = () =>
-  new Fault({
+const away = () => {
+  lost();
+  return new Fault({
     error: t("Ich erreiche den Server gerade nicht.", "I cannot reach the server right now."),
     code: "away",
     detail: t("Vielleicht ist das Internet weg, oder die App startet neu. Es geht nichts verloren.", "Maybe the internet is gone, or the app is restarting. Nothing is lost."),
     next: t("Versuch es gleich noch einmal.", "Try again in a moment."),
   });
+};
 
 async function answer(res: Response) {
   if (res.status === 401) {
@@ -46,10 +54,17 @@ async function answer(res: Response) {
     location.href = "/auth/login?to=" + encodeURIComponent(location.pathname + location.search);
     return new Promise<never>(() => {});
   }
+  if (res.status === 204) return reached();
   const type = res.headers.get("Content-Type") ?? "";
   if (!type.includes("json")) throw away();
-  const body = await res.json();
-  if (!res.ok) throw new Fault(body, res.status);
+  const body = await res.json().catch(() => {
+    throw away(); // the network went while it came
+  });
+  reached();
+  if (!res.ok) {
+    if (body.code === "no-such-operation" || body.code === "input") doubt();
+    throw new Fault(body, res.status);
+  }
   return body;
 }
 
@@ -57,10 +72,15 @@ async function answer(res: Response) {
 let act = 0;
 export const lastAct = () => act;
 
+/** One that may wait for a network (op.Later) answers undefined when it does. */
 export async function call<O = unknown>(name: string, input: object = {}): Promise<O> {
+  return untrack(() => name in laters()) ? ((await hold(name, input)) as O) : post<O>(name, await whole(input));
+}
+/** Asks the server itself. ms is how long to wait for its answer. */
+export async function post<O = unknown>(name: string, input: object, headers: Record<string, string> = {}, ms = 0): Promise<O> {
   let res: Response;
   try {
-    res = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Lang": lang }, body: JSON.stringify(input) });
+    res = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Lang": lang, ...headers }, body: JSON.stringify(input), signal: ms ? AbortSignal.timeout(ms) : null });
   } catch {
     throw away();
   }
@@ -69,8 +89,21 @@ export async function call<O = unknown>(name: string, input: object = {}): Promi
   return out;
 }
 
+/** Reads what lies at an address, such as a file. What does not work is a Fault. */
+export async function get(address: string, how: RequestInit = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(address, { ...how, headers: { "X-Lang": lang, ...how.headers } });
+  } catch (e) {
+    if (how.signal?.aborted) throw e; // whoever asked wants it no more, the network is fine
+    throw away();
+  }
+  if (!res.ok) await answer(res);
+  return res;
+}
+
 export type Uploaded = { id: number; name: string; mime: string; size: number };
-async function send<O>(to: string, file: Blob, name: string): Promise<O> {
+export async function send<O>(to: string, file: Blob, name: string): Promise<O> {
   const f = new FormData();
   f.set("file", file, name);
   let res: Response;
@@ -81,14 +114,44 @@ async function send<O>(to: string, file: Blob, name: string): Promise<O> {
   }
   return (await answer(res)) as O;
 }
-export const upload = (file: File) => send<Uploaded>("/api/files", file, file.name);
+/** Without a network the file waits on this device, where something of the app may wait too. */
+export const upload = (file: File) =>
+  send<Uploaded>("/api/files", file, file.name).catch(async (e: unknown) => {
+    const kept = asFault(e).code === "away" ? await keepFile(file) : undefined;
+    if (!kept) throw e;
+    return kept;
+  });
 export const hear = async (sound: Blob) => (await send<{ text: string }>("/api/hear", sound, "said.webm")).text;
-export const fileURL = (id: number) => `/api/files/${id}`;
+export const fileURL = (id: number) => (id < 0 ? keptURL(id) : `/api/files/${id}`);
+
+const nameIn = (res: Response) => {
+  const [, wide, plain] = /filename\*=utf-8''([^;]+)|filename="?([^";]+)/i.exec(res.headers.get("Content-Disposition") ?? "") ?? [];
+  return wide ? decodeURIComponent(wide) : plain;
+};
+/** What a file is called, of which one knows only the number. */
+export async function fileOf(id: number): Promise<Uploaded> {
+  const res = await get(fileURL(id), { method: "HEAD" });
+  return { id, name: nameIn(res) ?? "", mime: res.headers.get("Content-Type") ?? "", size: Number(res.headers.get("Content-Length") ?? 0) };
+}
+
+/** Where a read operation that answers a table lies as a file. */
+export const tableURL = (name: string, input: object = {}, kind: "xlsx" | "csv" = "xlsx") => `/api/table/${name}.${kind}?in=${encodeURIComponent(JSON.stringify(input))}`;
+/** Downloads it. Behind a button and not a link: what did not work is thrown, a link would show it raw. */
+export async function download(name: string, input: object = {}, kind: "xlsx" | "csv" = "xlsx") {
+  const res = await get(tableURL(name, input, kind));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = nameIn(res) ?? `${name}.${kind}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
 
 type Body<P> = P extends { post: { requestBody: { content: { "application/json": infer B } } } } ? B : never;
 type Answer<P> = P extends { post: { responses: { 200: { content: { "application/json": infer O } } } } } ? O : never;
+/** One that may wait takes the moment it was done; it answers undefined while it does. */
+type Waits<P> = P extends { post: { parameters: { header?: infer H } } } ? ([NonNullable<H>] extends [never] ? never : undefined) : never;
 /** Every operation of an app as a function, from its generated paths. */
-export type Ops<P> = { [K in keyof P as K extends `/api/${infer N}` ? N : never]: {} extends Body<P[K]> ? (input?: Body<P[K]>) => Promise<Answer<P[K]>> : (input: Body<P[K]>) => Promise<Answer<P[K]>> };
+export type Ops<P> = { [K in keyof P as K extends `/api/${infer N}` ? N : never]: {} extends Body<P[K]> ? (input?: Body<P[K]>) => Promise<Answer<P[K]> | Waits<P[K]>> : (input: Body<P[K]>) => Promise<Answer<P[K]> | Waits<P[K]>> };
 export function ops<P>(): Ops<P> {
   return new Proxy({}, { get: (_, name) => (typeof name === "string" ? (input?: object) => call(name, input) : undefined) }) as Ops<P>;
 }

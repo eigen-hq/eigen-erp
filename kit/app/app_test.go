@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -237,5 +240,75 @@ func TestApp(t *testing.T) {
 	}
 	if hits != 2 {
 		t.Error("the limit let", hits)
+	}
+}
+
+// The app's own address takes no mail: an answer goes to the company, or to a colleague at its domain,
+// and never to an address somebody has for themselves.
+func TestAnswers(t *testing.T) {
+	k := &Kit{Cell: &cell.Cell{Post: &mail.Box{Address: "erp@firma.example"}}}
+	with := func(address string) string {
+		out := k.answers(who.With(t.Context(), who.Person{Name: "Ida", Email: address}))
+		if len(out) == 0 {
+			return ""
+		}
+		return out[0].Address
+	}
+	if a, b := with("ida@firma.example"), with("ida@privat.example"); a != "ida@firma.example" || b != "" {
+		t.Errorf("%q %q", a, b)
+	}
+	k.App.Answers = func(context.Context, *Kit) mail.Who { return mail.Who{Name: "Firma", Address: "hallo@firma.example"} }
+	if a := with("ida@privat.example"); a != "hallo@firma.example" {
+		t.Errorf("%q", a)
+	}
+}
+
+// What a rule writes is read by each in their language, whichever way it leaves the app.
+func TestBothLanguages(t *testing.T) {
+	sent := 0
+	k, err := New(t.Context(), notes(&sent), slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	kept := words.T{De: "Steht \"still\"", En: "Stands \"still\""}.Both()
+	if _, err := k.Desk.Propose(who.With(t.Context(), who.Person{Via: who.Rule}), desk.Proposal{Kind: "note", Title: kept + ": 12", Why: "Weil."}); err != nil {
+		t.Fatal(err)
+	}
+	for lang, want := range map[string]string{"de": `Steht "still": 12`, "en": `Stands "still": 12`} {
+		var out struct {
+			Proposals []desk.Proposal `json:"proposals"`
+		}
+		if err := json.Unmarshal(ask(k.Handler(), "POST", "/api/listProposals", `{}`, "X-Lang", lang).Body.Bytes(), &out); err != nil || len(out.Proposals) != 1 || out.Proposals[0].Title != want {
+			t.Errorf("%s: %+v %v", lang, out, err)
+		}
+	}
+}
+
+// The page's own files go packed to whoever can unpack them, and as they are to everyone else.
+func TestPacked(t *testing.T) {
+	sent, a := 0, notes(new(int))
+	long := strings.Repeat("let a = 1;\n", 500)
+	a.UI = fstest.MapFS{"index.html": {Data: []byte("<html>page")}, "assets/a.js": {Data: []byte(long)}, "assets/b.png": {Data: []byte(long)}}
+	k, err := New(t.Context(), a, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	for range 2 {
+		w := ask(k.Handler(), "GET", "/assets/a.js", "", "Accept-Encoding", "gzip, br")
+		z, err := gzip.NewReader(w.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent = w.Body.Len()
+		if raw, _ := io.ReadAll(z); string(raw) != long || sent > 500 || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Header().Get("Vary") != "Accept-Encoding" {
+			t.Errorf("%d %v", sent, w.Header())
+		}
+	}
+	for path, enc := range map[string]string{"/assets/a.js": "", "/assets/b.png": "gzip"} {
+		if w := ask(k.Handler(), "GET", path, "", "Accept-Encoding", enc); w.Body.String() != long || w.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s: %v", path, w.Header())
+		}
 	}
 }

@@ -84,6 +84,10 @@
         {:else}<Drop title={t("Einen Kontoauszug hierher ziehen", "Drop a bank statement here")} text={t("CAMT, MT940 oder CSV aus dem Online-Banking. Danach sehe ich, wer bezahlt hat und ob das Geld reicht.", "CAMT, MT940 or CSV from online banking. Then I see who has paid and whether the money lasts.")} />{/if}
       </li>
       <li>
+        <b>{t("Was ihr schon habt", "What you already have")}</b>
+        <a class="bring" href="/bring"><span class="ic"><Icon name="user" size={18} /></span><span>{t("Kunden, Preise und offene Rechnungen mitbringen", "Bring customers, prices and open invoices along")}<small>{t("Aus eurem alten Programm oder einer Tabelle. Tippen muss das niemand.", "From your old program or a table. Nobody has to type them in.")}</small></span><Icon name="caret" size={14} /></a>
+      </li>
+      <li>
         <b>{t("Und dann die Arbeit", "And then the work")}</b>
         <div class="acts"><button class={["b l", ready && "p"]} disabled={doing.now} onclick={write}><Icon name="plus" size={14} />{t("Erste Rechnung schreiben", "Write the first invoice")}</button><a class="b l" href="/expenses"><Icon name="clip" size={14} />{t("Belege abgeben", "Hand in bills")}</a></div>
       </li>
@@ -177,6 +181,39 @@
   li > b {
     font-weight: 600;
   }
+  .bring {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 18px;
+    padding: 18px 28px;
+    border-radius: var(--r-card);
+    background: var(--field);
+    font-size: var(--t-lead);
+    font-weight: 600;
+    transition: background var(--d1) var(--ease);
+  }
+  .bring:hover {
+    background: var(--tint-ink);
+  }
+  .bring > :global(svg) {
+    rotate: -90deg;
+  }
+  .bring small {
+    display: block;
+    color: var(--t2);
+    font-size: var(--t-sm);
+    font-weight: 400;
+    line-height: 1.45;
+  }
+  .ic {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--field);
+  }
   .right {
     position: sticky;
     top: 40px;
@@ -186,7 +223,7 @@
   .right.ready {
     rotate: 0deg;
   }
-  @container (max-width: 900px) {
+  @container (max-width: 56.25rem) {
     .hello {
       grid-template-columns: minmax(0, 1fr);
       gap: 34px;

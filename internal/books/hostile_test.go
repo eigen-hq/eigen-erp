@@ -660,6 +660,9 @@ func TestYesIsToThePaperOnTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := o.card("sendDocument")
+	if !strings.HasPrefix(noNBSP(c.Title), "Rechnung an Café Lindgren über 1.190,00 € verschicken (Mail an anna@lindgren.example)") {
+		t.Errorf("the card asks %q", c.Title)
+	}
 	if _, err := o.ai("updateDocument", `{"id":`+num(i.Document.ID)+`,"change":{"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1}]}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -1083,7 +1086,7 @@ func TestCardsShowWhatTheyDo(t *testing.T) {
 	}
 	for _, x := range regexp.MustCompile(`(?m)^  (\w+): \{ card: (\w+)`).FindAllStringSubmatch(string(index), -1) {
 		o := o.R.Get(x[1])
-		if o == nil || !o.Waits(who.Chat) {
+		if o == nil || !o.Waits(who.With(t.Context(), who.Person{Via: who.Chat}), nil) {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join("../../web/src/cards", x[2]+".svelte"))

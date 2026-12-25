@@ -22,6 +22,7 @@
       <p class="t2"><Icon name="turn" size={14} /> {t("Eine Stornorechnung hebt sie ganz auf. Beide bleiben in den Büchern.", "A cancellation takes it back in full. Both stay in the books.")}</p>
       {#if d.value.sentTo}<label class="tick"><input type="checkbox" checked={!input.quiet} disabled={done} onchange={(e) => change({ quiet: !e.currentTarget.checked })} />{t(`An ${d.value.sentTo} schicken`, `Send it to ${d.value.sentTo}`)}</label>{/if}
       <label class="tick"><input type="checkbox" checked={!!input.again} disabled={done} onchange={(e) => change({ again: e.currentTarget.checked })} />{t("Gleich neu schreiben, um etwas zu berichtigen", "Write it again at once, to correct something")}</label>
+      {#if input.taxed && input.again}<p class="t2">{t("Auf der neuen steht dann die Umsatzsteuer. Prüf dort die Preise: Sie kommt obendrauf.", "The new one then carries VAT. Check the prices there: it goes on top.")}</p>{/if}
       {#if d.value.paid > 0}<p class="t2">{input.again ? t(`Die ${exact(d.value.paid)}, die schon da sind, zählen dann für die neue.`, `The ${exact(d.value.paid)} that came in count for the new one.`) : t(`Die ${exact(d.value.paid)}, die schon da sind, gehen zurück.`, `The ${exact(d.value.paid)} that came in go back.`)}</p>{/if}
     {/if}
     {#each d.value.gaps as g (g.name)}<p class="t2">{g.says}</p>{/each}

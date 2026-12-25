@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set up a standing order
+         * @description Takes a standing order: something this person wants done again and again at a fixed time. You then do it by yourself, as them, and what you find lies on their desk. For "tell me every Monday who has not been in touch", "each Friday at 3: what came in this week", "on the 1st, which invoices are overdue", "check every morning whether". Not for something that is wanted once. If they look at routines while they write, what they write is a standing order, also where they name no time: take the one that suits it. When it is set up, say back in one sentence when it runs, as when has it, and when for the first time; they can change that in words.
+         */
+        post: operations["addRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/answerQuestion": {
         parameters: {
             query?: never;
@@ -198,6 +218,46 @@ export interface paths {
          * @description Books time someone worked on a project, or changes a booking when its id is given. Where the cell has an app for working time, people book there and it arrives here by itself.
          */
         post: operations["bookTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bringInvoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Took open invoices over
+         * @description Takes invoices along that another program wrote and that are not paid yet, one by one: from readInvoices, or as someone says them. The same number again corrects one, as long as no money came. A list goes through bringList. Invoices written here are createDocument.
+         */
+        post: operations["bringInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bringList": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Took a list over
+         * @description Takes a list over from the program used before: customers, suppliers, prices, or open invoices. Who is here already is not added twice, only what is missing about them is filled in. An open invoice is here to be paid: payments find it and reminders can go out, but its tax and revenue stay with the program that wrote it. Read it with readList first and tell the person what is in it. All of it can be undone at once.
+         */
+        post: operations["bringList"];
         delete?: never;
         options?: never;
         head?: never;
@@ -564,6 +624,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dropRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deleted a standing order
+         * @description Ends a standing order of this person. For "you need not tell me that any more". To stop it only for a while, pause it with updateRoutine.
+         */
+        post: operations["dropRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exportList": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A list as a table
+         * @description A list as a table with all its columns, for someone who wants it in Excel: quotes and invoices, expenses, the movements on the account, customers, suppliers or prices, narrowed like the list itself. To hand it over give them the link /api/table/exportList.xlsx?in={"list":"sales","from":"2026-01-01"} with what comes after in= URL-encoded; .csv works too. To look something up yourself use the lists (listDocuments, listExpenses, listEntries), they are shorter.
+         */
+        post: operations["exportList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fetchTime": {
         parameters: {
             query?: never;
@@ -575,9 +675,29 @@ export interface paths {
         put?: never;
         /**
          * Fetched time
-         * @description Fetches the time people booked on projects in the cell's app for working time. The page does it by itself when someone looks at projects.
+         * @description Fetches the time people booked on projects in the cell's app for working time. It happens by itself every morning and whenever someone looks at projects, so nobody has to ask for it.
          */
         post: operations["fetchTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fileVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Noted the VAT as reported
+         * @description Notes that a person reported the VAT of a month or a quarter to the tax office, with the numbers as they stand. Only when they said so. It does not report anything itself. Should something come in later that changes the numbers, the app says so.
+         */
+        post: operations["fileVat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -924,6 +1044,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/getSmallBusiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the limits of a small business
+         * @description For a small business without VAT (Kleinunternehmer, § 19 UStG): what came in this year, how far it is to the limits of 25,000 and 100,000 euros and what follows from it. Answers whether they may stay one and from when their invoices need VAT.
+         */
+        post: operations["getSmallBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/getTalk": {
         parameters: {
             query?: never;
@@ -958,6 +1098,26 @@ export interface paths {
          * @description How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person.
          */
         post: operations["getToday"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the VAT return
+         * @description The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). Also whether it is paid and how, and with period 2027-advance the special advance (Sondervorauszahlung) for the month more time. The app does not send it: a person does, or the tax advisor. Once it is reported and pay has a ref, preparePayments makes the transfer.
+         */
+        post: operations["getVat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1038,6 +1198,26 @@ export interface paths {
          * @description Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks.
          */
         post: operations["learnCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/leaveSmallBusiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * VAT from a day on
+         * @description A small business starts to add VAT from a day on, also one that is still to come. Until then everything stays. After that new invoices, quotes and contracts carry VAT by the day the work is done, and the company reports it every quarter. Invoices that went out without it though they need it are put on the stack to be written again. Look at getSmallBusiness for the right day first.
+         */
+        post: operations["leaveSmallBusiness"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1235,7 +1415,7 @@ export interface paths {
         put?: never;
         /**
          * See what we have to pay
-         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did.
+         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers, VAT once it is reported. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did.
          */
         post: operations["listPayables"];
         delete?: never;
@@ -1324,6 +1504,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listRoutines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See standing orders
+         * @description The person's own standing orders: what they want done again and again, such as every Monday telling them who has gone quiet. Each with when it runs, when it runs next, and what became of it the last time. Look here before you add, change or stop one.
+         */
+        post: operations["listRoutines"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listSpending": {
         parameters: {
             query?: never;
@@ -1358,6 +1558,26 @@ export interface paths {
          * @description Lists the person's own conversations with the agent, newest first. Not for an AI: it is the conversation itself.
          */
         post: operations["listTalks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listWaiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What waits for me
+         * @description Everything in this app that waits for this person to decide or do, most important first. Use it for: what is waiting for me, what do I have to do here.
+         */
+        post: operations["listWaiting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1495,7 +1715,7 @@ export interface paths {
         put?: never;
         /**
          * Put off
-         * @description Puts a prepared step off until a day or time; it comes back by itself.
+         * @description Puts a prepared step off until a day or time; it comes back by itself. With a time that has passed it is back at once, also one agreed for later.
          */
         post: operations["postponeProposal"];
         delete?: never;
@@ -1564,6 +1784,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/readInvoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read open invoices
+         * @description Reads invoices the company wrote in the program before and that are not paid yet, from their PDFs, photos or e-invoices, and says what is on them, without taking anything over. Then give the invoices it answers to bringInvoices. Up to 20 at once. Bills from suppliers go through takeIn.
+         */
+        post: operations["readInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/readList": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a list
+         * @description Reads a list from the program or spreadsheet a company used before and says what is in it, without taking anything over: customers, suppliers, a price list, or invoices that are not paid yet. An uploaded Excel or CSV file, contacts from a phone, or rows as text. It finds out by itself what the list is and which column is what; name the columns only where it says it did not understand them. Then bringList takes it over.
+         */
+        post: operations["readList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordPayment": {
         parameters: {
             query?: never;
@@ -1604,6 +1864,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/removeBrought": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Took an old invoice off the list
+         * @description Takes an invoice that the program before wrote off the list again, for example because it was cancelled there or was paid long ago. Only while no money came on it here; writeOff is for one that will not be paid.
+         */
+        post: operations["removeBrought"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/removePartner": {
         parameters: {
             query?: never;
@@ -1618,6 +1898,26 @@ export interface paths {
          * @description Takes a contact out of the lists. Papers about them stay.
          */
         post: operations["removePartner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Did a standing order right away
+         * @description Carries out a standing order once, now, in the background; what it finds lies on their desk in a few minutes. Its fixed times stay as they are. If they want to know right here, do the task yourself instead.
+         */
+        post: operations["runRoutine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1744,6 +2044,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sayLater": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write to the agent
+         * @description Says something to the app's agent that waited on a device without a network. The answer is in the talk. Not for an AI: it is the conversation itself.
+         */
+        post: operations["sayLater"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sendAgain": {
         parameters: {
             query?: never;
@@ -1835,7 +2155,7 @@ export interface paths {
         put?: never;
         /**
          * Carried out transfers at the bank
-         * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Nothing counts as paid by that: the statement tells.
+         * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so.
          */
         post: operations["sentPayments"];
         delete?: never;
@@ -1878,6 +2198,26 @@ export interface paths {
          * @description Says what a movement without a paper is for, such as wages, tax, private or between own accounts, or a cost with a contract behind it instead of a bill, such as rent or insurance (keys from listCategories). The next one from the same sender is recognized.
          */
         post: operations["setPurpose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settleVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Noted the VAT as paid
+         * @description Notes that the VAT of a month, a quarter or the special advance is paid, for when it did not go through an account the app sees. Only when the person said so. Usually it is not needed: the app sees it on the statement.
+         */
+        post: operations["settleVat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2024,6 +2364,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/updateRoutine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changed a standing order
+         * @description Changes a standing order of this person: what to do, the days, the time, or pauses it and lets it run again. Give only what is different. Say back when it runs from now on.
+         */
+        post: operations["updateRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/updateTrip": {
         parameters: {
             query?: never;
@@ -2118,6 +2478,26 @@ export interface paths {
          * @description An open invoice will not be paid any more: it leaves the open ones, and the tax advisor gets the booking that brings the tax back. When money comes after all, it is matched like any other.
          */
         post: operations["writeOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writeVatFile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Made the file for ELSTER
+         * @description Makes the file that fills in the advance VAT return at ELSTER: a person signs in there, opens the form, uploads it, checks the numbers and sends it. The upload alone reports nothing. With the tax number of the company, which each Land writes another way.
+         */
+        post: operations["writeVatFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2387,7 +2767,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -2425,6 +2805,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -2748,7 +3130,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -2786,6 +3168,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -2879,6 +3263,8 @@ export interface operations {
                 "application/json": {
                     /** @description the proposal's number */
                     id: number;
+                    /** @description when to do it, if not now: a time in UTC (RFC 3339) */
+                    at?: string;
                     /** @description fields of its input the person changed on the page, by name */
                     changes?: {
                         [key: string]: unknown;
@@ -2917,11 +3303,11 @@ export interface operations {
                             /** @description higher comes first */
                             rank: number;
                             /**
-                             * @description open, later, done, no, gone (no longer needed) or failed
+                             * @description open, later, timed (said yes to, done at until), done, no, gone (no longer needed) or failed
                              * @enum {string}
                              */
-                            state: "open" | "later" | "done" | "no" | "gone" | "failed";
-                            /** @description when it comes back, for later */
+                            state: "open" | "later" | "timed" | "done" | "no" | "gone" | "failed";
+                            /** @description when it comes back, for later; when it is done, for timed */
                             until?: string;
                             /** @description what the person said to it */
                             answer?: string;
@@ -3070,7 +3456,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -3125,6 +3511,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3141,6 +3538,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -3434,6 +3835,83 @@ export interface operations {
             };
         };
     };
+    addRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description what it is about in two to six words, in their language, without the when */
+                    title: string;
+                    /** @description what to do each time, as close to their own words as can be, without the when. It is read later without this conversation: names instead of "them" or "this one" */
+                    task: string;
+                    /** @description weekdays, 1 is Monday and 7 is Sunday; left out: every day */
+                    days?: number[];
+                    /** @description once a month instead of on weekdays: the day, 1 to 31; a shorter month takes its last day */
+                    monthDay?: number;
+                    /** @description the time of day where the company is, such as 15:00; left out: 08:00 */
+                    time?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     answerQuestion: {
         parameters: {
             query?: never;
@@ -3557,7 +4035,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -3612,6 +4090,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3628,6 +4117,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -4042,7 +4535,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -4097,6 +4590,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -4113,6 +4617,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -4623,7 +5131,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -4678,6 +5186,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -4694,6 +5213,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -5107,7 +5630,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -5162,6 +5685,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -5178,6 +5712,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -5474,7 +6012,12 @@ export interface operations {
     bookTime: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5524,6 +6067,256 @@ export interface operations {
                     };
                 };
             };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    bringInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    invoices: {
+                        /** @description as it stands on the paper */
+                        number: string;
+                        /** @description the customer, by number */
+                        partner?: number;
+                        /** @description or by name; somebody new is added */
+                        customer?: string;
+                        email?: string;
+                        /** @description the day on it */
+                        day: string;
+                        /** @description left out: after the usual time */
+                        due?: string;
+                        /** @description what it came to, with tax */
+                        gross: number;
+                        /** @description and without tax; left out: by the usual rate */
+                        net?: number;
+                        /** @description what is still to come, with tax; left out: all of it */
+                        open?: number;
+                        /** @description what it was for */
+                        title?: string;
+                        /** @description its paper, uploaded: it can be opened here and goes along with a reminder */
+                        file?: number;
+                    }[];
+                    /** @description where numbers is true: the number of the very last invoice the company wrote in the other program. The next one here goes on from it */
+                    last?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what it is a list of */
+                        as: string;
+                        /** @description each line; for an AI only the first 60, those with something to say before the others */
+                        rows: {
+                            /** @description where it stands in the list */
+                            line: number;
+                            /** @description new; more: known, something is added or changed; same: known, nothing to do; out: stays out */
+                            state: string;
+                            name: string;
+                            about?: string;
+                            /** @description a price without tax, or what is open on an invoice */
+                            sum?: number;
+                            /** @description the price until now, or what was open on the invoice */
+                            was?: number;
+                            /** @description what a partly paid invoice came to */
+                            whole?: number;
+                            unit?: string;
+                            due?: string;
+                            /** @description what it is here */
+                            ref?: string;
+                            says?: string[];
+                        }[];
+                        /** @description how many are new here */
+                        new: number;
+                        /** @description how many are known and get something added or changed */
+                        more: number;
+                        /** @description how many are here already just like that */
+                        same: number;
+                        /** @description how many stay out, each says why */
+                        out: number;
+                        /** @description of invoices: what is open on the ones that come along */
+                        sum?: number;
+                        /** @description and what of it is overdue */
+                        late?: number;
+                        /** @description of customers and suppliers: what the list knows about how many of them */
+                        with?: {
+                            what: string;
+                            count: number;
+                        }[];
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
+                        next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
+                        /** @description what a person should know about how it was read */
+                        notes?: string[];
+                        /** @description columns that are not taken along */
+                        strange?: string[];
+                        /** @description other sheets of the file with such a list; give them one by one */
+                        others?: string[];
+                        /** @description what an AI took each column for, to pass on to bringList as it is */
+                        columns?: {
+                            [key: string]: string;
+                        };
+                        /** @description it is here now */
+                        done?: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    bringList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the uploaded list: Excel, CSV or contacts from a phone */
+                    file?: number;
+                    /** @description or its rows as text, the names of the columns first */
+                    words?: string;
+                    /** @description customers or suppliers, where the list does not say which; with columns also prices or invoices */
+                    as?: string;
+                    /** @description only for a list that was not understood: which field is which of its columns, such as {"name": "Auftraggeber", "mail": "Kontakt"}. Customers and suppliers: name, first, last, contact, street, zip, city, country, mail, phone, vatId, taxNumber, iban, number, days, note. Prices: title, text, unit, price (without tax), with (with tax), vat. Invoices: number, name, customer (their number), mail, day, due, gross, net, tax, open, paid, state, title */
+                    columns?: {
+                        [key: string]: string;
+                    };
+                    /** @description rows to leave out, by their line */
+                    without?: number[];
+                    /** @description with invoices, where numbers is true: the number of the very last invoice the company wrote in the other program, as it stands there. Ask the person for it. The next one here goes on from it */
+                    last?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what it is a list of */
+                        as: string;
+                        /** @description each line; for an AI only the first 60, those with something to say before the others */
+                        rows: {
+                            /** @description where it stands in the list */
+                            line: number;
+                            /** @description new; more: known, something is added or changed; same: known, nothing to do; out: stays out */
+                            state: string;
+                            name: string;
+                            about?: string;
+                            /** @description a price without tax, or what is open on an invoice */
+                            sum?: number;
+                            /** @description the price until now, or what was open on the invoice */
+                            was?: number;
+                            /** @description what a partly paid invoice came to */
+                            whole?: number;
+                            unit?: string;
+                            due?: string;
+                            /** @description what it is here */
+                            ref?: string;
+                            says?: string[];
+                        }[];
+                        /** @description how many are new here */
+                        new: number;
+                        /** @description how many are known and get something added or changed */
+                        more: number;
+                        /** @description how many are here already just like that */
+                        same: number;
+                        /** @description how many stay out, each says why */
+                        out: number;
+                        /** @description of invoices: what is open on the ones that come along */
+                        sum?: number;
+                        /** @description and what of it is overdue */
+                        late?: number;
+                        /** @description of customers and suppliers: what the list knows about how many of them */
+                        with?: {
+                            what: string;
+                            count: number;
+                        }[];
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
+                        next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
+                        /** @description what a person should know about how it was read */
+                        notes?: string[];
+                        /** @description columns that are not taken along */
+                        strange?: string[];
+                        /** @description other sheets of the file with such a list; give them one by one */
+                        others?: string[];
+                        /** @description what an AI took each column for, to pass on to bringList as it is */
+                        columns?: {
+                            [key: string]: string;
+                        };
+                        /** @description it is here now */
+                        done?: boolean;
+                    };
+                };
+            };
             /** @description It did not work: what happened, why and what helps. */
             default: {
                 headers: {
@@ -5550,6 +6343,8 @@ export interface operations {
                     again?: boolean;
                     /** @description do not mail the cancellation to the customer */
                     quiet?: boolean;
+                    /** @description the new draft carries VAT: for an invoice that went out without it as from a small business, though it needs it */
+                    taxed?: boolean;
                 };
             };
         };
@@ -5656,7 +6451,7 @@ export interface operations {
                                 lines: {
                                     title: string;
                                     text?: string;
-                                    /** @description a quantity, such as 1.5 */
+                                    /** @description left out: 1 */
                                     qty?: number;
                                     /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                     unit?: string;
@@ -5711,6 +6506,17 @@ export interface operations {
                                     name: string;
                                     made?: boolean;
                                 }[];
+                                given?: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
                             };
                             /** @description the file as it went out */
                             pdf?: number;
@@ -5727,6 +6533,10 @@ export interface operations {
                             /** @description the month it went to the tax advisor with */
                             handed?: string;
                             at: string;
+                            /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                            brought?: boolean;
+                            /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                            whole?: number;
                             /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                             back?: string;
                             totals: {
@@ -6082,6 +6892,10 @@ export interface operations {
                         customer?: number;
                         /** @description their number as a supplier */
                         supplier?: number;
+                        /** @description their number as a customer in the program used before */
+                        customerWas?: string;
+                        /** @description their number as a supplier in the program used before */
+                        supplierWas?: string;
                         /** @description what differs from the usual terms */
                         terms: {
                             /** @description days to pay */
@@ -6155,7 +6969,7 @@ export interface operations {
                     "application/json": {
                         /** @description the bills, as they are to be paid now */
                         payables: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -6193,6 +7007,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -6209,6 +7025,8 @@ export interface operations {
                                 batch: number;
                                 expense?: number;
                                 document?: number;
+                                /** @description the month, quarter or advance whose VAT it pays */
+                                vat?: string;
                                 /** @description comes back on the statement, so we recognize it */
                                 ref: string;
                                 name: string;
@@ -6459,7 +7277,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -6514,6 +7332,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -6530,6 +7359,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -6869,8 +7702,12 @@ export interface operations {
                             logo?: number;
                         };
                         tax?: {
-                            /** @description a small business that adds no tax (§ 19 UStG) */
+                            /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                            from?: string;
+                            /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                            until?: string;
                             /**
                              * @description the tax most sales have
                              * @enum {string}
@@ -6882,6 +7719,31 @@ export interface operations {
                             paid?: boolean;
                             /** @description one month more time for it (Dauerfristverlängerung) */
                             later?: boolean;
+                            /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                            land?: string;
+                            /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                            office?: {
+                                /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                name?: string;
+                                /** @description the account of the tax office, from one of its letters */
+                                iban?: string;
+                                /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                debit?: boolean;
+                            };
+                            /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                            earlier?: {
+                                year?: number;
+                                /** @description what customers paid in that year before the first paper here, without tax */
+                                sum?: number;
+                            };
+                            /** @description how it was up to a day; the app keeps it by itself */
+                            past?: {
+                                to: string;
+                                small?: boolean;
+                                until?: string;
+                                every?: string;
+                                paid?: boolean;
+                            }[];
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -6997,8 +7859,12 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -7010,6 +7876,31 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -7097,6 +7988,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -7162,6 +8062,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -7297,7 +8210,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -7352,6 +8265,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -7368,6 +8292,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -7779,7 +8707,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -7834,6 +8762,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -7850,6 +8789,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -8215,7 +9158,7 @@ export interface operations {
                     lines: {
                         title: string;
                         text?: string;
-                        /** @description a quantity, such as 1.5 */
+                        /** @description left out: 1 */
                         qty?: number;
                         /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                         unit?: string;
@@ -8338,7 +9281,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -8393,6 +9336,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -8409,6 +9363,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -8737,6 +9695,12 @@ export interface operations {
                     date?: string;
                     /** @description a day, such as 2026-03-31; empty: none */
                     due?: string;
+                    /** @description a discount for paying soon that the paper offers (Skonto): rate and days from its date */
+                    early?: {
+                        /** @description per cent, such as 19 */
+                        rate?: number;
+                        days?: number;
+                    };
                     /** @description in a few words what it is for */
                     text?: string;
                     /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
@@ -9013,7 +9977,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -9051,6 +10015,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -9417,7 +10383,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -9455,6 +10421,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -9583,11 +10551,11 @@ export interface operations {
                         /** @description higher comes first */
                         rank: number;
                         /**
-                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @description open, later, timed (said yes to, done at until), done, no, gone (no longer needed) or failed
                          * @enum {string}
                          */
-                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
-                        /** @description when it comes back, for later */
+                        state: "open" | "later" | "timed" | "done" | "no" | "gone" | "failed";
+                        /** @description when it comes back, for later; when it is done, for timed */
                         until?: string;
                         /** @description what the person said to it */
                         answer?: string;
@@ -9847,6 +10815,134 @@ export interface operations {
             };
         };
     };
+    dropRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    exportList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description sales (quotes and invoices), expenses, account (movements), customers, suppliers or prices */
+                    list: string;
+                    /** @description for sales: quote, invoice or cancellation */
+                    kind?: string;
+                    /** @description as in listDocuments, listExpenses or listEntries */
+                    state?: string;
+                    partner?: number;
+                    project?: number;
+                    /** @enum {string} */
+                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                    account?: number;
+                    /** @description for account: in or out */
+                    way?: string;
+                    /** @description on or after this day */
+                    from?: string;
+                    /** @description on or before this day */
+                    to?: string;
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what the table holds */
+                        name: string;
+                        /** @description the names of the columns */
+                        head: string[];
+                        /** @description the rows, each with its cells in the order of the columns. A day is 2026-03-31, an amount is in whole units such as 1234.50, null is an empty cell */
+                        rows: unknown[][];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     fetchTime: {
         parameters: {
             query?: never;
@@ -9870,6 +10966,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    fileVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description such as 2026-11, 2026-Q4 or 2027-advance */
+                    period: string;
+                    /** @description what was to be paid when they looked, so that nothing else is noted when it has changed since */
+                    due?: null | number;
+                    /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
+                    before?: null | number;
+                    /** @description only together with before, and only when the business began in the course of the year before: its first month, such as 2026-06 */
+                    since?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        }[];
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
+                        };
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
@@ -9991,8 +11241,12 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -10004,6 +11258,31 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -10091,6 +11370,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -10156,6 +11444,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -10290,7 +11591,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -10345,6 +11646,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -10361,6 +11673,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -10992,7 +12308,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -11030,6 +12346,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -11355,6 +12673,7 @@ export interface operations {
                             groups: string[];
                             admin: boolean;
                             lang: string;
+                            home?: string;
                         };
                         app: string;
                         /** @description the app's name for people */
@@ -11382,6 +12701,8 @@ export interface operations {
                         speech: boolean;
                         /** @description other apps of the cell can be used from here */
                         tools: boolean;
+                        /** @description people see each other's prepared steps here and can hand them on */
+                        team: boolean;
                         more: {
                             [key: string]: unknown;
                         };
@@ -11647,6 +12968,10 @@ export interface operations {
                             customer?: number;
                             /** @description their number as a supplier */
                             supplier?: number;
+                            /** @description their number as a customer in the program used before */
+                            customerWas?: string;
+                            /** @description their number as a supplier in the program used before */
+                            supplierWas?: string;
                             /** @description what differs from the usual terms */
                             terms: {
                                 /** @description days to pay */
@@ -11743,6 +13068,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -11846,6 +13173,8 @@ export interface operations {
                                 batch: number;
                                 expense?: number;
                                 document?: number;
+                                /** @description the month, quarter or advance whose VAT it pays */
+                                vat?: string;
                                 /** @description comes back on the statement, so we recognize it */
                                 ref: string;
                                 name: string;
@@ -12026,6 +13355,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -12120,11 +13451,11 @@ export interface operations {
                         /** @description higher comes first */
                         rank: number;
                         /**
-                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @description open, later, timed (said yes to, done at until), done, no, gone (no longer needed) or failed
                          * @enum {string}
                          */
-                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
-                        /** @description when it comes back, for later */
+                        state: "open" | "later" | "timed" | "done" | "no" | "gone" | "failed";
+                        /** @description when it comes back, for later; when it is done, for timed */
                         until?: string;
                         /** @description what the person said to it */
                         answer?: string;
@@ -12256,6 +13587,73 @@ export interface operations {
                             text: string;
                         };
                         sent?: boolean;
+                        partner?: number;
+                        /** @description what is missing about the company before it may go out: enter it with updateCompany */
+                        gaps?: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getSmallBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description left out: this year */
+                    year?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        year: number;
+                        /** @description what customers paid in this year, without tax; this is what the limits are about */
+                        came: number;
+                        /** @description what is billed and not paid yet: it counts once it comes in */
+                        open: number;
+                        /** @description above it the company adds VAT from the next January on; in its very first year at once */
+                        limit: number;
+                        /** @description above it VAT is due at once, with the very invoice that brings it there */
+                        top: number;
+                        /** @description the books here begin on this day of the year; missing: the year is here whole */
+                        since?: string;
+                        /** @description what came in before since, counted in came; missing with a since: nobody said it yet, so ask and set it with updateCompany (tax.earlier) */
+                        earlier?: null | number;
+                        /** @description the last day as a small business, when that is settled */
+                        until?: string;
+                        /** @description the day the money went over the limit */
+                        passed?: string;
+                        /** @description the invoice whose money went over the top */
+                        over?: string;
+                        /** @description where this leaves the company */
+                        says: string;
                     };
                 };
             };
@@ -12452,8 +13850,171 @@ export interface operations {
                             /** @description what is missing, for the person */
                             says: string;
                         }[];
+                        /** @description what only a person can do or say, besides the prepared steps that wait for a yes: a transfer at the bank, a missing receipt */
+                        todo: {
+                            /** @description what it is about; it opens there */
+                            ref: string;
+                            title: string;
+                            why: string;
+                            due?: string;
+                            urgent?: boolean;
+                        }[];
                         /** @description nothing has happened here yet */
                         empty: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description a month such as 2026-11, a quarter such as 2026-Q4, or 2027-advance for the special advance of a year; empty: the month or quarter whose turn it is */
+                    period?: string;
+                    /** @description the number of a field, to see the papers behind it */
+                    box?: string;
+                    /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
+                    before?: null | number;
+                    /** @description only together with before, and only when the business began in the course of the year before: its first month, such as 2026-06 */
+                    since?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        }[];
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
+                        };
                     };
                 };
             };
@@ -12595,6 +14156,30 @@ export interface operations {
                         };
                         /** @description the years there is something of, newest first */
                         years: number[];
+                        /** @description for a business without VAT: how far it is to the limits */
+                        small?: {
+                            year: number;
+                            /** @description what customers paid in this year, without tax; this is what the limits are about */
+                            came: number;
+                            /** @description what is billed and not paid yet: it counts once it comes in */
+                            open: number;
+                            /** @description above it the company adds VAT from the next January on; in its very first year at once */
+                            limit: number;
+                            /** @description above it VAT is due at once, with the very invoice that brings it there */
+                            top: number;
+                            /** @description the books here begin on this day of the year; missing: the year is here whole */
+                            since?: string;
+                            /** @description what came in before since, counted in came; missing with a since: nobody said it yet, so ask and set it with updateCompany (tax.earlier) */
+                            earlier?: null | number;
+                            /** @description the last day as a small business, when that is settled */
+                            until?: string;
+                            /** @description the day the money went over the limit */
+                            passed?: string;
+                            /** @description the invoice whose money went over the top */
+                            over?: string;
+                            /** @description where this leaves the company */
+                            says: string;
+                        };
                     };
                 };
             };
@@ -12824,7 +14409,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -12879,6 +14464,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -12895,6 +14491,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -13247,8 +14847,12 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -13260,6 +14864,31 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -13347,6 +14976,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -13412,6 +15050,60 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    leaveSmallBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the first day with VAT, such as 2027-01-01: 1 January after a year with more than 25,000 euros; the day of the payment that went over 100,000 euros; in the very first year of a business the day of the one that went over 25,000 */
+                    from: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the last day without VAT */
+                        until: string;
+                        /** @description invoices that went out without VAT though they need it: for each one the correction is on the stack */
+                        again: number[];
                     };
                 };
             };
@@ -13550,7 +15242,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -13613,7 +15305,7 @@ export interface operations {
                     from?: string;
                     /** @description dated on or before this day */
                     to?: string;
-                    /** @description in the number, the customer's name, the title or a line */
+                    /** @description words that all stand in the number, the customer's name, the title or the lines, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -13657,6 +15349,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -13686,6 +15380,7 @@ export interface operations {
                     state?: string;
                     from?: string;
                     to?: string;
+                    /** @description words that all stand in the name, the text or the papers it paid, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -13753,6 +15448,8 @@ export interface operations {
                             /** @description what it is for, in words */
                             says?: string;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -13777,7 +15474,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description reading, look, ok, unpaid or gone; left out: all but gone */
+                    /** @description reading, look (somebody has to look at it first), ok, unpaid (of those that are ok) or gone; left out: all but gone */
                     state?: string;
                     partner?: number;
                     project?: number;
@@ -13785,6 +15482,7 @@ export interface operations {
                     category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     from?: string;
                     to?: string;
+                    /** @description words that all stand in the supplier's name, the number, what it is for or the note, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -13807,6 +15505,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -13830,6 +15530,8 @@ export interface operations {
                             /** @description gross is an estimate until the payment is found on the account */
                             guess?: boolean;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -13896,6 +15598,8 @@ export interface operations {
                             /** @description the operation that takes it back instead of undo */
                             counter?: string;
                         }[];
+                        /** @description there are older ones: ask again with before */
+                        more?: boolean;
                     };
                 };
             };
@@ -13977,12 +15681,14 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description part of a name, a place or a mail address */
+                    /** @description part of a name, a place or a mail address, or their number */
                     text?: string;
                     /** @description customer, supplier or staff; left out: all */
                     kind?: string;
                     /** @description how many, 100 when left out */
                     limit?: number;
+                    /** @description size: who brought or cost most in the last twelve months first; left out: who has something open first */
+                    sort?: string;
                     /** @description also look in the cell's CRM */
                     crm?: boolean;
                 };
@@ -14014,6 +15720,10 @@ export interface operations {
                             staff?: boolean;
                             crm?: string;
                         }[];
+                        /** @description how many there are, with those left out here */
+                        total: number;
+                        /** @description how many of all of them owe us something overdue */
+                        late: number;
                         /** @description companies only the CRM knows: write a paper for one by its name, and its address comes along */
                         others?: {
                             name: string;
@@ -14056,7 +15766,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         payables: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -14094,6 +15804,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -14310,8 +16022,10 @@ export interface operations {
                 "application/json": {
                     /** @description only those about this thing, such as company/12 */
                     ref?: string;
-                    /** @description open (when left out), later, done, no, gone, failed or all */
+                    /** @description open (when left out), later, timed, done, no, gone, failed or all */
                     state?: string;
+                    /** @description also those that wait for a colleague (for says whom), where the app lets the person see them */
+                    team?: boolean;
                 };
             };
         };
@@ -14346,11 +16060,11 @@ export interface operations {
                             /** @description higher comes first */
                             rank: number;
                             /**
-                             * @description open, later, done, no, gone (no longer needed) or failed
+                             * @description open, later, timed (said yes to, done at until), done, no, gone (no longer needed) or failed
                              * @enum {string}
                              */
-                            state: "open" | "later" | "done" | "no" | "gone" | "failed";
-                            /** @description when it comes back, for later */
+                            state: "open" | "later" | "timed" | "done" | "no" | "gone" | "failed";
+                            /** @description when it comes back, for later; when it is done, for timed */
                             until?: string;
                             /** @description what the person said to it */
                             answer?: string;
@@ -14359,6 +16073,74 @@ export interface operations {
                             at: string;
                             decidedBy?: string;
                             decidedAt?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    listRoutines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        routines: {
+                            id: number;
+                            title: string;
+                            /** @description what to do each time, in the person's words */
+                            task: string;
+                            /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                            days: number[];
+                            /** @description once a month on this day; a shorter month takes its last */
+                            monthDay?: number;
+                            /** @description the time of day where the company is */
+                            time: string;
+                            paused: boolean;
+                            /** @description when it runs, in words, to say it back to them */
+                            when: string;
+                            /** @description when it runs next (UTC); missing while it is paused */
+                            next?: string;
+                            /** @description the agent is at it right now */
+                            running: boolean;
+                            /** @description it did not work just now and is tried once more at this time (UTC) */
+                            again?: string;
+                            /** @description what became of it the last time; missing before the first */
+                            last?: {
+                                at: string;
+                                /**
+                                 * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                                 * @enum {string}
+                                 */
+                                how: "said" | "nothing" | "failed";
+                                /** @description the conversation it was done in */
+                                talk: number;
+                                /** @description the number of the card with what it found */
+                                card?: number;
+                            };
                         }[];
                     };
                 };
@@ -14475,6 +16257,68 @@ export interface operations {
             };
         };
     };
+    listWaiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tasks: {
+                            "@type": string;
+                            /** @description the same as long as it is the same matter */
+                            uid: string;
+                            title: string;
+                            /** @description why, and what happens without it */
+                            description?: string;
+                            progress: string;
+                            /** @description 1 is urgent, 9 can wait longest */
+                            priority: number;
+                            due?: string;
+                            timeZone?: string;
+                            updated: string;
+                            links: {
+                                [key: string]: {
+                                    "@type": string;
+                                    href: string;
+                                };
+                            };
+                            /** @description buttons: a tool of this app and what to call it with once the person pressed it; the first is what we recommend */
+                            "cell.internal:actions"?: {
+                                title: string;
+                                tool: string;
+                                arguments: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     matchPayments: {
         parameters: {
             query?: never;
@@ -14564,6 +16408,10 @@ export interface operations {
                         customer?: number;
                         /** @description their number as a supplier */
                         supplier?: number;
+                        /** @description their number as a customer in the program used before */
+                        customerWas?: string;
+                        /** @description their number as a supplier in the program used before */
+                        supplierWas?: string;
                         /** @description what differs from the usual terms */
                         terms: {
                             /** @description days to pay */
@@ -14912,7 +16760,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -14967,6 +16815,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -14983,6 +16842,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -15323,11 +17186,11 @@ export interface operations {
                         /** @description higher comes first */
                         rank: number;
                         /**
-                         * @description open, later, done, no, gone (no longer needed) or failed
+                         * @description open, later, timed (said yes to, done at until), done, no, gone (no longer needed) or failed
                          * @enum {string}
                          */
-                        state: "open" | "later" | "done" | "no" | "gone" | "failed";
-                        /** @description when it comes back, for later */
+                        state: "open" | "later" | "timed" | "done" | "no" | "gone" | "failed";
+                        /** @description when it comes back, for later; when it is done, for timed */
                         until?: string;
                         /** @description what the person said to it */
                         answer?: string;
@@ -15360,7 +17223,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description what to pay, such as expense/3 */
+                    /** @description what to pay, such as expense/3 or vat/2026-11 */
                     refs: string[];
                     /** @description when the bank should carry it out; left out: at once */
                     day?: string;
@@ -15383,6 +17246,8 @@ export interface operations {
                             batch: number;
                             expense?: number;
                             document?: number;
+                            /** @description the month, quarter or advance whose VAT it pays */
+                            vat?: string;
                             /** @description comes back on the statement, so we recognize it */
                             ref: string;
                             name: string;
@@ -15607,6 +17472,249 @@ export interface operations {
             };
         };
     };
+    readInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    files: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what it is a list of */
+                        as: string;
+                        /** @description each line; for an AI only the first 60, those with something to say before the others */
+                        rows: {
+                            /** @description where it stands in the list */
+                            line: number;
+                            /** @description new; more: known, something is added or changed; same: known, nothing to do; out: stays out */
+                            state: string;
+                            name: string;
+                            about?: string;
+                            /** @description a price without tax, or what is open on an invoice */
+                            sum?: number;
+                            /** @description the price until now, or what was open on the invoice */
+                            was?: number;
+                            /** @description what a partly paid invoice came to */
+                            whole?: number;
+                            unit?: string;
+                            due?: string;
+                            /** @description what it is here */
+                            ref?: string;
+                            says?: string[];
+                        }[];
+                        /** @description how many are new here */
+                        new: number;
+                        /** @description how many are known and get something added or changed */
+                        more: number;
+                        /** @description how many are here already just like that */
+                        same: number;
+                        /** @description how many stay out, each says why */
+                        out: number;
+                        /** @description of invoices: what is open on the ones that come along */
+                        sum?: number;
+                        /** @description and what of it is overdue */
+                        late?: number;
+                        /** @description of customers and suppliers: what the list knows about how many of them */
+                        with?: {
+                            what: string;
+                            count: number;
+                        }[];
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
+                        next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
+                        /** @description what a person should know about how it was read */
+                        notes?: string[];
+                        /** @description columns that are not taken along */
+                        strange?: string[];
+                        /** @description other sheets of the file with such a list; give them one by one */
+                        others?: string[];
+                        /** @description what an AI took each column for, to pass on to bringList as it is */
+                        columns?: {
+                            [key: string]: string;
+                        };
+                        /** @description it is here now */
+                        done?: boolean;
+                        /** @description what can come along, to pass on to bringInvoices as it is */
+                        invoices: {
+                            /** @description as it stands on the paper */
+                            number: string;
+                            /** @description the customer, by number */
+                            partner?: number;
+                            /** @description or by name; somebody new is added */
+                            customer?: string;
+                            email?: string;
+                            /** @description the day on it */
+                            day: string;
+                            /** @description left out: after the usual time */
+                            due?: string;
+                            /** @description what it came to, with tax */
+                            gross: number;
+                            /** @description and without tax; left out: by the usual rate */
+                            net?: number;
+                            /** @description what is still to come, with tax; left out: all of it */
+                            open?: number;
+                            /** @description what it was for */
+                            title?: string;
+                            /** @description its paper, uploaded: it can be opened here and goes along with a reminder */
+                            file?: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    readList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the uploaded list: Excel, CSV or contacts from a phone */
+                    file?: number;
+                    /** @description or its rows as text, the names of the columns first */
+                    words?: string;
+                    /** @description customers or suppliers, where the list does not say which; with columns also prices or invoices */
+                    as?: string;
+                    /** @description only for a list that was not understood: which field is which of its columns, such as {"name": "Auftraggeber", "mail": "Kontakt"}. Customers and suppliers: name, first, last, contact, street, zip, city, country, mail, phone, vatId, taxNumber, iban, number, days, note. Prices: title, text, unit, price (without tax), with (with tax), vat. Invoices: number, name, customer (their number), mail, day, due, gross, net, tax, open, paid, state, title */
+                    columns?: {
+                        [key: string]: string;
+                    };
+                    /** @description rows to leave out, by their line */
+                    without?: number[];
+                    /** @description with invoices, where numbers is true: the number of the very last invoice the company wrote in the other program, as it stands there. Ask the person for it. The next one here goes on from it */
+                    last?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what it is a list of */
+                        as: string;
+                        /** @description each line; for an AI only the first 60, those with something to say before the others */
+                        rows: {
+                            /** @description where it stands in the list */
+                            line: number;
+                            /** @description new; more: known, something is added or changed; same: known, nothing to do; out: stays out */
+                            state: string;
+                            name: string;
+                            about?: string;
+                            /** @description a price without tax, or what is open on an invoice */
+                            sum?: number;
+                            /** @description the price until now, or what was open on the invoice */
+                            was?: number;
+                            /** @description what a partly paid invoice came to */
+                            whole?: number;
+                            unit?: string;
+                            due?: string;
+                            /** @description what it is here */
+                            ref?: string;
+                            says?: string[];
+                        }[];
+                        /** @description how many are new here */
+                        new: number;
+                        /** @description how many are known and get something added or changed */
+                        more: number;
+                        /** @description how many are here already just like that */
+                        same: number;
+                        /** @description how many stay out, each says why */
+                        out: number;
+                        /** @description of invoices: what is open on the ones that come along */
+                        sum?: number;
+                        /** @description and what of it is overdue */
+                        late?: number;
+                        /** @description of customers and suppliers: what the list knows about how many of them */
+                        with?: {
+                            what: string;
+                            count: number;
+                        }[];
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
+                        next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
+                        /** @description what a person should know about how it was read */
+                        notes?: string[];
+                        /** @description columns that are not taken along */
+                        strange?: string[];
+                        /** @description other sheets of the file with such a list; give them one by one */
+                        others?: string[];
+                        /** @description what an AI took each column for, to pass on to bringList as it is */
+                        columns?: {
+                            [key: string]: string;
+                        };
+                        /** @description it is here now */
+                        done?: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     recordPayment: {
         parameters: {
             query?: never;
@@ -15736,6 +17844,41 @@ export interface operations {
             };
         };
     };
+    removeBrought: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     removePartner: {
         parameters: {
             query?: never;
@@ -15758,6 +17901,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    runRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
+                        };
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
@@ -15857,7 +18069,7 @@ export interface operations {
                         lines?: {
                             title: string;
                             text?: string;
-                            /** @description a quantity, such as 1.5 */
+                            /** @description left out: 1 */
                             qty?: number;
                             /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                             unit?: string;
@@ -15906,7 +18118,7 @@ export interface operations {
                         lines: {
                             title: string;
                             text?: string;
-                            /** @description a quantity, such as 1.5 */
+                            /** @description left out: 1 */
                             qty?: number;
                             /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                             unit?: string;
@@ -16055,6 +18267,10 @@ export interface operations {
                             customer?: number;
                             /** @description their number as a supplier */
                             supplier?: number;
+                            /** @description their number as a customer in the program used before */
+                            customerWas?: string;
+                            /** @description their number as a supplier in the program used before */
+                            supplierWas?: string;
                             /** @description what differs from the usual terms */
                             terms: {
                                 /** @description days to pay */
@@ -16120,7 +18336,7 @@ export interface operations {
                         /** @description for one, without tax, in euros */
                         price: number;
                         /**
-                         * @description 19 or 7, only when it is not what most sales have
+                         * @description 19, 7 or exempt, only when it is not what most sales have
                          * @enum {string}
                          */
                         vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
@@ -16372,6 +18588,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -16488,6 +18706,61 @@ export interface operations {
                         running: boolean;
                     };
                 };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    sayLater: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the conversation to go on with; left out, a new one starts */
+                    talk?: number;
+                    text: string;
+                    /** @description files uploaded before, by number; a recording is written down first */
+                    files?: number[];
+                    /** @description what the person looked at, such as company/12 */
+                    ref?: string;
+                    /** @description it was on its way through say when the network went, so it may have arrived */
+                    tried?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -16673,7 +18946,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -16728,6 +19001,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -16744,6 +19028,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -17158,7 +19446,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -17213,6 +19501,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -17229,6 +19528,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -17631,6 +19934,15 @@ export interface operations {
                             text: string;
                         };
                         sent?: boolean;
+                        partner?: number;
+                        /** @description what is missing about the company before it may go out: enter it with updateCompany */
+                        gaps?: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
                     };
                 };
             };
@@ -17669,7 +19981,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        /** @description they count as paid now, because no bank statement ever came in that could tell */
+                        paid: boolean;
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
@@ -17744,8 +20059,12 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -17757,6 +20076,31 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -17844,6 +20188,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -17909,6 +20262,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -17989,6 +20355,154 @@ export interface operations {
                         }[];
                         /** @description what it is for, in words */
                         says?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    settleVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description such as 2026-11, 2026-Q4 or 2027-advance */
+                    period: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        }[];
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
+                        };
                     };
                 };
             };
@@ -18115,7 +20629,12 @@ export interface operations {
     takeIn: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Your own name for this call: sent again within 14 days, it counts once. */
+                "Idempotency-Key"?: string;
+                /** @description When the person did it, if that was earlier; at most 14 days ago. */
+                "X-At"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18152,6 +20671,13 @@ export interface operations {
                         }[];
                     };
                 };
+            };
+            /** @description This key was here before, so nothing was done again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It did not work: what happened, why and what helps. */
             default: {
@@ -18253,8 +20779,12 @@ export interface operations {
                             logo?: number;
                         };
                         tax?: {
-                            /** @description a small business that adds no tax (§ 19 UStG) */
+                            /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                            from?: string;
+                            /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                            until?: string;
                             /**
                              * @description the tax most sales have
                              * @enum {string}
@@ -18266,6 +20796,31 @@ export interface operations {
                             paid?: boolean;
                             /** @description one month more time for it (Dauerfristverlängerung) */
                             later?: boolean;
+                            /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                            land?: string;
+                            /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                            office?: {
+                                /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                name?: string;
+                                /** @description the account of the tax office, from one of its letters */
+                                iban?: string;
+                                /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                debit?: boolean;
+                            };
+                            /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                            earlier?: {
+                                year?: number;
+                                /** @description what customers paid in that year before the first paper here, without tax */
+                                sum?: number;
+                            };
+                            /** @description how it was up to a day; the app keeps it by itself */
+                            past?: {
+                                to: string;
+                                small?: boolean;
+                                until?: string;
+                                every?: string;
+                                paid?: boolean;
+                            }[];
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -18381,8 +20936,12 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -18394,6 +20953,31 @@ export interface operations {
                                 paid?: boolean;
                                 /** @description one month more time for it (Dauerfristverlängerung) */
                                 later?: boolean;
+                                /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
+                                land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -18481,6 +21065,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -18546,6 +21139,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -18634,7 +21240,7 @@ export interface operations {
                         lines?: {
                             title: string;
                             text?: string;
-                            /** @description a quantity, such as 1.5 */
+                            /** @description left out: 1 */
                             qty?: number;
                             /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                             unit?: string;
@@ -18758,7 +21364,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -18813,6 +21419,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -18829,6 +21446,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -19159,6 +21780,12 @@ export interface operations {
                         date?: string;
                         /** @description a day, such as 2026-03-31; empty: none */
                         due?: string;
+                        /** @description a discount for paying soon that the paper offers (Skonto): rate and days from its date */
+                        early?: {
+                            /** @description per cent, such as 19 */
+                            rate?: number;
+                            days?: number;
+                        };
                         /** @description in a few words what it is for */
                         text?: string;
                         /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
@@ -19436,7 +22063,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -19474,6 +22101,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -19540,6 +22169,86 @@ export interface operations {
                             }[];
                             /** @description euros, such as 1200.50 */
                             total: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    updateRoutine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, from listRoutines */
+                    id: number;
+                    title?: null | string;
+                    /** @description what to do each time, whole and without the when */
+                    task?: null | string;
+                    /** @description weekdays, 1 is Monday and 7 is Sunday; empty: every day. Takes the place of monthDay */
+                    days?: number[];
+                    /** @description once a month: the day, 1 to 31. Takes the place of days */
+                    monthDay?: null | number;
+                    /** @description the time of day where the company is, such as 15:00 */
+                    time?: null | string;
+                    /** @description true: it does not run until it is set to false */
+                    paused?: null | boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        title: string;
+                        /** @description what to do each time, in the person's words */
+                        task: string;
+                        /** @description weekdays, 1 is Monday; empty: every day, or once a month where monthDay is set */
+                        days: number[];
+                        /** @description once a month on this day; a shorter month takes its last */
+                        monthDay?: number;
+                        /** @description the time of day where the company is */
+                        time: string;
+                        paused: boolean;
+                        /** @description when it runs, in words, to say it back to them */
+                        when: string;
+                        /** @description when it runs next (UTC); missing while it is paused */
+                        next?: string;
+                        /** @description the agent is at it right now */
+                        running: boolean;
+                        /** @description it did not work just now and is tried once more at this time (UTC) */
+                        again?: string;
+                        /** @description what became of it the last time; missing before the first */
+                        last?: {
+                            at: string;
+                            /**
+                             * @description said: it found something; nothing: there was nothing to say; failed: it did not work
+                             * @enum {string}
+                             */
+                            how: "said" | "nothing" | "failed";
+                            /** @description the conversation it was done in */
+                            talk: number;
+                            /** @description the number of the card with what it found */
+                            card?: number;
                         };
                     };
                 };
@@ -19844,7 +22553,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -19882,6 +22591,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent before, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             page?: number;
                             partner?: number;
                             /** @description nothing was ever paid to this account before: say so */
@@ -20084,7 +22795,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -20139,6 +22850,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -20155,6 +22877,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -20574,7 +23300,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -20629,6 +23355,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -20645,6 +23382,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -21114,7 +23855,7 @@ export interface operations {
                             lines: {
                                 title: string;
                                 text?: string;
-                                /** @description a quantity, such as 1.5 */
+                                /** @description left out: 1 */
                                 qty?: number;
                                 /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
                                 unit?: string;
@@ -21169,6 +23910,17 @@ export interface operations {
                                 name: string;
                                 made?: boolean;
                             }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -21185,6 +23937,10 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -21464,6 +24220,49 @@ export interface operations {
                             /** @description their mailbox was full, and it goes out once more by itself the next day */
                             soon?: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    writeVatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description a month such as 2026-11 or a quarter such as 2026-Q4; empty: the one whose turn it is */
+                    period?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        sha256: string;
+                        name: string;
+                        mime: string;
+                        size: number;
+                        at: string;
                     };
                 };
             };

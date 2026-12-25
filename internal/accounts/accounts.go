@@ -60,7 +60,7 @@ var Categories = []Category{
 	{"travel", both("Reisen", "Travel"), "road", Pair{4660, 6650}, "bahn db vertrieb lufthansa eurowings flug taxi uber bolt freenow flixbus bvg hvv mvg ticket reise"},
 	{"hotel", both("Übernachtung", "Hotels"), "road", Pair{4666, 6660}, "hotel übernachtung booking airbnb motel pension"},
 	{"meals", both("Verpflegung auf Reisen", "Meals while travelling"), "road", Pair{4664, 6664}, "verpflegungsmehraufwand"},
-	{"mileage", both("Kilometergeld", "Money for kilometres"), "road", Pair{4668, 6668}, "kilometergeld"},
+	{"mileage", both("Kilometergeld", "Mileage"), "road", Pair{4668, 6668}, "kilometergeld"},
 	{"car", both("Auto, laufende Kosten", "Car, running costs"), "road", Pair{4530, 6530}, "tankstelle aral shell esso jet total kraftstoff diesel super parken parkhaus maut ladestation autowäsche"},
 	{"car-repair", both("Auto, Reparatur", "Car, repairs"), "road", Pair{4540, 6540}, "werkstatt autohaus tüv dekra reifen atu inspektion"},
 	{"car-insurance", both("Auto, Versicherung", "Car, insurance"), "road", Pair{4520, 6520}, "kfz-versicherung"},
@@ -233,6 +233,7 @@ var Purposes = []Purpose{
 	{"wages", both("Löhne und Gehälter", "Wages"), Pair{1740, 3720}, false, "lohn gehalt salary"},
 	{"social", both("Krankenkassen und Sozialversicherung", "Social security"), Pair{1742, 3740}, false, "aok barmer dak techniker krankenkasse bkk ikk knappschaft minijob sozialversicherung"},
 	{"wage-tax", both("Lohnsteuer", "Wage tax"), Pair{1741, 3730}, false, "lohnsteuer lohnst"},
+	{"vat-ahead", both("Sondervorauszahlung zur Umsatzsteuer", "Special advance on the VAT"), Pair{1781, 3830}, false, "sondervorauszahlung ust-sondervorauszahlung"},
 	{"vat", both("Umsatzsteuer ans Finanzamt", "VAT to the tax office"), Pair{1780, 3820}, false, "umsatzsteuer umsatzst ust-va ust"},
 	{"trade-tax", both("Gewerbesteuer", "Trade tax"), Pair{4320, 7610}, false, "gewerbesteuer"},
 	{"income-tax", both("Körperschaftsteuer", "Corporation tax"), Pair{2200, 7600}, false, "körperschaftsteuer koerperschaftst"},
@@ -316,5 +317,7 @@ var (
 // FirstCustomer and FirstSupplier start the numbers of the people we deal with.
 const (
 	FirstCustomer = 10001
+	LastCustomer  = 69999
 	FirstSupplier = 70001
+	LastSupplier  = 99999
 )

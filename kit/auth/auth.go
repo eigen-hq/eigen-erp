@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,7 +57,8 @@ type Auth struct {
 
 	mu       sync.Mutex
 	provider *oidc.Provider
-	renewing map[string]*sync.Mutex
+	// One renewal at a time per session; sessions that share a place wait for each other.
+	renewing [256]sync.Mutex
 }
 
 // New makes the sign-in. secret is what the tokens are locked with on the disk.
@@ -67,7 +70,7 @@ func New(db *store.DB, c Config, secret string) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Auth{Config: c, DB: db, box: box, renewing: map[string]*sync.Mutex{}}
+	a := &Auth{Config: c, DB: db, box: box}
 	for _, p := range c.Demo {
 		if err := a.keep(context.Background(), p, true); err != nil {
 			return nil, err
@@ -117,6 +120,12 @@ func Unseal(box cipher.AEAD, s string, v any) error {
 func (a *Auth) Box() cipher.AEAD { return a.box }
 
 var signIn = fault.New(401, "sign-in", "Bitte melde dich an. | | ", "Please sign in. | | ")
+
+var locked = fault.New(403, "no-access",
+	"Dein Konto hat hier gerade keinen Zugang. | Es ist gesperrt, oder diese App ist nicht für dich freigegeben. | Bitte jemanden, der sich um eure IT kümmert, dich freizuschalten.",
+	"Your account has no access here right now. | It is locked, or this app is not open to you. | Ask someone who looks after your IT to let you in.")
+
+var errNobody = errors.New("the token names nobody")
 
 func away(err error) error {
 	return fault.New(503, "identity-away",
@@ -245,16 +254,20 @@ type claims struct {
 	Email    string   `json:"email"`
 	Username string   `json:"preferred_username"`
 	Groups   []string `json:"groups"`
+	Locale   string   `json:"locale"`
 	Azp      string   `json:"azp"`
 	Typ      string   `json:"typ"`
 }
 
 func (a *Auth) person(c claims) who.Person {
-	p := who.Person{Sub: c.Sub, Name: c.Name, Email: strings.ToLower(c.Email), Username: c.Username, Groups: []string{}}
+	p := who.Person{Sub: c.Sub, Name: c.Name, Email: strings.ToLower(c.Email), Username: c.Username, Groups: []string{}, Home: c.Locale}
 	for _, g := range c.Groups {
 		p.Groups = append(p.Groups, strings.TrimPrefix(g, "/"))
 	}
 	p.Admin = slices.Contains(p.Groups, a.AdminGroup)
+	if c.Locale != "" {
+		p.Lang = words.Pick(c.Locale)
+	}
 	if p.Name == "" {
 		p.Name = p.Username
 	}
@@ -296,8 +309,11 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) error {
 	if cl.Nonce != b.Nonce {
 		return away(errors.New("the nonce does not fit"))
 	}
+	if cl.Sub == "" {
+		return away(errNobody)
+	}
 	me := a.person(cl)
-	me.Lang = words.Pick(r.Header.Get("Accept-Language"))
+	me.Lang = cmp.Or(me.Lang, words.Pick(r.Header.Get("Accept-Language")))
 	first, err := a.first(ctx, me)
 	if err != nil {
 		return err
@@ -341,11 +357,22 @@ func (a *Auth) keep(ctx context.Context, p who.Person, seen bool) error {
 	if p.Groups == nil {
 		groups = []byte("[]")
 	}
-	_, _, err := a.DB.Exec(ctx, `INSERT INTO kit_person (sub, username, name, email, groups, admin, active, lang, seen_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-		ON CONFLICT (sub) DO UPDATE SET username = excluded.username, name = excluded.name, email = excluded.email, groups = excluded.groups, admin = excluded.admin, active = 1,
-		lang = CASE WHEN excluded.lang <> '' THEN excluded.lang ELSE lang END, seen_at = CASE WHEN excluded.seen_at <> '' THEN excluded.seen_at ELSE seen_at END`,
-		p.Sub, p.Username, p.Name, p.Email, string(groups), p.Admin, p.Lang, at)
+	_, _, err := a.DB.Exec(ctx, `INSERT INTO kit_person (sub, username, name, email, groups, admin, active, lang, home, seen_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+		ON CONFLICT (sub) DO UPDATE SET username = excluded.username, name = excluded.name, email = excluded.email, groups = excluded.groups, admin = excluded.admin, active = 1, gone = 0, gone_at = '',
+		`+spoken+`, seen_at = CASE WHEN excluded.seen_at <> '' THEN excluded.seen_at ELSE seen_at END`,
+		p.Sub, p.Username, p.Name, p.Email, string(groups), p.Admin, p.Lang, tag(p.Home), at)
 	return err
+}
+
+// spoken keeps the language somebody reads here, unless the platform has a new one for them.
+const spoken = `lang = CASE WHEN lang = '' OR (excluded.home <> '' AND excluded.home <> home) THEN excluded.lang ELSE lang END, home = CASE WHEN excluded.home <> '' THEN excluded.home ELSE home END`
+
+// tag is a language as the platform says it, as far as it is one.
+func tag(s string) string {
+	if len(s) > 35 {
+		return ""
+	}
+	return s
 }
 
 type row struct {
@@ -360,8 +387,11 @@ type row struct {
 func (a *Auth) Person(r *http.Request) (who.Person, error) {
 	ctx := r.Context()
 	lang := words.Pick(r.Header.Get("Accept-Language"))
-	if l := r.Header.Get("X-Lang"); l == "de" || l == "en" {
-		lang = l
+	chosen := r.Header.Get("X-Lang")
+	if chosen == "de" || chosen == "en" {
+		lang = chosen
+	} else {
+		chosen = ""
 	}
 	if len(a.Demo) > 0 {
 		p := a.Demo[0]
@@ -398,12 +428,24 @@ func (a *Auth) Person(r *http.Request) (who.Person, error) {
 	}
 	if time.Since(store.Parse(s.Seen)) > time.Minute {
 		_, _, _ = a.DB.Exec(ctx, `UPDATE kit_session SET seen_at = ? WHERE hash = ?`, store.Now(), s.Hash)
-		if p.Lang != lang {
-			_, _, _ = a.DB.Exec(ctx, `UPDATE kit_person SET lang = ? WHERE sub = ?`, lang, p.Sub)
-		}
+	}
+	switch { // a picture or a download says nothing about the language they chose
+	case chosen == "" && p.Lang != "":
+		lang = p.Lang
+	case lang != p.Lang:
+		_, _, _ = a.DB.Exec(ctx, `UPDATE kit_person SET lang = ? WHERE sub = ?`, lang, p.Sub)
 	}
 	p.Lang, p.Via = lang, who.Page
 	return p, nil
+}
+
+// There says whether the session a request came with is still open. Whatever stays open for long asks now and then.
+func (a *Auth) There(r *http.Request) bool {
+	if len(a.Demo) > 0 {
+		return true
+	}
+	n, err := store.One[int](r.Context(), a.DB, `SELECT count(*) FROM kit_session WHERE hash = ?`, hash(a.read(r, "session")))
+	return err != nil || n > 0
 }
 
 // Get is a person the app knows, by subject.
@@ -414,6 +456,24 @@ func (a *Auth) Get(ctx context.Context, sub string) (who.Person, error) {
 	}
 	if len(ps) == 0 {
 		return who.Person{}, fault.Missing("Diesen Menschen", "This person")
+	}
+	return ps[0], nil
+}
+
+// Active is a person who may still open the app, with the rights they have now: work goes on in nobody else's name.
+func (a *Auth) Active(ctx context.Context, sub string) (who.Person, error) {
+	for _, d := range a.Demo {
+		if d.Sub == sub {
+			return d, nil
+		}
+	}
+	_, _ = a.Token(ctx, sub) // where a session of theirs is open, the identity says what they may do by now
+	ps, err := a.people(ctx, `sub = ? AND active = 1`, sub)
+	if err == nil && len(ps) == 0 {
+		err = fault.New(404, "not-here-anymore", "Diesen Menschen gibt es hier nicht mehr. | Das Konto ist gesperrt, oder es war noch nie in dieser App. | Nimm jemand anderen.", "This person is no longer here. | The account is locked, or has never opened this app. | Choose someone else.")
+	}
+	if err != nil {
+		return who.Person{}, err
 	}
 	return ps[0], nil
 }
@@ -430,11 +490,16 @@ func (a *Auth) people(ctx context.Context, where string, args ...any) ([]who.Per
 		Groups   []string `json:"groups" db:"groups,json"`
 		Admin    bool     `json:"admin"`
 		Lang     string   `json:"lang"`
+		Home     string   `json:"home"`
 	}
-	rows, err := store.All[flat](ctx, a.DB, `SELECT sub, username, name, email, groups, admin, lang FROM kit_person WHERE `+where+` ORDER BY name`, args...)
+	rows, err := store.All[flat](ctx, a.DB, `SELECT sub, username, name, email, groups, admin, lang, home FROM kit_person WHERE `+where+` ORDER BY name`, args...)
 	out := []who.Person{}
 	for _, f := range rows {
-		out = append(out, who.Person{Sub: f.Sub, Username: f.Username, Name: f.Name, Email: f.Email, Groups: f.Groups, Admin: f.Admin, Lang: f.Lang})
+		p := who.Person{Sub: f.Sub, Username: f.Username, Name: f.Name, Email: f.Email, Groups: f.Groups, Admin: f.Admin, Lang: f.Lang}
+		if f.Home != "" {
+			p.Home = words.Pick(f.Home)
+		}
+		out = append(out, p)
 	}
 	return out, err
 }
@@ -465,15 +530,9 @@ func (a *Auth) Token(ctx context.Context, sub string) (string, error) {
 // renew answers a session's tokens, fresh for at least left. One at a time per
 // session: a refresh token counts once.
 func (a *Auth) renew(ctx context.Context, h string, left time.Duration) (tokens, error) {
-	a.mu.Lock()
-	m := a.renewing[h]
-	if m == nil {
-		m = &sync.Mutex{}
-		a.renewing[h] = m
-	}
-	a.mu.Unlock()
-	m.Lock()
-	defer m.Unlock()
+	place, _ := strconv.ParseUint(h[:2], 16, 8)
+	a.renewing[place].Lock()
+	defer a.renewing[place].Unlock()
 	var t tokens
 	s, err := store.One[row](ctx, a.DB, `SELECT hash, sub, tokens, expires_at, seen_at FROM kit_session WHERE hash = ?`, h)
 	if errors.Is(err, store.ErrNone) {
@@ -618,15 +677,27 @@ func (a *Auth) Bearer(r *http.Request) (who.Person, string, error) {
 	if !strings.EqualFold(c.Typ, "Bearer") || (c.Azp != a.Gateway && c.Azp != a.ClientID) || c.Azp == "" {
 		return who.Person{}, "", signIn.With(errors.New("not a token for this app's tools"))
 	}
-	me := a.person(c)
-	if old, err := a.Get(r.Context(), me.Sub); err == nil {
-		me.Lang = old.Lang
-		if len(c.Groups) == 0 {
-			me.Groups, me.Admin = old.Groups, old.Admin
-		}
-	} else if err := a.keep(r.Context(), me, false); err != nil {
-		return who.Person{}, "", err
+	if c.Sub == "" {
+		return who.Person{}, "", signIn.With(errNobody)
 	}
+	// What they may do is what this token says, and nothing where it says nothing: what the app remembers
+	// of them may be from before somebody took a right away.
+	me := a.person(c)
+	old, err := store.One[struct {
+		Active bool   `json:"active"`
+		Lang   string `json:"lang"`
+	}](r.Context(), a.DB, `SELECT active, lang FROM kit_person WHERE sub = ?`, me.Sub)
+	switch {
+	case errors.Is(err, store.ErrNone):
+		if err := a.keep(r.Context(), me, false); err != nil {
+			return who.Person{}, "", err
+		}
+	case err != nil:
+		return who.Person{}, "", err
+	case !old.Active:
+		return who.Person{}, "", locked
+	}
+	me.Lang = old.Lang
 	if h := r.Header.Get("Accept-Language"); h != "" && me.Lang == "" {
 		me.Lang = words.Pick(h)
 	}

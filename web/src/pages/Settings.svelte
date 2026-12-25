@@ -1,11 +1,13 @@
 <script lang="ts">
   // How the office does things: the letterhead with the letter beside it,
   // what is usually agreed, and what goes out without asking.
-  import { at, data, fileURL, go, t, upload, wrong } from "@cell/app";
+  import { at, data, Doing, fileURL, go, t, upload, wrong } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
+  import Install from "@cell/app/Install.svelte";
   import Look from "@cell/app/Look.svelte";
+  import Routines from "@cell/app/Routines.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, type In } from "../lib.ts";
+  import { api, fullDay, iban, type In } from "../lib.ts";
   import Answers from "../parts/Answers.svelte";
   import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
@@ -15,6 +17,29 @@
   const read = data(() => api.getCompany({ page: true }), ["setting", "counter"]);
   const v = $derived(read.value), c = $derived(v?.company);
   type Change = In<"updateCompany">["change"];
+  const monthly = $derived((c?.tax.every || "month") === "month");
+  /** What is chosen, also when it only counts from a day to come. */
+  const soon = $derived(v?.soon), from = $derived(soon ? fullDay(soon.from) : "");
+  const small = $derived(soon?.small ?? !!c?.tax.small), every = $derived((!soon?.small && soon?.every) || c?.tax.every || "month"), paid = $derived(soon?.paid ?? !!c?.tax.paid);
+  const often: Record<string, string> = { month: t("jeden Monat", "every month"), quarter: t("jedes Vierteljahr", "every quarter"), never: t("einmal im Jahr", "once a year") };
+  /** What needs one more answer first: from which day on, or whether it was asked for. */
+  const ahead = new Date().getFullYear() + (new Date().getMonth() > 9 ? 1 : 0);
+  let first = $state<"small" | "taxed" | "later">();
+  const now = new Date(), newYear = `${now.getFullYear() + (now.getMonth() > 1 ? 1 : 0)}-01-01`;
+  let since = $state(newYear);
+  const turnSmall = async (x: boolean) => {
+    if (soon && soon.small !== !!c!.tax.small) return save({ tax: { small: x } }); // what was settled for later is taken back
+    if (!v!.billed) return save({ tax: { small: x } });
+    first = x ? "small" : "taxed";
+  };
+  const doing = new Doing();
+  const turn = () =>
+    doing.do(async () => {
+      if (first === "small") await api.updateCompany({ change: { tax: { small: true, from: since } } });
+      else await api.leaveSmallBusiness({ from: since });
+      first = undefined;
+      await read.again();
+    }, true);
   async function save(change: Change) {
     try {
       await api.updateCompany({ change });
@@ -166,7 +191,8 @@
     <section class="card form">
       <p class="ct">{t("Eure Steuerberatung", "Your tax advisor")}</p>
       <label class="field long"><span>{t("Name", "Name")}</span><input value={c.advisor.name ?? ""} onchange={(e) => save({ advisor: { name: e.currentTarget.value.trim() } })} /></label>
-      <label class="field long"><span>{t("Dorthin gehen die Monate", "Where the months go")}</span><input type="email" value={c.advisor.email ?? ""} readonly={locked} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
+      <label class="field long"><span>{t("E-Mail der Steuerberatung", "Tax advisor's e-mail")}</span><input type="email" value={c.advisor.email ?? ""} readonly={locked} onchange={(e) => save({ advisor: { email: e.currentTarget.value.trim() } })} /></label>
+      <p class="mute small wide">{c.advisor.email ? t("Dorthin gehen die Monate, sobald sie vollständig sind. Leer lassen, wenn ihr die Umsatzsteuer selbst meldet.", "The months go there once they are complete. Leave empty if you report the VAT yourselves.") : t("Leer lassen, wenn ihr die Umsatzsteuer selbst meldet.", "Leave empty if you report the VAT yourselves.")}</p>
       {#if locked}<div class="wide">{@render only()}</div>{/if}
       <details class="wide"><summary>{t("Für DATEV, die Kanzlei nennt euch die Angaben", "For DATEV, your advisor tells you these")}</summary>
         <div class="form">
@@ -178,12 +204,36 @@
     </section>
     <section class="card">
       <p class="ct">{t("Umsatzsteuer", "VAT")}</p>
-      <Switch on={!!c.tax.small} change={(x) => save({ tax: { small: x } })} label={t("Wir sind Kleinunternehmer", "We are a small business")} hint={t("Auf Rechnungen steht dann keine Umsatzsteuer.", "Invoices then carry no VAT.")} />
-      {#if !c.tax.small}
-        <div class="line"><span>{t("Meistens gilt", "Usually it is")}</span><div class="seg" role="radiogroup" aria-label={t("Meistens gilt", "Usually it is")}>{#each ["19", "7"] as k (k)}<button role="radio" aria-checked={(c.tax.usual || "19") === k} onclick={() => save({ tax: { usual: k as "19" } })}>{k} %</button>{/each}</div></div>
-        <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}</span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each [["month", t("jeden Monat", "every month")], ["quarter", t("jedes Vierteljahr", "every quarter")], ["never", t("einmal im Jahr", "once a year")]] as k (k[0])}<button role="radio" aria-checked={(c.tax.every || "month") === k[0]} onclick={() => save({ tax: { every: k[0] } })}>{k[1]}</button>{/each}</div></div>
-        <Switch on={!!c.tax.paid} change={(x) => save({ tax: { paid: x } })} label={t("Erst zahlen, wenn der Kunde gezahlt hat", "Owed once the customer has paid")} hint={t("Das Finanzamt nennt es Ist-Versteuerung und muss es genehmigt haben.", "The tax office calls it Ist-Versteuerung and has to have approved it.")} />
-        <Switch on={!!c.tax.later} change={(x) => save({ tax: { later: x } })} label={t("Einen Monat länger Zeit", "One month more time")} hint={t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
+      <Switch on={small} change={turnSmall} label={t("Wir sind Kleinunternehmer", "We are a small business")} hint={soon && soon.small !== !!c.tax.small ? (soon.small ? t(`Ab ${from} steht auf Rechnungen keine Umsatzsteuer mehr.`, `From ${from} on invoices carry no VAT.`) : t(`Noch bis dahin: Was ihr ab ${from} leistet, berechne ich mit Umsatzsteuer.`, `Until then only: what you do from ${from} on I bill with VAT.`)) : t("Auf Rechnungen steht dann keine Umsatzsteuer.", "Invoices then carry no VAT.")} />
+      {#if first === "small" || first === "taxed"}
+        <form class="first" onsubmit={(e) => (e.preventDefault(), turn())}>
+          <label class="field"><span>{first === "small" ? t("Erster Tag ohne Umsatzsteuer", "First day without VAT") : t("Erster Tag mit Umsatzsteuer", "First day with VAT")}</span><input type="date" bind:value={since} required /></label>
+          <p>{t("Meist ist es der 1. Januar. Was vorher hinausging, bleibt, wie es ist.", "Mostly it is 1 January. What went out before stays as it is.")}</p>
+          <div class="acts"><button class="b p" disabled={doing.now}>{since ? t(`Ab ${fullDay(since)} umstellen`, `Switch from ${fullDay(since)}`) : t("Umstellen", "Switch")}</button><button type="button" class="b q" onclick={() => (first = undefined)}>{t("Doch nicht", "Never mind")}</button></div>
+          {#if doing.fault}<Fault fault={doing.fault} small />{/if}
+        </form>
+      {/if}
+      {#if c.tax.small}<p class="small"><a class="lk" href="/years/{now.getFullYear()}">{t("Wie nah ihr an der Grenze seid", "See how close you are to the limit")}</a></p>{/if}
+      {#if !c.tax.small || !small}
+        <div class="line"><span>{t("Meistens gilt", "Usual rate")}</span><div class="seg" role="radiogroup" aria-label={t("Meistens gilt", "Usual rate")}>{#each ["19", "7"] as k (k)}<button role="radio" aria-checked={(c.tax.usual || "19") === k} onclick={() => save({ tax: { usual: k as "19" } })}>{k} %</button>{/each}</div></div>
+        <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}{#if soon && soon.every !== (c.tax.every || "month") && soon.small === !!c.tax.small}<small>{t(`Ab ${from}. Bis dahin ${often[c.tax.every || "month"]}.`, `From ${from} on. Until then ${often[c.tax.every || "month"]}.`)}</small>{/if}</span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each Object.entries(often) as [k, name] (k)}<button role="radio" aria-checked={every === k} disabled={soon?.small} onclick={() => save({ tax: { every: k } })}>{name}</button>{/each}</div></div>
+        <Switch on={paid} change={(x) => save({ tax: { paid: x } })} label={t("Erst zahlen, wenn der Kunde gezahlt hat", "Owed once the customer has paid")} hint={t("Das Finanzamt nennt es Ist-Versteuerung und muss es genehmigt haben.", "The tax office calls it Ist-Versteuerung and has to have approved it.") + (soon && soon.paid !== !!c.tax.paid ? " " + t(`Gilt für alles ab ${from}.`, `Holds for all from ${from} on.`) : "")} />
+        <Switch on={!!c.tax.later} change={(x) => (x ? (first = "later") : save({ tax: { later: false } }))} label={t("Einen Monat länger Zeit", "One month longer")} hint={monthly && c.tax.later ? t("Mit einer Dauerfristverlängerung. Dafür geht jedes Jahr bis zum 10. Februar ein Elftel der Umsatzsteuer vom Vorjahr voraus ans Finanzamt.", "With a standing extension (Dauerfristverlängerung). For it an eleventh of last year's VAT goes to the tax office in advance, by 10 February each year.") : t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
+        {#if first === "later" && !c.tax.later}
+          <div class="first">
+            <p><b>{t("Habt ihr sie schon beantragt?", "Have you applied for it already?")}</b> {t("Sie gilt erst, wenn der Antrag bei ELSTER abgeschickt ist.", "It only counts once the request is sent at ELSTER.")}</p>
+            <div class="acts"><button class="b" onclick={() => ((first = undefined), save({ tax: { later: true } }))}>{t("Ja, schon beantragt", "Yes, already done")}</button>{#if !c.advisor.email}<a class="b p" href="/months/{ahead}-advance">{t("Noch nicht, zeig mir wie", "Not yet, show me how")}</a>{:else}<button class="b" onclick={() => (first = undefined)}>{t("Noch nicht", "Not yet")}</button>{/if}</div>
+            {#if c.advisor.email}<p>{t("Eure Steuerberatung kann sie für euch beantragen.", "Your tax advisor can apply for it.")}</p>{/if}
+          </div>
+        {/if}
+        {#if monthly && c.tax.later && !c.advisor.email}<p class="small"><a class="lk" href="/months/{ahead}-advance">{t("Zur Sondervorauszahlung", "To the special advance")}</a></p>{/if}
+        {#if !c.advisor.email}
+          <div class="line"><span>{t("Bezahlt wird", "How you pay")}</span><div class="seg" role="radiogroup" aria-label={t("Bezahlt wird", "How you pay")}><button role="radio" aria-checked={!v.office.debit} onclick={() => save({ tax: { office: { debit: false } } })}>{t("per Überweisung", "by transfer")}</button><button role="radio" aria-checked={!!v.office.debit} onclick={() => save({ tax: { office: { debit: true } } })}>{t("per Lastschrift", "by direct debit")}</button></div></div>
+          {#if !v.office.debit}<div class="form office">
+            <label class="field long"><span>{t("IBAN des Finanzamts", "IBAN of the tax office")}</span><input value={iban(v.office.iban ?? "")} placeholder={t("Steht auf jedem Brief vom Finanzamt", "It is on every letter from the tax office")} autocomplete="off" onchange={(e) => save({ tax: { office: { iban: e.currentTarget.value.trim() } } })} /></label>
+            <label class="field long"><span>{t("Name des Finanzamts", "Name of the tax office")}</span><input value={v.office.name} onchange={(e) => save({ tax: { office: { name: e.currentTarget.value.trim() } } })} /></label>
+          </div>{/if}
+        {/if}
       {/if}
     </section>
     <Howto />
@@ -199,7 +249,15 @@
     </section>
     <section class="card always"><p class="ct">{t("Das mache ich immer selbst", "This I always do myself")}</p><ul>{#each [t("Belege lesen, prüfen und ablegen", "Read, check and file bills"), t("Zahlungen den Rechnungen zuordnen", "Match payments to invoices"), t("Fehlendes suchen und danach fragen", "Look for what is missing and ask for it"), t("Ausrechnen, ob das Geld reicht", "Work out whether the money lasts")] as x (x)}<li><Icon name="check" size={14} />{x}</li>{/each}</ul><p class="mute small">{t("Rückgängig machen kannst du es immer, unter Heute.", "You can always undo it, on Today.")}</p></section>
     <section class="card always"><p class="ct">{t("Und das nie ohne dich", "And this never without you")}</p><ul>{#each [t("Neue Rechnungen und Angebote verschicken", "Send new invoices and quotes"), t("Mahnen, sobald es ernst wird", "Send reminders once it gets serious"), t("Geld überweisen: das machst du bei deiner Bank", "Transfer money: you do that at your bank")] as x (x)}<li><Icon name="user" size={14} />{x}</li>{/each}</ul></section>
-  {:else}<section class="card"><Look /></section>{/if}
+    <section class="card" id="routines">
+      <h2 class="ct">{t("Feste Aufträge", "Standing orders")}</h2>
+      <p class="t2 intro">{t("Das mache ich für dich immer wieder. Was ich finde, liegt dann auf Heute.", "I do this for you again and again. What I find is then on Today.")}</p>
+      <Routines ideas={[t("Sag mir jeden Montag um 8, wer uns noch Geld schuldet und was diese Woche zu zahlen ist", "Tell me every Monday at 8 who still owes us money and what is to be paid this week"), t("Jeden Freitag um 15 Uhr: Welche Angebote sind noch ohne Antwort?", "Every Friday at 3 pm: which quotes have no answer yet?"), t("Am 1. jedes Monats: Was haben wir letzten Monat verdient, und wofür ging das Geld weg?", "On the 1st of every month: what did we earn last month, and where did the money go?")]} />
+    </section>
+  {:else}
+    <section class="card"><Look /></section>
+    <Install />
+  {/if}
 </div>
 
 <style>
@@ -207,7 +265,33 @@
     justify-self: start;
     margin-top: 14px;
     max-width: 100%;
+    border-radius: 1.125rem;
     overflow-x: auto;
+  }
+  .intro {
+    margin-bottom: 14px;
+  }
+  .first {
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+    margin: 4px 0 10px;
+    padding: 16px 20px;
+    border-radius: var(--r-md);
+    background: var(--field);
+  }
+  .first p {
+    max-width: 62ch;
+    color: var(--t2);
+    font-size: var(--t-sm);
+    line-height: 1.5;
+  }
+  .first b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .first input {
+    background: var(--card);
   }
   .desk {
     display: grid;
@@ -234,7 +318,7 @@
   .form > :is(.ct, .wide, details) {
     grid-column: 1 / -1;
   }
-  @container (max-width: 480px) {
+  @container (max-width: 30rem) {
     .form > .long {
       grid-column: 1 / -1;
     }
@@ -334,7 +418,7 @@
     font-size: var(--t-sm);
   }
   .dot.n {
-    background: color-mix(in srgb, var(--warn) calc(20% + var(--i) * 28%), var(--surface));
+    background: color-mix(in srgb, var(--warn) calc(16% + var(--i) * 12%), var(--surface));
   }
   .step {
     display: grid;
@@ -352,6 +436,14 @@
     gap: 8px 20px;
     min-height: 52px;
   }
+  .office {
+    margin-top: 10px;
+  }
+  .line small {
+    display: block;
+    color: var(--mute);
+    font-size: var(--t-sm);
+  }
   .always ul {
     display: grid;
     gap: 10px;
@@ -367,7 +459,7 @@
     color: var(--t2);
     font-size: var(--t-sm);
   }
-  @container (max-width: 900px) {
+  @container (max-width: 56.25rem) {
     .desk {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -376,7 +468,7 @@
       order: -1;
     }
   }
-  @container (max-width: 480px) {
+  @container (max-width: 30rem) {
     .steps li {
       gap: 12px;
     }

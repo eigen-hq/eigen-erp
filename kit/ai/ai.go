@@ -24,6 +24,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // Client reaches the models. The zero URL means there is none yet.
@@ -160,7 +162,11 @@ func content(m Msg) any {
 		parts = append(parts, map[string]any{"type": "text", "text": m.Text})
 	}
 	for _, f := range m.Files {
-		parts = append(parts, map[string]any{"type": "text", "text": "File " + f.Name + ":"})
+		name := "File " + f.Name
+		if f.ID != 0 { // by its number the model hands it to an operation
+			name += fmt.Sprintf(" (number %d)", f.ID)
+		}
+		parts = append(parts, map[string]any{"type": "text", "text": name + ":"})
 		switch {
 		case strings.HasPrefix(f.Mime, "image/"):
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + f.Mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data)}})
@@ -232,6 +238,7 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 	if err != nil {
 		return Msg{}, err
 	}
+	b = words.ReadJSON(b, who.From(ctx).Lang)
 	for try := 0; ; try++ {
 		m, again, err := c.ask(ctx, b, r)
 		if err == nil {
@@ -246,14 +253,27 @@ func (c *Client) Chat(ctx context.Context, r Req) (Msg, error) {
 			c.heard(nil)
 			return m, nil
 		}
-		// Not every model takes an effort, and those that do not refuse the whole request.
+		// Not every model takes an effort, nor back what it thought before once a word above it has changed.
+		// Those that do not refuse the whole request.
 		var f *fault.Fault
-		if _, sent := body["reasoning_effort"]; sent && errors.As(err, &f) && f.Code == "model-refuses" {
-			delete(body, "reasoning_effort")
-			if b, err = json.Marshal(body); err != nil {
-				return Msg{}, err
+		if errors.As(err, &f) && f.Code == "model-refuses" {
+			_, effort := body["reasoning_effort"]
+			thought := slices.ContainsFunc(msgs, func(w map[string]any) bool { return w["reasoning_signature"] != nil || w["reasoning_content"] != nil })
+			if thought && (!effort || thinking.MatchString(err.Error())) {
+				for _, w := range msgs {
+					delete(w, "reasoning_signature")
+					delete(w, "reasoning_content")
+				}
+			} else {
+				delete(body, "reasoning_effort")
 			}
-			continue
+			if effort || thought {
+				if b, err = json.Marshal(body); err != nil {
+					return Msg{}, err
+				}
+				b = words.ReadJSON(b, who.From(ctx).Lang)
+				continue
+			}
 		}
 		if again == 0 || try >= 3 {
 			if ctx.Err() == nil {
@@ -275,6 +295,8 @@ func away(err error) *fault.Fault {
 		"Ich komme gerade nicht zum Nachdenken. | Das KI-Modell antwortet nicht. Es ist nichts verloren. | Ich versuche es von selbst wieder, meist hilft eine Minute.",
 		"I cannot think right now. | The AI model does not answer. Nothing is lost. | I try again by myself; a minute usually helps.").With(err).After(3 * time.Minute)
 }
+
+var thinking = regexp.MustCompile(`(?i)signature|thinking. block`)
 
 var unpaid = regexp.MustCompile(`(?i)insufficient_quota|credit balance`)
 

@@ -139,7 +139,7 @@ func (b *Books) turn(ctx context.Context, document int64) (int, bool) {
 // linkAt is the address of a customer's page, also before it works; empty where there is none.
 func (b *Books) linkAt(c Company, d Document) string {
 	ctx := context.Background()
-	if d.Kind == sales.Cancellation || !b.online(ctx, c) {
+	if d.Kind == sales.Cancellation || d.Brought || !b.online(ctx, c) {
 		return ""
 	}
 	n, _ := b.turn(ctx, d.ID)
@@ -256,7 +256,7 @@ func (b *Books) withLink(ctx context.Context, c Company, p Partner, v *DocumentV
 	if v.Replies, err = b.replies(ctx, v.ID); err != nil {
 		return err
 	}
-	if v.IssuedAt == "" || v.Kind == sales.Cancellation || !b.online(ctx, c) {
+	if v.IssuedAt == "" || v.Brought || v.Kind == sales.Cancellation || !b.online(ctx, c) {
 		return nil
 	}
 	end, err := b.ends(ctx, v.Document, p.Private, v.Replies)
@@ -378,7 +378,7 @@ func (b *Books) hear(ctx context.Context, id int64, in saying) error {
 	}
 	ctx = who.With(ctx, who.Person{Name: strings.TrimPrefix(in.Name+", "+d.Doc.Buyer.Name, ", "), Lang: b.Lang(), Via: guest})
 	ctx = store.Begin(ctx, &store.Act{Op: "customerReply", Title: titles[in.Kind], Lasting: "Das hat der Kunde gesagt."})
-	store.Note(ctx, ref("document", id), b.nameOf(d))
+	store.Note(ctx, ref("document", id), b.noted(d))
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		d, err := b.document(ctx, id)
 		if err != nil {
@@ -609,6 +609,8 @@ func (b *Books) linkOps() {
 				return v, err
 			}
 			switch {
+			case v.Brought:
+				return v, v.notOurs()
 			case v.Kind == sales.Cancellation:
 				return v, fault.New(409, "no-page", "Zu einem Storno gibt es keine Seite. | Der Kunde muss dazu nichts tun. | Schick ihm das PDF.", "There is no page for a cancellation. | The customer has nothing to do about it. | Send them the PDF.")
 			case v.IssuedAt == "":
@@ -618,7 +620,7 @@ func (b *Books) linkOps() {
 			case v.Link == nil:
 				return v, fault.New(409, "page-over", "Die Seite für den Kunden ist abgelaufen. | Das Papier ist schon länger erledigt. | Schick ihm das PDF, wenn er es noch einmal braucht.", "The customer's page is over. | The paper has been settled for a while. | Send them the PDF if they need it again.")
 			}
-			store.Note(ctx, ref("document", v.ID), b.nameOf(v.Document))
+			store.Note(ctx, ref("document", v.ID), b.noted(v.Document))
 			if err := b.openLink(ctx, v.ID); err != nil {
 				return v, err
 			}
@@ -631,7 +633,7 @@ func (b *Books) linkOps() {
 			if err != nil {
 				return DocumentView{}, err
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if _, _, err := b.DB.Exec(ctx, `UPDATE link SET ended=1 WHERE document=? AND NOT ended`, d.ID); err != nil {
 				return DocumentView{}, err
 			}
@@ -655,6 +657,9 @@ func (b *Books) linkOps() {
 			}
 			id, err := store.One[int64](ctx, b.DB, `SELECT document FROM reply WHERE id=?`, r.ID)
 			if err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.asSeen(ctx, "answerQuestion", []string{ref("reply", r.ID), ref("document", id)}, id); err != nil {
 				return DocumentView{}, err
 			}
 			d, err := b.document(ctx, id)
@@ -698,7 +703,7 @@ func (b *Books) linkOps() {
 			if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
 				return DocumentView{}, unsent("Die Antwort", "The answer", err)
 			}
-			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
+			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {
 				return DocumentView{}, err
 			}
@@ -716,7 +721,7 @@ func (b *Books) linkOps() {
 			if to := strings.TrimSpace(in.To); to != "" { // not where they wrote from: whoever says yes has to see it
 				name += " (" + to + ")"
 			}
-			return text("Antwort an "+name+" schicken", "Send the answer to "+name).In(b.Lang()), ref("reply", in.Reply)
+			return text("Antwort an "+name+" schicken", "Send the answer to "+name).Both(), ref("reply", in.Reply)
 		}))
 }
 

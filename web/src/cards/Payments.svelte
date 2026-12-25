@@ -73,7 +73,7 @@
   .sum b {
     font-weight: 600;
   }
-  @container (max-width: 560px) {
+  @container (max-width: 35rem) {
     label {
       flex-wrap: wrap;
       row-gap: 0;

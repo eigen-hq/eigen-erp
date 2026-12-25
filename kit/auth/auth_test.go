@@ -210,7 +210,7 @@ func TestSignIn(t *testing.T) {
 	if s, _ := scim("GET", "/Users", "wrong", ""); s != 401 {
 		t.Fatal("SCIM without the key")
 	}
-	if s, b := scim("POST", "/Users", "people-key", `{"externalId":"b2","userName":"ben@example.com","displayName":"Ben Kurz","active":true}`); s != 201 {
+	if s, b := scim("POST", "/Users", "people-key", `{"externalId":"b2","userName":"ben@example.com","displayName":"Ben Kurz","preferredLanguage":"de","active":true}`); s != 201 || !strings.Contains(b, `"preferredLanguage":"de"`) {
 		t.Fatal(s, b)
 	}
 	if _, b := scim("GET", "/Users?filter="+url.QueryEscape(`externalId eq "b2"`), "people-key", ""); !strings.Contains(b, `"totalResults":1`) || !strings.Contains(b, "Ben Kurz") {
@@ -219,6 +219,25 @@ func TestSignIn(t *testing.T) {
 	if ps, _ := a.People(ctx); len(ps) != 2 {
 		t.Fatalf("people: %+v", ps)
 	}
+	// The platform's language counts until they read another one here, and again once it changes there.
+	reads := func(want, home string) {
+		t.Helper()
+		if p, err := a.Get(ctx, "b2"); err != nil || p.Lang != want || p.Home != home {
+			t.Fatalf("Ben reads %s, the platform says %s, %v; want %s and %s", p.Lang, p.Home, err, want, home)
+		}
+	}
+	reads("de", "de")
+	if _, _, err := db.Exec(ctx, `UPDATE kit_person SET lang='en' WHERE sub='b2'`); err != nil {
+		t.Fatal(err)
+	}
+	put := func(lang string) {
+		scim("PUT", "/Users/b2", "people-key", `{"externalId":"b2","userName":"ben@example.com","displayName":"Ben Kurz","preferredLanguage":"`+lang+`","active":true}`)
+	}
+	put("de")
+	reads("en", "de")
+	put("en-GB")
+	put("de")
+	reads("de", "de")
 	if s, _ := scim("DELETE", "/Users/b2", "people-key", ""); s != 204 {
 		t.Fatal(s)
 	}

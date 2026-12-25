@@ -3,12 +3,14 @@ package books
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/bank"
 	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -35,7 +37,17 @@ type Today struct {
 	Reading    int             `json:"reading" jsonschema:"bills being read right now"`
 	Unclear    int             `json:"unclear" jsonschema:"movements on the account nobody has explained"`
 	Gaps       []Gap           `json:"gaps" jsonschema:"what is missing before the first invoice may go out"`
+	Todo       []Todo          `json:"todo" jsonschema:"what only a person can do or say, besides the prepared steps that wait for a yes: a transfer at the bank, a missing receipt"`
 	Empty      bool            `json:"empty" jsonschema:"nothing has happened here yet"`
+}
+
+// Todo is something that waits for a person and is no card.
+type Todo struct {
+	Ref    string `json:"ref" jsonschema:"what it is about; it opens there"`
+	Title  string `json:"title"`
+	Why    string `json:"why"`
+	Due    string `json:"due,omitempty"`
+	Urgent bool   `json:"urgent,omitempty"`
 }
 
 // Heap is some papers and what they come to.
@@ -49,11 +61,14 @@ const ahead = 60 // days the outlook goes
 func (b *Books) todayOps() {
 	op.Add(b.R, op.Op{Name: "getToday", Kind: op.Read, Title: text("Lage ansehen", "See how things stand"),
 		About: "How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person."},
-		func(ctx context.Context, _ app.None) (Today, error) { return b.today(ctx) })
+		func(ctx context.Context, _ app.None) (Today, error) {
+			b.freshAll(ctx)
+			return b.today(ctx)
+		})
 }
 
 func (b *Books) today(ctx context.Context) (Today, error) {
-	v := Today{Past: []outlook.Point{}, Gaps: []Gap{}}
+	v := Today{Past: []outlook.Point{}, Gaps: []Gap{}, Todo: []Todo{}}
 	today := b.Today()
 	c, err := b.companyView(ctx)
 	if err != nil {
@@ -82,6 +97,13 @@ func (b *Books) today(ctx context.Context) (Today, error) {
 	drafts, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE state='draft'`)
 	v.Empty = n == 0 && (drafts == 0 || len(v.Gaps) > 0)
 	v.Says = v.words().In(b.lang(ctx))
+	if err != nil {
+		return v, err
+	}
+	l, err := b.Waiting(ctx)
+	for _, w := range l {
+		v.Todo = append(v.Todo, Todo{w.Ref, w.Title, w.Why, w.Due, w.Urgent})
+	}
 	return v, err
 }
 
@@ -276,7 +298,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 		e := entries[i]
 		list = append(list, e.bank())
 		// What customers pay comes with their invoices, what we owe with its bill, tax is worked out below.
-		if len(e.Papers) > 0 && (e.Sum > 0 || paying[e.IBAN]) || e.Purpose == "vat" && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
+		if len(e.Papers) > 0 && (e.Sum > 0 || paying[e.IBAN]) || (e.Purpose == "vat" || e.Purpose == "vat-ahead") && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
 			known[e.Key] = true
 		}
 	}
@@ -309,43 +331,57 @@ func (b *Books) arriving(ctx context.Context) (map[string]amount.Cents, error) {
 	return out, err
 }
 
-// taxDue is the VAT that will go to the tax office, by the tenth of the month after.
+// taxDue is the VAT that will move, on the day of each return, and the special advance. What is reported and
+// has to be transferred stands among what we have to pay already.
 func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]outlook.Item, error) {
-	if c.Tax.Small || c.Tax.Every == "never" {
+	if c.taxStep() == 0 {
 		return nil, nil
 	}
-	step := 1
-	if c.Tax.Every == "quarter" {
-		step = 3
+	var periods []taxPeriod
+	soon := func(p taxPeriod) bool { due := c.taxDay(p); return due.After(today.Time) && !due.After(end.Time) }
+	for p := c.taxPeriod(months(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
+		if soon(p) && !c.on(p.To).Tax.Small {
+			periods = append(periods, p)
+		}
+	}
+	for _, y := range []int{today.Year(), end.Year()} {
+		if p := aheadOf(y); c.paysAhead(y) && soon(p) && (len(periods) == 0 || periods[len(periods)-1].Key != p.Key) {
+			periods = append(periods, p)
+		}
+	}
+	if len(periods) == 0 {
+		return nil, nil
+	}
+	sent, _, err := b.taxReported(ctx)
+	if err != nil {
+		return nil, err
+	}
+	office, err := b.taxOffice(ctx, c)
+	if err != nil {
+		return nil, err
 	}
 	var out []outlook.Item
-	first := sales.On(today.Year(), today.Month(), 1)
-	for i := -5; i <= 1; i++ {
-		start := months(first, i)
-		if int(start.Month()-1)%step != 0 {
-			continue
-		}
-		due := months(start, step).Plus(9)
-		if c.Tax.Later {
-			due = months(due, 1)
-		}
-		if !due.After(today.Time) || due.After(end.Time) {
-			continue
-		}
+	for _, p := range periods {
 		var sum amount.Cents
-		for n := range step {
-			m := months(start, n)
-			if m.After(today.Time) {
-				break
+		if i := slices.IndexFunc(sent, func(r reported) bool { return r.Period == p.Key }); i >= 0 {
+			if sum = sent[i].rest(); sum > 0 && !office.Debit {
+				continue
 			}
-			v, err := b.month(ctx, m.Format("2006-01"))
+		} else if p.Ahead {
+			v, err := b.aheadView(ctx, c, p, before{})
 			if err != nil {
 				return nil, err
 			}
-			sum += v.Tax
+			sum = v.Due
+		} else {
+			list, err := b.inReturn(ctx, c.on(p.To), p)
+			if err != nil {
+				return nil, err
+			}
+			_, sum = vat.Fill(amountsOf(list), "de")
 		}
 		if sum != 0 {
-			out = append(out, outlook.Item{Day: due, Sum: -sum, Name: text("Umsatzsteuer", "VAT").In(b.lang(ctx)), Kind: "tax"})
+			out = append(out, outlook.Item{Day: c.taxDay(p), Sum: -sum, Name: p.about(b.lang(ctx)), Kind: "tax"})
 		}
 	}
 	return out, nil
@@ -375,10 +411,10 @@ func (v Today) words() words.T {
 	if v.Known {
 		switch {
 		case low.Sum < 0 && v.Owed.Sum > 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Text("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Long("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
 				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
 		case low.Sum < 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Text("de"), round(-low.Sum, "de")),
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Long("de"), round(-low.Sum, "de")),
 				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
 		case low.Sum < v.Balance*9/10:
 			say(text(fmt.Sprintf("Das Geld reicht. In den nächsten zwei Monaten werden es nie weniger als etwa %s.", round(low.Sum, "de")),
@@ -389,14 +425,22 @@ func (v Today) words() words.T {
 	}
 	switch {
 	case v.Late.Count == 1:
-		say(text(fmt.Sprintf("Eine Rechnung über %s ist überfällig.", round(v.Late.Sum, "de")), fmt.Sprintf("One invoice over %s is overdue.", round(v.Late.Sum, "en"))))
+		say(text(fmt.Sprintf("Eine Rechnung über %s ist überfällig.", round(v.Late.Sum, "de")), fmt.Sprintf("One invoice for %s is overdue.", round(v.Late.Sum, "en"))))
 	case v.Late.Count > 1:
 		say(text(fmt.Sprintf("%d Rechnungen sind überfällig, zusammen %s.", v.Late.Count, round(v.Late.Sum, "de")), fmt.Sprintf("%d invoices are overdue, %s together.", v.Late.Count, round(v.Late.Sum, "en"))))
 	case v.Owed.Count > 0:
 		say(text("Niemand ist mit einer Zahlung zu spät.", "Nobody is late with a payment."))
 	}
 	if out.De == "" {
-		return text("Hier ist alles erledigt. Gib mir einen Kontoauszug, dann sage ich dir auch, ob das Geld reicht.", "Everything is done here. Give me a bank statement, and I can tell you whether the money lasts, too.")
+		switch {
+		case v.Drafts == 1:
+			say(text("Ein Entwurf ist noch nicht verschickt.", "One draft has not been sent yet."))
+		case v.Drafts > 1:
+			say(text(fmt.Sprintf("%d Entwürfe sind noch nicht verschickt.", v.Drafts), fmt.Sprintf("%d drafts have not been sent yet.", v.Drafts)))
+		default:
+			say(text("Wie viel Geld da ist, weiß ich noch nicht.", "I do not know yet how much money there is."))
+		}
+		say(text("Gib mir einen Kontoauszug, dann sage ich dir, ob es reicht.", "Give me a bank statement, and I tell you whether it lasts."))
 	}
 	return out
 }

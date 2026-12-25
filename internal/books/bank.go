@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -77,13 +79,22 @@ func (e Entry) bank() bank.Entry {
 }
 
 func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry, error) {
-	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.day DESC, e.id DESC`, args...)
+	l, _, err := b.entriesUpTo(ctx, math.MaxInt32, where, args...)
+	return l, err
+}
+
+// entriesUpTo says as well whether there are more. What nobody has explained yet is never among those left out.
+func (b *Books) entriesUpTo(ctx context.Context, most int, where string, args ...any) ([]Entry, bool, error) {
+	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.state='open' AND l.id IS NULL DESC, e.day DESC, e.id DESC LIMIT `+itoa(most+1), args...)
+	more := len(l) > most
+	l = l[:min(most, len(l))]
+	slices.SortFunc(l, func(a, b Entry) int { return cmp.Or(cmp.Compare(b.Day, a.Day), cmp.Compare(b.ID, a.ID)) })
 	for part := range slices.Chunk(l, 500) {
 		if err := b.paid(ctx, part); err != nil {
-			return l, err
+			return l, more, err
 		}
 	}
-	return l, err
+	return l, more, err
 }
 
 // paid adds to movements what they pay.
@@ -145,27 +156,49 @@ type assignIn struct {
 	Rest string `json:"rest,omitempty" jsonschema:"when a customer paid a little less: early (a discount for paying soon) lets the rest go; left out, the rest stays open"`
 }
 
+// entryQuery narrows a list of movements.
+type entryQuery struct {
+	Account int64  `json:"account,omitempty"`
+	State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Text    string `json:"text,omitempty" jsonschema:"words that all stand in the name, the text or the papers it paid, or the beginning of the sum"`
+}
+
+func (b *Books) findEntries(ctx context.Context, most int, in entryQuery) ([]Entry, bool, error) {
+	some := most
+	if in.Text != "" {
+		some = math.MaxInt32 // what a movement is for in words is known only once it is read
+	}
+	l, more, err := b.entriesUpTo(ctx, some, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4)`, in.Account, in.State, in.From, in.To)
+	if in.Text != "" {
+		l = slices.DeleteFunc(l, func(e Entry) bool {
+			texts := []string{e.Name, e.Text, e.Says}
+			for _, p := range e.Papers {
+				texts = append(texts, p.Name)
+			}
+			return !finds(in.Text, e.Sum, texts...)
+		})
+		l, more = l[:min(most, len(l))], len(l) > most
+	}
+	return l, more, err
+}
+
 func (b *Books) bankOps() {
 	type list struct {
 		Accounts []Account `json:"accounts"`
 		Entries  []Entry   `json:"entries"`
+		More     bool      `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 	}
 	op.Add(b.R, op.Op{Name: "listEntries", Kind: op.Read, Title: text("Konto ansehen", "See the account"),
 		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for."},
-		func(ctx context.Context, in struct {
-			Account int64  `json:"account,omitempty"`
-			State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
-			From    string `json:"from,omitempty"`
-			To      string `json:"to,omitempty"`
-			Text    string `json:"text,omitempty"`
-		}) (list, error) {
+		func(ctx context.Context, in entryQuery) (list, error) {
 			var out list
 			var err error
 			if out.Accounts, err = b.accounts(ctx); err != nil {
 				return out, err
 			}
-			out.Entries, err = b.entries(ctx, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4) AND (?5='' OR e.name LIKE '%'||?5||'%' OR e.text LIKE '%'||?5||'%')`,
-				in.Account, in.State, in.From, in.To, in.Text)
+			out.Entries, out.More, err = b.findEntries(ctx, onePage, in)
 			return out, err
 		})
 	type entryOut struct {
@@ -262,7 +295,7 @@ func (b *Books) bankOps() {
 			if e.Handed != "" {
 				return e, handedStays()
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.free(ctx, e); err != nil {
 					return err
@@ -290,7 +323,7 @@ func (b *Books) bankOps() {
 			if e.Handed != "" {
 				return e, handedStays()
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := b.free(ctx, e); err != nil {
 					return err
@@ -313,7 +346,7 @@ func (b *Books) bankOps() {
 			if err != nil {
 				return e, err
 			}
-			store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			if _, _, err := b.DB.Exec(ctx, `INSERT INTO lost_paper (entry, reason, at) VALUES (?,?,?) ON CONFLICT(entry) DO UPDATE SET reason=excluded.reason`, e.ID, strings.TrimSpace(string(in.Category)+" "+in.Reason), b.stamp()); err != nil {
 				return e, err
 			}
@@ -691,7 +724,7 @@ func (b *Books) pays(ctx context.Context, e Entry, parts []match.Part, why strin
 			return err
 		}
 	}
-	store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+	store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 	if err := b.drop(ctx, ref("entry", e.ID)); err != nil {
 		return err
 	}
@@ -876,6 +909,12 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	for i := len(list) - 1; i >= 0; i-- { // the oldest first
 		e := list[i]
 		act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Zahlung zugeordnet", "Matched a payment")})
+		if tax, err := b.taxLeft(act, e); err != nil {
+			return found, err
+		} else if tax {
+			found++
+			continue
+		}
 		hit, ok := match.Find(e.bank(), papers)
 		switch {
 		case ok && hit.Sure:
@@ -908,7 +947,7 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 				continue
 			}
 			act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Bewegung erklärt", "Explained a movement")})
-			store.Note(act, ref("entry", e.ID), e.what(b.Lang()))
+			store.Note(act, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 			if err := b.DB.Update(act, "entry", e.ID, store.Set{"state": done, "purpose": purpose, "why": why}); err != nil {
 				return found, err
 			}
@@ -917,6 +956,9 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	}
 	return found, nil
 }
+
+// ofBill are the words of a payment for a bill.
+var ofBill = regexp.MustCompile(`(?i)\b(rechnung\w*|rechn|rg|re|r-?nr|kunden\w*|kd|invoice|bill|inkl|incl|einschl|zzgl|plus|netto|brutto|net|gross)\b`)
 
 // purposeOf explains a movement without a paper: by what a person said about the same sender before, or by its words.
 func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, err error) {
@@ -937,16 +979,17 @@ func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, er
 		}
 		return "transfer", "words", nil
 	}
-	if p, ok := accounts.GuessPurpose(e.Sum > 0, e.Name, e.Text, e.Reason); ok {
-		return p, "words", nil
+	p, ok := accounts.GuessPurpose(e.Sum > 0, e.Name, e.Text, e.Reason)
+	if !ok || (p == "vat" || p == "vat-ahead") && !taxCollector.MatchString(e.Name) && ofBill.MatchString(e.Text+" "+e.Reason) {
+		return "", "", nil // a bill that names its tax goes to no tax office
 	}
-	return "", "", nil
+	return p, "words", nil
 }
 
 // askEntry asks a person whether a payment belongs to what it looks like.
 func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 	if e.Hint == nil || fmt.Sprint(*e.Hint) != fmt.Sprint(hit) {
-		store.Note(ctx, ref("entry", e.ID), e.what(b.Lang()))
+		store.Note(ctx, ref("entry", e.ID), text(e.what("de"), e.what("en")).Both())
 		if err := b.DB.Update(ctx, "entry", e.ID, store.Set{"hint": hit}); err != nil {
 			return err
 		}
@@ -979,7 +1022,7 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 	if hit.Why == "cash" {
 		title = text("Ging "+what+" doch über das Konto?", "Did "+what+" go through the account after all?")
 		why = text("Eingetragen ist: bar bezahlt. Auf dem Konto steht aber genau dieser Betrag, "+e.what("de")+".", "It is down as paid in cash. But the account shows exactly this sum, "+e.what("en")+".")
-		without = text("Dann bleibt die Bewegung auf dem Konto ungeklärt.", "Then the movement on the account stays unexplained.")
+		without = text("Die Bewegung auf dem Konto bleibt ungeklärt.", "The movement on the account stays unexplained.")
 	}
 	return b.propose(ctx, desk.Proposal{Op: "assignEntry", Kind: "entry", Ref: ref("entry", e.ID), Rank: 40}, in, title, why, without)
 }
@@ -987,7 +1030,7 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 func (b *Books) paperName(ctx context.Context, r string) string {
 	if id, ok := refID(r, "document"); ok {
 		if d, err := b.document(ctx, id); err == nil {
-			return b.nameOf(d)
+			return b.noted(d)
 		}
 	}
 	if id, ok := refID(r, "expense"); ok {

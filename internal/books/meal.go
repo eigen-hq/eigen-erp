@@ -16,7 +16,7 @@ import (
 func (b *Books) bookedAs(ctx context.Context, e Expense) string {
 	name, d := e.Doc.Supplier.Name, e.Doc
 	if name == "" {
-		name = b.billName(ctx, e)
+		name = b.billIn(ctx, e, "de")
 	}
 	switch {
 	case d.Trip != nil:
@@ -27,7 +27,7 @@ func (b *Books) bookedAs(ctx context.Context, e Expense) string {
 		// With the printed sum and the rate the tax can be worked out at another one.
 		return name + ", " + printed(d, "de") + " zum Kurs " + amount.Group(d.Foreign.Rate.Decimal(), "de") + " " + d.Text
 	}
-	return strings.TrimSpace(b.billName(ctx, e) + " " + d.Text)
+	return strings.TrimSpace(b.billIn(ctx, e, "de") + " " + d.Text)
 }
 
 func filled(s ...string) (out []string) {

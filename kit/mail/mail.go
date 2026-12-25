@@ -3,6 +3,7 @@ package mail
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -46,16 +47,38 @@ type Box struct {
 	// Address and Name are the sender's.
 	Address string `json:"address"`
 	Name    string `json:"name"`
+	// Answers is where answers go when a mail does not say so, for an address that takes no mail itself.
+	Answers func(ctx context.Context) []Who `json:"-"`
 	// Root is the folder a shared mailbox lies under, such as "Shared Folders/contact@example.com".
 	Root string `json:"root,omitempty"`
 	// Config replaces the TLS settings, for tests.
 	Config *tls.Config `json:"-"`
 }
 
-func refused(address string, err error) *fault.Fault {
+func (b *Box) refused(err error) *fault.Fault {
+	address := b.Address
+	if b.Token != nil { // no password was typed: the cell signs in as the person
+		return Gone(address).With(err)
+	}
 	return fault.New(401, "mailbox-refused",
 		"Das Postfach "+address+" lässt mich nicht hinein. | Der Anbieter nimmt Name oder Passwort nicht an. Viele Anbieter, auch Google und Apple, wollen dafür ein eigenes App-Passwort. | Leg beim Anbieter ein App-Passwort an und trag es hier ein.",
 		"The mailbox "+address+" does not let me in. | The provider does not take the name or password. Many providers, Google and Apple among them, want an app password for this. | Create an app password with the provider and enter it here.").With(err)
+}
+
+// Gone says that a mailbox of the cell is not there any more, or not for whoever asks.
+func Gone(address string) *fault.Fault {
+	return fault.New(410, "mailbox-gone",
+		"Das Postfach "+address+" gibt es nicht mehr. | Es wurde in der Plattform gelöscht, oder der Zugang dazu ist weg. Was von dort schon hier ist, bleibt. | Leg es in der Plattform wieder an, oder trenn es hier.",
+		"The mailbox "+address+" is no longer there. | It was deleted in the platform, or the access to it is gone. What came from there stays here. | Create it in the platform again, or disconnect it here.")
+}
+
+// noPasswords says that this provider lets no program in with a password. Microsoft switched it off for
+// every mailbox in 2022 and brings it back for nobody, app passwords included
+// (learn.microsoft.com, Deprecation of Basic authentication in Exchange Online).
+func noPasswords(domain string) *fault.Fault {
+	return fault.New(409, "mailbox-no-passwords",
+		"In die Postfächer von "+domain+" komme ich mit einem Passwort nicht hinein. | Sie liegen bei Microsoft, und Microsoft lässt andere Programme mit Passwort nicht mehr zu, auch nicht mit einem App-Passwort. | Eure Zelle kann die Postfächer zu sich holen, mit allen Mails: In der Console unter „Bring your company over“. Danach verbindest du sie hier mit einem Klick.",
+		"A password does not get me into the mailboxes of "+domain+". | They are at Microsoft, and Microsoft no longer lets other programs in with a password, an app password included. | Your cell can bring the mailboxes over, with all their mail: in the console under \"Bring your company over\". After that you connect them here with one click.")
 }
 
 func unreachable(host string, err error) *fault.Fault {
@@ -140,8 +163,9 @@ func (b *Box) Open(ctx context.Context) (*Conn, error) {
 			return nil, f
 		}
 		var ie *imap.Error
-		if errors.As(err, &ie) {
-			return nil, refused(b.Address, err)
+		var oe *sasl.OAuthBearerError
+		if errors.As(err, &ie) || errors.As(err, &oe) {
+			return nil, b.refused(err)
 		}
 		return nil, unreachable(b.IMAP.Host, err)
 	}
@@ -193,6 +217,9 @@ func (x *Conn) Folders() ([]Folder, error) {
 			seen[f.Role] = true
 		}
 		out = append(out, f)
+	}
+	if len(out) == 0 && x.box.Root != "" && !strings.HasSuffix(x.box.Root, "/") { // every mailbox has an inbox; a shared one that shows none is not shared any more
+		return nil, Gone(x.box.Address)
 	}
 	for i, f := range out {
 		last := f.Name[strings.LastIndexAny(f.Name, "/.")+1:]
@@ -344,6 +371,9 @@ func (x *Conn) Wait(ctx context.Context, folder string, d time.Duration) error {
 
 // Send hands a mail to the mailbox's server and lays a copy into the sent folder, if the server does not.
 func (b *Box) Send(ctx context.Context, m Out) ([]byte, error) {
+	if len(m.ReplyTo) == 0 && b.Answers != nil {
+		m.ReplyTo = b.Answers(ctx)
+	}
 	raw, to, err := m.Build(b)
 	if err != nil {
 		return nil, err
@@ -379,13 +409,11 @@ func (b *Box) Send(ctx context.Context, m Out) ([]byte, error) {
 			s = sasl.NewLoginClient(b.User, b.Password)
 		}
 		if err := c.Auth(s); err != nil {
-			return nil, refused(b.Address, err)
+			return nil, b.refused(err)
 		}
 	}
 	if err := c.SendMail(b.Address, to, bytes.NewReader(raw)); err != nil {
-		return nil, fault.New(502, "mail-refused",
-			"Die Mail ging nicht hinaus. | Der Mailserver nimmt sie nicht an. Der Entwurf ist noch da. | Prüf die Adresse. Stimmt sie, versuch es in ein paar Minuten noch einmal.",
-			"The mail did not go out. | The mail server does not take it. The draft is still here. | Check the address. If it is right, try again in a few minutes.").With(err)
+		return nil, b.unsent(err)
 	}
 	_ = c.Quit()
 	return raw, nil
@@ -448,19 +476,22 @@ func Find(ctx context.Context, address string) (in, out Server, err error) {
 		return in, out, nil
 	}
 	if a, b, ok := autoconfig(ctx, "https://autoconfig."+domain+"/mail/config-v1.1.xml?emailaddress="+address); ok {
+		if strings.HasSuffix(strings.ToLower(a.Host), ".office365.com") {
+			return in, out, noPasswords(domain)
+		}
 		return a, b, nil
 	}
 	hosts := []string{domain, "mail." + domain, "imap." + domain}
 	if mx, err := net.DefaultResolver.LookupMX(ctx, domain); err == nil && len(mx) > 0 {
 		h := strings.ToLower(strings.TrimSuffix(mx[0].Host, "."))
 		// The big hosts take mail for a domain under one name and hand it out under another.
-		for suffix, own := range map[string]string{".google.com": "gmail.com", ".googlemail.com": "gmail.com", ".outlook.com": "office365.com", ".icloud.com": "mail.me.com"} {
+		for suffix, own := range map[string]string{".google.com": "gmail.com", ".googlemail.com": "gmail.com", ".outlook.com": "", ".icloud.com": "mail.me.com"} {
 			if strings.HasSuffix(h, suffix) {
 				if own == "mail.me.com" {
 					return Server{"imap.mail.me.com", 993, "tls"}, Server{"smtp.mail.me.com", 587, "starttls"}, nil
 				}
-				if own == "office365.com" {
-					return Server{"outlook.office365.com", 993, "tls"}, Server{"smtp.office365.com", 587, "starttls"}, nil
+				if own == "" {
+					return in, out, noPasswords(domain)
 				}
 				return Server{"imap." + own, 993, "tls"}, Server{"smtp." + own, 465, "tls"}, nil
 			}
@@ -500,6 +531,36 @@ func Find(ctx context.Context, address string) (in, out Server, err error) {
 			"I cannot find the mail server of "+domain+" by myself. | The provider does not name it anywhere. | Tell me the addresses for IMAP and SMTP; the provider's help has them.")
 	}
 	return in, out, nil
+}
+
+// Named fills in what somebody left out who only knows the names of the servers, or wrote one with its
+// port. A password never crosses the internet in the open: what is not encrypted from the first byte
+// changes over before anyone signs in.
+func Named(ctx context.Context, in, out Server) (Server, Server) {
+	for _, s := range []*Server{&in, &out} {
+		s.Host = strings.TrimSpace(s.Host)
+		if h, p, err := net.SplitHostPort(s.Host); err == nil {
+			s.Host = h
+			s.Port, _ = strconv.Atoi(p)
+		}
+	}
+	in.Port = cmp.Or(in.Port, 993)
+	if out.Port == 0 {
+		out.Port = 587
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: out.Host}}
+		if c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(out.Host, "465")); err == nil {
+			c.Close()
+			out.Port = 465
+		}
+	}
+	in.TLS, out.TLS = "tls", "tls"
+	if in.Port == 143 {
+		in.TLS = "starttls"
+	}
+	if out.Port == 587 || out.Port == 25 {
+		out.TLS = "starttls"
+	}
+	return in, out
 }
 
 func autoconfig(ctx context.Context, url string) (in, out Server, ok bool) {

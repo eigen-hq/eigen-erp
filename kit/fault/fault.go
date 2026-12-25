@@ -6,6 +6,8 @@ package fault
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -58,6 +60,15 @@ type Said struct {
 	Raw    string `json:"raw,omitempty"`
 }
 
+// Tell is Say for somebody who is not to see our insides: what nobody foresaw is for the log and for admins.
+func (f *Fault) Tell(lang string, admin bool) Said {
+	s := f.Say(lang)
+	if f.Code == ours && !admin {
+		s.Raw = ""
+	}
+	return s
+}
+
 func (f *Fault) Say(lang string) Said {
 	p := strings.SplitN(f.Says.In(lang), "|", 3)
 	for len(p) < 3 {
@@ -70,13 +81,32 @@ func (f *Fault) Say(lang string) Said {
 	return s
 }
 
+// Both says it for whoever reads it later, each in their language (words.T.Both).
+func (f *Fault) Both() Said {
+	de, en := f.Say("de"), f.Say("en")
+	return Said{Error: words.T{De: de.Error, En: en.Error}.Both(), Code: de.Code, Detail: words.T{De: de.Detail, En: en.Detail}.Both(), Next: words.T{De: de.Next, En: en.Next}.Both(), Op: de.Op, Raw: de.Raw}
+}
+
+const ours = "ours"
+
+// Safely runs f. A mistake in it that would end the program comes back as an error, and the log says where it is.
+func Safely(f func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("a mistake in the program", "panic", p, "where", string(debug.Stack()))
+			err = fmt.Errorf("panic: %v", p)
+		}
+	}()
+	return f()
+}
+
 // Of turns any error into a fault. One nobody wrote words for is ours.
 func Of(err error) *Fault {
 	var f *Fault
 	if errors.As(err, &f) {
 		return f
 	}
-	return New(500, "ours",
+	return New(500, ours,
 		"Das hat nicht geklappt. | Der Fehler liegt bei uns, nicht bei dir. Es ist nichts verloren. | Versuch es gleich noch einmal.",
 		"That did not work. | The mistake is ours, not yours. Nothing is lost. | Try again in a moment.").With(err)
 }

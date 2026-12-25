@@ -50,11 +50,15 @@ type Books struct {
 	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
 	// asker stands in for the one that reads what customers write.
 	asker func(ctx context.Context, m *ai.Client, r ai.Req) (meant, error)
-	types map[reflect.Type]*jsonschema.Schema
+	// sorter stands in for the one that finds out what the columns of a strange list are.
+	sorter func(ctx context.Context, m *ai.Client, r ai.Req) (sorted, error)
+	types  map[reflect.Type]*jsonschema.Schema
 
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
 
+	looksMu sync.Mutex
+	looks   map[glance]time.Time
 	toolsMu sync.Mutex
 	tools   map[string]toolList
 
@@ -89,6 +93,7 @@ func New(k *app.Kit) *Books {
 	b.accountOps()
 	b.learnOps()
 	b.partnerOps()
+	b.bringOps()
 	b.documentOps()
 	b.stepOps()
 	b.linkOps()
@@ -106,7 +111,11 @@ func New(k *app.Kit) *Books {
 	b.projectOps()
 	b.priceOps()
 	b.monthOps()
+	b.taxOps()
+	b.taxPayOps()
 	b.yearOps()
+	b.smallOps()
+	b.tableOps()
 	b.exportOps()
 	b.howtoOps()
 	b.todayOps()
@@ -275,20 +284,19 @@ func refID(ref, kind string) (int64, bool) {
 	return n, ok && err == nil
 }
 
-// propose lays a step on the stack, in the company's language: whoever decides reads it there.
+// propose lays a step on the stack. Whoever looks at it reads it in their own language.
 func (b *Books) propose(ctx context.Context, p desk.Proposal, input any, title, why, without words.T) error {
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return err
 	}
-	l := b.Lang()
-	p.Input, p.Title, p.Why, p.Without = raw, title.In(l), why.In(l), without.In(l)
-	// The same question is not asked twice, and a no stays a no.
+	p.Input, p.Title, p.Why, p.Without = raw, title.Both(), why.Both(), without.Both()
+	// The same question is not asked twice, a no stays a no, and a yes for later stays a yes.
 	old, err := store.All[struct {
 		State string `json:"state"`
 		Input string `json:"input"`
 		Why   string `json:"why"`
-	}](ctx, b.DB, `SELECT state, input, why FROM proposal WHERE ref=? AND kind=? AND op=? AND state IN ('open','later','no') ORDER BY id DESC LIMIT 1`, p.Ref, p.Kind, p.Op)
+	}](ctx, b.DB, `SELECT state, input, why FROM proposal WHERE ref=? AND kind=? AND op=? AND state IN ('open','later','timed','no') ORDER BY id DESC LIMIT 1`, p.Ref, p.Kind, p.Op)
 	if err != nil {
 		return err
 	}

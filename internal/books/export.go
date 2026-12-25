@@ -522,6 +522,9 @@ func (b *Books) firm(c Company) []any {
 	if c.Tax.Small {
 		small, vat, every = "ja", "keine, Paragraf 19 UStG", ""
 	}
+	if c.Tax.Until != "" {
+		small = "bis " + c.Tax.Until
+	}
 	s := c.Seller
 	return []any{int64(1), s.Name, s.Street, s.Zip, s.City, s.Country, s.TaxNumber, s.VatID, s.IBAN, s.Register, small, vat, every, "SKR" + string(c.Advisor.Chart), c.Advisor.Name}
 }
@@ -567,7 +570,7 @@ func german(day string) string { return day[8:] + "." + day[5:7] + "." + day[:4]
 // check adds up what lies in the time asked for, to hold the tables against, and the app itself.
 func (x *pack) check(ctx context.Context) error {
 	for _, c := range []struct{ of, sql string }{
-		{"Rechnungen und Stornos", `SELECT count(*), coalesce(sum(net),0), coalesce(sum(gross),0) FROM document WHERE kind<>'quote' AND issued_at<>'' AND day` + within},
+		{"Rechnungen und Stornos", `SELECT count(*), coalesce(sum(net),0), coalesce(sum(gross),0) FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND day` + within},
 		{"Geprüfte Belege", `SELECT (SELECT count(*) FROM expense WHERE state='ok' AND day` + within + `), ` + splitSum("net") + `, ` + splitSum("net") + `+` + splitSum("vat") + ` FROM expense e, json_each(e.doc,'$.splits') s WHERE e.state='ok' AND e.day` + within},
 	} {
 		var n int

@@ -48,6 +48,10 @@ func gapWords(g sales.Gap) words.T {
 		return text("Die Anschrift des Kunden fehlt.", "The customer's address is missing.")
 	case "buyer-vat-id":
 		return text("Die USt-IdNr. des Kunden fehlt. Ohne sie fällt hier deutsche Steuer an.", "The customer's VAT ID is missing. Without it German tax applies.")
+	case "buyer-vat-id-reverse":
+		return text("Die USt-IdNr. des Kunden fehlt. Weil er die Steuer hier selbst zahlt, nimmt seine Software die E-Rechnung nur mit ihr an.", "The customer's VAT ID is missing. As they pay the tax here themselves, their software takes the e-invoice only with it.")
+	case "seller-vat-id":
+		return text("Eure USt-IdNr. fehlt. Auf eine Rechnung ohne deutsche Steuer ins Ausland gehört sie. Ihr bekommt sie kostenlos beim Bundeszentralamt für Steuern.", "Your VAT ID is missing. It belongs on an invoice that goes abroad without German tax. You get one free of charge from the Bundeszentralamt für Steuern.")
 	case "when-done":
 		return text("Es fehlt, wann die Arbeit gemacht wurde.", "It is missing when the work was done.")
 	case "no-lines":

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Hit = { href: string; title: string; sub?: string; company?: boolean; icon?: import("@cell/ui/icons").IconName };
+  export type Hit = { href: string; title: string; sub?: string; company?: boolean; web?: string; icon?: import("@cell/ui/icons").IconName };
 </script>
 
 <script lang="ts">
@@ -8,8 +8,9 @@
   import Icon from "@cell/ui/Icon.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
   import { tick, untrack } from "svelte";
-  import { fileURL } from "./api.ts";
+  import { fileURL, type Uploaded } from "./api.ts";
   import Avatar from "./Avatar.svelte";
+  import Away from "./Away.svelte";
   import { moves } from "./alive.ts";
   import { onTalk } from "./data.svelte.ts";
   import { go } from "./router.svelte.ts";
@@ -17,15 +18,31 @@
   import { talk } from "./talk.svelte.ts";
   import Talk from "./Talk.svelte";
   import { canSpeak, listen, type Listening } from "./voice.ts";
+  import { announce } from "./dialog.ts";
   import { t } from "./words.ts";
 
-  let { ideas, find, speech = false, model = true }: { ideas: string[]; find?: (q: string) => Promise<Hit[]>; speech?: boolean; model?: boolean } = $props();
+  let {
+    ideas,
+    find,
+    offer,
+    speech = false,
+    model = true,
+  }: {
+    ideas: string[];
+    find?: (q: string) => Promise<Hit[]>;
+    /** What the app does with a file by itself, such as taking in a list: it stands above the line, and a click takes the file there. */
+    offer?: (file: Uploaded) => Hit | undefined;
+    speech?: boolean;
+    model?: boolean;
+  } = $props();
   let field = $state<HTMLTextAreaElement>(), pick = $state<HTMLInputElement>(), dock = $state<HTMLElement>();
-  let text = $state(""), hits = $state.raw<Hit[]>([]), at = $state(-1), over = $state(false), focused = $state(false);
+  let text = $state(""), named = $state.raw<Hit[]>([]), at = $state(-1), over = $state(false), focused = $state(false);
   let ear = $state.raw<Listening>(), writing = $state(false), level = $state(0);
-  let idea = $state(0);
+  let turn = $state(0);
+  // The page may change them at any time: the first of the new ones shows.
+  const idea = $derived(ideas[turn % ideas.length] ?? t("Frag, erzähl oder such etwas", "Ask, tell or find something"));
 
-  onTalk((e) => talk.heard(e));
+  onTalk((e) => talk.heard(e), () => void (talk.id && talk.load(talk.id)));
   $effect(() => talk.resume());
   $effect(() => {
     if (talk.focus) void tick().then(() => field?.focus());
@@ -36,16 +53,21 @@
   // At rest it shows what one can say, one after the other.
   $effect(() => {
     if (text || focused || !moves()) return;
-    const i = setInterval(() => (idea = (idea + 1) % ideas.length), 5200);
+    const i = setInterval(() => turn++, 5200);
     return () => clearInterval(i);
+  });
+  const offers = $derived(offer ? talk.files.flatMap((f) => ("id" in f && offer(f)) || []) : []);
+  const hits = $derived([...offers, ...named]);
+  $effect(() => {
+    if (offers.length) announce(t(`Vorschlag: ${offers[0]!.title}, mit den Pfeiltasten auswählen`, `Suggestion: ${offers[0]!.title}, pick with the arrow keys`));
   });
   // Few words may be a name: what carries it shows above the line.
   $effect(() => {
     const q = text.trim();
     at = -1;
-    if (!find || q.length < 2 || q.length > 40 || q.includes("\n") || talk.about) return void (hits = []);
+    if (!find || q.length < 2 || q.length > 40 || q.includes("\n") || talk.about) return void (named = []);
     let on = true;
-    const w = setTimeout(() => void find(q).then((h) => on && (hits = h.slice(0, 6))).catch(() => {}), 120);
+    const w = setTimeout(() => void find(q).then((h) => on && found(h.slice(0, 6))).catch(() => {}), 120);
     return () => ((on = false), clearTimeout(w));
   });
   $effect(() => {
@@ -58,6 +80,10 @@
     return () => cancelAnimationFrame(raf);
   });
 
+  function found(h: Hit[]) {
+    if (h.length && h.length !== named.length) announce(h.length === 1 ? t(`Gefunden: ${h[0]!.title}`, `Found: ${h[0]!.title}`) : t(`${h.length} gefunden, mit den Pfeiltasten auswählen`, `${h.length} found, pick with the arrow keys`));
+    named = h;
+  }
   const waiting = $derived(talk.files.some((f) => "wait" in f));
   const can = $derived((!!text.trim() || talk.files.length > 0) && !waiting && !writing);
   function send() {
@@ -65,12 +91,13 @@
     if (!can) return;
     const said = text.trim();
     text = "";
-    hits = [];
+    named = [];
     void talk.say(said);
   }
   function open(h: Hit) {
+    if (offers.includes(h)) talk.files = []; // it goes along to the page
     text = "";
-    hits = [];
+    named = [];
     field?.blur();
     talk.open = false;
     void go(h.href);
@@ -79,7 +106,7 @@
     if (e.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), send());
     else if (e.key === "Escape") {
-      if (hits.length) hits = [];
+      if (named.length) named = [];
       else if (talk.about) talk.about = undefined;
       else (talk.open = false), field?.blur();
     } else if (hits.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -129,15 +156,16 @@
 <div class="dock" class:talking={talk.open} bind:this={dock}>
   {#if talk.open}<Talk />{/if}
   {#if hits.length}
-    <div class="hits" role="listbox" aria-label={t("Gefunden", "Found")}>
+    <div class="hits" id="line-hits" role="listbox" aria-label={offers.length ? t("Vorschläge", "Suggestions") : t("Gefunden", "Found")}>
       {#each hits as h, i (h.href)}
-        <a class="row" class:on={i === at} role="option" aria-selected={i === at} href={h.href} onclick={(e) => (e.preventDefault(), open(h))}>
-          {#if h.icon}<Icon name={h.icon} size={18} />{:else}<Avatar name={h.title} company={h.company} size={28} />{/if}
+        <a class="row" id="line-hit-{i}" tabindex="-1" class:on={i === at} role="option" aria-selected={i === at} href={h.href} onclick={(e) => (e.preventDefault(), open(h))}>
+          {#if h.icon}<Icon name={h.icon} size={18} />{:else}<Avatar name={h.title} company={h.company} web={h.web} size={28} />{/if}
           <span class="mid"><span class="cut">{h.title}</span>{#if h.sub}<small class="cut">{h.sub}</small>{/if}</span>
         </a>
       {/each}
     </div>
   {/if}
+  <Away />
   <form class="line" class:focused onsubmit={(e) => (e.preventDefault(), send())}>
     {#if talk.about}
       <span class="about"><Icon name="arrow" size={12} /><span class="cut">{talk.about.label}</span><button type="button" aria-label={t("Nicht dazu", "Not about this")} onclick={() => (talk.about = undefined)}><Icon name="x" size={10} /></button></span>
@@ -159,9 +187,9 @@
       </button>
       <div class="box">
         {#if !text}
-          {#key idea}<span class="ph" class:still={focused || ear || writing || talk.about} aria-hidden="true">{ear ? t("Ich höre zu …", "I am listening …") : writing ? t("Ich schreibe mit …", "Writing it down …") : talk.about ? (talk.about.ask ?? t("Was soll anders sein?", "What should be different?")) : talk.open && talk.turns.length ? t("Antworten …", "Answer …") : ideas[idea]}</span>{/key}
+          {#key idea}<span class="ph" class:still={focused || ear || writing || talk.about} aria-hidden="true">{ear ? t("Ich höre zu …", "I am listening …") : writing ? t("Ich schreibe mit …", "Writing it down …") : talk.about ? (talk.about.ask ?? t("Was soll anders sein?", "What should be different?")) : talk.open && talk.turns.length ? t("Antworten …", "Answer …") : idea}</span>{/key}
         {/if}
-        <textarea bind:this={field} bind:value={text} rows="1" autocomplete="off" enterkeyhint="send" aria-label={t("Frag, erzähl oder such etwas", "Ask, tell or find something")} onkeydown={keys} onfocus={() => (focused = true)} onblur={() => (focused = false)} onpaste={(e) => e.clipboardData?.files.length && (e.preventDefault(), void talk.take(e.clipboardData.files))}></textarea>
+        <textarea bind:this={field} bind:value={text} rows="1" autocomplete="off" enterkeyhint="send" aria-autocomplete={find || offer ? "list" : undefined} aria-controls={hits.length ? "line-hits" : undefined} aria-activedescendant={at >= 0 ? `line-hit-${at}` : undefined} aria-label={t("Frag, erzähl oder such etwas", "Ask, tell or find something")} onkeydown={keys} onfocus={() => (focused = true)} onblur={() => (focused = false)} onpaste={(e) => e.clipboardData?.files.length && (e.preventDefault(), void talk.take(e.clipboardData.files))}></textarea>
       </div>
       <button type="button" class="ic" aria-label={t("Datei dazugeben", "Add a file")} title={t("Datei dazugeben", "Add a file")} onclick={() => pick?.click()}><Icon name="clip" size={18} /></button>
       <input bind:this={pick} type="file" multiple hidden onchange={() => (pick!.files && void talk.take([...pick!.files]), (pick!.value = ""))} />
@@ -198,11 +226,11 @@
     padding: 6px;
     border-radius: 30px;
     background: color-mix(in oklch, var(--ink) 7%, var(--bg-page));
-    box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line);
+    box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--edge);
     transition: box-shadow var(--d2) var(--ease);
   }
   .line.focused {
-    box-shadow: var(--shadow-lg), inset 0 0 0 1.5px var(--hl3);
+    box-shadow: var(--shadow-lg), inset 0 0 0 2px var(--focus);
   }
   .in1 {
     display: flex;
@@ -335,6 +363,10 @@
     align-items: baseline;
     gap: 10px;
     font-weight: 500;
+  }
+  .hits .mid > span {
+    flex: none;
+    max-width: 60%;
   }
   .hits small {
     color: var(--mute);

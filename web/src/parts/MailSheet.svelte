@@ -46,7 +46,7 @@
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr);
     align-items: center;
-    border-bottom: 1px solid var(--hl);
+    border-bottom: 1px solid var(--edge);
   }
   .mf span {
     color: var(--mute);
@@ -64,6 +64,7 @@
     min-height: 220px;
     padding: 16px 0;
     border: 0;
+    border-bottom: 1px solid var(--edge);
     background: none;
     outline: 0;
     resize: none;

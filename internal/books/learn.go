@@ -18,11 +18,12 @@ import (
 )
 
 func (b *Books) learnOps() {
+	type oldPaper struct {
+		File int64 `json:"file" jsonschema:"the uploaded invoice"`
+	}
 	op.Add(b.R, op.Op{Name: "learnCompany", Kind: op.Write, Title: text("Eine alte Rechnung gelesen", "Read an old invoice"),
 		About: "Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks."},
-		func(ctx context.Context, in struct {
-			File int64 `json:"file" jsonschema:"the uploaded invoice"`
-		}) (CompanyView, error) {
+		func(ctx context.Context, in oldPaper) (CompanyView, error) {
 			f, raw, err := b.Files.Read(ctx, in.File)
 			if err != nil {
 				return CompanyView{}, err
@@ -45,7 +46,7 @@ func (b *Books) learnOps() {
 				return CompanyView{}, err
 			}
 			return b.companyView(ctx)
-		})
+		}, op.May(func(ctx context.Context, in oldPaper) error { return b.mayTake(ctx, in.File) }))
 }
 
 // learnFrom fills the gaps in what is known about the company.
@@ -68,7 +69,7 @@ func (b *Books) learnFrom(ctx context.Context, c Company, d expense.Doc) error {
 	if !who.From(ctx).Admin { // the account and the numbers are an admin's to say
 		s.IBAN, s.BIC = old.IBAN, old.BIC
 	}
-	issued, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE number<>'' AND kind<>'quote'`)
+	issued, err := b.written(ctx)
 	if err != nil {
 		return err
 	}
