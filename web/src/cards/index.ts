@@ -8,9 +8,11 @@ import Expense from "./Expense.svelte";
 import Month from "./Month.svelte";
 import Payments from "./Payments.svelte";
 import Reminder from "./Reminder.svelte";
+import Reply from "./Reply.svelte";
 import Unread from "./Unread.svelte";
 
 const send = { de: "Senden", en: "Send" }, sent = { de: "Ist unterwegs.", en: "It is on its way." };
+const seen = { card: Reply, yes: { de: "Alles klar", en: "All right" }, did: { de: "Ist erledigt.", en: "That is done." } };
 cards({
   sendDocument: { card: Doc, yes: send, did: sent },
   issueDocument: { card: Doc, yes: { de: "Fertigstellen", en: "Finish it" }, did: { de: "Ist fertig.", en: "It is finished." } },
@@ -26,5 +28,10 @@ cards({
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." } },
   alone: { card: Company, yes: { de: "Ja, mach das", en: "Yes, do that" }, did: { de: "Gut, das nehme ich dir ab.", en: "Good, I will take care of that." } },
+  accepted: seen,
+  declined: seen,
+  withdrawn: seen,
+  question: { card: Reply, yes: { de: "Antworten", en: "Answer" }, did: { de: "Die Antwort ist unterwegs.", en: "The answer is on its way." } },
+  answerQuestion: { card: Reply, yes: { de: "Antworten", en: "Answer" }, did: { de: "Die Antwort ist unterwegs.", en: "The answer is on its way." } },
   confirmCompany: { card: Company, yes: { de: "Ja, so ändern", en: "Yes, change it" }, did: { de: "Ist geändert.", en: "It is changed." } },
 });

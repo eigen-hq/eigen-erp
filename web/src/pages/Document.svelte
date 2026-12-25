@@ -8,6 +8,7 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, called, eur, exact, plus, stands, today } from "../lib.ts";
+  import Asked from "../parts/Asked.svelte";
   import Dot from "../parts/Dot.svelte";
   import Life, { type Step } from "../parts/Life.svelte";
   import MailSheet from "../parts/MailSheet.svelte";
@@ -16,7 +17,7 @@
   import ReminderSheet from "../parts/ReminderSheet.svelte";
 
   let { id }: { id: number } = $props();
-  const read = data(() => api.getDocument({ id, page: true }), ["document", "payment", "reminder", "partner", "setting"]);
+  const read = data(() => api.getDocument({ id, page: true }), ["document", "payment", "reminder", "partner", "setting", "link", "reply"]);
   const d = $derived(read.value?.id === id ? read.value : undefined);
   $effect(() => {
     talk.ref = `document/${id}`;
@@ -64,6 +65,15 @@
   const open = $derived(!!d && d.kind === "invoice" && d.state === "open");
   const rest = $derived(d ? Math.round((d.gross - d.paid) * 100) / 100 : 0);
   const paidOn = $derived(d?.payments.at(-1)?.day);
+  // What the customer said on their own page.
+  const said = $derived(d?.replies.find((r) => r.kind === d.state)), asked = $derived(d?.replies.filter((r) => r.kind === "question" || r.kind === "withdrawn") ?? []);
+  const wanted = $derived((said?.chosen ?? []).map((n) => d?.doc.lines[n - 1]?.title).filter(Boolean));
+  let answers = $state<Record<number, string>>({});
+  const share = () =>
+    doing.do(async () => {
+      await navigator.clipboard.writeText(d!.link!.url ?? (await api.openLink({ id })).link!.url!);
+      tell(t("Kopiert. Wer den Link hat, kann das Papier öffnen.", "Copied. Whoever has the link can open the paper."));
+    });
   const st = $derived(d && stands({ ...d, paidOn, reminded: d.reminders.length || undefined }));
 
   const steps = $derived.by((): Step[] => {
@@ -78,8 +88,8 @@
       const inv = d.related.filter((r) => r.kind === "invoice" && r.state !== "cancelled");
       return [
         ...first,
-        { label: d.state === "declined" ? t("Abgelehnt", "Declined") : d.state === "accepted" ? t("Angenommen", "Accepted") : t("Antwort", "Answer"), sub: d.state === "sent" && d.due ? t(`gültig bis ${shortDay(d.due)}`, `valid until ${shortDay(d.due)}`) : undefined, state: d.state === "accepted" || d.state === "declined" ? "done" : d.state === "sent" ? "now" : "next" },
-        ...(d.state === "declined" ? [] : [{ label: t("Abgerechnet", "Billed"), sub: inv.length ? eur(inv.reduce((s, r) => s + r.net, 0)) + t(` von ${eur(d.net)}`, ` of ${eur(d.net)}`) : undefined, state: inv.length ? ("done" as const) : d.state === "accepted" ? ("now" as const) : ("next" as const) }]),
+        { label: d.state === "declined" ? (said ? t("Vom Kunden abgelehnt", "Declined by the customer") : t("Abgelehnt", "Declined")) : d.state === "accepted" ? (said ? t("Vom Kunden angenommen", "Accepted by the customer") : t("Angenommen", "Accepted")) : t("Antwort", "Answer"), sub: said ? day(said.at) + (said.name ? t(`, durch ${said.name}`, `, by ${said.name}`) : "") + (wanted.length ? t(`, mit ${wanted.join(", ")}`, `, with ${wanted.join(", ")}`) : "") : d.state === "sent" && d.due ? t(`gültig bis ${shortDay(d.due)}`, `valid until ${shortDay(d.due)}`) : undefined, state: d.state === "accepted" || d.state === "declined" ? "done" : d.state === "sent" ? "now" : "next" },
+        ...(d.state === "declined" ? [] : [{ label: t("Abgerechnet", "Billed"), sub: inv.length ? eur(inv.reduce((s, r) => s + r.net, 0)) + t(` von ${eur(said?.net ?? d.net)}`, ` of ${eur(said?.net ?? d.net)}`) : undefined, state: inv.length ? ("done" as const) : d.state === "accepted" ? ("now" as const) : ("next" as const) }]),
       ];
     }
     if (d.state === "cancelled" || d.state === "lost") return [...first, { label: d.state === "lost" ? t("Aufgegeben", "Given up") : t("Storniert", "Cancelled"), state: "done" }];
@@ -99,6 +109,8 @@
     if (draft) l.push({ label: d.kind === "quote" ? t("Lieber eine Rechnung", "Make it an invoice") : t("Lieber ein Angebot", "Make it a quote"), press: () => change({ kind: d.kind === "quote" ? "invoice" : "quote" }) });
     if (!draft && d.kind !== "cancellation") l.push({ label: t("Noch einmal senden", "Send again"), press: () => (sheet = "send") });
     if (d.kind !== "cancellation") l.push({ label: t("Als Vorlage nehmen", "Use as a template"), press: () => copy() });
+    if (d.link) l.push({ label: t("Link für den Kunden kopieren", "Copy the customer's link"), hint: t("Damit öffnet er das Papier ohne Anmeldung.", "It opens the paper without signing in."), press: share });
+    if (d.link?.url) l.push({ label: t("Link zurückziehen", "Take the link back"), hint: t("Die Seite geht dann nicht mehr auf.", "The page no longer opens then."), press: () => act(() => api.closeLink({ id }), t("Der Link führt nirgends mehr hin.", "The link leads nowhere now.")) });
     if (d.kind === "invoice" && open && d.late) l.push({ label: t("Eine Woche nicht erinnern", "No reminder for a week"), press: () => act(() => api.waitWithReminder({ id, until: plus(today(), 7) }), t("Gut, ich warte noch.", "All right, I will wait.")) });
     if (open) l.push("-", { label: t("Kommt nicht mehr", "It will not come"), hint: t("Ich höre auf, daran zu erinnern.", "I stop reminding about it."), press: () => act(() => api.writeOff({ id }), t("Aufgegeben.", "Given up.")) });
     if (d.kind === "invoice" && !draft && d.state !== "cancelled") l.push({ label: t("Stornieren", "Cancel the invoice"), press: () => (sheet = "cancel"), bad: true });
@@ -120,7 +132,7 @@
         <div class="card now">
           <div class="sum">
             <h1>{d.number ? called(d) : d.kind === "quote" ? t("Angebot", "Quote") : t("Rechnung", "Invoice")}</h1>
-            <p class="t-num">{exact(open && d.paid > 0 ? rest : d.gross)}</p>
+            <p class="t-num">{exact(open && d.paid > 0 ? rest : (said?.gross ?? d.gross))}</p>
             <Dot tone={st!.tone} text={saving ? t("Wird gespeichert …", "Saving …") : st!.text} />
           </div>
           {#if draft && d.gaps.length}
@@ -152,8 +164,21 @@
           </div>
         </div>
         <div class="card"><Life {steps} /></div>
-        {#if d.payments.length || d.related.length || d.project || d.hours}
+        {#each asked as r (r.id)}
+          <div class="card ask">
+            <b>{r.kind === "withdrawn" ? t("Der Kunde widerruft", "The customer withdraws") : t("Der Kunde fragt", "The customer asks")}</b>
+            <Asked reply={r} />
+            {#if r.kind === "question" && !r.answeredAt}
+              <form onsubmit={(e) => (e.preventDefault(), act(() => api.answerQuestion({ reply: r.id, text: answers[r.id] }).then(() => tell(t("Die Antwort ist unterwegs.", "The answer is on its way.")))))}>
+                <textarea class="in" rows="2" required aria-label={t("Deine Antwort", "Your answer")} placeholder={t("Deine Antwort", "Your answer")} bind:value={answers[r.id]}></textarea>
+                <button class="b" disabled={doing.now}>{t("Antworten", "Answer")}</button>
+              </form>
+            {/if}
+          </div>
+        {/each}
+        {#if d.payments.length || d.related.length || d.project || d.hours || d.link?.url}
           <div class="card with">
+            {#if d.link?.url}<a class="row" href={d.link.url} target="_blank" rel="noopener"><Icon name="globe" size={16} /><span class="mid">{t("Seite des Kunden", "The customer's page")}<small>{d.link.accept ? t("Dort kann er annehmen, ablehnen oder fragen", "They can accept, decline or ask there") : t("So sieht er das Papier", "This is how they see the paper")}</small></span></a>{/if}
             {#each d.payments as p (p.id)}
               <a class="row" href={p.entry ? `/account?entry=${p.entry}` : undefined}><Icon name="card" size={16} /><span class="mid">{p.how === "cash" ? t("Bar bezahlt", "Paid in cash") : t("Auf dem Konto", "On the account")}<small>{day(p.day)}{p.early ? t(`, ${exact(p.early)} Skonto`, `, ${exact(p.early)} discount`) : ""}</small></span><b>{exact(p.sum)}</b></a>
             {/each}
@@ -163,7 +188,7 @@
             {#if d.project}<a class="row" href="/projects/{d.project}"><Icon name="todo" size={16} /><span class="mid">{t("Zum Projekt", "To the project")}{#if d.hours}<small>{t(`${d.hours} Stunden sind hier abgerechnet`, `${d.hours} hours are billed here`)}</small>{/if}</span></a>{/if}
           </div>
         {/if}
-        {#if !draft}<details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="document/{id}" tables={["document", "payment", "reminder"]} limit={20} /></details>{/if}
+        {#if !draft}<details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="document/{id}" tables={["document", "payment", "reminder", "reply", "link"]} limit={20} /></details>{/if}
       </aside>
     </div>
 
@@ -263,6 +288,14 @@
   }
   .with {
     padding: 8px;
+  }
+  .ask,
+  .ask form {
+    display: grid;
+    gap: 12px;
+  }
+  .ask .b {
+    justify-self: start;
   }
   .with small {
     display: block;

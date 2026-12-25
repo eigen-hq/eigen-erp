@@ -12,6 +12,8 @@
 
   let { me, now, open }: { me: Me; now: Data<Today>; open: Data<{ proposals: Proposal[] }> } = $props();
   const d = $derived(now.value);
+  // Asked without a sign-in, so the office learns whether people outside get here: customers open their papers that way.
+  $effect(() => void (me.more.reached === false && fetch("/p/here", { credentials: "omit" }).catch(() => {})));
   const hour = new Date().getHours();
   const hello = $derived(hour < 5 ? t("Noch wach", "Still up") : hour < 11 ? t("Guten Morgen", "Good morning") : hour < 18 ? t("Hallo", "Hello") : t("Guten Abend", "Good evening"));
   // The first sentence is the headline, the rest explains it.

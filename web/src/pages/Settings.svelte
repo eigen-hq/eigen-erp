@@ -24,6 +24,7 @@
     ["letter", t("Briefkopf", "Letterhead")],
     ["terms", t("Abmachungen", "Terms")],
     ["reminders", t("Erinnerungen", "Reminders")],
+    ["customers", t("Kunden", "Customers")],
     ["tax", t("Steuer", "Tax")],
     ["alone", t("Von selbst", "By itself")],
     ["look", t("Aussehen", "Look")],
@@ -133,6 +134,18 @@
         {#if c.reminders.length < 3}<li><i class="dot"></i><button class="b" onclick={() => save({ reminders: [...c.reminders, { after: 14, days: 7, interest: true }] })}><Icon name="plus" size={14} />{t("Noch eine Stufe", "One more step")}</button></li>{/if}
       </ol>
     </section>
+  {:else if on === "customers"}
+    <section class="card">
+      <p class="ct">{t("Eine eigene Seite zu jedem Papier", "A page of their own for every paper")}</p>
+      <Switch on={v.links} change={(x) => save({ online: { links: x ? "on" : "off" } })} label={t("Kunden dürfen Angebote online annehmen", "Customers may accept quotes online")} hint={t("In der Mail steht dann ein Link. Dort sehen sie das Papier ohne Anmeldung, nehmen an, fragen etwas oder finden alles zum Bezahlen.", "The mail then has a link. There they see the paper without signing in, accept, ask something or find all they need to pay.")} />
+      {#if !v.links && !c.online.links}<p class="t2 small tip">{t("Noch aus, weil ich nicht weiß, ob man euer Büro von außen erreicht. Ich schalte es ein, sobald ich es sehe. Oder probier es selbst: einschalten, dir ein Angebot schicken und den Link am Handy ohne WLAN öffnen.", "Still off, because I do not know whether your office can be reached from outside. I switch it on once I see it. Or try it yourself: switch it on, send yourself a quote and open the link on your phone without wifi.")}</p>{/if}
+    </section>
+    {#if v.links}
+      <section class="card">
+        <label class="field"><span>{t("Eure Widerrufsbelehrung für Privatleute", "Your notice of withdrawal for private customers")}</span><textarea rows="5" value={c.online.withdrawal ?? ""} onchange={(e) => save({ online: { withdrawal: e.currentTarget.value.trim() } })}></textarea></label>
+        <p class="mute small tip">{t("Wer privat online zusagt, kann meist 14 Tage lang widerrufen und muss das vorher lesen können. Sobald euer Text hier steht, dürfen auch Privatleute online annehmen und dort widerrufen. Einen passenden Text hat eure Kammer (HWK oder IHK). Bis dahin sagen sie per Mail zu.", "Private customers who accept online can usually withdraw for 14 days, and must be able to read so before. Once your text is here, they may accept online too, and withdraw there. Your chamber (HWK or IHK) has a text that fits. Until then they accept by mail.")}</p>
+      </section>
+    {/if}
   {:else if on === "tax"}
     <section class="card form">
       <p class="ct">{t("Eure Steuerberatung", "Your tax advisor")}</p>
@@ -205,6 +218,10 @@
   }
   details .form {
     margin-top: 14px;
+  }
+  .tip {
+    max-width: 68ch;
+    margin-top: 10px;
   }
   .miss input {
     box-shadow: inset 0 0 0 1.5px var(--warn);
