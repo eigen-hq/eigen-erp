@@ -329,14 +329,18 @@ func (b *Books) documentOps() {
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"), Does: text("Entwurf schreiben", "Write a draft"),
 		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
-			in.Partner = b.introduce(ctx, in.Partner, in.Customer)
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
 			}
 			if err := b.priced(ctx, in, in.Lines); err != nil {
 				return DocumentView{}, err
 			}
-			id, err := b.create(ctx, in, nil)
+			known, id := b.introduce(ctx, in.Partner, in.Customer), int64(0)
+			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) (err error) {
+				in.Partner = known(ctx)
+				id, err = b.create(ctx, in, nil)
+				return err
+			})
 			if err != nil {
 				return DocumentView{}, err
 			}
@@ -359,10 +363,14 @@ func (b *Books) documentOps() {
 			if err != nil {
 				return DocumentView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 			}
+			known := func(context.Context) int64 { return dr.Partner }
 			if in.Change.Has("partner") || in.Change.Has("customer") {
-				dr.Partner = b.introduce(ctx, dr.Partner, dr.Customer)
+				known = b.introduce(ctx, dr.Partner, dr.Customer)
 			}
-			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.save(ctx, d.ID, dr, nil) })
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				dr.Partner = known(ctx)
+				return b.save(ctx, d.ID, dr, nil)
+			})
 			if err != nil {
 				return DocumentView{}, err
 			}
@@ -1127,10 +1135,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	}
 	m.To = to
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, files...); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, files...); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), to, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
 		return DocumentView{}, err
 	}
@@ -1413,7 +1420,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		m := b.letter(c, p, x)
 		m.To = d.SentTo
 		ctx = firm(ctx)
-		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact}, m, x.PDF, x.XML); err != nil {
+		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact, About: b.noted(x)}, m, x.PDF, x.XML); err != nil {
 			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), m.To, err)
 		}
 		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {

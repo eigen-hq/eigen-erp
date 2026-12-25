@@ -127,9 +127,11 @@ func (b *Books) contacts(ctx context.Context, p Partner) []Contact {
 	return l
 }
 
-// introduce makes sure we know a customer as well as the CRM does, before a paper is written for them.
-// It returns who that is, or 0 when the name is all there is.
-func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party) int64 {
+// introduce makes sure we know a customer as well as the CRM does, before a paper is written for them. It
+// looks them up; what it returns writes them down together with the paper, so one that is refused leaves
+// nobody behind, and says who that is, or 0 when the name is all there is.
+func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party) func(context.Context) int64 {
+	as := func(context.Context) int64 { return partner }
 	var p Partner
 	var err error
 	if partner != 0 {
@@ -139,7 +141,7 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 		p, _, err = b.sameOrNew(ctx, PartnerInfo{Party: party})
 	}
 	if err != nil || party.Name == "" || party.Street != "" || p.Party.Street != "" || p.Staff {
-		return partner
+		return as
 	}
 	// Its search wants the words in a row, so a longer name is looked up by its first word too.
 	first, _, _ := strings.Cut(party.Name, " ")
@@ -159,15 +161,18 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 			continue
 		}
 		if len(fits) > 1 { // two that could be meant: better none than the wrong one
-			return partner
+			return as
 		}
-		if p, err = b.addTo(ctx, p, fits[0].info()); err != nil {
-			slog.Warn("a company from the CRM", "error", err)
-			return partner
+		return func(ctx context.Context) int64 {
+			known, err := b.addTo(ctx, p, fits[0].info())
+			if err != nil {
+				slog.Warn("a company from the CRM", "error", err)
+				return partner
+			}
+			return known.ID
 		}
-		return p.ID
 	}
-	return partner
+	return as
 }
 
 // toolList remembers for a few minutes which tools of other apps someone may use: asking takes a

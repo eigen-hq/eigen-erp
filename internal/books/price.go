@@ -12,6 +12,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // The price list writes itself: what stood on a paper that went out is what the company takes for it.
@@ -237,6 +238,16 @@ func (b *Books) setPrice(ctx context.Context, p PriceInfo, off bool) error {
 	return b.DB.Update(ctx, "price", id, s)
 }
 
+// someOf names the first few of many things.
+func someOf(names []string) words.T {
+	if len(names) <= 4 {
+		l := strings.Join(names, ", ")
+		return text(l, l)
+	}
+	l, more := strings.Join(names[:3], ", "), itoa(len(names)-3)
+	return text(l+" und "+more+" weitere", l+" and "+more+" more")
+}
+
 func (b *Books) priceOps() {
 	type list struct {
 		Prices []Price `json:"prices" jsonschema:"the most used first"`
@@ -259,6 +270,11 @@ func (b *Books) priceOps() {
 		edit(b, func(ctx context.Context, in struct {
 			Prices []PriceInfo `json:"prices"`
 		}) (list, error) {
+			names := make([]string, len(in.Prices))
+			for i, p := range in.Prices {
+				names[i] = strings.TrimSpace(p.Title)
+			}
+			store.Note(ctx, "", someOf(names).Both())
 			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				for _, p := range in.Prices {
 					if err := b.setPrice(ctx, p, false); err != nil {
@@ -279,6 +295,7 @@ func (b *Books) priceOps() {
 			Title string `json:"title"`
 			Unit  string `json:"unit"`
 		}) (list, error) {
+			store.Note(ctx, "", strings.TrimSpace(in.Title))
 			if err := b.setPrice(ctx, PriceInfo{Title: in.Title, Unit: in.Unit}, true); err != nil {
 				return list{}, err
 			}
@@ -306,6 +323,16 @@ func (b *Books) priceOps() {
 				return raised{}, err
 			}
 			out := raised{Prices: []Raised{}}
+			if !in.Look {
+				sign := ""
+				if in.Percent > 0 {
+					sign = "+"
+				}
+				by := func(lang, percent string) string {
+					return strings.TrimSpace(sign + amount.Group(in.Percent.Decimal(), lang) + percent + " " + in.Text)
+				}
+				store.Note(ctx, "", text(by("de", " %"), by("en", "%")).Both())
+			}
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				for _, p := range l {
 					if !p.has(in.Text) {

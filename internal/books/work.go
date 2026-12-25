@@ -345,6 +345,7 @@ func (b *Books) left(ctx context.Context, address string, m mail.Mail) error {
 		if err != nil {
 			return err
 		}
+		store.Note(ctx, ref("expense", id), cmp.Or(short(m.Subject, 80), m.From.Address))
 		about := ""
 		if m.Subject != "" {
 			about = " („" + short(m.Subject, 80) + "“)"

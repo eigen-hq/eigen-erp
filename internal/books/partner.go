@@ -263,6 +263,7 @@ func (b *Books) partnerOps() {
 				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.info().shows(info) {
 					err = b.unsure(ctx, old.ID, true)
 				}
+				store.Note(ctx, ref("partner", out.Partner.ID), out.Partner.Name)
 				if err == nil && !slices.Equal(old.IBANs, out.Partner.IBANs) {
 					err = b.dueAnew(ctx)
 				}
@@ -469,7 +470,6 @@ func (b *Books) savePartner(ctx context.Context, id int64, in PartnerInfo) (Part
 	} else if err := b.DB.Update(ctx, "partner", id, s); err != nil {
 		return Partner{}, err
 	}
-	store.Note(ctx, ref("partner", id), in.Party.Name)
 	return b.partner(ctx, id)
 }
 

@@ -362,15 +362,18 @@ func (b *Books) staffOps() {
 			if !ok {
 				return out, whoPaid()
 			}
-			me, err := b.self(ctx, true)
-			if err != nil {
-				return out, err
-			}
 			if len(in.Files) == 0 {
-				x, err := b.handTyped(ctx, me, in.Said)
+				x, err := b.handTyped(ctx, in.Said)
 				if err == nil {
 					out.Receipts = []Own{x}
 				}
+				return out, err
+			}
+			if f, err := b.Files.Get(ctx, in.Files[0]); err == nil {
+				store.Note(ctx, "", f.Name) // the log is about the receipt, also when it brings someone new
+			}
+			me, err := b.self(ctx, true)
+			if err != nil {
 				return out, err
 			}
 			more := store.Set{"giver": who.From(ctx).Sub, "how": how, "note": strings.TrimSpace(in.Note)}
@@ -466,15 +469,19 @@ func (b *Books) staffOps() {
 			if err != nil {
 				return Own{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 			}
-			me, err := b.self(ctx, true)
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				me, err := b.self(ctx, true)
+				if err != nil {
+					return err
+				}
+				v, err := b.saveTrip(ctx, e, TripInfo{Trip: t.Trip, Person: me.ID, Project: e.Project, Note: t.Note})
+				e.ID = v.ID
+				return err
+			})
 			if err != nil {
 				return Own{}, err
 			}
-			v, err := b.saveTrip(ctx, e, TripInfo{Trip: t.Trip, Person: me.ID, Project: e.Project, Note: t.Note})
-			if err != nil {
-				return Own{}, err
-			}
-			return b.own(ctx, v.ID)
+			return b.own(ctx, e.ID)
 		}))
 	op.Add(b.R, op.Op{Name: "previewMyTrip", Kind: op.Read, Rare: true, Title: text("Eigene Reise ausgerechnet", "Worked out an own trip"),
 		About: "Works out what the person would get back for a trip, line by line, without entering it."},
@@ -531,7 +538,7 @@ func whoPaid() error {
 }
 
 // handTyped enters a receipt there is no file for.
-func (b *Books) handTyped(ctx context.Context, me Partner, s Said) (Own, error) {
+func (b *Books) handTyped(ctx context.Context, s Said) (Own, error) {
 	switch {
 	case s.Gross <= 0:
 		return Own{}, fault.Bad("Wie viel hast du bezahlt? | Der Betrag fehlt noch. | Trag ihn ein, oder gib ein Foto vom Beleg ab.", "How much did you pay? | The sum is still missing. | Enter it, or hand in a photo of the receipt.")
@@ -542,7 +549,10 @@ func (b *Books) handTyped(ctx context.Context, me Partner, s Said) (Own, error) 
 	}
 	id := int64(0)
 	err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-		var err error
+		me, err := b.self(ctx, true)
+		if err != nil {
+			return err
+		}
 		if id, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "staff", "read_by": byStaff, "giver": who.From(ctx).Sub, "how": "person", "person": me.ID, "at": b.stamp()}); err != nil {
 			return err
 		}

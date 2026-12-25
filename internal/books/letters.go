@@ -168,10 +168,9 @@ func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, erro
 	}
 	m.Text = b.linked(c, d, m.Text)
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, f.ID); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, f.ID); err != nil {
 		return DocumentView{}, unsent("Die Auftragsbestätigung", "The confirmation", m.To, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if _, err := b.DB.Insert(ctx, "letter", store.Set{"document": d.ID, "kind": letterOrder, "day": o.Day.String(), "file": f.ID, "sent_to": m.To, "at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}

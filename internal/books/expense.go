@@ -513,11 +513,11 @@ func (b *Books) takeIn(ctx context.Context, file int64, source, sender string, m
 		s["how"] = "person"
 	}
 	out.Kind = "expense"
-	store.Note(ctx, "", f.Name)
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if out.Expense, err = b.DB.Insert(ctx, "expense", s); err != nil {
 			return err
 		}
+		store.Note(ctx, ref("expense", out.Expense), f.Name)
 		return b.Jobs.Add(ctx, "read", itoa(int(out.Expense)), documentID{out.Expense}, b.Now())
 	})
 	return out, err
@@ -559,6 +559,7 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 		e.Doc.Foreign.Euros = e.Doc.Gross
 		e.Doc = e.Doc.Euros(expense.Said, e.Doc.Gross, 0)
 	}
+	store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
 	for i := range e.Findings {
 		e.Findings[i].Fine = true
 		// The account a person confirmed is the supplier's from now on.
@@ -572,7 +573,6 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 			}
 		}
 	}
-	store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
 	if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": fine, "findings": e.Findings, "doc": e.Doc}); err != nil {
 		return ExpenseView{}, err
 	}
@@ -650,6 +650,7 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	}
 	e.Project, e.Note, e.Doc = in.Project, in.Note, d
 	if e.unread() && d.Gross == 0 { // too little to go by: it is kept, and the paper still gets read
+		store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
 		return b.DB.Update(ctx, "expense", e.ID, store.Set{"doc": d, "project": null(e.Project), "person": null(e.Person), "how": e.How, "note": e.Note})
 	}
 	if b.Keeps(ctx) {

@@ -67,7 +67,15 @@ func newOffice(t *testing.T) *office {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = o.DB.Close() })
+	t.Cleanup(func() {
+		// Whoever reads the log sees what each act was about, and a draft's is the draft, not its customer.
+		l, err := store.All[string](context.Background(), o.DB, `SELECT DISTINCT op||' ('||note||', '||ref||')' FROM kit_act WHERE op NOT IN ('-', 'forgetPerson') AND note='' AND ref=''
+			OR op='createDocument' AND ref NOT LIKE 'document/%' OR op='sendDocument' AND ref NOT LIKE 'document/%' OR op IN ('createExpense', 'readExpense', 'updateExpense') AND ref NOT LIKE 'expense/%'`)
+		if err != nil || len(l) > 0 {
+			t.Errorf("the log does not say what these were about: %q %v", l, err)
+		}
+		_ = o.DB.Close()
+	})
 	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
 	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer GmbH","street":"Werkstraße 3","zip":"50667","city":"Köln","country":"DE","vatId":"DE136695976","taxNumber":"214/5678/0123","iban":"DE02120300000000202051","email":"buero@sommer.example"},"greeting":"Viele Grüße\nMia Sommer","advisor":{"name":"Frau Kern","email":"kern@steuer.example"}}}`)
 	return o

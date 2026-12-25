@@ -55,6 +55,8 @@ type Sent struct {
 	Soon bool `json:"soon,omitempty" db:"-" jsonschema:"their mailbox was full, and it goes out once more by itself the next day"`
 	// Answers is the Message-ID of the customer's mail this one answers.
 	Answers string `json:"-" db:"-"`
+	// About is what the log calls the thing it is about.
+	About string `json:"-" db:"-"`
 }
 
 const sentCols = `SELECT id, ref, also, kind, name, sent_to, subject, text, files, at, back, tries, again FROM post `
@@ -104,6 +106,7 @@ func (b *Books) mail(ctx context.Context, about Sent, m Mail, attach ...int64) e
 		return err
 	}
 	// It is on its way: whatever goes wrong from here on must not look as if it were not.
+	store.Note(ctx, about.Ref, about.About)
 	if _, err := b.DB.Insert(ctx, "post", store.Set{"mail": out.ID, "ref": about.Ref, "also": also, "kind": about.Kind, "name": about.Name, "sent_to": strings.ToLower(m.To), "subject": m.Subject, "text": m.Text,
 		"files": files, "tries": max(1, about.Tries), "at": b.stamp()}); err != nil {
 		slog.Warn("a mail went out and was not kept", "about", about.Ref, "error", err)
@@ -368,22 +371,23 @@ func (b *Books) repeat(ctx context.Context, l []Sent, to string) error {
 		if err != nil {
 			return err
 		}
-		if err := b.mail(ctx, Sent{Ref: p.Ref, Also: p.Also, Kind: p.Kind, Name: name, Tries: p.Tries}, Mail{To: to, Subject: p.Subject, Text: said}, p.Files...); err != nil {
+		id, ok := refID(p.Ref, "document")
+		d, about := Document{}, p.Subject
+		if ok {
+			if d, err = b.document(ctx, id); err != nil {
+				return err
+			}
+			about = b.noted(d)
+		}
+		if err := b.mail(ctx, Sent{Ref: p.Ref, Also: p.Also, Kind: p.Kind, Name: name, Tries: p.Tries, About: about}, Mail{To: to, Subject: p.Subject, Text: said}, p.Files...); err != nil {
 			return unsent("Die Mail", "The mail", to, err)
 		}
 		if err := b.DB.Update(ctx, "post", p.ID, store.Set{"again": true}); err != nil {
 			return err
 		}
-		id, ok := refID(p.Ref, "document")
 		if !ok {
-			store.Note(ctx, p.Ref, p.Subject)
 			continue
 		}
-		d, err := b.document(ctx, id)
-		if err != nil {
-			return err
-		}
-		store.Note(ctx, p.Ref, b.noted(d))
 		s := store.Set{}
 		if strings.EqualFold(d.SentTo, p.To) {
 			s["sent_to"] = to

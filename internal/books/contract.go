@@ -103,9 +103,9 @@ func (b *Books) contractOps() {
 			default:
 				c.State = "on"
 			}
-			c.Partner = b.introduce(ctx, c.Partner, c.Customer)
+			known := b.introduce(ctx, c.Partner, c.Customer)
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-				if c.Partner == 0 {
+				if c.Partner = known(ctx); c.Partner == 0 {
 					p, err := b.meet(ctx, PartnerInfo{Party: c.Customer})
 					if err != nil {
 						return err

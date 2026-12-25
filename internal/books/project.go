@@ -300,9 +300,9 @@ func (b *Books) projectOps() {
 			if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 				return ProjectView{}, fault.Bad("Wie heißt das Projekt? | Ein Name fehlt noch. | Ein paar Worte genügen.", "What is the project called? | A name is still missing. | A few words are enough.")
 			}
-			p.Partner = b.introduce(ctx, p.Partner, p.Customer)
+			known := b.introduce(ctx, p.Partner, p.Customer)
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-				if p.Partner == 0 && p.Customer.Name != "" {
+				if p.Partner = known(ctx); p.Partner == 0 && p.Customer.Name != "" {
 					who, err := b.meet(ctx, PartnerInfo{Party: p.Customer})
 					if err != nil {
 						return err

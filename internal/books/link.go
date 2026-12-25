@@ -743,10 +743,9 @@ func (b *Books) answerQuestion(ctx context.Context, in answerIn) (DocumentView, 
 		return b.view(ctx, d.ID) // the same answer pressed twice
 	}
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail, About: b.noted(d)}, m); err != nil {
 		return DocumentView{}, unsent("Die Antwort", "The answer", m.To, err)
 	}
-	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {
 		return DocumentView{}, err
 	}
