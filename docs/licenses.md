@@ -12,6 +12,7 @@ the pinned version. Update the row with every new or bumped block.
 | [wazero](https://github.com/tetratelabs/wazero) | 1.12.0 | Apache-2.0 | The sandbox PDFium runs in |
 | [shopspring/decimal](https://github.com/shopspring/decimal) | 1.6.0 | MIT | Decimals of the e-invoice library |
 | [speedata/barcode](https://github.com/speedata/barcode) | 1.1.1 | MIT | The code for the banking app on a customer's page |
+| [go-fints](https://github.com/BergerAPI/go-fints) | 503f38cc3a8e | MIT (`internal/fints/LICENSE`) | How to talk to a bank; `internal/fints` is written after it, for reading only |
 | [x/image](https://golang.org/x/image) | 0.49.0 | BSD-3-Clause | Shrink photos of bills |
 | [Figtree](https://github.com/erikdkennedy/figtree) | variable | OFL-1.1 (`internal/paper/font/OFL.txt`) | The typeface of the letters |
 
@@ -41,4 +42,5 @@ is under copyright and may not be passed on without the publisher's permission, 
 
 The column names in `internal/datev/*.txt` are those of DATEV's published EXTF format.
 
-No block calls home. Nothing leaves the cell but what a person sends.
+No block calls home. Nothing leaves the cell but what a person sends. Where somebody connects their bank account, the
+program asks that bank for its movements once a day.
