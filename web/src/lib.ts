@@ -215,7 +215,7 @@ export const pageOf = (ref: string): string | undefined => {
 };
 things(pageOf);
 
-export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", year: "calendar", contract: "turn", payments: "out", transfers: "out", account: "card", alone: "ai" };
+export const iconOf: Record<string, IconName> = { vat: "calendar", document: "files", expense: "clip", partner: "user", project: "todo", entry: "card", month: "calendar", year: "calendar", contract: "turn", payments: "out", transfers: "out", account: "card", alone: "ai", small: "calendar", rhythm: "calendar" };
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);
@@ -227,6 +227,19 @@ export const one = (k: string) => {
   return t(de!, en!);
 };
 
+/** What a line can say about VAT. */
+export const vats: [string, string][] = [
+  ["19", "19 %"],
+  ["7", "7 %"],
+  ["0", "0 %"],
+  ["reverse", t("Kunde zahlt die Steuer (Bau)", "Customer pays the tax")],
+  ["eu-service", t("Leistung an Firma in der EU", "Service to an EU company")],
+  ["eu-goods", t("Ware an Firma in der EU", "Goods to an EU company")],
+  ["export", t("Ware nach außerhalb der EU", "Goods outside the EU")],
+  ["abroad", t("Leistung nach außerhalb der EU", "Service outside the EU")],
+  ["exempt", t("Steuerfrei", "Exempt")],
+  ["small", t("Kleinunternehmer", "Small business")],
+];
 /** Units people can choose, as they stand on a German and an English paper. */
 export const units: [string, string, string][] = [
   ["piece", "Stück", "pieces"],

@@ -361,12 +361,33 @@ func (b *Books) handing(ctx context.Context, in handIn) (v MonthView, c Company,
 	switch {
 	case v.State == "running":
 		return v, c, m, fault.New(409, "month-running", "Der Monat läuft noch. | Es kommen noch Belege und Zahlungen dazu. | Ich melde mich, sobald er vorbei und vollständig ist.", "The month is still running. | Papers and payments are still to come. | I will tell you once it is over and complete.")
+	case v.State == "handed" && v.Fresh == 0:
+		if n, err := b.unhanded(ctx, in.Month); err != nil || n == 0 {
+			return v, c, m, cmp.Or(err, nothingNew())
+		}
+	}
+	switch {
 	case in.Self:
 		return v, c, m, nil
 	case m.To == "":
 		return v, c, m, fault.New(409, "no-advisor", "Wohin soll der Monat gehen? | Die Adresse der Steuerberatung fehlt noch. | Trag sie einmal ein, oder lade die Dateien selbst herunter.", "Where should the month go? | The tax advisor's address is still missing. | Enter it once, or download the files yourself.").Then("updateCompany")
 	}
 	return v, c, m, b.canMail()
+}
+
+func nothingNew() error {
+	return fault.New(409, "nothing-new", "Es gibt nichts Neues zu übergeben. | Die Steuerberatung hat schon alles aus diesem Monat. | Kommt noch ein Beleg dazu, kannst du ihn nachreichen.", "There is nothing new to hand over. | The tax advisor has everything of this month. | When another bill comes in, you can send it on.")
+}
+
+// unhanded counts what the tax advisor may not have yet, up to the end of a month.
+func (b *Books) unhanded(ctx context.Context, name string) (int, error) {
+	_, to, err := parseMonth(name)
+	if err != nil {
+		return 0, err
+	}
+	return store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE kind<>'quote' AND issued_at<>'' AND brought=0 AND handed='' AND day<=?1)
+		+(SELECT count(*) FROM expense WHERE state='ok' AND handed='' AND day<=?1) +(SELECT count(*) FROM payment WHERE handed='' AND day<=?1)
+		+(SELECT count(*) FROM entry WHERE handed='' AND day<=?1) +(SELECT count(*) FROM loss WHERE handed='' AND day<=?1)`, to.String())
 }
 
 // handOver makes the files of a month and sends them.
@@ -383,7 +404,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 			return err
 		}
 		if len(made) == 0 {
-			return fault.New(409, "nothing-new", "Es gibt nichts Neues zu übergeben. | Die Steuerberatung hat schon alles aus diesem Monat. | Kommt noch ein Beleg dazu, kannst du ihn nachreichen.", "There is nothing new to hand over. | The tax advisor has everything of this month. | When another bill comes in, you can send it on.")
+			return nothingNew()
 		}
 		row, err := store.All[monthRow](ctx, b.DB, `SELECT id, month, files, sent_to, handed_at, at FROM month WHERE month=?`, in.Month)
 		if err != nil {

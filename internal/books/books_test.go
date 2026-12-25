@@ -456,6 +456,9 @@ func TestMonth(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	o.refused("handOverMonth", `{"month":"2026-03"}`, "nothing-new")
+	if _, err := o.ai("handOverMonth", `{"month":"2026-03"}`); err == nil || fault.Of(err).Code != "nothing-new" {
+		t.Errorf("said before anybody is asked for a yes: %v", err)
+	}
 	// What comes late goes with the next month, in a file of its own.
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-28","gross":50,"category":"car","tax":"19","how":"cash"}`)
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-04-02","gross":60,"category":"car","tax":"19","how":"cash"}`)
