@@ -252,6 +252,13 @@ func (b *Books) expenseOps() {
 			if byAI(ctx) && e.newAccount() != "" && in.Change.beyond("note", "project", "text", "category") {
 				return ExpenseView{}, needsYes("acceptAccount") // else the warning would go with the name
 			}
+			if byAI(ctx) && in.Change.beyond("note", "project", "text", "category") {
+				if two, err := b.twoAccounts(ctx, e); err != nil {
+					return ExpenseView{}, err
+				} else if two {
+					return ExpenseView{}, needsYes("chooseAccount") // else the question would go with the account
+				}
+			}
 			if e.Doc.Trip != nil && in.Change.beyond("project", "note") {
 				return ExpenseView{}, fault.New(409, "is-trip", "Das ist eine Reise. | Der Betrag ergibt sich aus Tagen und Kilometern, darum lässt er sich nicht eintragen. | Ändere die Reise selbst.", "This is a trip. | Its sum follows from days and kilometres, so it cannot be typed in. | Change the trip itself.").Then("updateTrip")
 			}
@@ -529,6 +536,9 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 	if err := b.drop(ctx, ref("expense", e.ID)); err != nil {
 		return ExpenseView{}, err
 	}
+	if err := b.dueAnew(ctx); err != nil {
+		return ExpenseView{}, err
+	}
 	b.matchSoon(ctx)
 	return b.expenseView(ctx, e.ID)
 }
@@ -735,7 +745,10 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	if err := b.DB.Update(ctx, "expense", e.ID, s); err != nil {
 		return err
 	}
-	return b.askAbout(ctx, e)
+	if err := b.askAbout(ctx, e); err != nil {
+		return err
+	}
+	return b.dueAnew(ctx)
 }
 
 // makes says whether some of the sums make up one, to the cent for each.

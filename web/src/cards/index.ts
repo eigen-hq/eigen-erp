@@ -2,6 +2,7 @@
 import { cards } from "@cell/app";
 import Account from "./Account.svelte";
 import Ask from "./Ask.svelte";
+import Choose from "./Choose.svelte";
 import Company from "./Company.svelte";
 import Doc from "./Doc.svelte";
 import Entry from "./Entry.svelte";
@@ -31,6 +32,7 @@ cards({
   euros: { card: Euros, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Eingetragen.", en: "Entered." } },
   acceptAccount: { card: Expense, yes: { de: "Konto stimmt", en: "It is right" }, did: { de: "Geprüft.", en: "Checked." } },
   changeAccount: { card: Account, yes: { de: "Ja, umstellen", en: "Yes, switch" }, did: { de: "Künftig geht das Geld dorthin.", en: "The money goes there from now on." } },
+  chooseAccount: { card: Choose, yes: { de: "Dorthin zahlen", en: "Pay there" }, did: { de: "Gut, dorthin geht das Geld.", en: "Good, the money goes there." } },
   preparePayments: { card: Payments, yes: { de: "Vorbereiten", en: "Prepare them" }, did: { de: "Bereit für die Bank.", en: "Ready for the bank." } },
   assignEntry: { card: Entry, yes: { de: "Ja, gehört dazu", en: "Yes, it belongs" }, did: { de: "Zugeordnet.", en: "Matched." } },
   handOverMonth: { card: Month, yes: { de: "Übergeben", en: "Hand it over" }, did: { de: "Der Monat ist übergeben.", en: "The month is handed over." } },

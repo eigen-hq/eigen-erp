@@ -34,14 +34,15 @@
         key: "p" + i,
         label: label[i]!,
         tone: i ? ("" as const) : ("warn" as const),
-        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
+        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.accounts ? t("zwei Konten, welches gilt?", "two accounts, which one?") : p.stale ? t("neues Konto, neu überweisen", "new account, transfer anew") : p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
       }))
       .filter((l) => l.blocks.length);
   });
   const doing = new Doing();
+  const clear = $derived(due.filter((p) => p.iban && !p.printed));
   const prepare = () =>
     doing.do(async () => {
-      await api.preparePayments({ refs: due.filter((p) => p.iban && !p.printed).map((p) => p.ref) });
+      await api.preparePayments({ refs: clear.map((p) => p.ref) });
       requestAnimationFrame(() => document.getElementById("pay")?.scrollIntoView({ block: "center", behavior: "smooth" }));
     });
 
@@ -84,7 +85,8 @@
     {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
     {#if lanes.length}
       <section class="card">
-        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span><button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{t("Alle überweisen", "Pay them all")}</button></div>
+        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === due.length ? t("Alle überweisen", "Pay them all") : t(`${clear.length} von ${due.length} überweisen`, `Pay ${clear.length} of ${due.length}`)}</button>{/if}</div>
+        {#if doing.fault}<Fault fault={doing.fault} small />{/if}
         <Lanes {lanes} label={t("Offene Rechnungen nach Fälligkeit", "Open bills by the day they are due")} />
       </section>
     {/if}

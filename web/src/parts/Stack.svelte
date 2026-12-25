@@ -23,7 +23,7 @@
     picked = next?.id ?? 0;
     await read.again();
     // Transfers are prepared: the last step is the person's, at their bank.
-    if (done.op === "preparePayments" && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
+    if ((done.op === "preparePayments" || (done.op === "chooseAccount" && done.input.prepare)) && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
     await tick();
     desk?.focus({ preventScroll: true }); // whoever works with the keyboard goes on with the next one
   }

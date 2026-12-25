@@ -238,6 +238,9 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 			day = today.Plus(7)
 		}
 		paying[p.IBAN] = true
+		if a := p.Accounts; a != nil {
+			paying[a.Bill], paying[a.Contact] = true, true
+		}
 		out = append(out, outlook.Item{Day: day, Sum: -p.Sum, Name: p.Name, Kind: "bill", ID: p.Ref})
 	}
 	contracts, err := b.contracts(ctx, `c.state='on'`)
