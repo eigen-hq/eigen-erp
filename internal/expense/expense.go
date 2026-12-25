@@ -102,6 +102,9 @@ type Doc struct {
 	// Customer is our number there, Refers the invoice a credit note is about.
 	Customer string `json:"customer,omitempty"`
 	Refers   string `json:"refers,omitempty"`
+	// NoReceipt: there was none, and we wrote the paper for it ourselves. No tax in it comes back (§ 15
+	// Abs. 1 Nr. 1 UStG wants an invoice).
+	NoReceipt bool `json:"noReceipt,omitempty" jsonschema:"there was no receipt, so the app wrote a paper of its own and no tax in it comes back"`
 	// Foreign is what is printed on a paper in another currency. All other sums here are in euros.
 	Foreign *Foreign `json:"foreign,omitempty"`
 	// Meal is what a business meal was about.
@@ -109,6 +112,16 @@ type Doc struct {
 	// Trip is one made for the company, and Money what the traveller gets back for it.
 	Trip  *trip.Trip `json:"trip,omitempty"`
 	Money *trip.Sums `json:"money,omitempty"`
+}
+
+// Untaxed is a paper whose tax does not come back: all of it is what the thing cost.
+func (d Doc) Untaxed() Doc {
+	d.Splits = slices.Clone(d.Splits)
+	for i := range d.Splits {
+		s := &d.Splits[i]
+		s.Net, s.Vat, s.Tax = s.Gross(), 0, None
+	}
+	return d
 }
 
 // Entertainment is the kind of cost that needs a Meal.
@@ -306,7 +319,7 @@ func Check(d Doc, k Known) []Finding {
 		}
 	}
 	small := d.Gross <= SmallInvoice
-	if d.Supplier.Name == "" {
+	if d.Supplier.Name == "" && !d.NoReceipt { // a parking meter has no name
 		add(NoSupplier, false, "", "")
 	}
 	if d.Date.IsZero() {

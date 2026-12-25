@@ -877,7 +877,7 @@ func (b *Books) viewOf(ctx context.Context, c Company, p taxPeriod, box vat.Box,
 }
 
 func (b *Books) taxOps() {
-	op.Add(b.R, op.Op{Name: "getVat", Kind: op.Read, Title: text("Umsatzsteuer ansehen", "See the VAT return"),
+	op.Add(b.R, op.Op{Name: "getVat", Kind: op.Read, Rare: true, Title: text("Umsatzsteuer ansehen", "See the VAT return"),
 		About: "The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). Also whether it is paid and how, and with period 2027-advance the special advance (Sondervorauszahlung) for the month more time. The app does not send it: a person does, or the tax advisor. Once it is reported and pay has a ref, preparePayments makes the transfer."},
 		func(ctx context.Context, in vatIn) (VatView, error) {
 			c, err := b.company(ctx)
@@ -890,7 +890,7 @@ func (b *Books) taxOps() {
 			}
 			return b.viewOf(ctx, c, p, in.Box, in.before)
 		})
-	op.Add(b.R, op.Op{Name: "writeVatFile", Kind: op.Write, Title: text("Datei für ELSTER erstellt", "Made the file for ELSTER"),
+	op.Add(b.R, op.Op{Name: "writeVatFile", Kind: op.Write, Rare: true, Title: text("Datei für ELSTER erstellt", "Made the file for ELSTER"), Does: text("Datei für ELSTER erstellen", "Make the file for ELSTER"),
 		About: "Makes the file that fills in the advance VAT return at ELSTER: a person signs in there, opens the form, uploads it, checks the numbers and sends it. The upload alone reports nothing. With the tax number of the company, which each Land writes another way."},
 		func(ctx context.Context, in periodIn) (files.File, error) {
 			c, err := b.company(ctx)
@@ -904,7 +904,7 @@ func (b *Books) taxOps() {
 			store.Note(ctx, "vat/"+p.Key, text(p.name("de"), p.name("en")).Both())
 			return b.writeVat(ctx, c, p)
 		})
-	op.Add(b.R, op.Op{Name: "fileVat", Kind: op.Write, Title: text("Umsatzsteuer als gemeldet notiert", "Noted the VAT as reported"),
+	op.Add(b.R, op.Op{Name: "fileVat", Kind: op.Write, Rare: true, Title: text("Umsatzsteuer als gemeldet notiert", "Noted the VAT as reported"), Does: text("Umsatzsteuer als gemeldet notieren", "Note the VAT as reported"),
 		About: "Notes that a person reported the VAT of a month or a quarter to the tax office, with the numbers as they stand. Only when they said so. It does not report anything itself. Should something come in later that changes the numbers, the app says so."},
 		func(ctx context.Context, in fileIn) (VatView, error) {
 			c, err := b.company(ctx)

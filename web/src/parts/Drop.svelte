@@ -5,7 +5,7 @@
   import Icon from "@cell/ui/Icon.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
   import { api, plural } from "../lib.ts";
-  let { title, text = "", project, slim = false, file }: { title: string; text?: string; project?: number; slim?: boolean; /** One that is uploaded already, such as in the line below. */ file?: number } = $props();
+  let { title, text = "", project, slim = false, file, give }: { title: string; text?: string; project?: number; slim?: boolean; /** One that is uploaded already, such as in the line below. */ file?: number; /** Takes them in some other way, and answers what to say about it. */ give?: (files: number[]) => Promise<string | undefined> } = $props();
   let over = $state(false), pick = $state<HTMLInputElement>(), now = $state(0);
   const doing = new Doing();
   const take = (list: FileList | null | undefined) => takeIn([...(list ?? [])]);
@@ -15,6 +15,11 @@
       now = files.length;
       try {
         const ids = await Promise.all(files.map(async (f) => (typeof f === "number" ? f : (await upload(f)).id)));
+        if (give) {
+          const says = await give(ids);
+          if (says) tell(says);
+          return;
+        }
         const got = await api.takeIn({ files: ids, project });
         if (!got) return; // no network: it waits on the device, and they were told
         const took = got.files;
@@ -55,7 +60,7 @@
     {#if now}<Mascot mood="think" size={slim ? 36 : 48} />{:else}<span class="ic"><Icon name="clip" size={slim ? 18 : 22} /></span>{/if}
     <span><b>{now ? t(now === 1 ? "Ich sehe es mir an …" : `Ich sehe mir ${now} Dateien an …`, now === 1 ? "Having a look …" : `Looking at ${now} files …`) : title}</b>{#if text && !now}<small>{text}</small>{/if}</span>
   </button>
-  <input bind:this={pick} type="file" multiple accept="application/pdf,image/*,.xml,.csv,.txt,.sta,.mt940,.zip" hidden onchange={(e) => take(e.currentTarget.files)} />
+  <input bind:this={pick} type="file" multiple accept={give ? "image/*,application/pdf,.xml" : "application/pdf,image/*,.xml,.csv,.txt,.sta,.mt940,.zip"} hidden onchange={(e) => take(e.currentTarget.files)} />
 </div>
 
 <style>

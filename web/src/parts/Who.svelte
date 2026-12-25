@@ -57,6 +57,7 @@
     aria-label={label}
     aria-expanded={on && rows.length > 0}
     aria-controls={id}
+    aria-activedescendant={on && rows.length ? `${id}-${at}` : undefined}
     aria-autocomplete="list"
     autocomplete="off"
     {placeholder}
@@ -67,10 +68,10 @@
     onblur={() => (on = false)}
   />
   {#if on && rows.length}
-    <div class="list" {id} role="listbox">
+    <div class="list" {id} role="listbox" aria-label={label}>
       {#each rows as r, i (r === "new" ? "new" : (r.id ?? r.name))}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div role="option" tabindex="-1" aria-selected={i === at} class:on={i === at} onpointerdown={(e) => (e.preventDefault(), take(r))}>
+        <div role="option" id="{id}-{i}" tabindex="-1" aria-selected={i === at} class:on={i === at} onpointerdown={(e) => (e.preventDefault(), take(r))}>
           {#if r === "new"}<span class="new">+</span><span>{t(`„${text.trim()}“ neu aufnehmen`, `Add “${text.trim()}”`)}</span>
           {:else}<Avatar name={r.name} company size={24} /><span class="cut">{r.name}</span>{#if r.id === undefined}<small>{t("aus dem CRM", "from the CRM")}</small>{:else if r.city}<small>{r.city}</small>{/if}{/if}
         </div>

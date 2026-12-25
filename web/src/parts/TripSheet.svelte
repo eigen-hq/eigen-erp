@@ -5,23 +5,24 @@
   import Fault from "@cell/app/Fault.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, countries, exact, plus, today, type Expense, type In, type Out } from "../lib.ts";
+  import { api, countries, exact, plus, today, type Expense, type In, type Out, type Own } from "../lib.ts";
   import Num from "./Num.svelte";
   import Switch from "./Switch.svelte";
   import Who from "./Who.svelte";
-  let { e, saved, onclose }: { /** A trip that is entered already. */ e?: Expense; saved?: (e: Expense) => void; onclose: () => void } = $props();
+  let { e, own, mine = !!own, saved, onclose }: { /** A trip that is entered already. */ e?: Expense; /** The same of who is here, as they see it. */ own?: Own; /** It is their own: who it was and for which project is not asked. */ mine?: boolean; saved?: (e?: Expense) => void; onclose: () => void } = $props();
 
   type Trip = In<"createTrip">;
   type Meals = NonNullable<Trip["meals"]>[number];
   // svelte-ignore state_referenced_locally
-  const old: Trip = e?.trip?.trip ?? {};
+  const old: Trip = e?.trip?.trip ?? own?.trip ?? {}, was = !!(e ?? own);
   let where = $state(old.where ?? ""), purpose = $state(old.purpose ?? "");
   let from = $state(old.from || today()), until = $state(old.until || old.from || today()), leave = $state(old.leave ?? ""), back = $state(old.back ?? "");
   let vehicle = $state<string>(old.vehicle || (old.from ? "other" : "car")), km = $state<number | undefined>(old.km || undefined);
   let meals = $state.raw<Meals[]>(old.meals ?? []);
   let country = $state(old.country || "DE"), whole = $state<number | undefined>(old.whole || undefined), part = $state<number | undefined>(old.part || undefined);
   let person = $state(old.person ?? 0), name = $state(old.name ?? ""), owner = $state<boolean | undefined>(old.owner ?? undefined), project = $state(old.project ?? 0);
-  const projects = data(() => api.listProjects({ state: "open" }), ["project"]);
+  // svelte-ignore state_referenced_locally
+  const projects = data(async () => (mine ? undefined : api.listProjects({ state: "open" })), ["project"]);
 
   const left = (d: string) => {
     if (d && (until < d || until === from)) until = d;
@@ -31,16 +32,16 @@
     where: where.trim(), purpose: purpose.trim(), from, until, leave, back, awake: false,
     vehicle: vehicle as Trip["vehicle"], km: vehicle === "other" ? 0 : (km ?? 0), meals,
     country: country === "DE" ? "" : country, whole: country === "DE" ? 0 : (whole ?? 0), part: country === "DE" ? 0 : (part ?? 0),
-    ...(person ? { person } : name ? { name } : {}), ...(owner === undefined ? {} : { owner }), project,
+    ...(mine ? {} : { ...(person ? { person } : name ? { name } : {}), ...(owner === undefined ? {} : { owner }), project }),
   });
 
-  let view = $state.raw<Out<"previewTrip">>(), n = 0;
+  let view = $state.raw<Pick<Out<"previewTrip">, "lines" | "total"> & Partial<Out<"previewTrip">>>(), n = 0;
   $effect(() => {
-    const ask = { ...input, expense: e?.id };
+    const ask = input;
     const mine = ++n;
     const timer = setTimeout(async () => {
       try {
-        const v = await api.previewTrip(ask);
+        const v = mine ? await api.previewMyTrip({ ...ask, id: own?.id }) : await api.previewTrip({ ...ask, expense: e?.id });
         if (mine === n) view = v;
       } catch {
         // While one is still typing nothing has to add up.
@@ -64,10 +65,14 @@
   const doing = new Doing();
   const save = () =>
     doing.do(async () => {
-      if (e) {
+      if (mine) {
+        const x = await api.saveMyTrip({ id: own?.id, change: input });
+        saved?.();
+        tell(own ? t("Neu ausgerechnet.", "Worked out again.") : t(`Eingetragen. Du bekommst ${exact(x.gross ?? 0)} zurück, sobald jemand darauf geschaut hat.`, `Entered. You get ${exact(x.gross ?? 0)} back as soon as somebody has looked at it.`), { undo: true });
+      } else if (e) {
         // Who it was goes along only when it changed: it decides on more than the name.
         const { person: p, name: who, ...rest } = input;
-        const x = await api.updateTrip({ id: e.id, change: { ...rest, ...(p !== old.person ? (p ? { person: p } : { name: who }) : {}) } });
+        const x = await api.updateTrip({ id: e.id, change: { ...rest, project: rest.project as number | undefined, ...(p !== old.person ? (p ? { person: p } : { name: who }) : {}) } });
         saved?.(x);
         tell(t("Neu ausgerechnet.", "Worked out again."), { undo: true });
       } else {
@@ -80,7 +85,7 @@
   const id = $props.id();
 </script>
 
-<Sheet title={e ? t("Reise ändern", "Change the trip") : t("Fahrt oder Reise", "A drive or a trip")} {onclose}>
+<Sheet title={was ? t("Reise ändern", "Change the trip") : t("Fahrt oder Reise", "A drive or a trip")} {onclose}>
   <form {id} class="stack" onsubmit={(x) => (x.preventDefault(), void save())}>
     <div class="two">
       <label class="field"><span>{t("Wohin", "Where to")}</span><input bind:value={where} placeholder={t("Bonn", "Bonn")} required /></label>
@@ -95,10 +100,10 @@
       </div>
     </div>
     {#if vehicle !== "other"}<div class="field short"><span>{t("Kilometer, hin und zurück", "Kilometres, there and back")}</span><Num value={km} digits={1} change={(v) => (km = v && v > 0 ? v : undefined)} label={t("Kilometer, hin und zurück", "Kilometres, there and back")} placeholder="64" /></div>{/if}
-    <div class="two">
+    {#if !mine}<div class="two">
       <div class="field"><span>{t("Wer", "Who")}</span><Who class="in" kind="staff" label={t("Wer", "Who")} placeholder={t("Du selbst", "Yourself")} value={name} picked={person} pick={async (c) => ((person = c.partner ?? 0), (owner = undefined), (name = c.partner ? (await api.getPartner({ id: c.partner })).partner.name : (c.customer?.name ?? "")))} /></div>
       {#if projects.value?.projects.length}<label class="field"><span>{t("Für ein Projekt", "For a project")}</span><select bind:value={project}><option value={0}>{t("Keins", "None")}</option>{#each projects.value.projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>{/if}
-    </div>
+    </div>{/if}
     <details open={eaten > 0}>
       <summary><Icon name="caret" size={12} />{t("Essen, das schon bezahlt war", "Meals that were paid for")}{#if eaten}<span class="mute">{num(eaten)}</span>{/if}</summary>
       <div class="more">
@@ -121,7 +126,7 @@
         {/if}
       </div>
     </details>
-    {#if view?.trip.owner != null}<Switch on={owner ?? view.trip.owner} change={(x) => (owner = x)} label={t("Gehört die Firma dieser Person?", "Does this person own the company?")} hint={t("Die Steuerberatung bucht das dann anders.", "The tax advisor books it differently then.")} />{/if}
+    {#if view?.trip?.owner != null}<Switch on={owner ?? view.trip.owner} change={(x) => (owner = x)} label={t("Gehört die Firma dieser Person?", "Does this person own the company?")} hint={t("Die Steuerberatung bucht das dann anders.", "The tax advisor books it differently then.")} />{/if}
     {#if view?.lines.length}
       <ul class="lines" aria-label={t("Das gibt es zurück", "What comes back")}>
         {#each view.lines as l, i (i)}<li><span>{l.title}<small>{l.text}</small></span>{#if l.sum}<small class="how">{l.sum}</small>{/if}<b>{l.is}</b></li>{/each}
@@ -130,7 +135,7 @@
     <p class="mute small">{t("Fahrkarten, Hotel und Parken gibst du als Belege ab.", "Hand in tickets, hotel and parking as receipts.")}</p>
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}
   </form>
-  {#snippet foot()}<button class="b p l" form={id} disabled={doing.now || !ready}>{view?.total ? t(`${exact(view.total)} ${e ? "speichern" : "eintragen"}`, `${e ? "Save" : "Enter"} ${exact(view.total)}`) : e ? t("Speichern", "Save") : t("Eintragen", "Enter")}</button><button class="b l" onclick={onclose}>{t("Zurück", "Back")}</button>{/snippet}
+  {#snippet foot()}<button class="b p l" form={id} disabled={doing.now || !ready}>{view?.total ? t(`${exact(view.total)} ${was ? "speichern" : "eintragen"}`, `${was ? "Save" : "Enter"} ${exact(view.total)}`) : was ? t("Speichern", "Save") : t("Eintragen", "Enter")}</button><button class="b l" onclick={onclose}>{t("Zurück", "Back")}</button>{/snippet}
 </Sheet>
 
 <style>

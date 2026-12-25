@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -39,6 +41,7 @@ func (b *Books) work() {
 	r.Daily("quotes", 9, -1, b.askAll)
 	r.Daily("drafts", 9, -1, b.wakeDrafts)
 	r.Daily("payments", 8, -1, b.payDue)
+	r.Daily("handed-in", 8, -1, b.askInstead)
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Daily("vat", 8, -1, b.remindVat)
 	r.Daily("small", 8, -1, b.watchSmall)
@@ -263,6 +266,8 @@ func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address stri
 			err = b.cameBack(ctx, *m.Returned)
 		case on != nil:
 			err = b.wrote(ctx, *on, m)
+		case bills && raw.Cut:
+			err = b.left(ctx, address, m)
 		case bills:
 			err = b.fromMail(ctx, address, m)
 		}
@@ -308,16 +313,56 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 			continue // logos and signatures are no bills
 		}
 		f, err := b.Files.Put(ctx, a.Name, bytes.NewReader(a.Data))
-		if err != nil { // empty or too big: the mails after it are read all the same
+		if fault.Of(err).Code == "file-too-big" {
+			if err := b.left(ctx, address, m); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil { // empty: the mails after it are read all the same
 			slog.Warn("mail", "file", a.Name, "error", err)
 			continue
 		}
-		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, nil); err != nil {
+		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, store.Set{"forged": m.Forged}); err != nil {
 			slog.Warn("mail", "file", a.Name, "error", err)
 		}
 	}
 	return b.saw(ctx, m)
 }
+
+// left is for a mail that is too big to get its bill out: without a word nobody would know that there is one.
+func (b *Books) left(ctx context.Context, address string, m mail.Mail) error {
+	if seen, err := b.seen(ctx, m); err != nil || seen {
+		return err
+	}
+	ctx = store.Begin(ctx, &store.Act{Op: "takeIn", Title: text("Mail mit zu großem Anhang bemerkt", "Noticed a mail with too big a file")})
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		id, err := b.DB.Insert(ctx, "expense", store.Set{"state": reading, "doc": "{}", "source": address, "sender": m.From.Address, "forged": m.Forged, "at": b.stamp()})
+		if err != nil {
+			return err
+		}
+		e, err := b.expense(ctx, id)
+		if err != nil {
+			return err
+		}
+		about := ""
+		if m.Subject != "" {
+			about = " („" + short(m.Subject, 80) + "“)"
+		}
+		why := text("Der Anhang dieser Mail"+about+" ist zu groß für mich. Sie liegt noch in eurem Postfach "+address+". Trag ein, was auf der Rechnung steht, oder bitte um eine kleinere Datei.",
+			"The file in this mail"+strings.NewReplacer("„", "\"", "“", "\"").Replace(about)+" is too big for me. The mail is still in your mailbox "+address+". Enter what the bill says, or ask for a smaller file.")
+		if err := b.unread(ctx, e, expense.Finding{Code: Unread, Seen: why.Both()}, why); err != nil {
+			return err
+		}
+		return b.saw(ctx, m)
+	})
+}
+
+// Guide tells people's own assistants where to begin.
+const Guide = `- This is the company's office: quotes, invoices, bills that came in, payments, VAT, trips and projects. Amounts here are euros (1200.50), not cents.
+- getToday says how things stand. createDocument writes a draft and its gaps say what is missing; sendDocument gives it its number and mails it. A bill or receipt goes in with takeIn or createExpense.
+- Papers, projects and contacts go by the number written on them or by name, everywhere. Sums, tax and due days come from the answers, never from your head.
+- An invoice that went out never changes: cancelInvoice with again takes it back and writes a new draft.`
 
 // Prompt tells the agent who it is here.
 const Prompt = `You run the office of this company: quotes, invoices, bills, payments, projects, and the papers for the tax advisor. You do the work; people decide and look it over.
@@ -333,9 +378,10 @@ How you work:
 - Tax: leave the tax of a line empty; the rule knows. For questions of tax law say what the usual case is and that the tax advisor has the last word.
 - A company without a tax advisor reports its VAT itself: getVat has the numbers and says until when, writeVatFile makes the file they upload at ELSTER. You cannot send it for them. Note it as reported (fileVat) only when the person says that they have sent it.
 - A company that comes over from another program brings lists: customers, suppliers, prices, invoices that are not paid yet (readList, then bringList), or the papers of open invoices (readInvoices, then bringInvoices). Say what is in it and what stays out before you take it over, unless they told you to just do it. Never type a list in one by one.
+- Somebody asks what is stored about them, or to be deleted: exportPerson makes the copy, lookAtForgetting says what goes and what the law keeps. Tell the person that before you ask for their yes to forgetPerson.
 - Warn like a good bookkeeper: a changed bank account on a bill, a bill that came twice, money that gets tight. Say what you would do.`
 
 // Features the page may offer that need something from the cell.
 func (b *Books) Features(ctx context.Context) map[string]any {
-	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
+	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "keeps": b.Keeps(ctx), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
 }

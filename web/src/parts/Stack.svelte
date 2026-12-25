@@ -23,7 +23,7 @@
     picked = next?.id ?? 0;
     await read.again();
     // Transfers are prepared: the last step is the person's, at their bank.
-    if ((done.op === "preparePayments" || (done.op === "chooseAccount" && done.input.prepare)) && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
+    if ((done.op === "preparePayments" || (done.op === "chooseAccount" && done.input.prepare !== false)) && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
     await tick();
     desk?.focus({ preventScroll: true }); // whoever works with the keyboard goes on with the next one
   }
@@ -54,7 +54,7 @@
       {#if all.length > 1}
         <nav aria-label={t("Der Stapel", "The pile")}>
           <span>{t(`${i + 1} von ${all.length}`, `${i + 1} of ${all.length}`)}</span>
-          <span class="dots" role="group" aria-label={t("Alle auf dem Stapel", "All on the pile")}>{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} tabindex={n === i ? 0 : -1} onkeydown={walk} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
+          <span class="dots" role="toolbar" aria-label={t("Alle auf dem Stapel", "All on the pile")}>{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} tabindex={n === i ? 0 : -1} onkeydown={walk} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
           <button class="b round" aria-label={t("Voriges", "Previous")} onclick={() => show(i - 1)}><Icon name="back" size={14} /></button>
           <button class="b round" aria-label={t("Nächstes", "Next")} onclick={() => show(i + 1)}><Icon name="arrow" size={14} /></button>
         </nav>

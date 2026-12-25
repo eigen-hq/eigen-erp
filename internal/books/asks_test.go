@@ -48,6 +48,7 @@ func TestTheQuestionSaysItAll(t *testing.T) {
 	asked("handOverMonth", `{"month":"2026-01","self":true}`, "January 2026", "Nothing changes")
 	asked("changeAccount", `{"id":`+num(d.Partner)+`,"iban":"de89 3704 0044 0532 0130 00"}`, "Café Lindgren", "DE89 3704 0044 0532 0130 00")
 	bill := o.owe("R-1", known)
+	do[Partner](o, "changeAccount", `{"id":`+num(bill.Partner)+`,"iban":"`+other+`"}`)
 	asked("chooseAccount", `{"bills":[`+num(bill.ID)+`],"iban":"`+other+`"}`, bill.Gross.Text("en", "EUR"), "DE89 3704 0044 0532 0130 00")
 
 	// Several changes at once: each of them stands in the question.

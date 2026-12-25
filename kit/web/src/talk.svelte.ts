@@ -89,6 +89,7 @@ class Talk {
     if (e.talk !== this.id) return;
     const l = this.live ?? { text: "", steps: [], cards: [] };
     if (e.kind === "text") this.live = { ...l, text: l.text + (e.text ?? "") };
+    else if (e.kind === "again") this.live = { ...l, text: e.text ?? "" }; // a number in it was not right: the answer comes once more
     else if (e.kind === "step") this.live = { text: l.text && !l.text.endsWith("\n\n") ? l.text + "\n\n" : l.text, steps: [...l.steps, ...(e.steps ?? [])], cards: [...new Set([...l.cards, ...(e.cards ?? [])])] };
     else void this.load(this.id);
   }

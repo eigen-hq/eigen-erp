@@ -86,6 +86,7 @@ func TestInbox(t *testing.T) {
 	// Whoever is no admin sees the addresses that are read, but sets up none.
 	p := who.From(o.ctx)
 	p.Admin = false
+	o.keeper(p.Sub)
 	o.ctx = who.With(o.ctx, p)
 	if in = do[Inbox](o, "getInbox", `{}`); in.Can {
 		t.Fatalf("%+v", in)

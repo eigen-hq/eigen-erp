@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,6 +33,8 @@ type Gone struct {
 	Words []string
 	// Kept are tables that the law wants to stay as they are, with their log, such as invoices.
 	Kept []string
+	// Talk is the one in which this was asked for. It goes on, so it stays as it is: Went.Rest is for Hush.
+	Talk int64
 }
 
 // Went is what the kit found beside the app's own tables.
@@ -38,6 +42,8 @@ type Went struct {
 	Talks int `json:"talks" jsonschema:"questions to the agent that named them, with their answers"`
 	Cards int `json:"cards" jsonschema:"prepared steps about them"`
 	Jobs  int `json:"jobs" jsonschema:"work that was still waiting"`
+	// Rest are the questions of Gone.Talk that hold it, and the last one there, which is still being answered.
+	Rest []int64 `json:"-"`
 }
 
 // Forget deletes rows for good, and what the kit keeps about these things.
@@ -72,12 +78,12 @@ func (d *DB) Erase(ctx context.Context, g Gone) (Went, error) {
 				return err
 			}
 		}
-		s := spoken(append(slices.Clone(g.Refs), g.Words...))
-		if len(s) == 0 {
+		s := spoken(g)
+		if s.nothing() {
 			return nil
 		}
 		var err error
-		if w.Talks, err = s.talks(ctx, tx, g.Refs); err != nil {
+		if w.Talks, w.Rest, err = s.talks(ctx, tx, g); err != nil {
 			return err
 		}
 		if w.Cards, err = s.cards(ctx, tx); err != nil {
@@ -93,6 +99,67 @@ func (d *DB) Erase(ctx context.Context, g Gone) (Went, error) {
 	}
 	d.After(ctx, func(ctx context.Context) { d.scrub(ctx, beside(d.Path)) })
 	return w, nil
+}
+
+// Named counts the talks and cards Erase would find by what names somebody, and changes nothing.
+func (d *DB) Named(ctx context.Context, g Gone) (w Went, err error) {
+	return w, d.Do(ctx, func(ctx context.Context, tx *Tx) error {
+		if _, err := tx.ExecContext(ctx, `SAVEPOINT looking`); err != nil {
+			return err
+		}
+		s := spoken(g)
+		var talks, cards error
+		if w.Talks, _, talks = s.talks(ctx, tx, g); talks == nil {
+			_, cards = tx.ExecContext(ctx, `UPDATE kit_now SET forget=1`)
+			if cards == nil {
+				w.Cards, cards = s.cards(ctx, tx)
+			}
+		}
+		_, back := tx.ExecContext(ctx, `ROLLBACK TO looking; RELEASE looking`)
+		return errors.Join(talks, cards, back)
+	})
+}
+
+// Hush deletes questions to the agent with their answers, once their talk is over: what was said while
+// somebody was being forgotten names them once more.
+func (d *DB) Hush(ctx context.Context, questions []int64) error {
+	return d.Do(ctx, func(ctx context.Context, tx *Tx) error {
+		for _, q := range questions {
+			talk, err := One[int64](ctx, d, `SELECT talk FROM kit_turn WHERE id=?`, q)
+			if errors.Is(err, ErrNone) {
+				continue // gone since
+			}
+			if err != nil {
+				return err
+			}
+			next, err := One[int64](ctx, d, `SELECT coalesce(min(id), ?) FROM kit_turn WHERE talk=? AND role='user' AND id>?`, int64(math.MaxInt64), talk, q)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM kit_turn WHERE talk=? AND id>=? AND id<?`, talk, q, next); err != nil {
+				return err
+			}
+			if err := entitle(ctx, tx, talk); err != nil {
+				return err
+			}
+		}
+		d.After(ctx, func(ctx context.Context) { d.scrub(ctx, beside(d.Path)) })
+		return nil
+	})
+}
+
+// Touched are the rows the act under way has changed so far, by table.
+func (d *DB) Touched(ctx context.Context) (map[string][]int64, error) {
+	type row struct {
+		Tbl string `json:"tbl"`
+		Rid int64  `json:"rid"`
+	}
+	l, err := All[row](ctx, d, `SELECT DISTINCT tbl, rid FROM kit_change WHERE act=(SELECT act FROM kit_now)`)
+	out := map[string][]int64{}
+	for _, r := range l {
+		out[r.Tbl] = append(out[r.Tbl], r.Rid)
+	}
+	return out, err
 }
 
 // Silence takes what the log says about rows out of it for good. The rows stay as they are.
@@ -132,15 +199,32 @@ func silence(ctx context.Context, tx *Tx, rows map[string][]int64) error {
 	return nil
 }
 
-// said are the words that name somebody or a thing, in small letters.
-type said []string
+// said is what names somebody or a thing, in small letters.
+type said struct {
+	words []string
+	// refs by what stands before their number: moment/ and 12. There may be thousands.
+	refs map[string]map[string]bool
+}
 
-// spoken leaves out what is too short to mean one person alone.
-func spoken(words []string) said {
-	var s said
-	for _, w := range words {
-		if w = strings.TrimSpace(plain(w)); utf8.RuneCountInString(w) > 3 && !slices.Contains(s, w) {
-			s = append(s, w)
+func (s said) nothing() bool { return len(s.words) == 0 && len(s.refs) == 0 }
+
+// spoken leaves out words that are too short to mean one person alone.
+func spoken(g Gone) said {
+	s := said{refs: map[string]map[string]bool{}}
+	for _, r := range g.Refs {
+		if i := strings.LastIndexByte(r, '/') + 1; i > 1 && i < len(r) && strings.IndexFunc(r[i:], ends) < 0 {
+			kind, id := strings.ToLower(r[:i]), strings.ToLower(r[i:])
+			if s.refs[kind] == nil {
+				s.refs[kind] = map[string]bool{}
+			}
+			s.refs[kind][id] = true
+		} else {
+			g.Words = append(slices.Clone(g.Words), r)
+		}
+	}
+	for _, w := range g.Words {
+		if w = strings.TrimSpace(plain(w)); utf8.RuneCountInString(w) > 3 && !slices.Contains(s.words, w) {
+			s.words = append(s.words, w)
 		}
 	}
 	return s
@@ -192,22 +276,46 @@ func (s said) in(texts ...string) bool {
 		if t = plain(t); t == "" {
 			continue
 		}
-		for _, w := range s {
-			for at := 0; ; {
-				i := strings.Index(t[at:], w)
-				if i < 0 {
-					break
+		for kind, ids := range s.refs {
+			for at := range all(t, kind) {
+				id := t[at+len(kind):]
+				if end := strings.IndexFunc(id, ends); end >= 0 {
+					id = id[:end]
 				}
-				from := at + i
-				if whole := !inside(t[:from], true, strings.Contains(w, "@")) && !inside(t[from+len(w):], false, strings.Contains(w, "@")); whole {
+				if ids[id] && !inside(t[:at], true, false) {
 					return true
 				}
-				at = from + 1
+			}
+		}
+		for _, w := range s.words {
+			address := strings.Contains(w, "@")
+			for at := range all(t, w) {
+				if !inside(t[:at], true, address) && !inside(t[at+len(w):], false, address) {
+					return true
+				}
 			}
 		}
 	}
 	return false
 }
+
+// all are the places in a text where a word begins.
+func all(t, w string) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for at := 0; ; at++ {
+			i := strings.Index(t[at:], w)
+			if i < 0 || !yield(at+i) {
+				return
+			}
+			at += i
+		}
+	}
+}
+
+func letter(r rune) bool { return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
+
+// ends says that what comes after the slash of a ref is over.
+func ends(r rune) bool { return !letter(r) && r != '-' && r != '_' }
 
 // inside says whether a word goes on in the text beside it.
 func inside(beside string, before, address bool) bool {
@@ -223,25 +331,28 @@ func inside(beside string, before, address bool) bool {
 		}
 		return r
 	}
-	word := func(r rune) bool { return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
 	r := next()
 	// x.anna@firm.de is not anna@firm.de, and a full stop may end a sentence.
-	return word(r) || address && strings.ContainsRune(".-_+", r) && word(next())
+	return letter(r) || address && strings.ContainsRune(".-_+", r) && letter(next())
 }
 
 // talks deletes the talks about these things, and of all others each question that named one of the
-// words together with its answer.
-func (s said) talks(ctx context.Context, tx *Tx, refs []string) (int, error) {
+// words together with its answer. In the talk that goes on it only says which these are, and which is the last.
+func (s said) talks(ctx context.Context, tx *Tx, g Gone) (n int, rest []int64, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT u.id, u.talk, u.role, u.body, t.ref FROM kit_turn u JOIN kit_talk t ON t.id=u.talk ORDER BY u.talk, u.id`)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer rows.Close()
 	var gone, talks, part []int64
-	var talk int64
-	hit, n := false, 0
+	var talk, last int64
+	hit := false
 	end := func() {
-		if hit {
+		if len(part) > 0 && talk == g.Talk {
+			if last = part[0]; hit {
+				rest, n = append(rest, last), n+1
+			}
+		} else if hit {
 			gone, n = append(gone, part...), n+1
 			if !slices.Contains(talks, talk) {
 				talks = append(talks, talk)
@@ -253,30 +364,33 @@ func (s said) talks(ctx context.Context, tx *Tx, refs []string) (int, error) {
 		var id, in int64
 		var role, body, ref string
 		if err := rows.Scan(&id, &in, &role, &body, &ref); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		if in != talk || role == "user" {
 			end()
 			talk = in
 		}
 		part = append(part, id)
-		hit = hit || slices.Contains(refs, ref) || s.in(body)
+		hit = hit || slices.Contains(g.Refs, ref) || s.in(body)
 	}
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	end()
+	if last != 0 && !slices.Contains(rest, last) {
+		rest = append(rest, last)
+	}
 	for _, id := range gone {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM kit_turn WHERE id=?`, id); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	for _, id := range talks {
 		if err := entitle(ctx, tx, id); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
-	return n, nil
+	return n, rest, nil
 }
 
 // entitle names a talk after what is left of it; one with nothing left goes.
@@ -317,7 +431,7 @@ func Short(s string) string {
 }
 
 func (s said) cards(ctx context.Context, tx *Tx) (int, error) {
-	ids, err := s.find(ctx, tx, `SELECT id, ref||char(10)||title||char(10)||why||char(10)||without||char(10)||input||char(10)||answer||char(10)||result FROM proposal`)
+	ids, err := s.find(ctx, tx, nil, `SELECT id, ref||char(10)||title||char(10)||why||char(10)||without||char(10)||input||char(10)||answer||char(10)||result FROM proposal`)
 	if err != nil {
 		return 0, err
 	}
@@ -330,7 +444,7 @@ func (s said) cards(ctx context.Context, tx *Tx) (int, error) {
 }
 
 func (s said) jobs(ctx context.Context, tx *Tx) (int, error) {
-	ids, err := s.find(ctx, tx, `SELECT id, key||char(10)||payload||char(10)||error FROM kit_job`)
+	ids, err := s.find(ctx, tx, nil, `SELECT id, key||char(10)||payload||char(10)||error FROM kit_job`)
 	if err != nil {
 		return 0, err
 	}
@@ -343,7 +457,7 @@ func (s said) jobs(ctx context.Context, tx *Tx) (int, error) {
 }
 
 func (s said) log(ctx context.Context, tx *Tx, kept []string) error {
-	ids, err := s.find(ctx, tx, `SELECT id, tbl, coalesce(before,'')||char(10)||coalesce(after,'') FROM kit_change WHERE before IS NOT NULL OR after IS NOT NULL`, kept...)
+	ids, err := s.find(ctx, tx, kept, `SELECT id, tbl, coalesce(before,'')||char(10)||coalesce(after,'') FROM kit_change WHERE before IS NOT NULL OR after IS NOT NULL`)
 	if err != nil {
 		return err
 	}
@@ -352,7 +466,12 @@ func (s said) log(ctx context.Context, tx *Tx, kept []string) error {
 			return err
 		}
 	}
-	if ids, err = s.find(ctx, tx, `SELECT id, note FROM kit_act WHERE note<>''`); err != nil {
+	// An act that changed what has to stay keeps its name too: "sent invoice 2026-12".
+	names, err := json.Marshal(append([]string{}, kept...))
+	if err != nil {
+		return err
+	}
+	if ids, err = s.find(ctx, tx, kept, `SELECT id, coalesce((SELECT tbl FROM kit_change WHERE act=kit_act.id AND tbl IN (SELECT value FROM json_each(?)) LIMIT 1),''), note FROM kit_act WHERE note<>''`, string(names)); err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -364,9 +483,9 @@ func (s said) log(ctx context.Context, tx *Tx, kept []string) error {
 }
 
 // find answers the ids of rows whose last column holds one of the words. Of three columns the middle
-// one is the table, and the rows of those named are left alone.
-func (s said) find(ctx context.Context, tx *Tx, q string, but ...string) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, q)
+// one is the table, and the rows of those named in but are left alone.
+func (s said) find(ctx context.Context, tx *Tx, but []string, q string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

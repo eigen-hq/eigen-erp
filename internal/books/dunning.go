@@ -50,12 +50,9 @@ func (b *Books) dunningOps() {
 			v, _, err := b.reminder(ctx, in)
 			return v, err
 		})
-	op.Add(b.R, op.Op{Name: "sendReminder", Kind: op.Reach, Lasting: "Die Erinnerung ist beim Kunden.", Title: text("An Zahlung erinnert", "Reminded about a payment"),
+	op.Add(b.R, op.Op{Name: "sendReminder", Kind: op.Reach, Lasting: "Die Erinnerung ist beim Kunden.", Title: text("An Zahlung erinnert", "Reminded about a payment"), Does: text("An Zahlung erinnern", "Remind about a payment"),
 		About: "Mails a customer a reminder about overdue invoices, with the letter as a PDF. Each invoice gets one letter per step."},
-		b.remind, asks(b.askRemind), op.May(func(ctx context.Context, in remindIn) error { // an AI hears what is missing before it asks for a yes
-			if !byAI(ctx) {
-				return nil
-			}
+		b.remind, asks(b.askRemind), reads(b, b.readRemind), op.Try(func(ctx context.Context, in remindIn) error {
 			v, _, err := b.reminder(ctx, in)
 			if err != nil {
 				return err
@@ -66,10 +63,10 @@ func (b *Books) dunningOps() {
 			}
 			return b.canRemind(c, v)
 		}))
-	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"),
+	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Rare: true, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"), Does: text("Mit der Erinnerung warten", "Hold a reminder back"),
 		About: "Sends no reminder about an invoice before a day, for example because the customer promised to pay then."},
 		func(ctx context.Context, in struct {
-			ID    int64     `json:"id" jsonschema:"the invoice"`
+			ID    int64     `json:"id" jsonschema:"the invoice" named:"paper"`
 			Until sales.Day `json:"until"`
 			Reply int64     `json:"reply,omitempty" jsonschema:"where they said so by mail: that mail, from getDocument's replies"`
 		}) (DocumentView, error) {

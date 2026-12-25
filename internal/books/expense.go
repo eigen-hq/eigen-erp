@@ -48,13 +48,16 @@ type Expense struct {
 	Pages    []int64      `json:"pages" db:"pages,json" jsonschema:"pictures of its pages, by file"`
 	Source   string       `json:"source,omitempty" jsonschema:"upload, hand, or the mail address it came to"`
 	Sender   string       `json:"sender,omitempty"`
-	ReadBy   string       `json:"readBy,omitempty" db:"read_by" jsonschema:"data: it was an e-invoice; model; person"`
+	Forged   bool         `json:"forged,omitempty" jsonschema:"the mail server found that the mail it came with is not from the address it names"`
+	ReadBy   string       `json:"readBy,omitempty" db:"read_by" jsonschema:"data: it was an e-invoice; model; person; staff: whoever handed it in typed it, so somebody looks at it first"`
+	Giver    string       `json:"-" db:"giver"` // their sign-in
+	Asked    string       `json:"asked,omitempty" jsonschema:"since when the colleague who handed it in is asked for what is missing; after three days somebody who keeps the books is"`
 	Note     string       `json:"note,omitempty"`
 	Handed   string       `json:"handed,omitempty"`
 	At       string       `json:"at"`
 }
 
-const expenseCols = `SELECT id, state, partner, project, number, day, due, gross, paid, how, person, doc, findings, file, sha, pages, source, sender, read_by, note, handed, at FROM expense `
+const expenseCols = `SELECT id, state, partner, project, number, day, due, gross, paid, how, person, doc, findings, file, sha, pages, source, sender, forged, giver, asked, read_by, note, handed, at FROM expense `
 
 // Finding is something about a paper someone should know.
 type Finding struct {
@@ -86,6 +89,7 @@ type ExpenseLine struct {
 	Handed   string       `json:"handed,omitempty"`
 	Billed   int64        `json:"billed,omitempty" jsonschema:"the customer's invoice it is billed on with"`
 	At       string       `json:"at"`
+	Asked    string       `json:"asked,omitempty" jsonschema:"the colleague who handed it in and is asked first for what is missing"`
 	Currency string       `json:"currency,omitempty" jsonschema:"when the paper is not in euros"`
 	Printed  amount.Cents `json:"printed,omitempty" jsonschema:"the sum on it, in that currency"`
 	Guess    bool         `json:"guess,omitempty" jsonschema:"gross is an estimate until the payment is found on the account"`
@@ -94,6 +98,7 @@ type ExpenseLine struct {
 const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
   coalesce(e.doc->>'$.splits[0].category','') AS category, (SELECT json_group_array(DISTINCT s.value->>'$.category') FROM json_each(e.doc,'$.splits') s) AS kinds, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
   (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
+  CASE WHEN e.asked<>'' THEN coalesce((SELECT name FROM kit_person WHERE sub=e.giver),'') ELSE '' END AS asked,
   CASE WHEN e.doc->'$.foreign' IS NOT NULL THEN e.doc->>'$.currency' ELSE '' END AS currency, CAST(round(coalesce(e.doc->>'$.foreign.gross',0)*100) AS INTEGER) AS printed,
   e.doc->'$.foreign' IS NOT NULL AND e.how IN ('card','transfer') AND coalesce(e.doc->>'$.foreign.by','') NOT IN ('bank','said') AS guess
   FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person LEFT JOIN kit_file f ON f.id=e.file `
@@ -131,6 +136,7 @@ type ExpenseView struct {
 	Expense
 	Name     string    `json:"name" jsonschema:"the supplier"`
 	Payer    string    `json:"payer,omitempty" jsonschema:"who paid for the company"`
+	From     string    `json:"from,omitempty" jsonschema:"the colleague who handed it in themselves"`
 	Payments []Payment `json:"payments"`
 	// Pay is how it can be paid, when it still has to be.
 	Pay *Payable `json:"pay,omitempty"`
@@ -200,7 +206,7 @@ func (b *Books) expenseOps() {
 		Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
 		Note    string  `json:"note,omitempty"`
 	}
-	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"),
+	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"), Does: text("Papiere annehmen", "Take in papers"),
 		About: "Takes files that were uploaded: bills, receipts, photos of them, e-invoices and bank statements. It sees by itself what each one is, reads, checks and sorts it, which takes a few seconds; getExpense then shows the result."},
 		func(ctx context.Context, in takeIn) (taken, error) {
 			var out taken
@@ -225,8 +231,8 @@ func (b *Books) expenseOps() {
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),
 		About: "One bill or receipt: what it says, what we noticed about it, how it was or will be paid."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) { return b.expenseView(ctx, in.ID) })
-	op.Add(b.R, op.Op{Name: "createExpense", Kind: op.Write, Title: text("Ausgabe eingetragen", "Entered an expense"),
+		func(ctx context.Context, in billID) (ExpenseView, error) { return b.expenseView(ctx, in.ID) })
+	op.Add(b.R, op.Op{Name: "createExpense", Kind: op.Write, Title: text("Ausgabe eingetragen", "Entered an expense"), Does: text("Ausgabe eintragen", "Enter an expense"),
 		About: "Enters an expense there is no file for, such as a parking meter that gave no receipt. With a file use takeIn, for kilometres and days on the road createTrip."},
 		func(ctx context.Context, in ExpenseInfo) (ExpenseView, error) {
 			if err := badCoin(in.Currency); err != nil {
@@ -253,10 +259,10 @@ func (b *Books) expenseOps() {
 			b.matchSoon(ctx)
 			return b.expenseView(ctx, id)
 		})
-	op.Add(b.R, op.Op{Name: "updateExpense", Kind: op.Write, Title: text("Ausgabe geändert", "Changed an expense"),
+	op.Add(b.R, op.Op{Name: "updateExpense", Kind: op.Write, Title: text("Ausgabe geändert", "Changed an expense"), Does: text("Ausgabe ändern", "Change an expense"),
 		About: "Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one. A business meal needs occasion and guests: ask for them when they are missing. A trip is changed with updateTrip."},
 		edit(b, func(ctx context.Context, in struct {
-			ID     int64              `json:"id"`
+			ID     int64              `json:"id" named:"bill"`
 			Change Patch[ExpenseInfo] `json:"change"`
 		}) (ExpenseView, error) {
 			e, err := b.expense(ctx, in.ID)
@@ -311,15 +317,15 @@ func (b *Books) expenseOps() {
 			return b.expenseView(ctx, in.ID)
 		}))
 
-	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Title: text("Ausgabe geprüft", "Checked an expense"),
-		About: "Says that what was noticed about a bill is all right after all, so it can be paid. When it names another account than before, use acceptAccount."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) {
+	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Decides: true, Title: text("Ausgabe geprüft", "Checked an expense"), Does: text("Sagen, dass ein Beleg stimmt", "Say that a bill is right"),
+		About: "Says that what was noticed about a bill is all right after all, so it can be paid. The person decides that: they are asked, or the card about it waits on the stack. When it names another account than before, use acceptAccount."},
+		func(ctx context.Context, in billID) (ExpenseView, error) {
 			return b.acceptExpense(ctx, in.ID, false)
 		})
-	op.Add(b.R, op.Op{Name: "discardExpense", Kind: op.Write, Title: text("Beleg aussortiert", "Set a paper aside"),
+	op.Add(b.R, op.Op{Name: "discardExpense", Kind: op.Write, Title: text("Beleg aussortiert", "Set a paper aside"), Does: text("Beleg aussortieren", "Set a paper aside"),
 		About: "The paper is not ours, came twice or is no bill: it leaves the books. The file stays."},
 		func(ctx context.Context, in struct {
-			ID     int64  `json:"id"`
+			ID     int64  `json:"id" named:"bill"`
 			Reason string `json:"reason,omitempty"`
 		}) (struct{}, error) {
 			e, err := b.expense(ctx, in.ID)
@@ -344,7 +350,7 @@ func (b *Books) expenseOps() {
 				return b.drop(ctx, ref("expense", e.ID))
 			})
 		})
-	op.Add(b.R, op.Op{Name: "listCategories", Kind: op.Read, Title: text("Arten von Ausgaben", "Kinds of expenses"),
+	op.Add(b.R, op.Op{Name: "listCategories", Kind: op.Read, Rare: true, Title: text("Arten von Ausgaben", "Kinds of expenses"),
 		About: "The kinds of cost an expense can be, and what money without a paper can be for."},
 		func(ctx context.Context, _ struct{}) (Kinds, error) {
 			var k Kinds
@@ -421,6 +427,9 @@ func (b *Books) expenseView(ctx context.Context, id int64) (ExpenseView, error) 
 			v.Payer = p.Name
 		}
 	}
+	if e.Giver != "" {
+		v.From = b.nameOf(ctx, e.Giver)
+	}
 	if v.Payments, err = store.All[Payment](ctx, b.DB, paymentCols+`WHERE expense=? ORDER BY day, id`, id); err != nil {
 		return v, err
 	}
@@ -447,10 +456,14 @@ func (b *Books) billName(ctx context.Context, e Expense) string {
 
 func (b *Books) billIn(ctx context.Context, e Expense, lang string) string {
 	name := e.Doc.Supplier.Name
-	if name == "" && e.File != 0 {
+	if name == "" && e.Doc.NoReceipt {
+		name = e.Doc.Text
+	} else if name == "" && e.File != 0 {
 		if f, err := b.Files.Get(ctx, e.File); err == nil {
 			name = f.Name
 		}
+	} else if name == "" {
+		name = e.Sender
 	}
 	if p := printed(e.Doc, lang); p != "" && !e.Doc.Foreign.Final() {
 		name += ", " + p
@@ -522,16 +535,27 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 	if !account && e.newAccount() != "" {
 		return ExpenseView{}, needsYes("acceptAccount")
 	}
-	if byAI(ctx) {
-		return ExpenseView{}, fault.New(403, "needs-yes",
-			"Das sieht sich ein Mensch an. | An dem Beleg stimmt etwas nicht. | Die Karte dazu liegt schon auf dem Stapel.",
-			"A person looks at this. | Something about this bill is off. | The card about it is on the stack already: show it.")
+	if e.ReadBy == "" {
+		return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
 	}
-	if e.Doc.Abroad() && e.ReadBy != "" && !e.ours() && !e.Doc.Foreign.Final() {
-		// Nobody will tell us better what it cost, so the estimate a person agreed to stands.
-		if e.Doc.Gross == 0 {
-			return ExpenseView{}, needEuros(e.Doc, "updateExpense")
+	guess := e.Doc.Abroad() && !e.ours() && !e.Doc.Foreign.Final()
+	if guess && e.Doc.Gross == 0 {
+		return ExpenseView{}, needEuros(e.Doc, "updateExpense")
+	}
+	if byAI(ctx) {
+		if !op.CanAsk(ctx) {
+			return ExpenseView{}, fault.New(403, "needs-yes",
+				"Das sieht sich ein Mensch an. | An dem Beleg stimmt etwas nicht. | Die Karte dazu liegt schon auf dem Stapel.",
+				"A person looks at this. | Something about this bill is off. | The card about it is on the stack already: show it.")
 		}
+		l := b.lang(ctx)
+		if err := op.Asked(ctx, op.Question{Title: words.Read(b.question(ctx, e).Both(), l), Text: e.readBill(l)}); err != nil {
+			return ExpenseView{}, err
+		}
+		ctx = op.Granted(who.As(ctx, who.Page))
+	}
+	if guess {
+		// Nobody will tell us better what it cost, so the estimate a person agreed to stands.
 		e.Doc.Foreign.Euros = e.Doc.Gross
 		e.Doc = e.Doc.Euros(expense.Said, e.Doc.Gross, 0)
 	}
@@ -549,14 +573,19 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 		}
 	}
 	store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
-	if e.ReadBy == "" {
-		return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
-	}
 	if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": fine, "findings": e.Findings, "doc": e.Doc}); err != nil {
 		return ExpenseView{}, err
 	}
 	if err := b.drop(ctx, ref("expense", e.ID)); err != nil {
 		return ExpenseView{}, err
+	}
+	if (e.Forged || e.ReadBy == byStaff) && e.Partner == 0 && e.Doc.Trip == nil { // now it is somebody's
+		if e, err = b.expense(ctx, e.ID); err != nil {
+			return ExpenseView{}, err
+		}
+		if err := b.judge(ctx, e, "", false); err != nil {
+			return ExpenseView{}, err
+		}
 	}
 	if err := b.dueAnew(ctx); err != nil {
 		return ExpenseView{}, err
@@ -567,7 +596,8 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 
 // said takes over what a person said about an expense, and learns from it.
 func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
-	d := e.Doc.Printed()
+	was := e.Doc.Printed()
+	d := was
 	d.Foreign, d.Currency = nil, coin(in.Currency)
 	d.Supplier, d.Number, d.Date, d.Due, d.Text, d.Gross, d.Splits, d.Credit, d.IBAN = in.Supplier, in.Number, in.Date, in.Due, in.Text, in.Gross.Abs(), in.Splits, in.Credit, in.IBAN
 	if e.Doc.Before > 0 && d.Gross == e.Doc.Printed().Gross+e.Doc.Before {
@@ -587,6 +617,12 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 		s := expense.SplitGross(d.Gross, t)
 		s.Category = string(in.Category)
 		d.Splits = []expense.Split{s}
+	}
+	if d.NoReceipt {
+		d = d.Untaxed()
+		if s := &d.Splits[0]; s.Category == "" { // no model sees it, so what is named first says what it is
+			s.Category = accounts.First(in.Text)
+		}
 	}
 	if d.Abroad() { // what is said is what is printed; the euros follow
 		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Euros: in.Euros.Abs(), Quote: expense.Upright(d.Currency, in.Rate)}
@@ -616,7 +652,16 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 	if e.unread() && d.Gross == 0 { // too little to go by: it is kept, and the paper still gets read
 		return b.DB.Update(ctx, "expense", e.ID, store.Set{"doc": d, "project": null(e.Project), "person": null(e.Person), "how": e.How, "note": e.Note})
 	}
-	e.ReadBy = "person"
+	if b.Keeps(ctx) {
+		e.ReadBy = "person"
+	} else if e.ReadBy == "" || was.Gross != d.Gross || was.Date != d.Date || was.Supplier.Name != d.Supplier.Name || coin(was.Currency) != coin(d.Currency) {
+		e.ReadBy = byStaff // what it was for they may add without anybody looking again
+	}
+	if d.NoReceipt {
+		if err := b.ownSlip(ctx, &e); err != nil {
+			return err
+		}
+	}
 	return b.judge(ctx, e, "", true)
 }
 
@@ -632,13 +677,45 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	}
 	d := &e.Doc
 	k := expense.Known{Today: b.Today(), Name: c.Seller.Name, VatID: c.Seller.VatID}
+	ok := map[string]bool{}
+	for _, f := range e.Findings {
+		if f.Fine {
+			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
+		}
+	}
+	// What somebody has to look at first: who sent it, and what a colleague typed in for themselves.
+	var first []expense.Finding
+	if e.Forged {
+		first = append(first, expense.Finding{Code: Forged, Seen: e.Sender, Stop: true})
+	}
+	if e.ReadBy == byStaff {
+		name, sum := b.nameOf(ctx, e.Giver), d.Printed()
+		what := ""
+		switch {
+		case d.NoReceipt:
+			what = "no-receipt"
+		case d.Trip != nil:
+			what = "trip"
+		}
+		first = append(first, expense.Finding{Code: Claimed, Seen: text(name+", "+sum.Gross.Text("de", coin(sum.Currency)), name+", "+sum.Gross.Text("en", coin(sum.Currency))).Both(), Expected: what, Stop: true})
+	}
+	doubtful := slices.ContainsFunc(first, func(f expense.Finding) bool { return !ok[f.Code+f.Seen] })
 	var p Partner
 	if d.Trip != nil { // it is from ourselves, and the money goes to the one who travelled
 		if k.Trip, err = b.sameTrip(ctx, e); err != nil {
 			return err
 		}
 	} else if d.Supplier.Name != "" && !d.Own(k) {
-		if e.Partner == 0 {
+		if e.Partner == 0 && doubtful {
+			// It is nobody's before a person says so. What we know of whom it names still tells what is odd.
+			old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: d.Supplier})
+			if err != nil {
+				return err
+			}
+			if !fresh {
+				p = old
+			}
+		} else if e.Partner == 0 {
 			s := d.Supplier
 			if old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
 				if old.Party.Email == "" && b.sells(ctx, old.ID) {
@@ -708,6 +785,16 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 			k.Twin = ref("expense", twin[0])
 		}
 	}
+	if e.Giver != "" && k.Twin == "" && d.Trip == nil {
+		// Entered without a receipt, and then the receipt turned up, or the other way round.
+		twin, err := store.All[int64](ctx, b.DB, `SELECT id FROM expense WHERE giver=?1 AND id<>?2 AND state<>'gone' AND day=?3 AND gross=?4 AND (?5 OR coalesce(doc->>'$.noReceipt',0)) AND coalesce(doc->>'$.trip','')='' ORDER BY id LIMIT 1`, e.Giver, e.ID, d.Date.String(), d.Gross, d.NoReceipt)
+		if err != nil {
+			return err
+		}
+		if len(twin) > 0 {
+			k.Twin = ref("expense", twin[0])
+		}
+	}
 	if d.Before > 0 && p.ID != 0 {
 		l, err := store.All[amount.Cents](ctx, b.DB, `SELECT CAST(round(coalesce(doc->>'$.foreign.gross'*100, gross)) AS INTEGER) FROM expense WHERE partner=? AND id<>? AND state<>'gone' AND gross>0 AND day<=? ORDER BY day DESC LIMIT 12`, p.ID, e.ID, d.Date.String())
 		if err != nil {
@@ -715,14 +802,8 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 		}
 		k.Before = makes(l, d.Before)
 	}
-	ok := map[string]bool{}
-	for _, f := range e.Findings {
-		if f.Fine {
-			ok[f.Code+f.Seen] = true // what they saw, not whatever comes in its place
-		}
-	}
 	e.Findings, e.State = []Finding{}, fine
-	for _, f := range expense.Check(*d, k) {
+	for _, f := range append(first, expense.Check(*d, k)...) {
 		x := Finding{Finding: f, Fine: ok[f.Code+f.Seen]}
 		if f.Code == expense.Overdue && e.How != "transfer" {
 			continue
@@ -800,7 +881,11 @@ func (b *Books) sells(ctx context.Context, partner int64) bool {
 
 // askAbout lays a paper on the stack that a person has to look at, or takes it off again.
 func (b *Books) askAbout(ctx context.Context, e Expense) error {
-	if e.State != look {
+	asked, err := b.askGiver(ctx, e)
+	if err != nil {
+		return err
+	}
+	if e.State != look || asked {
 		return b.drop(ctx, ref("expense", e.ID))
 	}
 	kind, oper, title := "expense", "acceptExpense", b.question(ctx, e)
@@ -822,7 +907,9 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 	why := text("Ich konnte Betrag oder Datum nicht erkennen.", "I could not make out the sum or the date.")
 	for _, f := range e.Findings {
 		if f.Stop && !f.Fine {
-			why = findingWords(f.Finding)
+			if why = findingWords(f.Finding); f.Code == Claimed && e.How == "person" {
+				why = text(why.De+" Stimmt alles, geht das Geld mit der nächsten Überweisung zurück.", why.En+" If all is right, the money goes back with the next transfer.")
+			}
 			break
 		}
 	}
@@ -918,6 +1005,18 @@ func findingWords(f expense.Finding) words.T {
 		return say("Der Tag zum Bezahlen ist schon vorbei.", "The day to pay has passed.")
 	case expense.Future:
 		return say("Das Datum liegt in der Zukunft.", "The date is in the future.")
+	case Forged:
+		return say(fmt.Sprintf("Die Mail dazu nennt %s als Absender, kommt aber nicht von dort. Das hat euer Mailserver festgestellt. So arbeiten Betrüger. Ruf dort lieber kurz an, aber nicht unter der Nummer von dieser Rechnung.", f.Seen),
+			fmt.Sprintf("The mail with it names %s as its sender but does not come from there. Your mail server found that. Fraudsters work like that. Better call them, but not at the number on this bill.", f.Seen))
+	case Claimed:
+		de, en := "Betrag, Tag oder Geschäft sind von Hand berichtigt. Vergleich sie mit dem Beleg.", "The sum, the day or the shop was corrected by hand. Compare them with the receipt."
+		switch f.Expected {
+		case "no-receipt":
+			de, en = "Dafür gab es keinen Beleg, deshalb habe ich einen Eigenbeleg geschrieben. Die Steuer darin bekommt ihr nicht zurück.", "There was no receipt for this, so I wrote a paper of our own. You do not get the tax in it back."
+		case "trip":
+			de, en = "Die Reise ist selbst eingetragen.", "They entered the trip themselves."
+		}
+		return say(de, en)
 	case Unread:
 		return say("Das konnte ich nicht lesen.", "I could not read this.")
 	case Waits:
@@ -943,6 +1042,7 @@ func findingWords(f expense.Finding) words.T {
 // model, with the fault that keeps it.
 const (
 	Unread = "unread"
+	Forged = "forged"
 	Waits  = "waits"
 )
 

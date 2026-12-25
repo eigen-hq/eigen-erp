@@ -152,7 +152,7 @@ func (b *Books) heaps(ctx context.Context, v *Today) error {
 		Look    int `json:"look"`
 		Reading int `json:"reading"`
 		Unclear int `json:"unclear"`
-	}](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state='draft') AS drafts, (SELECT count(*) FROM expense WHERE state='look') AS look, (SELECT count(*) FROM expense WHERE state='reading') AS reading,
+	}](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state='draft') AS drafts, (SELECT count(*) FROM expense WHERE state='look' AND asked='') AS look, (SELECT count(*) FROM expense WHERE state='reading') AS reading,
 		(SELECT count(*) FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id WHERE e.state='open' AND l.id IS NULL) AS unclear`)
 	v.Drafts, v.Look, v.Reading, v.Unclear = n.Drafts, n.Look, n.Reading, n.Unclear
 	return err

@@ -74,7 +74,7 @@ func (b *Books) askCancel(ctx context.Context, in cancelIn) (words.T, string, er
 	return t, ref("document", d.ID), nil
 }
 
-func (b *Books) askWriteOff(ctx context.Context, in documentID) (words.T, string, error) {
+func (b *Books) askWriteOff(ctx context.Context, in paperID) (words.T, string, error) {
 	d, err := b.document(ctx, in.ID)
 	open := d.Gross - d.Paid
 	return text(b.nameIn(d, "de")+" aufgeben? Offen sind "+open.Text("de", "EUR"), "Give up on "+b.nameIn(d, "en")+"? "+open.Text("en", "EUR")+" are open"), ref("document", d.ID), err

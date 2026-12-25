@@ -194,7 +194,7 @@ func TestPickAndPrepare(t *testing.T) {
 	if c := o.card("chooseAccount"); !strings.Contains(c.Why, "S-77, S-78") {
 		t.Error(c.Why)
 	}
-	o.yes("chooseAccount", `{"bills":[`+num(id)+`,`+num(two)+`],"iban":"`+now+`","prepare":true}`)
+	o.yes("chooseAccount", `{"bills":[`+num(id)+`,`+num(two)+`],"iban":"`+now+`"}`)
 	b := do[Batch](o, "preparePayments", `{"refs":["expense/`+num(id)+`","expense/`+num(other)+`"]}`)
 	o.pays(b, id, now)
 	o.pays(b, other, third)

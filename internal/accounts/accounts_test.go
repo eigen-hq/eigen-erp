@@ -20,6 +20,11 @@ func TestGuess(t *testing.T) {
 			t.Errorf("%s: %q, want %q", text, got, want)
 		}
 	}
+	for text, want := range map[string]string{"Parkuhr beim Hotel am Markt": "car", "Hotel in Bonn, mit Parken": "hotel", "Trinkgeld": ""} {
+		if got := First(text); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
 	for text, want := range map[string]string{"AOK Nordost Beitrag 12/26": "social", "Entgeltabrechnung siehe Anlage": "bank", "Finanzamt Mitte USt 11/2026": "vat", "Rechnung 12": ""} {
 		if got, _ := GuessPurpose(false, text); got != want {
 			t.Errorf("%s: %q, want %q", text, got, want)

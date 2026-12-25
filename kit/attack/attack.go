@@ -18,6 +18,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,8 @@ type Stage struct {
 	Model    *Model
 }
 
+var env sync.Mutex
+
 // New starts the app for these people. Its clocks and jobs do not run: a test that needs them starts Kit.Jobs.Run.
 func New(t testing.TB, a app.App, people ...who.Person) *Stage {
 	t.Helper()
@@ -56,16 +59,25 @@ func New(t testing.TB, a app.App, people ...who.Person) *Stage {
 		t.Fatal(err)
 	}
 	s := &Stage{T: t, URL: "http://" + l.Addr().String(), Dir: t.TempDir(), Identity: identity(t, people), Model: model(t)}
-	set, ok := t.(interface{ Setenv(k, v string) })
-	if !ok {
-		t.Fatal("needs a test that can set the environment")
-	}
+	// The app reads its environment as it starts and never again, so many can run side by side (t.Parallel).
+	env.Lock()
+	defer env.Unlock()
 	for k, v := range map[string]string{
 		"APP_URL": s.URL, "OIDC_ISSUER": s.Identity.URL, "OIDC_CLIENT_ID": client, "OIDC_CLIENT_SECRET": "x", "OIDC_TOKEN_URL": s.Identity.URL + "/token",
 		"MCP_GATEWAY_CLIENT": gateway, "SCIM_TOKEN": SCIM, "SECRET_KEY": "a secret of enough length", "CONTEXT_KEY": Knowledge,
 		"MODEL_URL": s.Model.URL + "/v1", "MODEL_KEY": "k", "MODEL_DEFAULT": "default", "MODEL_FAST": "fast",
 	} {
-		set.Setenv(k, v)
+		was, had := os.LookupEnv(k)
+		if err := os.Setenv(k, v); err != nil { //nolint:usetesting // t.Setenv forbids tests side by side
+			t.Fatal(err)
+		}
+		defer func() {
+			if had {
+				_ = os.Setenv(k, was) //nolint:usetesting
+			} else {
+				_ = os.Unsetenv(k)
+			}
+		}()
 	}
 	if s.Kit, err = app.New(t.Context(), a, slog.New(slog.DiscardHandler), false, s.Dir); err != nil {
 		t.Fatal(err)

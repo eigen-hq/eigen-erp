@@ -59,15 +59,11 @@ type office struct {
 func newOffice(t *testing.T) *office {
 	t.Helper()
 	o := &office{t: t, now: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
-	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
-		Setup: func(k *app.Kit) error {
-			o.Books = New(k)
-			o.Now = func() time.Time { return o.now }
-			o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
-			return nil
-		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) },
-		Short:   func(ctx context.Context, p desk.Proposal) app.Short { return o.Short(ctx, p) },
-		Waiting: func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return o.Waiting(ctx) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
+	_, err := app.New(t.Context(), App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("x")}}, func(b *Books) {
+		o.Books = b
+		o.Now = func() time.Time { return o.now }
+		o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
+	}), slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +71,14 @@ func newOffice(t *testing.T) *office {
 	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
 	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"name":"Tischlerei Sommer GmbH","street":"Werkstraße 3","zip":"50667","city":"Köln","country":"DE","vatId":"DE136695976","taxNumber":"214/5678/0123","iban":"DE02120300000000202051","email":"buero@sommer.example"},"greeting":"Viele Grüße\nMia Sommer","advisor":{"name":"Frau Kern","email":"kern@steuer.example"}}}`)
 	return o
+}
+
+// keeper lets somebody who is no admin keep the books.
+func (o *office) keeper(sub string) {
+	o.t.Helper()
+	if _, _, err := o.DB.Exec(o.ctx, `INSERT INTO setting (name, value) VALUES ('keepers', json_array(?))`, sub); err != nil {
+		o.t.Fatal(err)
+	}
 }
 
 func do[O any](o *office, name, in string) O {
@@ -559,8 +563,7 @@ func TestReads(t *testing.T) {
 func TestDemo(t *testing.T) {
 	t.Parallel()
 	o := &office{t: t}
-	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
-		Setup: func(k *app.Kit) error { o.Books = New(k); return nil }}, slog.New(slog.DiscardHandler), true, t.TempDir())
+	_, err := app.New(t.Context(), App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("x")}}, func(b *Books) { o.Books = b }), slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +573,7 @@ func TestDemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := do[Today](o, "getToday", `{}`)
-	if v.Empty || !v.Known || v.Balance <= 0 || v.Late.Count == 0 || v.ToPay.Count == 0 || v.Look != 1 || v.Unclear != 2 || len(v.Outlook.Items) == 0 {
+	if v.Empty || !v.Known || v.Balance <= 0 || v.Late.Count == 0 || v.ToPay.Count == 0 || v.Look != 2 || v.Unclear != 2 || len(v.Outlook.Items) == 0 {
 		t.Fatalf("%+v", v)
 	}
 	kinds := map[string]bool{}

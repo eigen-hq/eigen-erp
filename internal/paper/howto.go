@@ -38,7 +38,7 @@ type Howto struct {
 	Paid              bool // VAT is owed once customers have paid
 	Start             string
 	Advisor           HowtoAdvisor
-	Admins, People    []string
+	Admins, Keepers   []string
 	Model             bool // a model reads papers
 	Mailboxes         []string
 	Answers           string // the address whose mail from customers the app reads

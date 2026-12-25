@@ -99,6 +99,9 @@ const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SE
 // MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
 // of the books is the company's: whoever may open the app sees it.
 func (b *Books) MayFile(ctx context.Context, f files.File) error {
+	if !b.Keeps(ctx) {
+		return b.mayStaffOpen(ctx, f)
+	}
 	me := who.From(ctx).Sub
 	if f.By == "" || me == "" || f.By == me {
 		return nil
@@ -128,29 +131,52 @@ func (b *Books) mayTake(ctx context.Context, ids ...int64) error {
 	return nil
 }
 
-// MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
+var takenBack = text("Es zurückzunehmen ändert, wohin Geld und Papiere gehen oder wie eure Rechnungen zählen.", "Taking it back changes where money and papers go, or how your invoices count.")
+
+// MayUndo keeps such a change of an admin from being taken back by anyone else, and an AI from moving
 // money or papers by taking back what a person decided.
-func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
+func (b *Books) MayUndo(ctx context.Context, e store.Entry) error {
 	kind, what, _ := strings.Cut(e.Ref, "/")
-	if kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID) {
-		return false
+	switch {
+	case kind == "expense" && !b.Keeps(ctx) && e.Op != "withdrawMine":
+		id, _ := refID(e.Ref, "expense")
+		_, err := b.ownFree(ctx, id)
+		return err
+	case kind == "list" && what == "invoices" && !b.countsBack(ctx, e.ID):
+		if !who.From(ctx).Admin {
+			return b.adminsOnly(ctx, takenBack)
+		}
+		return fault.New(409, "numbers-used", "Das lässt sich nicht mehr zurücknehmen. | Seitdem sind eigene Rechnungen hinausgegangen, und deren Nummern zählen von dieser Liste weiter. | Einzelne Rechnungen daraus kannst du von der Liste nehmen.",
+			"This cannot be taken back any more. | Invoices of our own have gone out since, and their numbers go on from this list. | You can take single invoices of it off the list.").Then("removeBrought")
+	case byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list"):
+		if b.movesBack(ctx, e.ID) {
+			return personUndoes()
+		}
+	case e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx):
+	case e.Op == "setNextNumber" || e.Op == "learnCompany":
+		if !who.From(ctx).Admin {
+			return b.adminsOnly(ctx, takenBack)
+		}
+	default:
+		return b.companyBack(ctx, e.ID)
 	}
-	if byAI(ctx) && (kind == "partner" || kind == "expense" || kind == "list") {
-		return !b.movesBack(ctx, e.ID)
-	}
-	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
-		return true
-	}
-	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
-		return who.From(ctx).Admin
-	}
+	return nil
+}
+
+func personUndoes() error {
+	return fault.New(403, "person-undoes", "Das nimmt nur ein Mensch zurück. | Danach gingen Geld oder Papiere an eine andere Stelle als jetzt. | Nimm es auf der Seite Heute selbst zurück.",
+		"Only a person takes this back. | Money or papers would go somewhere else than now. | Take it back yourself on the page Today.")
+}
+
+// companyBack says whether the person in ctx may bring the settings back that this act changed.
+func (b *Books) companyBack(ctx context.Context, act int64) error {
 	now, err := b.settings(ctx)
 	if err != nil {
-		return false
+		return err
 	}
-	l, err := b.DB.Changes(ctx, e.ID)
+	l, err := b.DB.Changes(ctx, act)
 	if err != nil {
-		return false
+		return err
 	}
 	p := Patch[Company]{raw: map[string]any{}}
 	for _, x := range l {
@@ -174,19 +200,22 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 			var all map[string]any
 			_ = json.Unmarshal(raw, &all)
 			v = all[name]
-		} else if json.Unmarshal([]byte(was.Value), &v) != nil {
-			return false
+		} else if err := json.Unmarshal([]byte(was.Value), &v); err != nil {
+			return err
 		}
 		p.raw[name] = v
 	}
 	old, err := p.On(now)
 	if err != nil {
-		return false
+		return err
 	}
 	if _, only := now.reserved(old); only && !who.From(ctx).Admin {
-		return false
+		return b.adminsOnly(ctx, takenBack)
 	}
-	return !byAI(ctx) || !now.delicate(old)
+	if byAI(ctx) && now.delicate(old) {
+		return personUndoes()
+	}
+	return nil
 }
 
 // countsBack says whether what made our numbers go on from the ones of the program before can be taken back:
@@ -352,55 +381,37 @@ type companyChange struct {
 }
 
 type accountChange struct {
-	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
+	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact" named:"partner"`
 	IBAN string `json:"iban" jsonschema:"their new account"`
 	// Bills go along with the same yes.
 	Bills []int64 `json:"bills,omitempty" jsonschema:"open bills that name the old account and are to be paid to the new one as well, by number: only when the person said so"`
 }
 
 func (b *Books) trustOps() {
-	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
+	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Rare: true, Title: text("Wichtige Angaben zur Firma geändert", "Changed important details of the company"), Does: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
 		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
 			return b.changeCompany(ctx, in.Change)
 		}),
-		asks(b.askCompany))
+		asks(b.askCompany), reads(b, b.readCompany), rehearse(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
+			return b.changeCompany(ctx, in.Change)
+		}))
 
-	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
+	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Rare: true, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"), Does: text("Konto eines Kontakts ändern", "Change a contact's account"),
 		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. The accounts so far stay noted, so that old payments are recognised: several are no mistake. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts. Did the person say that they go to the new one too, name them in bills, then this one yes is enough; otherwise each asks afterwards (chooseAccount), and you never say that they go to the new account."},
-		edit(b, func(ctx context.Context, in accountChange) (Partner, error) {
-			clean, err := pay.IBAN(in.IBAN)
-			if err != nil {
-				return Partner{}, badIBAN(err)
-			}
-			p, err := b.partner(ctx, in.ID)
-			if err != nil {
-				return p, err
-			}
-			store.Note(ctx, ref("partner", p.ID), p.Name)
-			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-				if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
-					return err
-				}
-				if len(in.Bills) == 0 {
-					return b.dueAnew(ctx)
-				}
-				_, err := b.chooseAccount(ctx, chooseIn{Bills: in.Bills, IBAN: clean})
-				return err
-			})
-			if err != nil {
-				return p, err
-			}
-			return b.partner(ctx, p.ID)
-		}),
-		asks(b.askAccount))
+		edit(b, b.changeAccount),
+		asks(b.askAccount), reads(b, b.readAccount), rehearse(b, b.changeAccount))
 
-	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),
+	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Rare: true, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"), Does: text("Neues Konto auf einer Rechnung bestätigen", "Confirm a new account on a bill"),
 		About: "Says that a bill is right although it names another account than before: it can be paid there, and the account is the supplier's from now on. Everything else about a bill: acceptExpense."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) {
-			return b.acceptExpense(ctx, in.ID, true)
-		},
-		op.Card(func(ctx context.Context, in documentID) (string, string) {
+		b.acceptAccount, rehearse(b, b.acceptAccount), op.Reads(func(ctx context.Context, in billID) string {
+			e, err := b.expense(ctx, in.ID)
+			if err != nil {
+				return ""
+			}
+			return e.readBill(b.lang(ctx))
+		}),
+		op.Card(func(ctx context.Context, in billID) (string, string) {
 			e, err := b.expense(ctx, in.ID)
 			if err != nil {
 				return "", ""
@@ -409,12 +420,53 @@ func (b *Books) trustOps() {
 		}))
 }
 
+func (b *Books) changeAccount(ctx context.Context, in accountChange) (Partner, error) {
+	clean, err := pay.IBAN(in.IBAN)
+	if err != nil {
+		return Partner{}, badIBAN(err)
+	}
+	p, err := b.partner(ctx, in.ID)
+	if err != nil {
+		return p, err
+	}
+	store.Note(ctx, ref("partner", p.ID), p.Name)
+	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
+			return err
+		}
+		if len(in.Bills) == 0 {
+			return b.dueAnew(ctx)
+		}
+		_, err := b.chooseAccount(ctx, chooseIn{Bills: in.Bills, IBAN: clean, Prepare: new(false)})
+		return err
+	})
+	if err != nil {
+		return p, err
+	}
+	return b.partner(ctx, p.ID)
+}
+
+func (b *Books) acceptAccount(ctx context.Context, in billID) (ExpenseView, error) {
+	return b.acceptExpense(ctx, in.ID, true)
+}
+
 // question is the headline of the card about a bill. A new account stands in it: the reason on a card
 // may be an AI's own words.
 func (b *Books) question(ctx context.Context, e Expense) words.T {
 	if to := e.newAccount(); to != "" {
 		name := e.Doc.Supplier.Name
 		return text("Neues Konto für "+name+"? "+spaced(to), "A new account for "+name+"? "+spaced(to))
+	}
+	if e.How == "person" && e.asks(Claimed) {
+		if d := e.Doc.Printed(); d.Gross > 0 {
+			name, sum, what := b.nameOf(ctx, e.Giver), d.Gross.Text, e.Doc.Supplier.Name
+			if what == "" || d.Trip != nil {
+				what = d.Text
+			}
+			if what != "" {
+				return text(name+" möchte "+sum("de", coin(d.Currency))+" zurück: "+what+". Stimmt das?", name+" would like "+sum("en", coin(d.Currency))+" back: "+what+". Is that right?")
+			}
+		}
 	}
 	return isRight(b.billName(ctx, e))
 }

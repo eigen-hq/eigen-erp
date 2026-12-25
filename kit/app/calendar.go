@@ -54,11 +54,11 @@ func (k *Kit) calendar() {
 	if k.App.Calendar == nil {
 		return
 	}
-	const gone = "the old address is gone for good"
+	gone := words.T{De: "Die alte Adresse ist für immer weg.", En: "The old address is gone for good."}.Both()
 	type in struct {
 		Create bool `json:"create,omitempty" jsonschema:"true once the person wants it: makes an address if there is none yet"`
 	}
-	op.Add(k.R, op.Op{Name: "getCalendarAddress", Kind: op.Write, Counter: "dropCalendarAddress", Title: words.T{De: "Kalenderadresse", En: "Calendar address"},
+	op.Add(k.R, op.Op{Name: "getCalendarAddress", Kind: op.Write, Rare: true, Counter: "dropCalendarAddress", Title: words.T{De: "Kalenderadresse", En: "Calendar address"}, Does: words.T{De: "Kalenderadresse holen", En: "Get the calendar address"},
 		About: "Whether the person sees their dates from here in their own calendar (phone, Google, Outlook), and the page where they add it. Use it for: how do I get this into my calendar. The page adds it with one button; you never get to see the address."},
 		func(ctx context.Context, in in) (CalendarAddress, error) {
 			if in.Create {
@@ -69,7 +69,7 @@ func (k *Kit) calendar() {
 			return k.address(ctx)
 		})
 	// Without the address in the answer: a yes said to an AI runs as the person's own click, and the answer goes back to the AI.
-	op.Add(k.R, op.Op{Name: "renewCalendarAddress", Kind: op.Final, Lasting: gone, Title: words.T{De: "Neue Kalenderadresse", En: "New calendar address"},
+	op.Add(k.R, op.Op{Name: "renewCalendarAddress", Kind: op.Final, Rare: true, Lasting: gone, Title: words.T{De: "Neue Kalenderadresse", En: "New calendar address"}, Does: words.T{De: "Neue Kalenderadresse machen", En: "Make a new calendar address"},
 		About: "Gives the person's calendar a new address, for when the old one got into the wrong hands. The old one stops at once, so they add the calendar anew on every device; the page has the new one."},
 		func(ctx context.Context, _ None) (CalendarAddress, error) {
 			if err := k.newAddress(ctx, true); err != nil {
@@ -79,7 +79,7 @@ func (k *Kit) calendar() {
 			a.Address = ""
 			return a, err
 		})
-	op.Add(k.R, op.Op{Name: "dropCalendarAddress", Kind: op.Final, Lasting: gone, Title: words.T{De: "Kalenderadresse gelöscht", En: "Deleted the calendar address"},
+	op.Add(k.R, op.Op{Name: "dropCalendarAddress", Kind: op.Final, Rare: true, Lasting: gone, Title: words.T{De: "Kalenderadresse gelöscht", En: "Deleted the calendar address"}, Does: words.T{De: "Kalenderadresse löschen", En: "Delete the calendar address"},
 		About: "Ends the person's calendar subscription: the address stops at once, and their calendar gets nothing new from here."},
 		func(ctx context.Context, _ None) (CalendarAddress, error) {
 			err := k.keepAddress(ctx, words.T{De: "der eigene Kalender liest nicht mehr mit", En: "their own calendar no longer reads along"},

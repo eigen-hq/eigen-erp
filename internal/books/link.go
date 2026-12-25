@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -70,6 +71,7 @@ type Reply struct {
 	Subject string            `json:"subject,omitempty"`
 	Means   string            `json:"means,omitempty" jsonschema:"how their mail was read: yes, no, paid, question, or nothing that needs an answer"`
 	Files   []sales.Enclosure `json:"files,omitempty" db:"files,json" jsonschema:"what they attached"`
+	Forged  bool              `json:"forged,omitempty" jsonschema:"the mail server found that their mail does not come from the address it names: it may be somebody else"`
 	At      string            `json:"at"`
 	// Note goes along when an AI reads it.
 	Note string `json:"note,omitempty" db:"-"`
@@ -244,7 +246,7 @@ func (b *Books) dayOf(stamp string) sales.Day {
 	return sales.DayOf(store.Parse(stamp).In(b.Config.Zone))
 }
 
-const replyCols = `SELECT id, kind, name, text, chosen, net, gross, sha256, terms, sent_to, answered_at, mail, subject, means, files, at FROM reply `
+const replyCols = `SELECT id, kind, name, text, chosen, net, gross, sha256, terms, sent_to, answered_at, mail, subject, means, files, forged, at FROM reply `
 
 func (b *Books) replies(ctx context.Context, document int64) ([]Reply, error) {
 	l, err := store.All[Reply](ctx, b.DB, replyCols+`WHERE document=? ORDER BY id`, document)
@@ -613,9 +615,9 @@ func noLinks() error {
 func (b *Books) linkOps() {
 	jobs.Handle(b.Jobs, "confirm", 2, 8, b.confirm)
 
-	op.Add(b.R, op.Op{Name: "openLink", Kind: op.Write, Title: text("Seite für den Kunden geöffnet", "Opened the customer's page"),
+	op.Add(b.R, op.Op{Name: "openLink", Kind: op.Write, Rare: true, Title: text("Seite für den Kunden geöffnet", "Opened the customer's page"), Does: text("Seite für den Kunden öffnen", "Open the customer's page"),
 		About: "Gives the address of the customer's own page for an issued quote or invoice, and makes it work if nobody had it yet. Without an account they see the paper there, accept or decline a quote, ask something, or find what they need to pay. sendDocument and sendReminder put it into the mail by themselves; this is for handing it over another way. Whoever has the address can open the paper."},
-		func(ctx context.Context, in documentID) (DocumentView, error) {
+		func(ctx context.Context, in paperID) (DocumentView, error) {
 			v, err := b.view(ctx, in.ID)
 			if err != nil {
 				return v, err
@@ -642,9 +644,9 @@ func (b *Books) linkOps() {
 			}
 			return b.view(ctx, v.ID)
 		})
-	op.Add(b.R, op.Op{Name: "closeLink", Kind: op.Write, Title: text("Seite für den Kunden geschlossen", "Closed the customer's page"),
+	op.Add(b.R, op.Op{Name: "closeLink", Kind: op.Write, Rare: true, Title: text("Seite für den Kunden geschlossen", "Closed the customer's page"), Does: text("Seite für den Kunden schließen", "Close the customer's page"),
 		About: "Takes the link to a paper back: the address stops working at once, for example because it went to the wrong person. The next mail with the paper, or openLink, makes a new address."},
-		func(ctx context.Context, in documentID) (DocumentView, error) {
+		func(ctx context.Context, in paperID) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
 			if err != nil {
 				return DocumentView{}, err
@@ -656,78 +658,12 @@ func (b *Books) linkOps() {
 			return b.view(ctx, d.ID)
 		})
 
-	type answerIn struct {
-		Reply    int64  `json:"reply" jsonschema:"the question's id, from getDocument's replies"`
-		Document int64  `json:"document,omitempty" jsonschema:"the paper it is about"`
-		Text     string `json:"text,omitempty" jsonschema:"the answer itself; greeting, goodbye and their question come by themselves"`
-		To       string `json:"to,omitempty" jsonschema:"another address than the one the paper went to"`
-	}
-	op.Add(b.R, op.Op{Name: "answerQuestion", Kind: op.Reach, Lasting: "Die Antwort ist beim Kunden.", Title: text("Dem Kunden geantwortet", "Answered the customer"),
+	op.Add(b.R, op.Op{Name: "answerQuestion", Kind: op.Reach, Rare: true, Lasting: "Die Antwort ist beim Kunden.", Title: text("Dem Kunden geantwortet", "Answered the customer"), Does: text("Dem Kunden antworten", "Answer the customer"),
 		About: "Mails the answer to what a customer asked or wrote about a quote or an invoice, on their page or by mail."},
-		func(ctx context.Context, in answerIn) (DocumentView, error) {
-			b.once.Lock()
-			defer b.once.Unlock()
-			r, err := store.One[Reply](ctx, b.DB, replyCols+`WHERE id=? AND kind IN ('question','mail')`, in.Reply)
-			if err != nil {
-				return DocumentView{}, fault.Missing("Diese Frage", "This question").With(err)
-			}
-			id, err := store.One[int64](ctx, b.DB, `SELECT document FROM reply WHERE id=?`, r.ID)
-			if err != nil {
-				return DocumentView{}, err
-			}
-			if err := b.asSeen(ctx, "answerQuestion", []string{ref("reply", r.ID), ref("document", id)}, id); err != nil {
-				return DocumentView{}, err
-			}
-			d, err := b.document(ctx, id)
-			if err != nil {
-				return DocumentView{}, err
-			}
-			c, err := b.company(ctx)
-			if err != nil {
-				return DocumentView{}, err
-			}
-			if in.Text = strings.TrimSpace(in.Text); in.Text == "" {
-				return DocumentView{}, fault.Bad("Was soll ich antworten? | Die Antwort ist noch leer. | Schreib einen Satz, Gruß und Unterschrift setze ich dazu.", "What should I answer? | The answer is still empty. | Write a sentence, I add the greeting and the signature.")
-			}
-			if strings.Contains(in.Text, blankMark) {
-				return DocumentView{}, fault.Bad("In der Antwort ist noch eine Lücke. | Was in Klammern steht, wusste ich nicht. | Füll es aus oder nimm den Satz heraus.", "There is still a gap in the answer. | I did not know what stands in brackets. | Fill it in, or take the sentence out.")
-			}
-			to := r.SentTo
-			if in.To = strings.TrimSpace(in.To); in.To != "" {
-				to = in.To
-			}
-			if to == "" {
-				return DocumentView{}, noAddress(d.Doc.Buyer.Name)
-			}
-			if err := b.canMail(); err != nil {
-				return DocumentView{}, err
-			}
-			l := d.Doc.Lang
-			quoted := "> " + strings.ReplaceAll(r.Text, "\n", "\n> ")
-			m := Mail{Subject: text("Ihre Frage zu "+paper.NameOf(d.Kind, d.Step, l)+" "+d.Number, "Your question about "+strings.ToLower(paper.NameOf(d.Kind, d.Step, l))+" "+d.Number).In(l),
-				Text: text("Guten Tag ", "Hello ").In(l) + r.Name + ",\n\n" + in.Text + "\n\n" + b.goodbye(c, l) + "\n\n" + text("Ihre Frage vom "+b.moment(r.At, l)+":", "Your question of "+b.moment(r.At, l)+":").In(l) + "\n" + quoted}
-			m.To = to
-			if r.Kind == wroteMail { // it goes on in their thread
-				m.Subject = "Re: " + reMark.ReplaceAllString(r.Subject, "")
-			}
-			if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND sent_to=? AND text=? AND back=''`, ref("document", d.ID), mailAnswer, strings.ToLower(m.To), m.Text); err != nil {
-				return DocumentView{}, err
-			} else if n > 0 {
-				return b.view(ctx, d.ID) // the same answer pressed twice
-			}
-			ctx = firm(ctx)
-			if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
-				return DocumentView{}, unsent("Die Antwort", "The answer", m.To, err)
-			}
-			store.Note(ctx, ref("document", d.ID), b.noted(d))
-			if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {
-				return DocumentView{}, err
-			}
-			if err := b.drop(ctx, ref("reply", r.ID)); err != nil {
-				return DocumentView{}, err
-			}
-			return b.view(ctx, d.ID)
-		},
+		b.answerQuestion, reads(b, b.readReply), op.Try(func(ctx context.Context, in answerIn) error {
+			_, _, _, err := b.answer(ctx, in)
+			return cmp.Or(err, b.canMail())
+		}),
 		op.Card(func(ctx context.Context, in answerIn) (string, string) {
 			d, err := store.One[Document](ctx, b.DB, documentCols+`WHERE id=(SELECT document FROM reply WHERE id=?)`, in.Reply)
 			if err != nil {
@@ -739,6 +675,85 @@ func (b *Books) linkOps() {
 			}
 			return text("Antwort an "+name+" schicken", "Send the answer to "+name).Both(), ref("reply", in.Reply)
 		}))
+}
+
+type answerIn struct {
+	Reply    int64  `json:"reply" jsonschema:"the question's id, from getDocument's replies"`
+	Document int64  `json:"document,omitempty" jsonschema:"the paper it is about"`
+	Text     string `json:"text,omitempty" jsonschema:"the answer itself; greeting, goodbye and their question come by themselves"`
+	To       string `json:"to,omitempty" jsonschema:"another address than the one the paper went to"`
+}
+
+// answer writes the mail that answers a question, without sending it.
+func (b *Books) answer(ctx context.Context, in answerIn) (d Document, r Reply, m Mail, err error) {
+	r, err = store.One[Reply](ctx, b.DB, replyCols+`WHERE id=? AND kind IN ('question','mail')`, in.Reply)
+	if err != nil {
+		return d, r, m, fault.Missing("Diese Frage", "This question").With(err)
+	}
+	id, err := store.One[int64](ctx, b.DB, `SELECT document FROM reply WHERE id=?`, r.ID)
+	if err != nil {
+		return d, r, m, err
+	}
+	if d, err = b.document(ctx, id); err != nil {
+		return d, r, m, err
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return d, r, m, err
+	}
+	if in.Text = strings.TrimSpace(in.Text); in.Text == "" {
+		return d, r, m, fault.Bad("Was soll ich antworten? | Die Antwort ist noch leer. | Schreib einen Satz, Gruß und Unterschrift setze ich dazu.", "What should I answer? | The answer is still empty. | Write a sentence, I add the greeting and the signature.")
+	}
+	if strings.Contains(in.Text, blankMark) {
+		return d, r, m, fault.Bad("In der Antwort ist noch eine Lücke. | Was in Klammern steht, wusste ich nicht. | Füll es aus oder nimm den Satz heraus.", "There is still a gap in the answer. | I did not know what stands in brackets. | Fill it in, or take the sentence out.")
+	}
+	l := d.Doc.Lang
+	quoted := "> " + strings.ReplaceAll(r.Text, "\n", "\n> ")
+	m = Mail{To: cmp.Or(strings.TrimSpace(in.To), r.SentTo), Subject: text("Ihre Frage zu "+paper.NameOf(d.Kind, d.Step, l)+" "+d.Number, "Your question about "+strings.ToLower(paper.NameOf(d.Kind, d.Step, l))+" "+d.Number).In(l),
+		Text: text("Guten Tag ", "Hello ").In(l) + r.Name + ",\n\n" + in.Text + "\n\n" + b.goodbye(c, l) + "\n\n" + text("Ihre Frage vom "+b.moment(r.At, l)+":", "Your question of "+b.moment(r.At, l)+":").In(l) + "\n" + quoted}
+	if r.Kind == wroteMail { // it goes on in their thread
+		m.Subject = "Re: " + reMark.ReplaceAllString(r.Subject, "")
+	}
+	if m.To == "" {
+		return d, r, m, noAddress(d.Doc.Buyer.Name)
+	}
+	return d, r, m, nil
+}
+
+func (b *Books) answerQuestion(ctx context.Context, in answerIn) (DocumentView, error) {
+	b.once.Lock()
+	defer b.once.Unlock()
+	id, err := store.One[int64](ctx, b.DB, `SELECT document FROM reply WHERE id=? AND kind IN ('question','mail')`, in.Reply)
+	if err != nil {
+		return DocumentView{}, fault.Missing("Diese Frage", "This question").With(err)
+	}
+	if err := b.asSeen(ctx, "answerQuestion", []string{ref("reply", in.Reply), ref("document", id)}, id); err != nil {
+		return DocumentView{}, err
+	}
+	d, r, m, err := b.answer(ctx, in)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	if err := b.canMail(); err != nil {
+		return DocumentView{}, err
+	}
+	if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND sent_to=? AND text=? AND back=''`, ref("document", d.ID), mailAnswer, strings.ToLower(m.To), m.Text); err != nil {
+		return DocumentView{}, err
+	} else if n > 0 {
+		return b.view(ctx, d.ID) // the same answer pressed twice
+	}
+	ctx = firm(ctx)
+	if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
+		return DocumentView{}, unsent("Die Antwort", "The answer", m.To, err)
+	}
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
+	if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {
+		return DocumentView{}, err
+	}
+	if err := b.drop(ctx, ref("reply", r.ID)); err != nil {
+		return DocumentView{}, err
+	}
+	return b.view(ctx, d.ID)
 }
 
 // asking says whether a page has taken as many questions today as a stack can bear.

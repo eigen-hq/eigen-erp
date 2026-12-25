@@ -51,7 +51,7 @@ type RunningCost struct {
 }
 
 func (b *Books) runningOps() {
-	op.Add(b.R, op.Op{Name: "listRunningCosts", Kind: op.Read, Title: text("Laufende Kosten ansehen", "See the running costs"),
+	op.Add(b.R, op.Op{Name: "listRunningCosts", Kind: op.Read, Rare: true, Title: text("Laufende Kosten ansehen", "See the running costs"),
 		About: "What the company pays again and again, every month, quarter or year: rent, insurance, software, power, subscriptions. Found by itself in the bills and on the account, with what each comes to in a year, when it comes next, and what became dearer. For questions such as which subscriptions there are, what the fixed costs are, or where money could be saved. Wages and taxes are not in it, and neither is material."},
 		func(ctx context.Context, _ app.None) (RunningCosts, error) { return b.running(ctx) })
 }

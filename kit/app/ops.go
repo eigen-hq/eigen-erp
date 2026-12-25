@@ -114,6 +114,15 @@ func (k *Kit) operations() {
 						out.More = true
 						return out, nil
 					}
+					if e.Lasting == "" && e.Counter == "" && e.Undone == 0 { // the page offers no way back that leads nowhere
+						root, err := k.root(ctx, e)
+						if err == nil {
+							err = k.mayUndo(ctx, e, root)
+						}
+						if err != nil {
+							e.Lasting = fault.Of(err).Both().Error
+						}
+					}
 					out.Acts = append(out.Acts, e)
 				}
 				if len(es) < in.Limit {
@@ -122,7 +131,7 @@ func (k *Kit) operations() {
 				in.Before = es[len(es)-1].ID
 			}
 		})
-	op.Add(k.R, op.Op{Name: "getAct", Kind: op.Read, Title: words.T{De: "Änderung im Einzelnen ansehen", En: "See one change in detail"},
+	op.Add(k.R, op.Op{Name: "getAct", Kind: op.Read, Rare: true, Title: words.T{De: "Änderung im Einzelnen ansehen", En: "See one change in detail"},
 		About: "What one act changed, row by row, before and after."},
 		func(ctx context.Context, in actIn) (Changes, error) {
 			_, root, err := k.act(ctx, in.Act)
@@ -135,16 +144,16 @@ func (k *Kit) operations() {
 			cs, err := k.DB.Changes(ctx, in.Act)
 			return Changes{cs}, err
 		})
-	op.Add(k.R, op.Op{Name: "undo", Kind: op.Write, Title: words.T{De: "Rückgängig", En: "Undo"},
+	op.Add(k.R, op.Op{Name: "undo", Kind: op.Write, Title: words.T{De: "Rückgängig", En: "Undo"}, Does: words.T{De: "Rückgängig machen", En: "Undo"},
 		About: "Takes back one act from listLog: everything it changed is as before. What someone changed again since stays. An undo can be undone too."},
 		func(ctx context.Context, in actIn) (store.Undone, error) { return k.DB.Undo(ctx, in.Act) },
 		// Taking something back needs what doing it needs: the same rights, and the same yes.
 		op.May(func(ctx context.Context, in actIn) error {
-			_, root, err := k.act(ctx, in.Act)
-			if o := k.R.Get(root.Op); err == nil && o != nil {
-				err = o.For(who.From(ctx))
+			e, root, err := k.act(ctx, in.Act)
+			if err != nil {
+				return err
 			}
-			return err
+			return k.mayUndo(ctx, e, root)
 		}),
 		op.Asks("Taking back what a person decided", func(ctx context.Context, in actIn) bool {
 			e, root, err := k.act(ctx, in.Act)
@@ -167,29 +176,51 @@ func (k *Kit) operations() {
 		}))
 }
 
+// mayUndo says whether somebody who sees an act may take it back: nil, or why not. It takes what doing it took.
+func (k *Kit) mayUndo(ctx context.Context, e, root store.Entry) error {
+	if o := k.R.Get(root.Op); o != nil {
+		if err := o.For(who.From(ctx)); err != nil {
+			return err
+		}
+		if k.App.MayUse != nil {
+			if err := k.App.MayUse(ctx, o.Name); err != nil {
+				return err
+			}
+		}
+	}
+	if k.App.MayUndo != nil {
+		return k.App.MayUndo(ctx, e)
+	}
+	return nil
+}
+
 // act is an entry of the log this person may see, and the one it all began with: for something that was
 // taken back, or taken back again, what was done at first.
 func (k *Kit) act(ctx context.Context, id int64) (e, root store.Entry, err error) {
-	get := func(id int64) (store.Entry, error) {
-		es, err := k.DB.Log(ctx, store.LogQuery{Before: id + 1, Limit: 1}, who.From(ctx).Lang)
-		if err == nil && (len(es) == 0 || es[0].ID != id) {
-			err = fault.Missing("Diesen Eintrag", "This entry")
-		}
-		if err != nil {
-			return store.Entry{}, err
-		}
-		return es[0], nil
-	}
-	if e, err = get(id); err != nil {
+	if e, err = k.entry(ctx, id); err != nil {
 		return e, root, err
 	}
 	if k.App.MayAct != nil && !k.App.MayAct(ctx, e) {
 		return store.Entry{}, root, fault.Missing("Diesen Eintrag", "This entry")
 	}
-	for root = e; root.UndoOf != 0; {
-		if root, err = get(root.UndoOf); err != nil {
-			return e, root, err
-		}
+	root, err = k.root(ctx, e)
+	return e, root, err
+}
+
+func (k *Kit) root(ctx context.Context, e store.Entry) (_ store.Entry, err error) {
+	for e.UndoOf != 0 && err == nil {
+		e, err = k.entry(ctx, e.UndoOf)
 	}
-	return e, root, nil
+	return e, err
+}
+
+func (k *Kit) entry(ctx context.Context, id int64) (store.Entry, error) {
+	es, err := k.DB.Log(ctx, store.LogQuery{Before: id + 1, Limit: 1}, who.From(ctx).Lang)
+	if err == nil && (len(es) == 0 || es[0].ID != id) {
+		err = fault.Missing("Diesen Eintrag", "This entry")
+	}
+	if err != nil {
+		return store.Entry{}, err
+	}
+	return es[0], nil
 }

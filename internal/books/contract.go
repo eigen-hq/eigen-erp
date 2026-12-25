@@ -70,7 +70,7 @@ func (b *Books) contractOps() {
 			l, err := b.contracts(ctx, `1`)
 			return list{l}, err
 		})
-	op.Add(b.R, op.Op{Name: "saveContract", Kind: op.Write, Title: text("Vertrag gespeichert", "Saved a contract"),
+	op.Add(b.R, op.Op{Name: "saveContract", Kind: op.Write, Rare: true, Title: text("Vertrag gespeichert", "Saved a contract"), Does: text("Vertrag speichern", "Save a contract"),
 		About: "Adds something that is billed again and again, or changes, pauses or ends it. Its invoices then come by themselves: as a prepared step, or straight to the customer when the company set that."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64               `json:"id,omitempty"`

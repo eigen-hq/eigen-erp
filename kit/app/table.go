@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"reflect"
@@ -10,8 +12,10 @@ import (
 
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/table"
 	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // sendTable answers what a read operation says as a file: /api/table/listCompanies.xlsx?in={"q":"Bau"}.
@@ -49,6 +53,17 @@ func (k *Kit) sendTable(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		k.Log.Warn("table", "operation", name, "error", err) // it was on its way: whoever loaded it has gone
+		return nil
 	}
-	return nil
+	return k.TookAlong(ctx, name, s)
+}
+
+// TookAlong notes in the log who took a whole table out of the app, and how much of it: that has no undo,
+// and whoever answers for the data wants to know. An operation that hands a table to an assistant calls it too.
+func (k *Kit) TookAlong(ctx context.Context, name string, s table.Sheet) error {
+	ctx = store.Begin(ctx, &store.Act{Op: name, Title: words.T{De: "Als Tabelle mitgenommen", En: "Took along as a table"}, Lasting: store.WhyOut})
+	return k.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		store.Note(ctx, "", fmt.Sprintf("%s: %d", s.Name, len(s.Rows)))
+		return nil
+	})
 }

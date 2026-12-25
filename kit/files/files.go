@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"hash"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -34,6 +35,8 @@ type File struct {
 	At     string `json:"at"`
 	// By is who brought it; empty: the app itself, such as from a mail.
 	By string `json:"-" db:"by_sub"`
+	// Of is whose data it holds: only By opens such a copy.
+	Of string `json:"-" db:"copy_of"`
 }
 
 type Files struct {
@@ -52,6 +55,36 @@ func (f *Files) Path(sha string) string { return filepath.Join(f.dir, sha[:2], s
 
 // Put keeps a file. The same content twice takes its room once.
 func (f *Files) Put(ctx context.Context, name string, r io.Reader) (File, error) {
+	return f.Write(ctx, name, "", func(w io.Writer) error {
+		n, err := io.Copy(w, io.LimitReader(r, Max+1))
+		switch {
+		case err != nil:
+			return err
+		case n == 0:
+			return fault.Bad("Diese Datei ist leer. | | Nimm eine andere.", "This file is empty. | | Pick another one.")
+		case n > Max:
+			return fault.New(413, "file-too-big", "Diese Datei ist zu groß. | Ich nehme Dateien bis 20 MB. | Teil sie auf oder schick eine kleinere Fassung.", "This file is too big. | I take files up to 20 MB. | Split it or send a smaller version.")
+		}
+		return nil
+	})
+}
+
+// written looks at what goes into a file on its way: its hash, its size, and the start that says what it is.
+type written struct {
+	hash.Hash
+	size int64
+	head []byte
+}
+
+func (w *written) Write(b []byte) (int, error) {
+	w.size += int64(len(b))
+	w.head = append(w.head, b[:min(len(b), 512-len(w.head))]...)
+	return w.Hash.Write(b)
+}
+
+// Write keeps a file the app makes itself, however big it gets. of says whose data it is a copy of, such as
+// person/12: then only who made it opens it, and it goes after a month.
+func (f *Files) Write(ctx context.Context, name, of string, write func(w io.Writer) error) (File, error) {
 	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, "\\", "/")))
 	if name == "" || name == "." {
 		name = "file"
@@ -62,29 +95,19 @@ func (f *Files) Put(ctx context.Context, name string, r io.Reader) (File, error)
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	h := sha256.New()
-	head := make([]byte, 512)
-	n, err := io.ReadFull(r, head)
-	if err != nil && n == 0 {
-		return File{}, fault.Bad("Diese Datei ist leer. | | Nimm eine andere.", "This file is empty. | | Pick another one.")
-	}
-	head = head[:n]
-	size, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(io.MultiReader(strings.NewReader(string(head)), r), Max+1))
-	if err != nil {
+	w := &written{Hash: sha256.New()}
+	if err := write(io.MultiWriter(tmp, w)); err != nil {
 		return File{}, err
-	}
-	if size > Max {
-		return File{}, fault.New(413, "file-too-big", "Diese Datei ist zu groß. | Ich nehme Dateien bis 20 MB. | Teil sie auf oder schick eine kleinere Fassung.", "This file is too big. | I take files up to 20 MB. | Split it or send a smaller version.")
 	}
 	if err := tmp.Sync(); err != nil {
 		return File{}, err
 	}
-	sha := hex.EncodeToString(h.Sum(nil))
-	kind := http.DetectContentType(head)
+	sha := hex.EncodeToString(w.Sum(nil))
+	kind := http.DetectContentType(w.head)
 	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); t != "" && (strings.HasPrefix(kind, "text/plain") || kind == "application/octet-stream" || kind == "application/zip") {
 		kind = t
 	}
-	out := File{SHA256: sha, Name: name, Mime: kind, Size: size, At: store.Now(), By: who.From(ctx).Sub}
+	out := File{SHA256: sha, Name: name, Mime: kind, Size: w.size, At: store.Now(), By: who.From(ctx).Sub, Of: of}
 	// Content and row in one go: whoever forgets the same content meanwhile waits, and then sees that it is needed.
 	err = f.db.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if _, err := os.Stat(f.Path(sha)); err != nil {
@@ -96,14 +119,14 @@ func (f *Files) Put(ctx context.Context, name string, r io.Reader) (File, error)
 			}
 		}
 		var err error
-		out.ID, err = f.db.Insert(ctx, "kit_file", store.Set{"sha256": sha, "name": name, "mime": kind, "size": size, "by_sub": out.By, "at": out.At})
+		out.ID, err = f.db.Insert(ctx, "kit_file", store.Set{"sha256": sha, "name": name, "mime": kind, "size": w.size, "by_sub": out.By, "at": out.At, "copy_of": of})
 		return err
 	})
 	return out, err
 }
 
 func (f *Files) Get(ctx context.Context, id int64) (File, error) {
-	x, err := store.One[File](ctx, f.db, `SELECT id, sha256, name, mime, size, at, by_sub FROM kit_file WHERE id=?`, id)
+	x, err := store.One[File](ctx, f.db, `SELECT id, sha256, name, mime, size, at, by_sub, copy_of FROM kit_file WHERE id=?`, id)
 	if err != nil {
 		return x, fault.Missing("Diese Datei", "This file").With(err)
 	}
@@ -152,9 +175,17 @@ func (f *Files) drop(ctx context.Context, sha string) error {
 	})
 }
 
-// Age deletes what was left over: contents no file has any more, and what a stopped upload left behind.
+// Copies is for how many days somebody can fetch a copy of what there is about a person.
+const Copies = 30
+
+// Age deletes copies nobody fetches any more, contents no file has, and what a stopped upload left behind.
 func (f *Files) Age(ctx context.Context) error {
 	var errs []error
+	old, err := store.All[int64](ctx, f.db, `SELECT id FROM kit_file WHERE copy_of<>'' AND at<?`, store.Time(time.Now().AddDate(0, 0, -Copies)))
+	errs = append(errs, err)
+	for _, id := range old {
+		errs = append(errs, f.Forget(ctx, id))
+	}
 	seen := map[string]bool{}
 	for _, dir := range []string{f.dir, f.drawn("")} {
 		_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {

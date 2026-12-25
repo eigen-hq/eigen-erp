@@ -15,12 +15,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"golang.org/x/net/html/charset"
 
+	"github.com/eigen-hq/eigen-kit/internal/public"
 	"github.com/eigen-hq/eigen-kit/mail"
 )
 
@@ -78,31 +78,15 @@ func reader(home, door string) *Reader {
 	return r
 }
 
-// dial looks at the address the name led to, right before it connects. So neither a redirect nor a
-// name that answers differently the second time gets past it.
+// dial goes to the internet, and for the company's own website to the cell's front door too.
 func (r *Reader) dial(ctx context.Context, network, to string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(to)
 	if err != nil {
 		return nil, err
 	}
-	d := net.Dialer{Timeout: 8 * time.Second, ControlContext: func(ctx context.Context, _, address string, _ syscall.RawConn) error {
-		a, err := netip.ParseAddrPort(address)
-		if err != nil {
-			return err
-		}
-		ip := a.Addr().Unmap()
-		if public(ip) || a.Port() == r.port && same(host, r.home) && r.atDoor(ctx, ip) {
-			return nil
-		}
-		return fmt.Errorf("%s leads to %s, which is not on the internet", host, ip)
-	}}
-	return d.DialContext(ctx, network, to)
-}
-
-var shared = netip.MustParsePrefix("100.64.0.0/10") // of providers and private networks (RFC 6598)
-
-func public(ip netip.Addr) bool {
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !shared.Contains(ip)
+	return public.Dialer(8*time.Second, func(ctx context.Context, at netip.AddrPort) bool {
+		return at.Port() == r.port && same(host, r.home) && r.atDoor(ctx, at.Addr())
+	}).DialContext(ctx, network, to)
 }
 
 // atDoor says whether the app's own public address leads to ip.

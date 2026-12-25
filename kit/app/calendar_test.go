@@ -129,7 +129,7 @@ func TestCalendar(t *testing.T) {
 	if err != nil || len(ps) != 1 {
 		t.Fatal(ps, err)
 	}
-	if s := mcp("acceptProposal", `{"id":1,"title":"New calendar address"}`); strings.Contains(s, "/calendar/") || strings.Contains(s, ".ics") || ask(h, "GET", path(one), "").Code != 404 {
+	if s := mcp("acceptProposal", `{"id":1,"title":"Make a new calendar address"}`); strings.Contains(s, "/calendar/") || strings.Contains(s, ".ics") || ask(h, "GET", path(one), "").Code != 404 {
 		t.Error("the yes told it, or did nothing:", s)
 	}
 

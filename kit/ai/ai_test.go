@@ -23,11 +23,12 @@ func TestStill(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Cell-Provider", "cell")
 		if code == 0 { // it breaks off
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"J\"}}]}\n\ndata: {\"error\":\"overloaded\"}\n\n"))
 			return
 		}
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Ja\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+		_, _ = w.Write([]byte("data: {\"model\":\"cell-small\",\"choices\":[{\"delta\":{\"content\":\"Ja\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 	}))
 	defer s.Close()
 	c := &Client{}
@@ -63,8 +64,24 @@ func TestStill(t *testing.T) {
 	ask("model-unpaid")
 	code = 200
 	ask("")
+	if b := c.Behind(); len(b) != 1 || b[0] != (Behind{"cell-small", "cell"}) {
+		t.Fatal("who answered is not known:", b)
+	}
 	if turned != 9 {
 		t.Fatalf("the pages were told %d times", turned)
+	}
+}
+
+// Where the machine has no room for the speech model, one is told so and what works, and what waits is
+// heard later. That the other model does not think is not said.
+func TestHearAway(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no endpoints", 503) }))
+	defer s.Close()
+	c := &Client{URL: s.URL, Speech: "speech-to-text"}
+	_, err := c.Hear(context.Background(), "said.webm", strings.NewReader("…"))
+	var f *fault.Fault
+	if !errors.As(err, &f) || f.Code != "speech-away" || f.Wait == 0 || c.Still() != nil {
+		t.Fatal(err)
 	}
 }
 

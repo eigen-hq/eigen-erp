@@ -20,7 +20,9 @@
   let { id }: { id: number } = $props();
   const read = data(() => api.getExpense({ id }), ["expense", "payment", "transfer", "partner"]);
   const e = $derived(read.value?.id === id ? read.value : undefined);
-  titled(() => e && [e.doc.supplier?.name, e.doc.number].filter(Boolean).join(", "));
+  /** There was no receipt, so the app wrote the paper: it has no number, and no tax comes back. */
+  const own = $derived(!!e?.doc.noReceipt);
+  titled(() => e && [e.doc.supplier?.name || (own ? e.doc.text : ""), e.doc.number].filter(Boolean).join(", "));
   const kinds = data(() => api.listCategories());
   const projects = data(() => api.listProjects({ state: "open" }), ["project"]);
   $effect(() => {
@@ -118,12 +120,14 @@
       <aside>
         <div class="card now">
           <div class="sum">
-            <h1>{e.name || t("Neuer Beleg", "New bill")}</h1>
+            <h1>{e.name || (own && e.doc.text) || t("Neuer Beleg", "New bill")}</h1>
             <p class="t-num">{unread ? "…" : !guess ? exact(e.gross) : e.gross ? t(`etwa ${exact(e.gross)}`, `about ${exact(e.gross)}`) : inCoin(abroad!.gross, e.doc.currency)}</p>
             {#if abroad && e.gross}<p class="t2">{abroad.by === "bank" ? t(`${inCoin(abroad.gross, e.doc.currency)} auf dem Beleg, abgebucht in Euro`, `${inCoin(abroad.gross, e.doc.currency)} on the bill, charged in euros`) : guess && (e.how === "card" || e.how === "transfer") ? t(`${inCoin(abroad.gross, e.doc.currency)} auf dem Beleg. Was es kostet, sagt die Zahlung auf dem Konto.`, `${inCoin(abroad.gross, e.doc.currency)} on the bill. The payment on the account will tell what it costs.`) : t(`${inCoin(abroad.gross, e.doc.currency)} auf dem Beleg`, `${inCoin(abroad.gross, e.doc.currency)} on the bill`)}</p>{/if}
             <Dot tone={st.tone} text={st.text} />
+            {#if e.from && !e.asked}<p class="t2 small">{t(`Abgegeben von ${e.from}`, `Handed in by ${e.from}`)}</p>{/if}
           </div>
           {#if e.call}<p class="off"><Icon name="info" size={16} /><span>{t("Die Nummer, die ich schon vorher kannte: ", "The number I knew before: ")}<a class="lk" href="tel:{e.call.replace(/[^+\d]/g, "")}">{e.call}</a></span></p>{/if}
+          {#if e.asked}<p class="off"><Icon name="info" size={16} /><span>{t(`${e.from} hat ihn abgegeben und wird zuerst gefragt, was fehlt. Bis ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())} warte ich darauf, dann frage ich dich.`, `${e.from} handed it in and is asked first for what is missing. I wait for that until ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())}, then I ask you.`)}</span></p>{/if}
           {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
           {#if e.pay?.accounts}
             <Which accounts={e.pay.accounts} value={to ?? e.pay.accounts.best} pick={(x) => (to = x)} />
@@ -132,8 +136,8 @@
           {#if e.pay?.missed}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung vom ${day(e.pay.missed)} steht nicht auf dem Kontoauszug. Schau bei der Bank nach, bevor du noch einmal bezahlst.`, `A transfer of ${day(e.pay.missed)} does not show on the bank statement. Look at your bank before you pay again.`)}</span></p>{/if}
           {#if e.pay?.stale}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung an ${iban(e.pay.stale)} war schon vorbereitet und gilt nicht mehr. Hast du sie bei der Bank schon abgeschickt?`, `A transfer to ${iban(e.pay.stale)} was prepared already and no longer counts. Have you sent it at the bank?`)} <a class="lk" href="/expenses?pay">{t("Dann sag es hier", "Then say so here")}</a></span></p>{/if}
           {#if e.state !== "gone" && !e.handed}<div class="acts">
-            {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => (e.findings.some((f) => f.code === "new-iban" && !f.fine) ? api.acceptAccount({ id }) : api.acceptExpense({ id })), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{e.findings.some((f) => f.code === "new-iban" && !f.fine) ? t("Konto stimmt", "It is right") : guess && e.gross && off.length === 1 ? t(`Mit ${exact(e.gross)} eintragen`, `Enter it as ${exact(e.gross)}`) : off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
-            {:else if e.pay?.accounts}<button class="b p l" disabled={doing.now || !(to ?? e.pay.accounts.best)} onclick={() => act(async () => (await api.chooseAccount({ bills: [id], iban: to ?? e.pay!.accounts!.best!, prepare: true }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Dorthin überweisen", "Pay it there")}</button>
+            {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => (e.findings.some((f) => f.code === "new-iban" && !f.fine) ? api.acceptAccount({ id }) : api.acceptExpense({ id })), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{e.findings.some((f) => f.code === "new-iban" && !f.fine) ? t("Konto stimmt", "It is right") : guess && e.gross && off.length === 1 ? t(`Mit ${exact(e.gross)} eintragen`, `Enter it as ${exact(e.gross)}`) : off.some((f) => f.code !== "claimed") ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
+            {:else if e.pay?.accounts}<button class="b p l" disabled={doing.now || !(to ?? e.pay.accounts.best)} onclick={() => act(async () => (await api.chooseAccount({ bills: [id], iban: to ?? e.pay!.accounts!.best! }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Dorthin überweisen", "Pay it there")}</button>
             {:else if e.state === "ok" && e.pay && !e.pay.ready && !e.pay.printed}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
             {:else if e.pay?.ready && !e.pay.sent}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
             <Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>
@@ -150,7 +154,7 @@
           </div>
         {:else if e.state !== "reading"}
           <div class="card form">
-            <p class="ct">{unread ? t("Was steht darauf?", "What does it say?") : e.readBy === "person" ? t("Das ist eingetragen", "This is what was entered") : t("Das habe ich gelesen", "This is what I read")}</p>
+            <p class="ct">{unread ? t("Was steht darauf?", "What does it say?") : e.readBy === "person" || e.readBy === "staff" ? t("Das ist eingetragen", "This is what was entered") : t("Das habe ich gelesen", "This is what I read")}</p>
             <div class="field"><span>{t("Von wem", "From whom")}</span><Who class="in" kind="supplier" label={t("Lieferant", "Supplier")} placeholder={t("Name", "Name")} value={e.name} picked={e.partner} pick={async (c) => change({ supplier: { name: c.customer?.name ?? (await api.getPartner({ id: c.partner })).partner.name } })} /></div>
             <label class="field"><span>{t("Wofür", "What for")}</span><input value={e.doc.text ?? ""} onchange={(x) => change({ text: x.currentTarget.value })} /></label>
             {#if meal}
@@ -160,13 +164,13 @@
             <div class="two">
               <div class="field amount"><span>{t("Betrag", "Amount")}</span><Sum value={unread ? undefined : (abroad?.gross ?? e.gross)} currency={e.doc.currency || "EUR"} change={(v) => v && v !== (abroad?.gross ?? e.gross) && change({ gross: v }, true)} coin={(c) => change({ currency: c === "EUR" ? "" : c })} label={t("Betrag", "Amount")} /></div>
               {#if abroad && abroad.by !== "bank"}<div class="field"><span>{t("In Euro", "In euros")}</span><Num money value={guess ? undefined : e.gross} placeholder={e.gross ? t(`etwa ${exact(e.gross)}`, `about ${exact(e.gross)}`) : ""} change={(v) => (v ?? 0) !== (abroad.euros ?? 0) && change({ euros: v ?? 0 }, true)} label={t("In Euro", "In euros")} /></div>{/if}
-              <label class="field"><span>{t("Nummer", "Number")}</span><input value={e.number ?? ""} onchange={(x) => change({ number: x.currentTarget.value })} /></label>
+              {#if !own}<label class="field"><span>{t("Nummer", "Number")}</span><input value={e.number ?? ""} onchange={(x) => change({ number: x.currentTarget.value })} /></label>{/if}
               <label class="field"><span>{t("Vom", "Dated")}</span><input type="date" value={e.day ?? ""} onchange={(x) => change({ date: x.currentTarget.value })} /></label>
               {#if e.how === "transfer"}<label class="field"><span>{e.due && !e.doc.due ? t("Fällig (angenommen)", "Due (assumed)") : t("Fällig", "Due")}</span><input type="date" value={e.due ?? ""} onchange={(x) => change({ due: x.currentTarget.value })} /></label>
                 <div class="field wide"><span>{t("Skonto", "Discount for paying soon")}</span><div class="skonto"><Num late value={early.rate || undefined} change={(v) => cut({ rate: v ?? 0 })} label={t("Skonto in Prozent", "Discount in per cent")} /><span>{t("% in", "% within")}</span><Num late digits={0} value={early.days || undefined} change={(v) => cut({ days: v ?? 0 })} label={t("Tage für das Skonto", "Days for the discount")} /><span>{t("Tagen", "days")}</span></div></div>{/if}
               {#if one}
                 <label class="field"><span>{t("Art", "Kind")}</span><select value={one.category || "other"} onchange={(x) => change({ category: x.currentTarget.value as Change["category"] })}>{#each kinds.value?.categories ?? [] as c (c.key)}<option value={c.key}>{c.name}</option>{/each}</select></label>
-                <label class="field"><span>{t("Steuer darin", "Tax in it")}</span><select value={one.tax || "none"} onchange={(x) => change({ tax: x.currentTarget.value as Change["tax"] })}>{#each taxes as x (x[0])}<option value={x[0]}>{x[1]}</option>{/each}</select></label>
+                {#if !own}<label class="field"><span>{t("Steuer darin", "Tax in it")}</span><select value={one.tax || "none"} onchange={(x) => change({ tax: x.currentTarget.value as Change["tax"] })}>{#each taxes as x (x[0])}<option value={x[0]}>{x[1]}</option>{/each}</select></label>{/if}
               {/if}
             </div>
             {#if !one}
@@ -193,7 +197,7 @@
       </aside>
     </div>
     {#if paid}<PaidSheet ref="expense/{id}" open={guess ? 0 : rest} out onclose={() => (paid = false)} />{/if}
-    {#if trip && e.trip}<TripSheet {e} saved={(x) => read.set(x)} onclose={() => (trip = false)} />{/if}
+    {#if trip && e.trip}<TripSheet {e} saved={(x) => x && read.set(x)} onclose={() => (trip = false)} />{/if}
   {/if}
 </div>
 
@@ -309,9 +313,15 @@
     font-variant-numeric: tabular-nums;
   }
   td select {
-    border: 0;
-    background: none;
-    max-width: 180px;
+    width: 100%;
+    max-width: 220px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--field);
+    color: inherit;
+    font: inherit;
   }
   .with {
     padding: 8px;

@@ -38,6 +38,7 @@ type Partner struct {
 	Tax         expense.Tax `json:"tax,omitempty"`
 	CRM         string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
 	Note        string      `json:"note,omitempty"`
+	Sub         string      `json:"-" db:"sub"` // a colleague's sign-in
 	Gone        bool        `json:"gone,omitempty"`
 	At          string      `json:"at"`
 }
@@ -60,7 +61,7 @@ func (p Partner) info() PartnerInfo {
 	return PartnerInfo{p.Party, p.Private, p.Staff, p.Lang, p.Terms, p.TaxNumber, p.IBANs, p.Category, p.CRM, p.Note}
 }
 
-const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, customer_was, supplier_was, terms, tax_number, ibans, category, tax, crm, note, gone, at FROM partner `
+const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, customer_was, supplier_was, terms, tax_number, ibans, category, tax, crm, note, sub, gone, at FROM partner `
 
 func (b *Books) partner(ctx context.Context, id int64) (Partner, error) {
 	p, err := store.One[Partner](ctx, b.DB, partners+`WHERE id=?`, id)
@@ -131,9 +132,19 @@ const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city
 
 // findPartners lists all of a kind that fit, those with something open first.
 func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
+	return b.partnerLines(ctx, `gone=0`, kind, words, sort)
+}
+
+// findRemoved finds those somebody took off the lists. Who was joined with another is there under that one, and
+// who asked to be forgotten is not found again.
+func (b *Books) findRemoved(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
+	return b.partnerLines(ctx, `gone=1 AND merged IS NULL AND NOT EXISTS (SELECT 1 FROM x_parting WHERE ref='partner/'||p.id)`, kind, words, sort)
+}
+
+func (b *Books) partnerLines(ctx context.Context, which, kind, words, sort string) ([]PartnerLine, error) {
 	today := b.Today()
 	worth := map[string]string{"customer": "sold", "supplier": "spent"}[kind]
-	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
+	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE `+which+` AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
 		AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
 		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+spent")+` DESC, name COLLATE NOCASE`, today.String(), today.Plus(-365).String(), words, kind, sort)
 }
@@ -141,6 +152,7 @@ func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]P
 func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
+		Removed  []PartnerLine `json:"removed,omitempty" jsonschema:"contacts taken off the lists that fit the text; savePartner with back brings one back"`
 		Total    int           `json:"total" jsonschema:"how many there are, with those left out here"`
 		Late     int           `json:"late" jsonschema:"how many of all of them owe us something overdue"`
 		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
@@ -165,6 +177,9 @@ func (b *Books) partnerOps() {
 					out.Late++
 				}
 			}
+			if err == nil && strings.TrimSpace(in.Text) != "" {
+				out.Removed, err = b.findRemoved(ctx, in.Kind, in.Text, in.Sort)
+			}
 			if err != nil || !in.CRM {
 				return out, err
 			}
@@ -181,7 +196,7 @@ func (b *Books) partnerOps() {
 			}
 			return out, nil
 		})
-	op.Add(b.R, op.Op{Name: "listContacts", Kind: op.Read, Title: text("Ansprechpartner ansehen", "See who to write to"),
+	op.Add(b.R, op.Op{Name: "listContacts", Kind: op.Read, Rare: true, Title: text("Ansprechpartner ansehen", "See who to write to"),
 		About: "The people the cell's CRM knows at a customer who has no mail address here yet, each with what they do there. For a paper that has nowhere to go: send it to one of them."},
 		func(ctx context.Context, in struct {
 			Partner int64 `json:"partner"`
@@ -200,7 +215,7 @@ func (b *Books) partnerOps() {
 	op.Add(b.R, op.Op{Name: "getPartner", Kind: op.Read, Title: text("Kontakt ansehen", "See a contact"),
 		About: "One customer, supplier or colleague with address, terms, everything open between us, their quotes, invoices, bills and projects, and how punctually they pay. By number, by the CRM's reference, or by name."},
 		func(ctx context.Context, in struct {
-			ID   int64  `json:"id,omitempty"`
+			ID   int64  `json:"id,omitempty" named:"partner"`
 			CRM  string `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
 			Name string `json:"name,omitempty"`
 		}) (PartnerView, error) {
@@ -214,11 +229,12 @@ func (b *Books) partnerOps() {
 		Partner Partner `json:"partner"`
 		New     bool    `json:"new"`
 	}
-	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
+	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"), Does: text("Kontakt speichern", "Save a contact"),
 		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same VAT ID, CRM reference or name is changed instead of added twice; the same name at another address is somebody else. For who has moved, name the id. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
+			Back   bool               `json:"back,omitempty" jsonschema:"brings a removed one back"`
 		}) (saved, error) {
 			var out saved
 			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
@@ -250,62 +266,18 @@ func (b *Books) partnerOps() {
 				if err == nil && !slices.Equal(old.IBANs, out.Partner.IBANs) {
 					err = b.dueAnew(ctx)
 				}
+				if err == nil && in.Back && out.Partner.Gone {
+					err = b.DB.Update(ctx, "partner", old.ID, store.Set{"gone": false, "merged": nil})
+					out.Partner.Gone = false
+				}
 				return err
 			})
 			return out, err
 		}))
 
-	type merge2 struct {
-		Keep int64 `json:"keep" jsonschema:"who stays: money goes to their account, papers to their address"`
-		Gone int64 `json:"gone"`
-	}
-	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Reach, Title: text("Kontakte zusammengelegt", "Merged contacts"),
+	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Reach, Rare: true, Title: text("Kontakte zusammengelegt", "Merged contacts"), Does: text("Kontakte zusammenlegen", "Merge contacts"),
 		About: "Two entries are the same company or person: everything of the second goes to the first."},
-		func(ctx context.Context, in merge2) (Partner, error) {
-			keep, err := b.partner(ctx, in.Keep)
-			if err != nil {
-				return keep, err
-			}
-			gone, err := b.partner(ctx, in.Gone)
-			if err != nil || keep.ID == gone.ID {
-				return keep, err
-			}
-			if byAI(ctx) && len(keep.IBANs) > 0 {
-				gone.IBANs = nil // a bill that names one of them asks first
-			}
-			store.Note(ctx, ref("partner", keep.ID), keep.Name)
-			err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
-				for _, t := range []string{"document", "expense", "project", "contract"} {
-					if _, err := tx.ExecContext(ctx, `UPDATE `+t+` SET partner=? WHERE partner=?`, keep.ID, gone.ID); err != nil {
-						return err
-					}
-				}
-				if _, err := tx.ExecContext(ctx, `UPDATE expense SET person=? WHERE person=?`, keep.ID, gone.ID); err != nil {
-					return err
-				}
-				if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "crm": "", "customer": nil, "supplier": nil}); err != nil {
-					return err
-				}
-				s := store.Set{"ibans": union(keep.IBANs, gone.IBANs), "customer_was": cmp.Or(keep.CustomerWas, gone.CustomerWas), "supplier_was": cmp.Or(keep.SupplierWas, gone.SupplierWas)}
-				if keep.CRM == "" {
-					s["crm"] = gone.CRM
-				}
-				if keep.Customer == 0 && gone.Customer != 0 {
-					s["customer"] = gone.Customer
-				}
-				if keep.Supplier == 0 && gone.Supplier != 0 {
-					s["supplier"] = gone.Supplier
-				}
-				if err := b.DB.Update(ctx, "partner", keep.ID, s); err != nil {
-					return err
-				}
-				return b.dueAnew(ctx)
-			})
-			if err != nil {
-				return keep, err
-			}
-			return b.partner(ctx, keep.ID)
-		}, op.Card(func(ctx context.Context, in merge2) (string, string) {
+		b.mergePartners, reads(b, b.readMerge), rehearse(b, b.mergePartners), op.Card(func(ctx context.Context, in merge2) (string, string) {
 			keep, err := b.partner(ctx, in.Keep)
 			if err != nil {
 				return "", ""
@@ -316,10 +288,10 @@ func (b *Books) partnerOps() {
 			}
 			return text("Ist "+gone.Name+" dasselbe wie "+keep.Name+"?", "Is "+gone.Name+" the same as "+keep.Name+"?").Both(), ref("partner", keep.ID)
 		}))
-	op.Add(b.R, op.Op{Name: "removePartner", Kind: op.Write, Title: text("Kontakt entfernt", "Removed a contact"),
+	op.Add(b.R, op.Op{Name: "removePartner", Kind: op.Write, Rare: true, Title: text("Kontakt entfernt", "Removed a contact"), Does: text("Kontakt entfernen", "Remove a contact"),
 		About: "Takes a contact out of the lists. Papers about them stay."},
 		func(ctx context.Context, in struct {
-			ID int64 `json:"id"`
+			ID int64 `json:"id" named:"partner"`
 		}) (struct{}, error) {
 			p, err := b.partner(ctx, in.ID)
 			if err != nil {
@@ -364,6 +336,63 @@ func (b *Books) habits(ctx context.Context) (map[int64]int, error) {
 		out[x.Partner] = int(math.Round(x.Days)) // as the year counts it
 	}
 	return out, err
+}
+
+type merge2 struct {
+	Keep int64 `json:"keep" named:"partner" jsonschema:"who stays: money goes to their account, papers to their address"`
+	Gone int64 `json:"gone" named:"partner"`
+}
+
+func (b *Books) mergePartners(ctx context.Context, in merge2) (Partner, error) {
+	keep, err := b.partner(ctx, in.Keep)
+	if err != nil {
+		return keep, err
+	}
+	gone, err := b.partner(ctx, in.Gone)
+	if err != nil || keep.ID == gone.ID {
+		return keep, err
+	}
+	if keep.Sub != "" && gone.Sub != "" && keep.Sub != gone.Sub {
+		return keep, fault.New(409, "two-people", "Das sind zwei Menschen. | Beide melden sich hier selbst an und geben ihre Belege ab. | Lass die Einträge getrennt.", "These are two people. | Both sign in here themselves and hand in their receipts. | Leave the entries apart.")
+	}
+	if byAI(ctx) && len(keep.IBANs) > 0 {
+		gone.IBANs = nil // a bill that names one of them asks first
+	}
+	store.Note(ctx, ref("partner", keep.ID), keep.Name)
+	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+		for _, t := range []string{"document", "expense", "project", "contract"} {
+			if _, err := tx.ExecContext(ctx, `UPDATE `+t+` SET partner=? WHERE partner=?`, keep.ID, gone.ID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE expense SET person=? WHERE person=?`, keep.ID, gone.ID); err != nil {
+			return err
+		}
+		if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "merged": keep.ID, "crm": "", "sub": "", "customer": nil, "supplier": nil}); err != nil {
+			return err
+		}
+		s := store.Set{"ibans": union(keep.IBANs, gone.IBANs), "customer_was": cmp.Or(keep.CustomerWas, gone.CustomerWas), "supplier_was": cmp.Or(keep.SupplierWas, gone.SupplierWas)}
+		if keep.CRM == "" {
+			s["crm"] = gone.CRM
+		}
+		if gone.Sub != "" { // whoever signs in as the second is the first from now on
+			s["sub"] = gone.Sub
+		}
+		if keep.Customer == 0 && gone.Customer != 0 {
+			s["customer"] = gone.Customer
+		}
+		if keep.Supplier == 0 && gone.Supplier != 0 {
+			s["supplier"] = gone.Supplier
+		}
+		if err := b.DB.Update(ctx, "partner", keep.ID, s); err != nil {
+			return err
+		}
+		return b.dueAnew(ctx)
+	})
+	if err != nil {
+		return keep, err
+	}
+	return b.partner(ctx, keep.ID)
 }
 
 func (b *Books) findPartner(ctx context.Context, id int64, crm, name string) (Partner, error) {

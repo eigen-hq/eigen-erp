@@ -36,7 +36,7 @@ type exportListIn struct {
 }
 
 func (b *Books) tableOps() {
-	op.Add(b.R, op.Op{Name: "exportList", Kind: op.Read, Title: text("Liste als Tabelle", "A list as a table"),
+	op.Add(b.R, op.Op{Name: "exportList", Kind: op.Read, Rare: true, Title: text("Liste als Tabelle", "A list as a table"),
 		About: `A list as a table with all its columns, for someone who wants it in Excel: quotes and invoices, expenses, the movements on the account, customers, suppliers or prices, narrowed like the list itself. To hand it over give them the link /api/table/exportList.xlsx?in={"list":"sales","from":"2026-01-01"} with what comes after in= URL-encoded; .csv works too. To look something up yourself use the lists (listDocuments, listExpenses, listEntries), they are shorter.`},
 		b.exportList)
 }

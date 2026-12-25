@@ -21,8 +21,8 @@
       {#if !done}<p class="t2">{#if e.call}{t("Ruf dort an, unter der Nummer, die ich schon vorher kannte: ", "Call them at the number I knew before: ")}<a class="lk" href="tel:{e.call.replace(/[^+\d]/g, "")}">{e.call}</a>{:else}{t("Ruf dort an, unter einer Nummer, die du schon kennst. Beim Kontakt steht noch keine.", "Call them, at a number you already know. There is none with the contact yet.")}{/if}</p>{/if}
     {/if}
     <p class="t-num">{exact(e.gross)}</p>
-    <Facts rows={[!!e.name && [t("Von", "From"), e.name], !!e.doc.text && [t("Für", "For"), e.doc.text], !!e.day && [t("Vom", "Dated"), day(e.day)], !!e.due && [t("Fällig", "Due"), day(e.due)], !!e.number && [t("Nummer", "Number"), e.number], !moved && !!e.doc.iban && [t("Konto", "Account"), iban(e.doc.iban)]]} />
+    <Facts rows={[!!e.name && !e.trip && [t("Von", "From"), e.name], !!e.doc.text && [t("Für", "For"), e.doc.text], !!e.day && [t("Vom", "Dated"), day(e.day)], !!e.from && [t("Abgegeben von", "Handed in by"), e.from], !!e.due && [t("Fällig", "Due"), day(e.due)], !!e.number && [t("Nummer", "Number"), e.number], !moved && !!e.doc.iban && [t("Konto", "Account"), iban(e.doc.iban)]]} />
     <!-- Whoever laid the card down: what was noticed stands on it, in our words. -->
-    {#each e.findings.filter((f) => f.stop && !f.fine && f.says !== p.why) as f (f.code)}<p>{f.says}</p>{/each}
+    {#each e.findings.filter((f) => f.stop && !f.fine && !p.why?.startsWith(f.says)) as f (f.code)}<p>{f.says}</p>{/each}
   </Side>
 {:else if !d.fault}<div class="wait" style:height="220px"></div>{/if}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"html/template"
+	"slices"
 
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 )
@@ -29,6 +30,11 @@ type Slip struct {
 	Total       Field
 	Notes       []string
 	Day         sales.Day
+}
+
+// Worked says whether a line tells how its sum came about.
+func (s Slip) Worked() bool {
+	return slices.ContainsFunc(s.Lines, func(l SlipLine) bool { return l.Sum != "" })
 }
 
 // SlipLine is one sum of a slip and how it came about.

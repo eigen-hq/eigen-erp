@@ -136,6 +136,9 @@ func (b *Books) Sheet(mux *http.ServeMux) {
 
 func (b *Books) showHours(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	if !b.Keeps(ctx) {
+		return b.keepersOnly(ctx)
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	d, err := b.document(ctx, id)
 	if err != nil {
@@ -278,7 +281,7 @@ func (b *Books) aboutCosts(ctx context.Context, project, doc int64) (words.T, er
 }
 
 type costsIn struct {
-	ID     int64        `json:"id" jsonschema:"the draft"`
+	ID     int64        `json:"id" jsonschema:"the draft" named:"paper"`
 	Bills  []int64      `json:"bills,omitempty" jsonschema:"which, by the number of the bill; left out: all that are not billed on yet"`
 	Markup *amount.Rate `json:"markup,omitempty" jsonschema:"per cent on top; left out: as the last time for this project"`
 }

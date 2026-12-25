@@ -11,6 +11,7 @@
 </script>
 
 <figure>
+  {#if reply.forged}<p class="odd"><Icon name="warn" size={14} /><span>{t("Kommt nicht von der Adresse, die sie nennt.", "Does not come from the address it names.")}</span></p>{/if}
   {#if reply.text}<blockquote>{reply.text}</blockquote>{/if}
   {#each reply.files ?? [] as f (f.file)}<a class="b sm" href={fileURL(f.file)} target="_blank" rel="noopener"><Icon name="clip" size={14} /><span>{f.name}</span></a>{/each}
   <figcaption>{reply.name ? reply.name + ", " : ""}{day(reply.at)}, {time(reply.at)}{#if reply.answeredAt}{t(`, beantwortet ${day(reply.answeredAt)}`, `, answered ${day(reply.answeredAt)}`)}{/if}</figcaption>
@@ -31,6 +32,13 @@
     line-height: 1.5;
     white-space: pre-line;
     overflow-wrap: anywhere;
+  }
+  .odd {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    color: var(--warn-ink);
+    font-size: var(--t-sm);
   }
   .b {
     justify-self: start;

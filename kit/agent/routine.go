@@ -30,7 +30,7 @@ import (
 var routineBrief string
 
 // Report is the kind of a card with what a standing order found.
-const Report = "report"
+const Report = desk.Report
 
 const (
 	mostRoutines = 20             // for one person
@@ -213,7 +213,7 @@ func (r *routines) operations() {
 			}
 			return out, err
 		})
-	op.Add(r.R, op.Op{Name: "addRoutine", Kind: op.Write, Title: words.T{De: "Festen Auftrag angelegt", En: "Set up a standing order"},
+	op.Add(r.R, op.Op{Name: "addRoutine", Kind: op.Write, Rare: true, Title: words.T{De: "Festen Auftrag angelegt", En: "Set up a standing order"}, Does: words.T{De: "Festen Auftrag anlegen", En: "Set up a standing order"},
 		About: "Takes a standing order: something this person wants done again and again at a fixed time. You then do it by yourself, as them, and what you find lies on their desk. For \"tell me every Monday who has not been in touch\", \"each Friday at 3: what came in this week\", \"on the 1st, which invoices are overdue\", \"check every morning whether\". Not for something that is wanted once. If they look at routines while they write, what they write is a standing order, also where they name no time: take the one that suits it. When it is set up, say back in one sentence when it runs, as when has it, and when for the first time; they can change that in words."},
 		func(ctx context.Context, in struct {
 			Title    string `json:"title" jsonschema:"what it is about in two to six words, in their language, without the when"`
@@ -251,7 +251,7 @@ func (r *routines) operations() {
 			})
 			return r.show(ctx, o), err
 		})
-	op.Add(r.R, op.Op{Name: "updateRoutine", Kind: op.Write, Title: words.T{De: "Festen Auftrag geändert", En: "Changed a standing order"},
+	op.Add(r.R, op.Op{Name: "updateRoutine", Kind: op.Write, Rare: true, Title: words.T{De: "Festen Auftrag geändert", En: "Changed a standing order"}, Does: words.T{De: "Festen Auftrag ändern", En: "Change a standing order"},
 		About: "Changes a standing order of this person: what to do, the days, the time, or pauses it and lets it run again. Give only what is different. Say back when it runs from now on."},
 		func(ctx context.Context, in struct {
 			ID       int64   `json:"id" jsonschema:"its number, from listRoutines"`
@@ -312,7 +312,7 @@ func (r *routines) operations() {
 	type one struct {
 		ID int64 `json:"id" jsonschema:"its number, from listRoutines"`
 	}
-	op.Add(r.R, op.Op{Name: "dropRoutine", Kind: op.Write, Title: words.T{De: "Festen Auftrag gelöscht", En: "Deleted a standing order"},
+	op.Add(r.R, op.Op{Name: "dropRoutine", Kind: op.Write, Rare: true, Title: words.T{De: "Festen Auftrag gelöscht", En: "Deleted a standing order"}, Does: words.T{De: "Festen Auftrag löschen", En: "Delete a standing order"},
 		About: "Ends a standing order of this person. For \"you need not tell me that any more\". To stop it only for a while, pause it with updateRoutine."},
 		func(ctx context.Context, in one) (Routine, error) {
 			o, err := r.mine(ctx, in.ID)
@@ -330,7 +330,7 @@ func (r *routines) operations() {
 				return r.R.DB.Delete(ctx, "routine", o.ID)
 			})
 		})
-	op.Add(r.R, op.Op{Name: "runRoutine", Kind: op.Write, Title: words.T{De: "Festen Auftrag gleich gemacht", En: "Did a standing order right away"},
+	op.Add(r.R, op.Op{Name: "runRoutine", Kind: op.Write, Rare: true, Title: words.T{De: "Festen Auftrag gleich gemacht", En: "Did a standing order right away"}, Does: words.T{De: "Festen Auftrag gleich machen", En: "Do a standing order right away"},
 		About: "Carries out a standing order once, now, in the background; what it finds lies on their desk in a few minutes. Its fixed times stay as they are. If they want to know right here, do the task yourself instead."},
 		func(ctx context.Context, in one) (Routine, error) {
 			o, err := r.mine(ctx, in.ID)
@@ -620,9 +620,11 @@ func (r *routines) work(ctx context.Context, o order, talk int64, me who.Person)
 			msgs = append(msgs, k.Body.Msg)
 		}
 	}
-	tools := slices.DeleteFunc(r.tools(me, nil), func(t ai.Tool) bool {
-		return slices.Contains([]string{"addRoutine", "updateRoutine", "dropRoutine", "runRoutine", yes}, t.Name)
-	})
+	not := []string{"addRoutine", "updateRoutine", "dropRoutine", "runRoutine", yes}
+	tools := slices.DeleteFunc(r.tools(ctx, nil), func(t ai.Tool) bool { return slices.Contains(not, t.Name) })
+	if t := r.more(ctx, not...); t != nil {
+		tools = append(tools, *t)
+	}
 	if other.tool != nil {
 		tools = append(tools, *other.tool)
 	}
@@ -632,9 +634,10 @@ func (r *routines) work(ctx context.Context, o order, talk int64, me who.Person)
 			"looked": map[string]any{"type": "string", "description": "one sentence for them, should they ask: what you looked at and how it stands"},
 		}}})
 	said := ""
-	err = r.loop(ctx, "routine", forgetThoughts(whole(msgs), false), tools, other, rounds,
-		func(s string) { r.tell(me, talk, "text", map[string]any{"text": s}) },
-		func(b body) error {
+	err = r.loop(ctx, work{what: "routine", msgs: forgetThoughts(whole(msgs), false), tools: tools, others: other, rounds: rounds,
+		on:    func(s string) { r.tell(me, talk, "text", map[string]any{"text": s}) },
+		again: func() { r.tell(me, talk, "again", map[string]any{"text": ""}) },
+		keep: func(b body) error {
 			if b.Role == "assistant" && len(b.Calls) == 1 && b.Calls[0].Name == nothingNew {
 				var in struct{ Looked string }
 				_ = json.Unmarshal(b.Calls[0].Args, &in)
@@ -652,7 +655,7 @@ func (r *routines) work(ctx context.Context, o order, talk int64, me who.Person)
 				said = strings.TrimSpace(b.Text)
 			}
 			return r.keep(ctx, talk, b)
-		})
+		}})
 	if errors.Is(err, errNothing) || err == nil && silent(said) {
 		return "", nil
 	}

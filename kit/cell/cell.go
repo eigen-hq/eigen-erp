@@ -396,7 +396,7 @@ func (c *Cell) Mailbox(p who.Person) (*mail.Box, error) {
 		return nil, ErrOff
 	}
 	a := strings.ToLower(p.Username) + "@" + c.MailDomain
-	return &mail.Box{IMAP: c.IMAP, SMTP: c.SMTP, User: a, Address: a, Name: p.Name,
+	return &mail.Box{IMAP: c.IMAP, SMTP: c.SMTP, User: a, Address: a, Name: p.Name, Inside: true,
 		Token: func(ctx context.Context) (string, error) { return c.Token(ctx, p.Sub) }}, nil
 }
 

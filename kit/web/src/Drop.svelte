@@ -39,9 +39,9 @@
   } = $props();
 
   const doing = new Doing();
-  let over = $state(false), pasted = $state("");
+  let over = $state(false), pasted = $state(""), last = $state.raw<From>();
 
-  const start = (from: From) => void doing.do(async () => (await read(from), (pasted = "")), true);
+  const start = (from: From) => void ((last = from), doing.do(async () => (await read(from), (pasted = "")), true));
   const take = (files?: FileList | null) => files?.[0] && start(many ? { file: files[0], files: [...files] } : { file: files[0] });
   const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
   const typing = (e: Event) => e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA"].includes(e.target.tagName));
@@ -79,7 +79,7 @@
       </label>
     {/if}
   </div>
-  {#if doing.fault}<Fault fault={doing.fault} small />{/if}
+  {#if doing.fault}<Fault fault={doing.fault} small again={doing.fault.code === "away" && last ? () => start(last!) : undefined} />{/if}
   {#if rows}
     <label class="field"><span>{rows}</span><textarea class="rowsin" bind:value={pasted} disabled={doing.now} placeholder={sample} onpaste={() => setTimeout(() => pasted.trim() && start({ words: pasted }))}></textarea></label>
     {#if pasted.trim() && !doing.now}<div class="acts"><button class="b l" onclick={() => start({ words: pasted })}>{t("Diese Zeilen lesen", "Read these rows")}</button></div>{/if}

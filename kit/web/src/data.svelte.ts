@@ -6,7 +6,7 @@ import { onBack } from "./net.svelte.ts";
 import { look } from "./release.svelte.ts";
 
 type Changed = { act?: number; tables: string[]; ref?: string };
-export type TalkEvent = { talk: number; kind: "text" | "step" | "fault" | "done"; text?: string; steps?: { op: string; title: string; ok: boolean }[]; cards?: number[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string } };
+export type TalkEvent = { talk: number; kind: "text" | "again" | "step" | "fault" | "done"; text?: string; steps?: { op: string; title: string; ok: boolean }[]; cards?: number[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string } };
 
 const changed = new Set<(c: Changed) => void>();
 const talked = new Set<(e: TalkEvent) => void>();

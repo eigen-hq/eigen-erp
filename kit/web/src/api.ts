@@ -4,7 +4,8 @@
 //   export const api = ops<paths>();
 //   await api.findCompanies({ q: "Müller" });
 import { untrack } from "svelte";
-import { hold, keepFile, keptURL, laters, whole } from "./later.svelte.ts";
+import { orCopy } from "./copy.ts";
+import { hold, keepFile, keptFile, keptURL, laters, whole } from "./later.svelte.ts";
 import { lost, reached } from "./net.svelte.ts";
 import { doubt } from "./release.svelte.ts";
 import { lang, t } from "./words.ts";
@@ -74,7 +75,7 @@ export const lastAct = () => act;
 
 /** One that may wait for a network (op.Later) answers undefined when it does. */
 export async function call<O = unknown>(name: string, input: object = {}): Promise<O> {
-  return untrack(() => name in laters()) ? ((await hold(name, input)) as O) : post<O>(name, await whole(input));
+  return untrack(() => name in laters()) ? ((await hold(name, input)) as O) : orCopy(post<O>(name, await whole(input)), name, input);
 }
 /** Asks the server itself. ms is how long to wait for its answer. */
 export async function post<O = unknown>(name: string, input: object, headers: Record<string, string> = {}, ms = 0): Promise<O> {
@@ -130,6 +131,8 @@ const nameIn = (res: Response) => {
 };
 /** What a file is called, of which one knows only the number. */
 export async function fileOf(id: number): Promise<Uploaded> {
+  const kept = keptFile(id);
+  if (kept) return kept;
   const res = await get(fileURL(id), { method: "HEAD" });
   return { id, name: nameIn(res) ?? "", mime: res.headers.get("Content-Type") ?? "", size: Number(res.headers.get("Content-Length") ?? 0) };
 }

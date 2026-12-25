@@ -17,6 +17,9 @@ import (
 // the reports to the tax office, when money should come, and until when a quote holds. One line for each
 // day and kind, so that a calendar with meetings in it stays one. What is done is gone from it.
 func (b *Books) Calendar(ctx context.Context) ([]app.Entry, error) {
+	if !b.Keeps(ctx) {
+		return nil, nil
+	}
 	lang := b.lang(ctx)
 	var out []app.Entry
 	for _, f := range []func(context.Context, string) ([]app.Entry, error){b.daysToPay, b.daysToReport, b.daysMoneyComes, b.daysQuotesEnd} {

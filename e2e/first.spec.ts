@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./hands.ts";
 
 test("the first day: from nothing to an invoice of one's own", async ({ page }) => {
   await page.goto("/");

@@ -360,7 +360,7 @@ func (b *Books) yearOps() {
 	type yearIn struct {
 		Year int `json:"year,omitempty" jsonschema:"such as 2026; left out: this year"`
 	}
-	op.Add(b.R, op.Op{Name: "getYear", Kind: op.Read, Title: text("Ein Jahr ansehen", "See a year"),
+	op.Add(b.R, op.Op{Name: "getYear", Kind: op.Read, Rare: true, Title: text("Ein Jahr ansehen", "See a year"),
 		About: "How the business goes: what a year brought in, what it cost and what is left, month by month and beside the year before; the best customers, where the money goes, how fast customers pay and what is still open. Answers how it is going this year, who our best customers are and what costs most. The numbers are papers by their date, not the result for the tax office: say so when it matters."},
 		func(ctx context.Context, in yearIn) (Year, error) {
 			if in.Year == 0 {
@@ -368,7 +368,7 @@ func (b *Books) yearOps() {
 			}
 			return b.year(ctx, in.Year)
 		})
-	op.Add(b.R, op.Op{Name: "listSpending", Kind: op.Read, Title: text("Ausgaben einer Art ansehen", "See what one kind of cost is made of"),
+	op.Add(b.R, op.Op{Name: "listSpending", Kind: op.Read, Rare: true, Title: text("Ausgaben einer Art ansehen", "See what one kind of cost is made of"),
 		About: "What is behind one kind of cost in a year: to whom it went, and every bill or movement. The keys come from getYear."},
 		func(ctx context.Context, in struct {
 			Year     int    `json:"year,omitempty" jsonschema:"left out: this year"`

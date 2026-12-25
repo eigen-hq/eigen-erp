@@ -9,7 +9,7 @@
   import { release } from "./release.svelte.ts";
   import { tell } from "./say.svelte.ts";
   import Sheet from "./Sheet.svelte";
-  import { list, t, when } from "./words.ts";
+  import { daysTo, list, t, time, when } from "./words.ts";
 
   let away = $state(false), slow = $state(false), open = $state(false);
   // A server that starts anew is back before anyone has to know.
@@ -34,13 +34,17 @@
     return t(`${all[0]!.toUpperCase()}${all.slice(1)} merke ich mir.`, `I keep ${all}.`);
   });
   const line = $derived.by(() => {
-    if (away) return `${navigator.onLine ? t("Gerade keine Verbindung.", "No connection right now.") : t("Kein Netz.", "No connection.")} ${waits || still}`;
+    // What one reads is from then.
+    const from = net.from && (daysTo(net.from) ? when(net.from) : time(net.from));
+    if (away) return `${navigator.onLine ? t("Gerade keine Verbindung", "No connection right now") : t("Kein Netz", "No connection")}${from ? t(`, Stand ${from}`, `, as of ${from}`) : ""}. ${waits || still}`;
     const n = later.refused.length;
     if (n) return n === 1 ? t("Eine Eingabe kam nicht an.", "One input did not arrive.") : t(`${n} Eingaben kamen nicht an.`, `${n} inputs did not arrive.`);
     if (slow) return waits; // the rest gets through, this one does not
     return release.broken ? t("Eine neue Fassung ist da.", "A new version is here.") : "";
   });
-  const name = (x: Input) => (typeof x.input.text === "string" && x.input.text.trim()) || laters()[x.op] || t("Eingabe", "Input");
+  /** What they said, wherever in it that stands. */
+  const words = (v: unknown): string => (!v || typeof v !== "object" ? "" : Object.entries(v).map(([k, x]) => (/^(text|said)$/.test(k) && typeof x === "string" ? x.trim() : words(x))).filter(Boolean).join("\n"));
+  const name = (x: Input) => words(x.input) || laters()[x.op] || t("Eingabe", "Input");
   const leave = (x: Input) => void later.drop(x).then(() => tell(t("Verworfen.", "Discarded."), { button: { label: t("Rückgängig", "Undo"), press: () => void later.again(x) } }));
   $effect(() => {
     if (!later.inputs.length) open = false;

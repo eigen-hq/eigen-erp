@@ -39,6 +39,8 @@
   }
   let open = $state.raw<number[]>([]); // by their oldest entry, which stays while new ones come
   const own = (e: Entry) => e.via === "auto" || e.via === "chat" || e.via === "rule";
+  /** An undo of an undo has nothing to press: what it brought back stands in the list with its own undo. */
+  const twice = (e: Entry) => e.op === "undo" && all.some((x) => x.id === e.undoOf && x.op === "undo");
   const by = (e: Entry) =>
     e.via === "auto" ? t("von mir aus", "by myself") : e.via === "rule" ? t("nach fester Regel", "by a fixed rule") : e.via === "chat" ? t(`für ${e.byName}`, `for ${e.byName}`) : e.via === "assistant" ? t(`${e.byName}, über eine andere App`, `${e.byName}, through another app`) : e.via === "visitor" ? t(`${e.byName || "jemand"} von außen, ohne Konto`, `${e.byName || "someone"} from outside, without an account`) : (e.byName ?? "");
   const doing = new Doing();
@@ -54,10 +56,10 @@
   <li class:gone={e.undone}>
     {@render face(e)}
     <div class="mid">
-      <p><b>{e.title}</b>{#if e.note}{" "}{#if e.ref && pathOf(e.ref)}<a class="lk" href={pathOf(e.ref)}>{e.note}</a>{:else}<span class="t2">{e.note}</span>{/if}{/if}</p>
+      <p><b>{twice(e) ? t("Doch wieder hergeholt", "Brought back after all") : e.title}</b>{#if e.note}{" "}{#if e.ref && pathOf(e.ref)}<a class="lk" href={pathOf(e.ref)}>{e.note}</a>{:else}<span class="t2">{e.note}</span>{/if}{/if}</p>
       <small>{time(e.at)}, {by(e)}{#if e.undone}{t(", zurückgenommen", ", taken back")}{/if}</small>
     </div>
-    {#if !e.undone && !e.lasting && !e.counter && e.op !== "undo"}<button class="b sm" onclick={() => undo(e.id).then((ok) => void (ok && log.again()))}>{t("Rückgängig", "Undo")}</button>{/if}
+    {#if !e.undone && !e.lasting && !e.counter && !twice(e)}<button class="b sm" onclick={() => undo(e.id, e.op === "undo").then((ok) => void (ok && log.again()))}>{e.op === "undo" ? t("Doch wieder her", "Bring it back") : t("Rückgängig", "Undo")}</button>{/if}
   </li>
 {/snippet}
 

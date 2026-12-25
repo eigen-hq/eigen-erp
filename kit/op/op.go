@@ -6,6 +6,7 @@ package op
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -40,20 +42,30 @@ type Op struct {
 	Name string
 	// About tells an AI what it does and when to use it.
 	About string
-	// Title names it for people, in the log and on cards: "Mail senden".
+	// Title names it for people as something done, in the log: "Mail gesendet".
 	Title words.T
-	Kind  Kind
+	// Does names it before it is done, "Mail senden", for whoever sees it in a list of what can be done or
+	// is asked whether it shall be. Left out: Title.
+	Does words.T
+	Kind Kind
 	// Admin: only for the company's admins.
 	Admin bool
 	// Closed says why no AI does this, such as a password only the person types.
 	Closed string
-	// Lasting says why it cannot be undone. Counter names the operation that takes it back instead.
+	// Lasting says why it cannot be undone, one sentence (store.WhyOut, store.WhyGone, store.WhyAnew). Counter names the operation that takes it back instead.
 	Lasting string
 	Counter string
 	// Later: a person may do it without a network. The page keeps it with the moment they pressed and
 	// sends it once there is one; At says when that was. It runs in one transaction, so it waits for
 	// nothing outside, such as a model: only for Write.
 	Later bool
+	// Rare keeps it out of what the app's agent carries along with every word: it stands in a list there,
+	// and the agent asks what it takes. For what is done a few times a year, and for what takes long to
+	// describe. A model reads its tools again with every step, and they are most of what a question costs.
+	Rare bool
+	// Decides: it says yes or no for a person to something else that waits, such as a card. Where a caller can
+	// ask that person (Asking), it asks them with Asked and does not take the caller's word.
+	Decides bool
 	// Heavy: what follows may leave the house or be gone for good. A person's assistant asks them before it calls this.
 	Heavy bool
 
@@ -65,7 +77,10 @@ type Op struct {
 	card  func(ctx context.Context, in json.RawMessage) (title, ref string)
 	asks  func(ctx context.Context, in json.RawMessage) bool
 	what  string
+	reads reading
 	may   func(ctx context.Context, in json.RawMessage) error
+	try   func(ctx context.Context, in json.RawMessage) error
+	text  func(ctx context.Context, in json.RawMessage) string
 }
 
 // Registry is all operations of an app.
@@ -76,12 +91,49 @@ type Registry struct {
 	Ask func(ctx context.Context, o *Op, in json.RawMessage, title, ref, why string) (any, error)
 	// Alone says whether the app's agent may do this by itself, without a yes.
 	Alone func(ctx context.Context, o *Op) bool
+	// Use says whether the person in ctx may use an operation at all, whatever it is about: nil, or why not.
+	// Whoever may not does not hear of it either: Tools leaves it out.
+	Use func(ctx context.Context, name string) error
+	// People are the colleagues who are here and those who left, for whoever calls them by name.
+	People func(ctx context.Context) (here, left []who.Person, err error)
+	// Zone is the company's: a time without one is meant there.
+	Zone *time.Location
 
 	types map[reflect.Type]*jsonschema.Schema
+	// used are the types that stand in an operation: from then on they are what they are.
+	used  map[reflect.Type]string
+	named map[string]named
 }
 
 func New(db *store.DB) *Registry {
-	return &Registry{DB: db, ops: map[string]*Op{}, types: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[json.RawMessage](): {Type: "object", AdditionalProperties: &jsonschema.Schema{}}}}
+	r := &Registry{DB: db, ops: map[string]*Op{}, types: said(), used: map[reflect.Type]string{}, named: map[string]named{}}
+	r.types[reflect.TypeFor[json.RawMessage]()] = &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}
+	return r
+}
+
+// shape keeps how a type looks. Too late it would be known in some operations and not in others, and
+// those would take any word: that is a mistake of ours, which the first start shows.
+func (r *Registry) shape(t reflect.Type, s *jsonschema.Schema) {
+	if o := r.used[t]; o != "" {
+		panic(fmt.Sprintf("%s stands in %s already: say what it looks like before", t, o))
+	}
+	r.types[t] = s
+}
+
+// use marks every type an operation takes or answers.
+func (r *Registry) use(o string, t reflect.Type) {
+	if r.used[t] != "" {
+		return
+	}
+	r.used[t] = o
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		r.use(o, t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			r.use(o, t.Field(i).Type)
+		}
+	}
 }
 
 // Enum names the values a string type may take. Before the operations that use it.
@@ -90,12 +142,12 @@ func Enum[T ~string](r *Registry, values ...T) {
 	for _, v := range values {
 		vs = append(vs, string(v))
 	}
-	r.types[reflect.TypeFor[T]()] = &jsonschema.Schema{Type: "string", Enum: vs}
+	r.shape(reflect.TypeFor[T](), &jsonschema.Schema{Type: "string", Enum: vs})
 }
 
 // Shape says how a type that writes itself looks to the outside, such as a day
 // as text. Before the operations that use it.
-func Shape[T any](r *Registry, s *jsonschema.Schema) { r.types[reflect.TypeFor[T]()] = s }
+func Shape[T any](r *Registry, s *jsonschema.Schema) { r.shape(reflect.TypeFor[T](), s) }
 
 // Option adds to an operation what depends on its input's type.
 type Option[I any] func(*Op)
@@ -140,6 +192,45 @@ func May[I any](f func(ctx context.Context, in I) error) Option[I] {
 	}
 }
 
+// Try is asked before a person is asked for a yes: nil, or what stands in the way, such as a mail nobody can
+// send yet or a month that is closed already. The AI hears it at once and clears it up, and nobody says yes
+// to something that then does not work. It changes nothing: a step that only writes to the database can run
+// in a transaction that is taken back.
+func Try[I any](f func(ctx context.Context, in I) error) Option[I] {
+	return func(o *Op) {
+		o.try = func(ctx context.Context, raw json.RawMessage) error {
+			var in I
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return badInput(o.Name, err)
+			}
+			return f(ctx, in)
+		}
+	}
+}
+
+// Reads is what a person has to have read before their yes counts, such as the mail that goes out. The card
+// in the app shows it by itself. Where the person is asked somewhere else, in their assistant or by the
+// platform, it stands below the title; what is too long for a question waits as a card in the app.
+func Reads[I any](f func(ctx context.Context, in I) string) Option[I] {
+	return func(o *Op) {
+		o.text = func(ctx context.Context, raw json.RawMessage) string {
+			var in I
+			if json.Unmarshal(raw, &in) != nil {
+				return ""
+			}
+			return strings.TrimSpace(f(ctx, in))
+		}
+	}
+}
+
+// Text is what has to be read before a yes to this call, "" where the title says it all.
+func (o *Op) Text(ctx context.Context, in json.RawMessage) string {
+	if o == nil || o.text == nil {
+		return ""
+	}
+	return o.text(ctx, in)
+}
+
 // Add registers an operation. It panics on a mistake in its definition, which the first start shows.
 func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, error), opts ...Option[I]) {
 	if o.Name == "" || o.About == "" || o.Title.Empty() || o.Kind == "" {
@@ -163,6 +254,9 @@ func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, erro
 		panic(o.Name + " takes and answers a struct: a list goes into a field, so there is room for more later")
 	}
 	o.out = reflect.TypeFor[O]()
+	r.use(o.Name, reflect.TypeFor[I]())
+	r.use(o.Name, o.out)
+	o.reads = r.reads(reflect.TypeFor[I](), o.In)
 	var err error
 	if o.check, err = o.In.Resolve(nil); err != nil {
 		panic(fmt.Sprintf("%s: %v", o.Name, err))
@@ -215,11 +309,11 @@ func (r *Registry) All() []*Op {
 
 func (r *Registry) Get(name string) *Op { return r.ops[name] }
 
-// Tools are the operations an AI gets for this person.
-func (r *Registry) Tools(p who.Person) []*Op {
+// Tools are the operations an AI gets for the person in ctx.
+func (r *Registry) Tools(ctx context.Context) []*Op {
 	var out []*Op
 	for _, o := range r.All() {
-		if o.Closed == "" && (!o.Admin || p.Admin) {
+		if o.Closed == "" && r.open(ctx, o) == nil {
 			out = append(out, o)
 		}
 	}
@@ -236,8 +330,82 @@ func (o *Op) Waits(ctx context.Context, in json.RawMessage) bool {
 
 type yesKey struct{}
 
-// Granted marks a call a person said yes to.
-func Granted(ctx context.Context) context.Context { return context.WithValue(ctx, yesKey{}, true) }
+// Granted marks a call a person said yes to. What it does on its way has its own cards.
+func Granted(ctx context.Context) context.Context {
+	return context.WithValue(told(ctx), yesKey{}, true)
+}
+
+// Question is a call that waits for a yes its caller can get at once, from the person it works for. Nothing
+// has happened, and no card lies anywhere.
+type Question struct {
+	Title string
+	// Text is what they have to read before they say yes (Reads).
+	Text string
+}
+
+func (q Question) Error() string { return "waits for a yes: " + q.Title }
+
+// Message is all the person sees.
+func (q Question) Message() string {
+	if q.Text == "" {
+		return q.Title
+	}
+	return q.Title + "\n\n" + q.Text
+}
+
+// State stands for the question in the answer to it: their yes is to these words and to no others.
+func (q Question) State() string {
+	if q.Text == "" {
+		return q.Title
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(q.Message())))
+}
+
+// longest is what fits into a question, in characters. The platform shows no more, and nobody reads more
+// in a small window.
+const longest = 2000
+
+// Fits says whether a question can be asked outside the app.
+func (q Question) Fits() bool { return utf8.RuneCountInString(q.Message()) <= longest }
+
+type asker struct {
+	yes  string
+	only bool
+}
+
+type askerKey struct{}
+
+// Asking marks a call whose caller can put a question to the person there and then, as an assistant's program
+// can: what waits for a yes comes back as a Question. yes is the State of the question they said yes to, ""
+// before. only wants to hear the question, and nothing done.
+func Asking(ctx context.Context, yes string, only bool) context.Context {
+	return context.WithValue(ctx, askerKey{}, &asker{yes, only})
+}
+
+func asking(ctx context.Context) *asker { a, _ := ctx.Value(askerKey{}).(*asker); return a }
+
+func told(ctx context.Context) context.Context {
+	if asking(ctx) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, askerKey{}, (*asker)(nil))
+}
+
+// CanAsk says whether the caller can put a question to the person.
+func CanAsk(ctx context.Context) bool { return asking(ctx) != nil }
+
+// OnlyAsks says that the caller wants the question and nothing done. An operation that Decides looks at it
+// where it has nothing to ask.
+func OnlyAsks(ctx context.Context) bool { a := asking(ctx); return a != nil && a.only }
+
+// Asked is the question again as long as the person has not said yes to it, where the caller can ask them.
+// When its words are others by now, it is asked anew.
+func Asked(ctx context.Context, q Question) error {
+	if a := asking(ctx); a != nil && (a.only || a.yes != q.State()) {
+		return q
+	}
+	return nil
+}
 
 type atKey struct{}
 
@@ -265,11 +433,24 @@ func (r *Registry) May(ctx context.Context, name string, raw json.RawMessage) er
 	if o == nil {
 		return fault.New(404, "no-such-operation", "Das kann diese App nicht. | | ", "This app cannot do that. | | ").With(fmt.Errorf("no operation %q; there are: %s", name, r.names()))
 	}
-	p := who.From(ctx)
-	if err := o.For(p); err != nil || o.may == nil || p.Sub == "" && p.Via != who.Visitor { // the app itself
+	if err := r.open(ctx, o); err != nil || o.may == nil || itself(ctx) {
 		return err
 	}
 	return o.may(ctx, raw)
+}
+
+// itself says that nobody asks: the app does it by itself.
+func itself(ctx context.Context) bool {
+	p := who.From(ctx)
+	return p.Sub == "" && p.Via != who.Visitor
+}
+
+// open says whether an operation is there for the person in ctx, whatever it is about.
+func (r *Registry) open(ctx context.Context, o *Op) error {
+	if err := o.For(who.From(ctx)); err != nil || r.Use == nil || itself(ctx) {
+		return err
+	}
+	return r.Use(ctx, o.Name)
 }
 
 // For says whether an operation is for this person, and for the way they come, whatever it is about: nil, or why not.
@@ -302,7 +483,7 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 	if o == nil {
 		return nil, r.May(ctx, name, raw)
 	}
-	if err := o.For(p); err != nil { // before its input says what is wrong with it
+	if err := r.open(ctx, o); err != nil { // before its input says what is wrong with it
 		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "null" {
@@ -324,23 +505,49 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 			}
 		}
 	}
+	if v, raw, err = o.read(ctx, v, raw); err != nil {
+		return nil, err
+	}
 	if err := o.check.Validate(v); err != nil {
 		return nil, badInput(name, err)
 	}
-	if err := r.May(ctx, name, raw); err != nil {
-		return nil, err
+	if o.may != nil && !itself(ctx) {
+		if err := o.may(ctx, raw); err != nil {
+			return nil, err
+		}
 	}
 	if !Yes(ctx) && o.Waits(ctx, raw) && !(p.Via == who.Auto && r.Alone != nil && r.Alone(ctx, o)) {
-		if r.Ask == nil {
-			return nil, errors.New("nobody to ask")
+		if o.try != nil {
+			if err := o.try(ctx, raw); err != nil {
+				return nil, err
+			}
 		}
-		title, ref := o.Title.In(p.Lang), ""
+		title, ref := o.Doing().In(p.Lang), ""
 		if o.card != nil {
 			if t, rf := o.card(ctx, raw); t != "" {
 				title, ref = t, rf
 			}
 		}
-		return r.Ask(ctx, o, raw, title, ref, why)
+		q := Question{Title: words.Read(title, p.Lang), Text: o.Text(ctx, raw)}
+		if !CanAsk(ctx) || !q.Fits() {
+			if OnlyAsks(ctx) { // it would lay a card, and says so when it is called
+				return struct{}{}, nil
+			}
+			if r.Ask == nil {
+				return nil, errors.New("nobody to ask")
+			}
+			return r.Ask(told(ctx), o, raw, title, ref, why)
+		}
+		if err := Asked(ctx, q); err != nil {
+			return nil, err
+		}
+		ctx = Granted(who.As(ctx, who.Page)) // as if they had pressed the button themself
+	}
+	if !o.Decides && CanAsk(ctx) {
+		if OnlyAsks(ctx) { // it would not ask
+			return struct{}{}, nil
+		}
+		ctx = told(ctx)
 	}
 	if o.Kind != Read && store.Current(ctx) == nil {
 		ctx = store.Begin(ctx, &store.Act{Op: o.Name, Title: o.Title, Lasting: o.Lasting, Counter: o.Counter})
@@ -386,6 +593,17 @@ const whyField = "why"
 // MayWait says whether there are calls of it that wait for a yes.
 func (o *Op) MayWait() bool { return o.Kind == Reach || o.Kind == Final || o.asks != nil }
 
+// MayAsk says whether a call of it may wait for a yes, or is one.
+func (o *Op) MayAsk() bool { return o.MayWait() || o.Decides }
+
+// Doing is what it does, in words for people, before it is done.
+func (o *Op) Doing() words.T {
+	if o.Does.Empty() {
+		return o.Title
+	}
+	return o.Does
+}
+
 // takeWhy splits off what an AI says about a call that waits for a yes.
 func takeWhy(o *Op, raw json.RawMessage) (json.RawMessage, string) {
 	if !o.MayWait() || o.In.Properties[whyField] != nil {
@@ -408,23 +626,22 @@ func (o *Op) ToolSchema() *jsonschema.Schema {
 		return o.In
 	}
 	s := *o.In
-	s.Properties = map[string]*jsonschema.Schema{whyField: {Type: "string", Description: "One sentence for the person who decides: why now, and what it rests on."}}
+	s.Properties = map[string]*jsonschema.Schema{whyField: {Type: "string", Description: "One sentence for who decides: why now, and what it rests on."}}
 	for k, v := range o.In.Properties {
 		s.Properties[k] = v
 	}
 	return &s
 }
 
-// ToolAbout is what an AI reads about an operation.
+// ToolAbout is what an AI reads about an operation. What waiting for a yes means it is told once, for all of them.
 func (o *Op) ToolAbout() string {
-	switch o.Kind {
-	case Reach:
-		return o.About + " This leaves the house: unless the person set it otherwise, it waits as a card until a person says yes. You prepare it completely; never claim it is done before the answer says so."
-	case Final:
-		return o.About + " This cannot be undone: it waits as a card until a person says yes."
-	}
-	if o.asks != nil {
-		return o.About + " " + o.what + " waits as a card until a person says yes; never claim it is done before the answer says so."
+	switch {
+	case o.Kind == Reach:
+		return o.About + " Leaves the house: waits for their yes."
+	case o.Kind == Final:
+		return o.About + " Cannot be undone: waits for their yes."
+	case o.asks != nil:
+		return o.About + " " + o.what + " waits for their yes."
 	}
 	return o.About
 }
@@ -484,7 +701,7 @@ func (r *Registry) OpenAPI(title, version string) map[string]any {
 			"default": refused,
 		}
 		post := map[string]any{
-			"operationId": o.Name, "summary": o.Title.En, "description": about, "x-kind": o.Kind,
+			"operationId": o.Name, "summary": o.Doing().En, "description": about, "x-kind": o.Kind,
 			"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": o.In}}},
 			"responses":   answers,
 		}

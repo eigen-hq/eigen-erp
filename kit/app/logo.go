@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/live"
@@ -91,8 +93,10 @@ func (k *Kit) logos() {
 		var mime string
 		if d == domain(k.house(ctx).Website) {
 			data, mime, err = ownIcon(ctx, k.Config.URL, d)
-		} else {
-			data, mime, err = icon(ctx, d)
+		} else if own, e := publicsuffix.EffectiveTLDPlusOne(d); e != nil {
+			err = site.ErrNone
+		} else { // whoever runs a domain sees every name below it that is asked for, so none is: it could carry words out
+			data, mime, err = icon(ctx, own)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

@@ -17,6 +17,8 @@
   const total = $derived(read.value?.total ?? 0), late = $derived(read.value?.late ?? 0);
   // Of many, those who count most are here; a search looks at all of them.
   const rest = data(async () => (total > MANY && q.trim() ? api.listPartners({ kind, limit: MANY, sort: "size", text: q.trim() }) : undefined));
+  // Who was taken off the list is still found by name: somebody may ask what is stored about them.
+  const removed = data(async () => (q.trim().length > 1 ? ((await api.listPartners({ kind: "", limit: 1, text: q.trim() })).removed ?? []) : []), ["partner"]);
   const mine = $derived(kind === "customer");
   const counted = (n: number) => (mine ? plural(n, ["Kunde", "Kunden"], ["customer", "customers"]) : plural(n, ["Lieferant", "Lieferanten"], ["supplier", "suppliers"]));
   const worth = (p: Partner) => (mine ? p.sold : p.spent);
@@ -56,8 +58,12 @@
               <span class="bar">{#if worth(p)}<i style:--w={worth(p) / most}></i><b>{about(worth(p))}</b>{/if}</span>
               <span class="st">{#if p.late}<i class="dot warn"></i>{t(`${eur(p.late)} überfällig`, `${eur(p.late)} overdue`)}{:else if p.owes}{t(`${eur(p.owes)} offen`, `${eur(p.owes)} open`)}{:else if p.owed}{t(`${eur(p.owed)} zu zahlen`, `${eur(p.owed)} to pay`)}{/if}</span>
             </a>
-          {:else}<p class="mute">{t("Dazu gibt es niemanden.", "There is nobody like that.")}</p>{/each}
+          {:else}{#if !removed.value?.length}<p class="mute">{t("Dazu gibt es niemanden.", "There is nobody like that.")}</p>{/if}{/each}
         </div>
+        {#if q.trim() && removed.value?.length}
+          <p class="mute small">{t("Aus den Listen entfernt", "Removed from the lists")}</p>
+          <div class="rows">{#each removed.value as p (p.id)}<a class="row" href="/people/{p.id}"><Avatar name={p.name} company size={34} /><span class="mid cut">{p.name}<small>{p.city ?? ""}</small></span></a>{/each}</div>
+        {/if}
         {#if !q.trim() && total > all.length}<p class="mute small">{mine ? t(`Das sind die ${all.length} mit dem meisten Umsatz. Die übrigen findest du über die Suche.`, `These are the ${all.length} who buy most. The search finds the others.`) : t(`Das sind die ${all.length}, bei denen ihr am meisten kauft. Die übrigen findest du über die Suche.`, `These are the ${all.length} you buy most from. The search finds the others.`)}</p>{/if}
         <Excel count={counted(q.trim() ? (rest.value?.total ?? shown.length) : total)} none={!shown.length} ask={{ list: mine ? "customers" : "suppliers", text: q.trim() }} />
       {/if}

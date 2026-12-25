@@ -6,12 +6,14 @@
   import Fault from "@cell/app/Fault.svelte";
   import Calendar from "@cell/app/Calendar.svelte";
   import Install from "@cell/app/Install.svelte";
+  import Privacy from "@cell/app/Privacy.svelte";
   import Look from "@cell/app/Look.svelte";
   import Routines from "@cell/app/Routines.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, fullDay, iban, type In } from "../lib.ts";
   import Answers from "../parts/Answers.svelte";
   import Howto from "../parts/Howto.svelte";
+  import Keepers from "../parts/Keepers.svelte";
   import Num from "../parts/Num.svelte";
   import Paper from "../parts/Paper.svelte";
   import Prices from "../parts/Prices.svelte";
@@ -58,10 +60,11 @@
     ["customers", t("Kunden", "Customers")],
     ["tax", t("Steuer", "Tax")],
     ["alone", t("Von selbst", "By itself")],
+    ["people", t("Wer was sieht", "Who sees what")],
     ["look", t("Für dich", "For you")],
   ];
-  // The app's parts all have one address for these two; here they stand on tabs.
-  const called: Record<string, string> = { "#calendar": "look", "#routines": "alone" };
+  // The app's parts all have one address for these; here they stand on tabs.
+  const called: Record<string, string> = { "#calendar": "look", "#privacy": "look", "#routines": "alone" };
   let hash = $state(location.hash);
   const on = $derived(parts.find((p) => at.path === "/settings/" + p[0])?.[0] ?? (at.path === "/settings" ? called[hash] : undefined) ?? "letter");
   const there = $derived(!!v);
@@ -262,10 +265,12 @@
       <p class="t2 intro">{t("Das mache ich für dich immer wieder. Was ich finde, liegt dann auf Heute.", "I do this for you again and again. What I find is then on Today.")}</p>
       <Routines ideas={[t("Sag mir jeden Montag um 8, wer uns noch Geld schuldet und was diese Woche zu zahlen ist", "Tell me every Monday at 8 who still owes us money and what is to be paid this week"), t("Jeden Freitag um 15 Uhr: Welche Angebote sind noch ohne Antwort?", "Every Friday at 3 pm: which quotes have no answer yet?"), t("Am 1. jedes Monats: Was haben wir letzten Monat verdient, und wofür ging das Geld weg?", "On the 1st of every month: what did we earn last month, and where did the money go?")]} />
     </section>
+  {:else if on === "people"}<Keepers />
   {:else}
     <Calendar about={t("Was bis wann zu zahlen und zu melden ist, wann Geld kommen soll und bis wann Angebote gelten, mit Namen und Beträgen.", "What to pay and report until when, when money should come, and until when quotes hold, with names and sums.")} />
     <section class="card"><Look /></section>
     <Install />
+    <Privacy />
   {/if}
 </div>
 

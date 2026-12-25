@@ -38,10 +38,10 @@ type TripView struct {
 }
 
 func (b *Books) tripOps() {
-	op.Add(b.R, op.Op{Name: "createTrip", Kind: op.Write, Title: text("Reise eingetragen", "Entered a trip"),
+	op.Add(b.R, op.Op{Name: "createTrip", Kind: op.Write, Rare: true, Title: text("Reise eingetragen", "Entered a trip"), Does: text("Reise eintragen", "Enter a trip"),
 		About: "Someone was on the road for the company, such as \"Tuesday with my own car to Weber in Bonn, 64 km there and back\" or \"Monday 7 to Wednesday 18 in Munich\". It works out the money for kilometres in their own vehicle and for meals away from home by the German tax rules, writes a slip for the tax advisor and enters it as money that person gets back. Receipts of the trip, such as train, hotel or parking, are handed in on their own with takeIn. For a trip of one day ask for the hours: over eight there is money for meals."},
 		func(ctx context.Context, in TripInfo) (ExpenseView, error) { return b.saveTrip(ctx, Expense{}, in) })
-	op.Add(b.R, op.Op{Name: "updateTrip", Kind: op.Write, Title: text("Reise geändert", "Changed a trip"),
+	op.Add(b.R, op.Op{Name: "updateTrip", Kind: op.Write, Rare: true, Title: text("Reise geändert", "Changed a trip"), Does: text("Reise ändern", "Change a trip"),
 		About: "Corrects a trip: days, hours, kilometres, meals somebody else paid, who it was. Only what you name changes; the money is worked out again and the slip written anew. To take a trip out, use discardExpense."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64           `json:"id" jsonschema:"the expense it became"`
@@ -70,7 +70,7 @@ func (b *Books) tripOps() {
 			}
 			return b.saveTrip(ctx, e, info)
 		}))
-	op.Add(b.R, op.Op{Name: "previewTrip", Kind: op.Read, Title: text("Reise ausgerechnet", "Worked out a trip"),
+	op.Add(b.R, op.Op{Name: "previewTrip", Kind: op.Read, Rare: true, Title: text("Reise ausgerechnet", "Worked out a trip"),
 		About: "Works out what someone would get back for a trip, line by line, without entering it."},
 		func(ctx context.Context, in struct {
 			TripInfo
@@ -167,7 +167,11 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 			return nothingBack(t, sums)
 		}
 		if e.ID == 0 {
-			if e.ID, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "trip", "read_by": "person", "how": "person", "at": b.stamp()}); err != nil {
+			giver := ""
+			if !b.Keeps(ctx) {
+				giver = who.From(ctx).Sub
+			}
+			if e.ID, err = b.DB.Insert(ctx, "expense", store.Set{"state": fine, "doc": "{}", "source": "trip", "giver": giver, "how": "person", "at": b.stamp()}); err != nil {
 				return err
 			}
 			if e, err = b.expense(ctx, e.ID); err != nil {
@@ -187,7 +191,10 @@ func (b *Books) saveTrip(ctx context.Context, e Expense, in TripInfo) (ExpenseVi
 		if sums.Food > 0 || sums.Road == 0 {
 			e.Doc.Splits = append(e.Doc.Splits, expense.Split{Category: "meals", Tax: expense.None, Net: sums.Food, Owner: owner})
 		}
-		e.How, e.Person, e.Partner, e.Project, e.Note = "person", p.ID, 0, in.Project, in.Note
+		e.How, e.Person, e.Partner, e.Project, e.Note, e.ReadBy = "person", p.ID, 0, in.Project, in.Note, byStaff
+		if b.Keeps(ctx) {
+			e.ReadBy = "person"
+		}
 		if err := b.tripSlip(ctx, c, &e); err != nil {
 			return err
 		}

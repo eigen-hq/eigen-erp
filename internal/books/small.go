@@ -165,7 +165,7 @@ type LeftSmall struct {
 }
 
 func (b *Books) smallOps() {
-	op.Add(b.R, op.Op{Name: "getSmallBusiness", Kind: op.Read, Title: text("Grenzen für Kleinunternehmer ansehen", "See the limits of a small business"),
+	op.Add(b.R, op.Op{Name: "getSmallBusiness", Kind: op.Read, Rare: true, Title: text("Grenzen für Kleinunternehmer ansehen", "See the limits of a small business"),
 		About: "For a small business without VAT (Kleinunternehmer, § 19 UStG): what came in this year, how far it is to the limits of 25,000 and 100,000 euros and what follows from it. Answers whether they may stay one and from when their invoices need VAT."},
 		func(ctx context.Context, in struct {
 			Year int `json:"year,omitempty" jsonschema:"left out: this year"`
@@ -182,7 +182,7 @@ func (b *Books) smallOps() {
 			}
 			return b.smallView(ctx, c, in.Year)
 		})
-	op.Add(b.R, op.Op{Name: "leaveSmallBusiness", Kind: op.Write, Title: text("Umsatzsteuer ab einem festen Tag", "VAT from a day on"),
+	op.Add(b.R, op.Op{Name: "leaveSmallBusiness", Kind: op.Write, Rare: true, Title: text("Umsatzsteuer ab einem festen Tag", "VAT from a day on"), Does: text("Umsatzsteuer ab einem festen Tag berechnen", "Charge VAT from a day on"),
 		About: "A small business starts to add VAT from a day on, also one that is still to come. Until then everything stays. After that new invoices, quotes and contracts carry VAT by the day the work is done, and the company reports it every quarter. Invoices that went out without it though they need it are put on the stack to be written again. Look at getSmallBusiness for the right day first."},
 		edit(b, b.leaveSmall))
 }

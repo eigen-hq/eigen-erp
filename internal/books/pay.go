@@ -187,7 +187,7 @@ func (b *Books) payOps() {
 			}
 			return out, err
 		})
-	op.Add(b.R, op.Op{Name: "preparePayments", Kind: op.Write, Title: text("Überweisungen vorbereitet", "Prepared transfers"),
+	op.Add(b.R, op.Op{Name: "preparePayments", Kind: op.Write, Title: text("Überweisungen vorbereitet", "Prepared transfers"), Does: text("Überweisungen vorbereiten", "Prepare transfers"),
 		About: "Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes."},
 		func(ctx context.Context, in struct {
 			Refs []string  `json:"refs" jsonschema:"what to pay, such as expense/3 or vat/2026-11"`
@@ -198,7 +198,7 @@ func (b *Books) payOps() {
 	type batches struct {
 		Batches []Batch `json:"batches" jsonschema:"what was prepared together, the newest first"`
 	}
-	op.Add(b.R, op.Op{Name: "sentPayments", Kind: op.Write, Title: text("Überweisungen bei der Bank abgeschickt", "Carried out transfers at the bank"),
+	op.Add(b.R, op.Op{Name: "sentPayments", Kind: op.Write, Rare: true, Title: text("Überweisungen bei der Bank abgeschickt", "Carried out transfers at the bank"), Does: text("Überweisungen als abgeschickt notieren", "Note transfers as sent at the bank"),
 		About: "Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so."},
 		func(ctx context.Context, in struct {
 			Batch    int64 `json:"batch" jsonschema:"those that were prepared together, from getPayments"`

@@ -8,6 +8,8 @@
   import { t } from "./words.ts";
 
   let { fault, again, small = false, children }: { fault: Pick<Fault, "message" | "code" | "detail" | "next" | "raw">; again?: () => void; small?: boolean; children?: Snippet } = $props();
+  // What is gone does not come back by asking once more: the way on is the app's.
+  const once = $derived(fault.code === "gone" ? undefined : again);
   const mood = $derived<Mood>(fault.code === "away" || fault.code === "no-model" ? "sleep" : fault.code === "input" ? "think" : "worry");
 </script>
 
@@ -17,9 +19,9 @@
     <p class="what">{fault.message}</p>
     {#if fault.detail}<p class="why">{fault.detail}</p>{/if}
     {#if fault.next}<p class="why">{fault.next}</p>{/if}
-    {#if again || children}
+    {#if once || children}
       <div class="acts">
-        {#if again}<button class="b p" onclick={again}>{t("Noch einmal", "Try again")}</button>{/if}
+        {#if once}<button class="b p" onclick={once}>{t("Noch einmal", "Try again")}</button>{/if}
         {@render children?.()}
       </div>
     {/if}

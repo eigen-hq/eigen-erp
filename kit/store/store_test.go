@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/who"
 )
 
@@ -113,9 +114,24 @@ CREATE TABLE odd (id INTEGER PRIMARY KEY ASC, name TEXT);`)}}}
 			}
 		}
 	}
-	// Another has the place by now: an undo says that it brought nothing back.
+	// What an app keeps on purpose is set aside instead of deleted, and that is an undo too.
 	d = start(before)
 	defer d.Close()
+	if _, err := d.write.ExecContext(t.Context(), `CREATE TRIGGER odd_kept BEFORE DELETE ON odd BEGIN UPDATE odd SET name = 'aside' WHERE id = OLD.id; SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	kept, came := act(t.Context(), "takeIn")
+	if _, err := d.Insert(kept, "odd", Set{"name": "bill"}); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ = act(t.Context(), "undo")
+	if u, err := d.Undo(kept, came.ID()); err != nil || u.Back != 1 {
+		t.Fatalf("set aside: %+v %v", u, err)
+	}
+	if n, _ := One[string](t.Context(), d, `SELECT name FROM odd`); n != "aside" {
+		t.Fatalf("it is %q", n)
+	}
+	// Another has the place by now: nothing comes back, and an undo does not pass that off as done.
 	id := add(d, "firm", Set{"name": "d"})
 	ctx, a := act(t.Context(), "remove")
 	if err := d.Delete(ctx, "firm", id); err != nil {
@@ -123,7 +139,7 @@ CREATE TABLE odd (id INTEGER PRIMARY KEY ASC, name TEXT);`)}}}
 	}
 	add(d, "firm", Set{"name": "d"})
 	ctx, _ = act(t.Context(), "undo")
-	if u, err := d.Undo(ctx, a.ID()); err != nil || u.Back != 0 || u.Kept != 1 {
+	if u, err := d.Undo(ctx, a.ID()); fault.Of(err).Code != "nothing-back" {
 		t.Fatal(u, err)
 	}
 }
@@ -247,7 +263,7 @@ func TestForgetLeavesTheEntryWithoutItsContent(t *testing.T) {
 		t.Fatalf("the entries: %+v", es)
 	}
 	ctx, _ = act(t.Context(), "undo")
-	if u, err := d.Undo(ctx, b.ID()); err != nil || u.Back != 0 {
+	if u, err := d.Undo(ctx, b.ID()); fault.Of(err).Code != "nothing-back" {
 		t.Fatalf("undone after all: %+v %v", u, err)
 	}
 	if _, err := d.write.ExecContext(t.Context(), `UPDATE kit_act SET note='x' WHERE id=?`, a.ID()); err == nil {

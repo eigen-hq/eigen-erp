@@ -4,9 +4,11 @@
   import { data, Doing, go, t, talk, tell, wrong, titled } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Fault from "@cell/app/Fault.svelte";
+  import Forget from "@cell/app/Forget.svelte";
   import Log from "@cell/app/Log.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
+  import { copyOf } from "@cell/app/person";
   import Icon from "@cell/ui/Icon.svelte";
   import { about, api, days, exact, hours, type In } from "../lib.ts";
   import Bills from "../parts/Bills.svelte";
@@ -47,8 +49,17 @@
   ]);
   const doing = new Doing();
   const write = (kind: "invoice" | "quote") => doing.do(async () => go("/income/" + (await api.createDocument({ kind, partner: id, lines: [] })).id));
+  const back = () => doing.do(async () => (await api.savePartner({ id, change: {}, back: true }), await read.again()));
+  const copy = async () => {
+    try {
+      await copyOf(`partner/${id}`);
+      tell(t("Die Kopie liegt bei deinen Downloads. Sieh sie durch, bevor du sie weitergibst.", "The copy is in your downloads. Look through it before you hand it on."));
+    } catch (x) {
+      wrong(x);
+    }
+  };
   const drop = () => doing.do(async () => (await api.removePartner({ id }), await go(p?.supplier && !p.customer ? "/suppliers" : "/customers"), tell(t("Entfernt. Die Papiere bleiben.", "Removed. The papers stay."), { undo: true })));
-  let merge = $state(false), other = $state<{ id: number; name: string }>();
+  let forget = $state(false), merge = $state(false), other = $state<{ id: number; name: string }>();
   const join = () => doing.do(async () => (await api.mergePartners({ keep: id, gone: other!.id }), (merge = false), tell(t("Zusammengeführt.", "Merged."), { undo: true })), true);
   const supplier = $derived(!!d && !d.papers.length && d.bills.length > 0);
 </script>
@@ -63,16 +74,17 @@
       <div class="mid"><h1>{p.name}</h1><p class="t2">{[p.party.street, [p.party.zip, p.party.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p></div>
       <div class="acts">
         {#if !supplier}<button class="b p" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button><button class="b" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>{/if}
-        <Menu label={t("Mehr", "More")} items={[{ label: t("Mit einem anderen zusammenführen", "Merge with another"), hint: t("Wenn es jemanden doppelt gibt.", "If someone is here twice."), press: () => void (merge = true) }, "-", { label: t("Entfernen", "Remove"), hint: t("Rechnungen und Belege bleiben.", "Invoices and bills stay."), press: () => void drop(), bad: true }]}><Icon name="dots" size={16} /></Menu>
+        <Menu label={t("Mehr", "More")} items={[{ label: t("Mit einem anderen zusammenführen", "Merge with another"), hint: t("Wenn es jemanden doppelt gibt.", "If someone is here twice."), press: () => void (merge = true) }, "-", { label: t("Kopie der Daten", "Copy of the data"), hint: t("Wenn jemand fragt, was ihr gespeichert habt.", "When somebody asks what you have stored."), press: () => void copy() }, "-", ...(p.gone ? [] : [{ label: t("Entfernen", "Remove"), hint: t("Nur aus den Listen.", "Only from the lists."), press: () => void drop() }]), { label: t("Daten löschen", "Delete the data"), hint: t("Für immer, wenn jemand darum bittet.", "For good, when somebody asks for it."), press: () => void (forget = true), bad: true }]}><Icon name="dots" size={16} /></Menu>
       </div>
     </header>
+    {#if p.gone}<section class="card off"><p>{t("Dieser Kontakt ist entfernt und steht in keiner Liste mehr.", "This contact is removed and on no list any more.")}</p><button class="b" disabled={doing.now} onclick={back}>{t("Zurückholen", "Bring back")}</button></section>{/if}
     <div class="two">
       <div class="stack">
-        <section class="card tiles">
+        {#if s.owes || s.sold || s.owed || s.spent || d.known}<section class="card tiles">
           {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz in zwölf Monaten, ohne Steuer", "earned in twelve months, without tax")}</span></div>{/if}
           {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div><div><b class="t-num">{about(s.spent)}</b><span>{t("ausgegeben in zwölf Monaten, mit Steuer", "spent in twelve months, with tax")}</span></div>{/if}
           {#if d.known}<div><b class="t-num">{d.pays > 1 ? days(d.pays) : t("Pünktlich", "On time")}</b><span>{d.pays > 1 ? t("zu spät bezahlt, im Schnitt", "late with paying, on average") : t("bezahlt, meistens", "with paying, mostly")}</span></div>{/if}
-        </section>
+        </section>{/if}
         {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}</span><span class="mute">{hours(x.worked)}</span><b>{x.openSum ? t(`${about(x.openSum)} offen`, `${about(x.openSum)} open`) : ""}</b></a>{/each}</div></section>{/if}
         {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={12} /></section>{/if}
         {#if d.bills.length}<section class="card"><p class="ct">{t("Belege", "Bills")}</p><Bills bills={d.bills} {names} who={false} open={12} /></section>{/if}
@@ -92,6 +104,7 @@
         <label class="field"><span>{t("Notiz", "Note")}</span><textarea rows="3" value={p.note ?? ""} onchange={(e) => save({ note: e.currentTarget.value.trim() })}></textarea></label>
       </aside>
     </div>
+    {#if forget}<Forget ref="partner/{id}" name={p.name} onclose={() => (forget = false)} ongone={() => go(supplier ? "/suppliers" : "/customers")} />{/if}
     {#if merge}
       <Sheet title={t("Zusammenführen", "Merge")} onclose={() => (merge = false)}>
         <div class="stack"><p class="t2">{t(`Alles vom anderen kommt zu ${p.name}.`, `Everything of the other goes to ${p.name}.`)}</p><Who class="in" value={other?.name ?? ""} picked={other?.id} label={t("Wer ist doppelt?", "Who is here twice?")} placeholder={t("Wer ist doppelt?", "Who is here twice?")} pick={async (c) => c.partner && c.partner !== id && (other = { id: c.partner, name: (await api.getPartner({ id: c.partner })).partner.name })} />{#if doing.fault}<Fault fault={doing.fault} small />{/if}</div>
@@ -123,6 +136,13 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.15;
+  }
+  .off {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
   }
   .two {
     display: grid;

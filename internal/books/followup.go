@@ -26,21 +26,15 @@ const (
 func (b *Books) askOps() {
 	op.Add(b.R, op.Op{Name: "getFollowUp", Kind: op.Read, Title: text("Nachfrage ansehen", "See a follow-up"),
 		About: "The kind mail that asks a customer about a quote they have not answered, as it would go out now."},
-		func(ctx context.Context, in documentID) (Mail, error) {
+		func(ctx context.Context, in paperID) (Mail, error) {
 			_, m, err := b.followUp(ctx, sendIn{ID: in.ID})
 			return m, err
 		})
-	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"),
+	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"), Does: text("Nach einem Angebot fragen", "Ask about a quote"),
 		About: "Mails a customer a kind question about a quote they have not answered, with the quote and the link to it once more. Leave out subject and text for the usual ones. A rule prepares this once for each quote after a week; use it earlier when the person wants to."},
-		b.sendFollowUp, asks(b.askFollowUp), op.May(func(ctx context.Context, in sendIn) error { // an AI hears what is missing before it asks for a yes
-			if !byAI(ctx) {
-				return nil
-			}
-			d, m, err := b.followUp(ctx, in)
-			if err == nil && m.To == "" {
-				err = noAddress(d.Doc.Buyer.Name)
-			}
-			return cmp.Or(err, b.canMail())
+		b.sendFollowUp, asks(b.askFollowUp), reads(b, b.readFollowUp), op.Try(func(ctx context.Context, in sendIn) error {
+			_, _, err := b.canAsk(ctx, in)
+			return err
 		}))
 }
 
@@ -94,24 +88,30 @@ func (b *Books) followUp(ctx context.Context, in sendIn) (Document, Mail, error)
 	return d, m, nil
 }
 
+// canAsk is the question, or what keeps it from going out.
+func (b *Books) canAsk(ctx context.Context, in sendIn) (Document, Mail, error) {
+	d, m, err := b.followUp(ctx, in)
+	if err != nil {
+		return d, m, err
+	}
+	if d.AskedAt != "" && b.dayOf(d.AskedAt) == b.Today() {
+		return d, m, fault.New(409, "asked-today", d.Doc.Buyer.Name+" ist heute schon gefragt worden. | Zwei Mails zum selben Angebot an einem Tag sehen nach einem Versehen aus. | Ab morgen kannst du noch einmal fragen.",
+			d.Doc.Buyer.Name+" was asked today already. | Two mails about the same quote on one day look like a mistake. | You can ask again from tomorrow on.")
+	}
+	if m.To == "" {
+		return d, m, noAddress(d.Doc.Buyer.Name)
+	}
+	return d, m, b.canMail()
+}
+
 func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
 	if err := b.asSeen(ctx, "sendFollowUp", []string{ref("document", in.ID)}, in.ID); err != nil {
 		return DocumentView{}, err
 	}
-	d, m, err := b.followUp(ctx, in)
+	d, m, err := b.canAsk(ctx, in)
 	if err != nil {
-		return DocumentView{}, err
-	}
-	if d.AskedAt != "" && b.dayOf(d.AskedAt) == b.Today() {
-		return DocumentView{}, fault.New(409, "asked-today", d.Doc.Buyer.Name+" ist heute schon gefragt worden. | Zwei Mails zum selben Angebot an einem Tag sehen nach einem Versehen aus. | Ab morgen kannst du noch einmal fragen.",
-			d.Doc.Buyer.Name+" was asked today already. | Two mails about the same quote on one day look like a mistake. | You can ask again from tomorrow on.")
-	}
-	if m.To == "" {
-		return DocumentView{}, noAddress(d.Doc.Buyer.Name)
-	}
-	if err := b.canMail(); err != nil {
 		return DocumentView{}, err
 	}
 	c, err := b.company(ctx)

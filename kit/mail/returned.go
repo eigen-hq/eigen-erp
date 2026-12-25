@@ -51,7 +51,7 @@ func (r *Returned) status(raw []byte) {
 			continue
 		}
 		_, to, _ := strings.Cut(first(h.Get("Original-Recipient"), h.Get("Final-Recipient")), ";")
-		if to = strings.ToLower(strings.Trim(strings.TrimSpace(to), "<>")); to != "" && !slices.Contains(r.To, to) {
+		if to = strings.ToLower(strings.Trim(strings.TrimSpace(to), "<>")); to != "" && !slices.Contains(r.To, to) && len(r.To) < maxWho {
 			r.To = append(r.To, to)
 		}
 		code, _, _ := strings.Cut(strings.TrimSpace(h.Get("Status")), " ")

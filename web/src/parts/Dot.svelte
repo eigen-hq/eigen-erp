@@ -9,7 +9,7 @@
 <style>
   .s {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
     color: var(--t2);
     font-size: var(--t-sm);
@@ -17,6 +17,7 @@
   }
   .dot {
     flex: none;
+    translate: 0 -1px;
   }
   .plain {
     background: var(--ink);

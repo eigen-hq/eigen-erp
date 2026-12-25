@@ -186,12 +186,16 @@ func (a *Agent) offer(ctx context.Context, all []cell.Tool) others {
 	return o
 }
 
-// takes writes a tool's input in one line: (id, state?: open|paid).
+// takes writes a tool's input in one line: (id, lines: [{…}], state?: open|paid).
 func takes(schema any) string {
 	raw, _ := json.Marshal(schema)
 	var s struct {
 		Properties map[string]struct {
-			Enum []any `json:"enum"`
+			Enum       []any          `json:"enum"`
+			Properties map[string]any `json:"properties"`
+			Items      struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"items"`
 		} `json:"properties"`
 		Required []string `json:"required"`
 	}
@@ -205,6 +209,11 @@ func takes(schema any) string {
 		}
 		if e := s.Properties[n].Enum; len(e) > 0 && len(e) < 9 {
 			x += ": " + strings.ReplaceAll(strings.Trim(fmt.Sprint(e), "[]"), " ", "|")
+		}
+		if len(s.Properties[n].Properties) > 0 {
+			x += ": {…}"
+		} else if len(s.Properties[n].Items.Properties) > 0 {
+			x += ": [{…}]"
 		}
 		if needed {
 			must = append(must, x)

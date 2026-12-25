@@ -75,6 +75,8 @@ func (f *Files) kept(ctx context.Context, x File, name string, draw func(ctx con
 		return nil, fault.New(422, "pdf-locked", "Dieses PDF ist mit einem Passwort geschützt. | Ohne das Passwort kann ich es hier nicht zeigen. | Lade es herunter und öffne es mit dem Passwort.", "This PDF is protected with a password. | Without it I cannot show it here. | Download it and open it with the password.")
 	case errors.Is(err, scan.ErrBroken):
 		return nil, fault.New(422, "pdf-broken", "Dieses PDF ist beschädigt. | Vielleicht kam es nicht ganz an. | Lass es dir noch einmal schicken.", "This PDF is damaged. | It may not have arrived in full. | Ask for it to be sent once more.").With(err)
+	case errors.Is(err, scan.ErrHeavy):
+		return nil, fault.New(422, "pdf-heavy", "Dieses PDF ist zu aufwendig, um es hier zu zeigen. | Es braucht mehr Speicher oder Zeit, als diese App hat. | Lade es herunter und öffne es mit deinem PDF-Programm.", "This PDF is too much to show here. | It takes more memory or time than this app has. | Download it and open it with your PDF program.").With(err)
 	case errors.Is(err, scan.ErrNoPage):
 		return nil, fault.New(404, "no-page", "Diese Seite hat das PDF nicht. | | ", "This PDF has no such page. | | ")
 	case err != nil && ctx.Err() == nil:

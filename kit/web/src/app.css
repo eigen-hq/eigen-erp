@@ -35,7 +35,7 @@ svg {
 }
 /* What the keyboard reaches is never under the line at the bottom or the bar on a phone. */
 html {
-  scroll-padding: 72px 0 132px;
+  scroll-padding: 72px 0 calc(var(--dock, 92px) + 40px);
 }
 
 /* A page: a headline that says how things are, then cards. */
@@ -48,6 +48,7 @@ html {
 }
 .head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
   padding: var(--s4) 0 var(--s5);
 }
@@ -62,7 +63,12 @@ html {
   line-height: 1.08;
   letter-spacing: var(--tr-d);
   text-wrap: balance;
+}
+/* Names and titles can be longer than a phone is wide: Landesarbeitsgemeinschaft is parted where one parts it by hand. */
+:is(h1, h2, h3, .headline) {
   overflow-wrap: anywhere;
+  hyphens: auto;
+  hyphenate-limit-chars: 18 5 5;
 }
 .headline.long {
   max-width: 38ch;
@@ -180,8 +186,11 @@ html {
   transition: background var(--d1) var(--ease);
 }
 a.row:hover,
-button.row:hover,
-.row.on {
+button.row:hover {
+  background: color-mix(in oklch, var(--ink) 3%, transparent);
+}
+/* Chosen is more than pointed at. */
+.row.row.on {
   background: var(--tint-ink);
 }
 .row > .mid {
@@ -265,6 +274,19 @@ button.row:hover,
 :root[data-lv] .b:not(.p, .q) {
   background: transparent;
 }
+/* What cannot be pressed does not answer the pointer. */
+.b:disabled {
+  pointer-events: none;
+}
+/* A box that takes the keyboard for a moment, because what had it is gone, is nothing to press. */
+[tabindex="-1"]:not(a, button, input, select, textarea, summary):focus-visible {
+  outline: 0;
+}
+/* A menu that opens out of a card lies over the cards that follow, also while they still move into place. */
+:is(.card, .play, article, li):has([role="menu"]) {
+  position: relative;
+  z-index: 5;
+}
 .acts {
   display: flex;
   flex-wrap: wrap;
@@ -274,16 +296,16 @@ button.row:hover,
 /* One of a few. */
 .seg {
   display: inline-flex;
-  flex-wrap: wrap;
   max-width: 100%;
   padding: 3px;
-  border-radius: var(--r-pill);
+  border-radius: 18px;
   background: var(--field);
-  overflow-x: auto;
+  overflow: auto hidden;
   scrollbar-width: none;
 }
 .seg > button {
-  height: 30px;
+  flex: none;
+  min-height: 30px;
   padding: 0 14px;
   border: 0;
   border-radius: var(--r-pill);
@@ -358,6 +380,25 @@ button.row:hover,
 :root.turning main {
   view-transition-name: page;
 }
+/* What lies over the page stays where it is while the page below turns. */
+:root.turning .dock {
+  view-transition-name: dock;
+}
+:root.turning nav.foot {
+  view-transition-name: foot;
+}
+::view-transition-old(dock),
+::view-transition-old(foot) {
+  display: none;
+}
+::view-transition-new(dock),
+::view-transition-new(foot) {
+  animation: none;
+}
+::view-transition-group(dock),
+::view-transition-group(foot) {
+  animation-duration: 1ms;
+}
 ::view-transition {
   pointer-events: none;
 }
@@ -393,7 +434,8 @@ button.row:hover,
 @media print {
   .side,
   .top,
-  .dock {
+  .dock,
+  .foot {
     display: none !important;
   }
 }
