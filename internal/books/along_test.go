@@ -15,6 +15,7 @@ import (
 // TestAlong: a project by the hour goes out with a list of its hours, with what was bought for it and
 // with a file a person added. It holds for the next time, and nothing is billed twice.
 func TestAlong(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	put := func(name, what string) string {
 		t.Helper()

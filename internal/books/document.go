@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/einvoice"
@@ -59,13 +60,14 @@ type Document struct {
 	IssuedAt  string       `json:"issuedAt,omitempty" db:"issued_at"`
 	SentAt    string       `json:"sentAt,omitempty" db:"sent_at"`
 	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
+	Chosen    []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
 	AskedAt   string       `json:"askedAt,omitempty" db:"asked_at" jsonschema:"when the customer was asked about a quote they had not answered"`
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
 	At        string       `json:"at"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, asked_at, wait_until, handed, at FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at FROM document `
 
 // DocumentLine is one of a list.
 type DocumentLine struct {
@@ -159,6 +161,8 @@ type DocumentView struct {
 	Mail      Mail           `json:"mail" jsonschema:"the mail it goes out with"`
 	Payments  []Payment      `json:"payments"`
 	Reminders []Reminder     `json:"reminders"`
+	Letters   []Letter       `json:"letters" jsonschema:"the confirmation of the order and delivery notes"`
+	Agreed    *Agreed        `json:"agreed,omitempty" jsonschema:"on an accepted quote: what they said yes to"`
 	Related   []DocumentLine `json:"related" jsonschema:"the quote, the invoices or the cancellation that belong to it"`
 	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
 	Hours     int            `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
@@ -354,10 +358,11 @@ func (b *Books) documentOps() {
 			return b.view(ctx, id)
 		})
 	op.Add(b.R, op.Op{Name: "answerQuote", Kind: op.Write, Title: text("Antwort auf ein Angebot", "Answer to a quote"),
-		About: "Notes that a customer said yes or no to a quote. Where a part of it is due with the order, the progress invoice for that is written as a draft."},
+		About: "Notes that a customer said yes or no to a quote, on the phone or by mail. With optional lines on it, say which of them they took. Where a part of it is due with the order, the progress invoice for that is written as a draft."},
 		func(ctx context.Context, in struct {
-			ID  int64 `json:"id"`
-			Yes bool  `json:"yes"`
+			ID     int64 `json:"id"`
+			Yes    bool  `json:"yes"`
+			Chosen []int `json:"chosen,omitempty" jsonschema:"the optional lines they took, by their number on the paper"`
 		}) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
 			if err != nil {
@@ -366,19 +371,27 @@ func (b *Books) documentOps() {
 			if d.Kind != sales.Quote || d.State == draft {
 				return DocumentView{}, fault.New(409, "not-a-quote", "Dazu gibt es noch keine Antwort. | Es ist kein Angebot, das schon beim Kunden liegt. | Schick es zuerst.", "There is no answer to this yet. | It is not a quote the customer has. | Send it first.").Then("sendDocument")
 			}
-			st := declined
+			st, chosen := declined, []int{}
 			if in.Yes {
 				st = accepted
+				if chosen, err = options(d.Doc, in.Chosen); err != nil {
+					return DocumentView{}, fault.Bad("Diese Auswahl passt nicht zum Angebot. | Dazu wählen lässt sich nur, was dort als wahlweise steht. | Nenn die Nummern dieser Zeilen.", "This choice does not fit the quote. | Only what it offers as optional can be chosen. | Name the numbers of those lines.")
+				}
 			}
 			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
 				return DocumentView{}, err
 			}
-			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": st}); err != nil {
+			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": st, "chosen": chosen}); err != nil {
 				return DocumentView{}, err
 			}
 			if in.Yes && d.State != accepted && d.Doc.Down > 0 {
 				if _, err := b.billQuote(ctx, billQuoteIn{ID: d.ID, Share: d.Doc.Down}); err != nil {
+					return DocumentView{}, err
+				}
+			}
+			if in.Yes && d.State != accepted {
+				if err := b.offerOrder(ctx, d.ID); err != nil {
 					return DocumentView{}, err
 				}
 			}
@@ -744,6 +757,12 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.Reminders, err = store.All[Reminder](ctx, b.DB, `SELECT id, document, level, day, until, extra, file, at FROM reminder WHERE document=? ORDER BY level`, id); err != nil {
 		return v, err
 	}
+	if v.Letters, err = b.letters(ctx, id); err != nil {
+		return v, err
+	}
+	if v.Agreed, err = b.agreedOn(ctx, v.Document); err != nil {
+		return v, err
+	}
 	job := int64(0) // a project billed in steps: its parts and its final invoice belong together
 	if d.Step != "" && d.Quote == 0 {
 		job = d.Project
@@ -912,6 +931,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	to := strings.TrimSpace(in.To)
 	if to == "" {
 		to = b.letter(c, p, d).To
+	}
+	if d.SentAt != "" && d.SentTo == to && in.Subject+in.Text == "" && b.Now().Sub(store.Parse(d.SentAt)) < time.Minute {
+		return b.view(ctx, d.ID) // the same press once more: nobody sends the same mail twice within a minute
 	}
 	if err := b.canMail(); err != nil {
 		return DocumentView{}, err

@@ -7,6 +7,7 @@ import (
 // TestPrices: the list writes itself from what went out, a price someone set counts more, and a line
 // without a price takes it from there.
 func TestPrices(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	send := func(day int, customer, lines string) {
 		t.Helper()

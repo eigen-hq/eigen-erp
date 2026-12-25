@@ -60,6 +60,7 @@ func (o *office) monthOf(m string) MonthView {
 
 // A job of 9000 euros at two rates: a part with the order, one on the way that nobody pays, the rest at the end.
 func TestPartsAndFinal(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	q := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+cafe+`,"title":"Neue Theke","down":40,"lines":[{"title":"Theke","qty":1,"unit":"piece","price":8000},{"title":"Bildband","qty":10,"unit":"piece","price":100,"vat":"7"}]}`).Document
 	do[DocumentView](o, "sendDocument", `{"id":`+num(q.ID)+`}`)
@@ -190,6 +191,7 @@ func TestPartsAndFinal(t *testing.T) {
 
 // What another invoice counts is not taken away under it, not by hand and not by an undo.
 func TestCountedMoneyStays(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	part := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"step":"part","lines":[{"title":"Abschlag","qty":1,"unit":"flat","price":1000}]}`).Document
 	do[DocumentView](o, "sendDocument", `{"id":`+num(part.ID)+`}`)
@@ -210,6 +212,7 @@ func TestCountedMoneyStays(t *testing.T) {
 
 // A paid invoice is written again: its money counts for the new one, and what is too much goes back.
 func TestMoneyGoesAlong(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	d := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 0, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Café Lindgren", IBAN: "DE75512108001245126199", Text: d.Number})
@@ -241,6 +244,7 @@ func TestMoneyGoesAlong(t *testing.T) {
 
 // Giving up brings the tax back; money that comes after all takes that back again.
 func TestLostAndFound(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	d := o.invoice(cafe)
 	o.day(2026, 4, 1)
@@ -277,6 +281,7 @@ func TestLostAndFound(t *testing.T) {
 }
 
 func TestProjectInParts(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	p := do[ProjectView](o, "saveProject", `{"change":{"name":"Küche","customer":`+cafe+`,"price":10000}}`)
 	id := num(p.Project.ID)

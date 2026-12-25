@@ -73,7 +73,9 @@ who book their hours and hand in receipts without seeing everybody's money.
    pay with the order, its draft is ready with the customer's yes. What things cost is on a price list that writes
    itself from the papers that went out; it is offered while one writes, and a line an AI leaves without a price
    takes it from there. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
-   out; never a second time by itself, and never while the customer is waiting for our answer.
+   out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
+   noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
+   itself. What is handed over goes with a delivery note to sign.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
    three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by

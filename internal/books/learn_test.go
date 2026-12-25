@@ -24,6 +24,7 @@ func TestPatterns(t *testing.T) {
 }
 
 func TestLearnCompany(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if _, _, err := o.DB.Exec(o.ctx, `DELETE FROM setting`); err != nil {
 		t.Fatal(err)

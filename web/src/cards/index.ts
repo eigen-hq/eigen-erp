@@ -9,6 +9,7 @@ import Euros from "./Euros.svelte";
 import Expense from "./Expense.svelte";
 import Month from "./Month.svelte";
 import Payments from "./Payments.svelte";
+import Order from "./Order.svelte";
 import Reminder from "./Reminder.svelte";
 import Reply from "./Reply.svelte";
 import Unread from "./Unread.svelte";
@@ -22,6 +23,7 @@ cards({
   writeOff: { card: Doc, yes: { de: "Aufgeben", en: "Give up on it" }, did: { de: "Gut, ich erinnere nicht mehr daran.", en: "All right, no more reminders." } },
   sendReminder: { card: Reminder, yes: { de: "Erinnern", en: "Remind them" }, did: { de: "Die Erinnerung ist raus.", en: "The reminder is out." } },
   sendFollowUp: { card: Ask, yes: { de: "Nachfragen", en: "Ask them" }, did: { de: "Die Nachfrage ist raus.", en: "The question is out." } },
+  confirmOrder: { card: Order, yes: { de: "Bestätigen", en: "Confirm it" }, did: { de: "Die Bestätigung ist raus.", en: "The confirmation is out." } },
   expense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   acceptExpense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   unread: { card: Unread, yes: { de: "Eintragen", en: "Enter it" }, did: { de: "Eingetragen.", en: "Entered." } },

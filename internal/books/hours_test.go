@@ -30,6 +30,7 @@ func (o *office) others(s *mcp.Server) {
 // The app for working time, played by a small server behind the cell's gateway. Its tools take and
 // give what Eigen HR's do; anything it does not know is refused, as there.
 func TestHoursFromElsewhere(t *testing.T) {
+	t.Parallel()
 	type activity struct {
 		ID   string `json:"id,omitempty"`
 		Name string `json:"name"`

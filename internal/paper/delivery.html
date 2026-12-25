@@ -1,0 +1,17 @@
+<!doctype html>
+<html><body>
+<footer class="foot"><table><tr>{{range .Foot}}<td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td>{{end}}</tr></table></footer>
+<div class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Seller.Name}}" class="logo">{{else}}{{.Seller.Name}}{{end}}</div>
+<div class="sender">{{.Sender}}</div>
+<div class="to">{{range $i, $l := .To}}{{if $i}}<br>{{end}}{{$l}}{{end}}</div>
+<div class="facts"><table>{{range .Facts}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}</table></div>
+<h1>{{.Name}}</h1>
+{{if .Title}}<p class="title">{{.Title}}</p>{{end}}
+<p class="intro">{{.Intro}}</p>
+<table class="lines">
+<thead><tr><th class="no">{{.W.No}}</th><th class="what">{{.W.What}}</th><th class="n sum">{{.W.Amount}}</th></tr></thead>
+<tbody>{{range .Lines}}<tr><td class="no">{{.No}}</td><td class="what"><b>{{.Title}}</b>{{if .Text}}<br><span class="more">{{.Text}}</span>{{end}}</td><td class="n sum">{{.Qty}}{{if .Unit}}&nbsp;{{.Unit}}{{end}}</td></tr>{{end}}</tbody>
+</table>
+<p class="got">{{.W.Received}}</p>
+<table class="sign"><tr><td class="line">{{.W.SignDay}}</td><td class="gap"></td><td class="line">{{.W.SignName}}</td></tr></table>
+</body></html>

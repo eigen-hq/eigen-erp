@@ -12,6 +12,7 @@ import (
 
 // The CRM, played by a small server behind the cell's gateway.
 func TestCustomersFromTheCRM(t *testing.T) {
+	t.Parallel()
 	type company struct {
 		ID          int64  `json:"id"`
 		Name        string `json:"name"`
@@ -110,6 +111,7 @@ func TestCustomersFromTheCRM(t *testing.T) {
 // Before a CRM is there, or while the gateway is away, the office works as if it had never heard of
 // one, and does not ask at every letter somebody types.
 func TestOtherAppsAway(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	o.others(mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil))
 	asked := 0

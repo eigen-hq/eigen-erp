@@ -50,3 +50,7 @@ h1 { font-size: 17pt; font-weight: 700; line-height: 1.2; margin: 0 0 1mm 0; col
 .foot { position: running(foot); font-family: paper; font-size: 7pt; line-height: 1.4; color: #6b6e76; }
 .foot table { width: 100%; border-top: 0.3pt solid #dcdde1; }
 .foot td { vertical-align: top; padding: 2.4mm 4mm 0 0; }
+.got { margin-top: 10mm; }
+.sign { page-break-inside: avoid; width: 100%; margin-top: 16mm; }
+.sign .line { width: 74mm; border-top: 0.5pt solid #17181c; padding-top: 1.4mm; font-size: 8pt; color: #6b6e76; }
+.sign .gap { width: 12mm; }

@@ -10,6 +10,7 @@ import (
 // A quote without an answer: one kind question after a week, none to somebody who is talking to us, and
 // never a second one by itself.
 func TestQuietQuotes(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	o.day(2026, time.September, 1) // a Tuesday, the quotes are good until 1 October
 	q := o.quote(theke)

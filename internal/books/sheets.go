@@ -287,6 +287,11 @@ func (x *pack) sheets() []sheet {
 			row: func(v []any, put func(...any) error) error {
 				return put(append(v[:6:6], x.paper("mahnungen", fmt.Sprintf("%s Stufe %d", str(v[7]), num64(v[2])), v[8], v[9], v[10]), v[6])...)
 			}},
+		{Table: table("schreiben", "Auftragsbestätigungen und Lieferscheine", key(""), to("Beleg", "Ausgangsbelege"), txt("Art", ""), day("Datum", ""), txt("Verschickt_an", "leer: nicht als Mail verschickt"), txt("Datei", "das Schreiben in diesem Paket"), txt("SHA256", "Prüfsumme der Datei"), txt("Erfasst", stamp)),
+			sql: `SELECT l.id, l.document, ` + inGerman("l.kind", map[string]string{letterOrder: "Auftragsbestätigung", letterDelivery: "Lieferschein"}) + `, l.day, l.sent_to, l.at, f.name, f.size, f.sha256 FROM letter l LEFT JOIN kit_file f ON f.id=l.file WHERE l.document IN (` + docs + `) ORDER BY l.id`,
+			row: func(v []any, put func(...any) error) error {
+				return put(append(v[:5:5], x.paper("schreiben", strings.TrimSuffix(str(v[6]), ".pdf")+" "+itoa(int(num64(v[0]))), v[6], v[7], v[8]), v[8], v[5])...)
+			}},
 		{Table: table("stunden", "Gebuchte Arbeitszeit auf Projekten", key(""), to("Projekt", "Projekte"), txt("Person", x.whose()), day("Datum", ""), num("Minuten", ""), txt("Taetigkeit", ""), txt("Notiz", x.noted()), txt("Berechenbar", "ja oder nein"), to("Ausgangsbeleg", "Ausgangsbelege"), txt("Quelle", "leer: hier gebucht"), txt("Erfasst", stamp)),
 			sql: `SELECT id, project, person, day, minutes, activity, note, ` + yesNo("billable") + `, CASE WHEN document IN (` + docs + `) THEN document END, source, at FROM worked WHERE id IN (` + timeSpent + `) ORDER BY id`,
 			row: func(v []any, put func(...any) error) error {

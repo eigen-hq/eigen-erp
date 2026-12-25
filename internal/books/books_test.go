@@ -153,6 +153,7 @@ func (o *office) card(kind string) desk.Proposal {
 const cafe = `{"name":"Café Lindgren","street":"Marktplatz 1","zip":"50667","city":"Köln","email":"anna@lindgren.example","contact":"Anna Lindgren"}`
 
 func TestFromQuoteToMoney(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	q := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+cafe+`,"title":"Neue Theke","lines":[{"title":"Theke aus Eiche","qty":1,"unit":"piece","price":4800},{"title":"Einbau","qty":12.5,"unit":"hour","price":68},{"title":"Regal darüber","qty":1,"price":900,"optional":true}]}`)
 	if len(q.Gaps) != 0 || q.Document.Net != 565000 || q.Totals.Gross != 672350 {
@@ -211,6 +212,7 @@ func TestFromQuoteToMoney(t *testing.T) {
 }
 
 func TestCancelAndRefund(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
@@ -230,6 +232,7 @@ func TestCancelAndRefund(t *testing.T) {
 }
 
 func TestBills(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	d := salestest.Plain()
 	d.Buyer.Name = "Tischlerei Sommer GmbH"
@@ -302,6 +305,7 @@ func TestBills(t *testing.T) {
 }
 
 func TestReminders(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
@@ -333,6 +337,7 @@ func TestReminders(t *testing.T) {
 }
 
 func TestContractsAndProjects(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[Contract](o, "saveContract", `{"change":{"customer":`+cafe+`,"name":"Pflege der Möbel","ahead":true,"next":"2026-03-01","lines":[{"title":"Pflege","qty":1,"unit":"month","price":120}]}}`)
 	o.job(o.billContracts)
@@ -368,6 +373,7 @@ func TestContractsAndProjects(t *testing.T) {
 }
 
 func TestMonth(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","early":{"rate":2,"days":10},"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
@@ -432,6 +438,7 @@ func TestMonth(t *testing.T) {
 }
 
 func TestToday(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if v := do[Today](o, "getToday", `{}`); !v.Empty || v.Known {
 		t.Fatalf("%+v", v)
@@ -461,6 +468,7 @@ func TestToday(t *testing.T) {
 
 // TestOperations holds every operation against what the page and other apps rely on.
 func TestOperations(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	raw, err := json.Marshal(o.R.OpenAPI("ERP", "0"))
 	if err != nil {
@@ -480,6 +488,7 @@ func TestOperations(t *testing.T) {
 
 // TestEdits sends field after field without waiting, as someone who types fast does.
 func TestEdits(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	fields := map[string]string{"street": "Kai 1", "zip": "20457", "city": "Hamburg", "phone": "040 1", "email": "a@b.example", "taxNumber": "22/123/45678"}
 	var all sync.WaitGroup
@@ -502,6 +511,7 @@ func TestEdits(t *testing.T) {
 // TestReads asks everything that can be asked without saying more, in an empty office: nothing there
 // may be answered with an error of ours.
 func TestReads(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	for _, x := range o.R.All() {
 		if x.Kind != op.Read || len(x.In.Required) > 0 {
@@ -518,6 +528,7 @@ func TestReads(t *testing.T) {
 // TestDemo plays the example company: what the page then shows, and the sentences its little model
 // understands.
 func TestDemo(t *testing.T) {
+	t.Parallel()
 	o := &office{t: t}
 	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
 		Setup: func(k *app.Kit) error { o.Books = New(k); return nil }}, slog.New(slog.DiscardHandler), true, t.TempDir())
@@ -573,6 +584,7 @@ func TestDemo(t *testing.T) {
 // TestModelAway: a paper the model cannot read right now is never given up. A person can type it in
 // right away, and what they typed stays.
 func TestModelAway(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	photo := func(name string) int64 {
 		t.Helper()
@@ -664,6 +676,7 @@ func TestModelAway(t *testing.T) {
 
 // TestGivenUp: papers an earlier version stopped reading are taken up again by the update.
 func TestGivenUp(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	sql, err := migrations.ReadFile("migrations/002_unread.sql")
 	if err != nil {
@@ -692,6 +705,7 @@ func TestGivenUp(t *testing.T) {
 // TestReadsPhoto: a photo goes to the model as Claude's models take it, and its copy of the paper
 // becomes an expense that rules have checked.
 func TestReadsPhoto(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	form, _ := json.Marshal(`{"kind":"receipt","supplier":{"name":"Taxi Krause","taxNumber":"214/1/1"},"number":"77","date":"2026-02-27","currency":"EUR","gross":"23,50","taxes":[{"rate":"7","net":"21,96","tax":"1,54"}],"how":"cash","text":"Fahrt zur Messe","category":"travel"}`)
 	pictures := 0

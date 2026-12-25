@@ -14,6 +14,7 @@ import (
 // TestHowto: the document is written once there is something to say, only again when something that
 // matters is different, and it says what the company set.
 func TestHowto(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	versions := func() []HowtoVersion { return do[HowtoView](o, "getHowto", `{}`).Versions }
 	keep := func() {

@@ -26,6 +26,7 @@ const (
 // TestAIAsksFirst: a stranger's bill can talk to an AI. What moves money or papers elsewhere, or lets
 // more leave without asking, an AI only lays down; a person's yes carries it out.
 func TestAIAsksFirst(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	ai := who.As(o.ctx, who.Assistant)
 	refused := func(name, in, instead string) {
@@ -145,6 +146,7 @@ func TestAIAsksFirst(t *testing.T) {
 // TestAdminsOnly: where everybody's money and papers go, what leaves unseen and how invoices are counted
 // is an admin's to say, one setting at a time. A colleague hears whom to ask, and cannot take it back either.
 func TestAdminsOnly(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	mia := o.ctx
 	set := `{"change":{"seller":{"iban":"` + other + `"}}}`

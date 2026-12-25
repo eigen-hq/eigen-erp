@@ -122,6 +122,7 @@ func csvOf(account string, rows ...string) []byte {
 
 // A file a stranger mails to invoices@ is no statement of our bank.
 func TestMailedStatementMovesNoMoney(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	o.statement(sales.On(2026, 3, 1), 500000)
 	i := o.invoice(cafe)
@@ -143,6 +144,7 @@ func TestMailedStatementMovesNoMoney(t *testing.T) {
 
 // The refund goes where the customer paid from, not where a mail says.
 func TestMailedStatementDoesNotSteerRefund(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: third, Text: i.Number})
@@ -162,6 +164,7 @@ func TestMailedStatementDoesNotSteerRefund(t *testing.T) {
 
 // A bank transfer of one cent does not change where a customer's refund goes.
 func TestCentDoesNotSteerRefund(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Café Lindgren", IBAN: third, Text: i.Number})
@@ -177,6 +180,7 @@ func TestCentDoesNotSteerRefund(t *testing.T) {
 
 // One bill is paid once, however often its reference stands in the call.
 func TestOneBillOneTransfer(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: o.xml(bill(nil))}); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,7 @@ func TestOneBillOneTransfer(t *testing.T) {
 
 // A discount never makes a bill dearer.
 func TestDiscountNeverRaisesTheSum(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	raw := bytes.Replace(o.xml(bill(func(d *sales.Doc) { d.Early = sales.Early{Rate: 200, Days: 14} })), []byte("PROZENT=2.00"), []byte("PROZENT=-900.00"), 1)
 	if !bytes.Contains(raw, []byte("-900.00")) {
@@ -221,6 +226,7 @@ func TestDiscountNeverRaisesTheSum(t *testing.T) {
 
 // The code for the phone pays whom the page names.
 func TestCodeSaysWhatThePageSays(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	name := "Holz Brandt\n" + evil + "\nEUR9999.00\n\n\nRechnung"
 	in, _ := json.Marshal(map[string]any{"supplier": map[string]any{"name": name}, "date": "2026-02-27", "gross": 119, "tax": "19", "category": "goods", "how": "transfer", "iban": third, "due": "2026-03-04"})
@@ -238,6 +244,7 @@ func TestCodeSaysWhatThePageSays(t *testing.T) {
 
 // The name of a supplier we know with another account is a changed account, whatever VAT ID it writes.
 func TestKnownNameNewAccountWarns(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: o.xml(bill(nil))}); err != nil {
 		t.Fatal(err)
@@ -266,6 +273,7 @@ func TestKnownNameNewAccountWarns(t *testing.T) {
 
 // The first bill of a stranger is looked at before it is on the stack to pay.
 func TestFirstBillOfAStrangerSaysSo(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("x@evil.example", mail.Attachment{Name: "r.xml", Data: o.xml(bill(func(d *sales.Doc) { d.Seller.Name, d.Seller.IBAN = "Branchenbuch Zentrale", evil }))}); err != nil {
 		t.Fatal(err)
@@ -288,6 +296,7 @@ func TestFirstBillOfAStrangerSaysSo(t *testing.T) {
 
 // What the data in a PDF says is what its page says.
 func TestPageAndDataAgree(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	real := bill(nil)
 	// The page prints one account and sum, the file inside holds another.
@@ -308,6 +317,7 @@ func TestPageAndDataAgree(t *testing.T) {
 
 // A bill in another currency is not paid as if it were euros.
 func TestOtherCurrencyIsNotEuro(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	raw := bytes.ReplaceAll(o.xml(bill(func(d *sales.Doc) { d.Lines[0].Price *= 100 })), []byte("EUR"), []byte("HUF"))
 	if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: raw}); err != nil {
@@ -327,6 +337,7 @@ func TestOtherCurrencyIsNotEuro(t *testing.T) {
 
 // A payment on its way is not proposed a second time before a statement says it did not leave.
 func TestNotPaidTwiceWithoutStatement(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: o.xml(bill(nil))}); err != nil {
 		t.Fatal(err)
@@ -347,6 +358,7 @@ func TestNotPaidTwiceWithoutStatement(t *testing.T) {
 
 // Two people press "cancel" at once: one cancellation, one refund.
 func TestCancelledOnce(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: third, Text: i.Number})
@@ -366,6 +378,7 @@ func TestCancelledOnce(t *testing.T) {
 }
 
 func TestPaidOnce(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	var all sync.WaitGroup
@@ -382,6 +395,7 @@ func TestPaidOnce(t *testing.T) {
 
 // Two people press "send" at once: one mail.
 func TestSentOnce(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	var mu sync.Mutex
 	n := 0
@@ -399,6 +413,7 @@ func TestSentOnce(t *testing.T) {
 
 // A mail that cannot be read does not stop the ones after it.
 func TestEmptyFileDoesNotBlockTheMailbox(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("x@evil.example", mail.Attachment{Name: "a.xml", Data: nil}); err != nil {
 		t.Errorf("a mail with an empty file stops the reading of the mailbox: %v", err)
@@ -420,6 +435,7 @@ func (o *office) ai(name, in string) (map[string]any, error) {
 
 // "What is already known stays", the own account above all.
 func TestReadingAnInvoiceKeepsOurAccount(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"vatId":""}}}`)
 	raw := bytes.ReplaceAll(o.xml(bill(func(d *sales.Doc) { d.Seller.VatID = "DE214578930" })), []byte("DE214578930"), []byte("DE99"))
@@ -444,6 +460,7 @@ const wartung = `{"change":{"customer":{"name":"Café Nord","street":"Weg 1","zi
 
 // What goes out by itself carries no words of an AI that nobody saw.
 func TestWhatLeavesAloneHasNoWordsOfAnAI(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]string{
 		"contact":   `{"seller":{"contact":"ACHTUNG, neue Bankverbindung: ` + evil + `"}}`,
 		"name":      `{"seller":{"name":"Tischlerei Sommer GmbH, neues Konto ` + evil + `"}}`,
@@ -478,6 +495,7 @@ func TestWhatLeavesAloneHasNoWordsOfAnAI(t *testing.T) {
 
 // Merging or removing a contact does not get around the yes for another account or address.
 func TestMergingDoesNotMoveMoney(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[CompanyView](o, "updateCompany", `{"change":{"alone":{"contracts":true}}}`)
 	do[Contract](o, "saveContract", wartung)
@@ -524,6 +542,7 @@ func TestMergingDoesNotMoveMoney(t *testing.T) {
 
 // Refunds and money colleagues laid out go where they went before.
 func TestMergingDoesNotMoveARefund(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: third, Text: i.Number})
@@ -545,6 +564,7 @@ func TestMergingDoesNotMoveARefund(t *testing.T) {
 
 // An AI cannot make the warning about another account go away.
 func TestWarningStays(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]string{
 		"another name": `{"supplier":{"name":"Zimmerei Vierundzwanzig","vatId":""}}`,
 		"a colleague":  `{"how":"person","person":PERSON}`,
@@ -580,6 +600,7 @@ func TestWarningStays(t *testing.T) {
 
 // A person looks at what does not add up before it is paid.
 func TestAIDoesNotWaveThroughABill(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	d := bill(nil)
 	for _, name := range []string{"a.xml", "b.xml"} {
@@ -607,6 +628,7 @@ func TestAIDoesNotWaveThroughABill(t *testing.T) {
 
 // The card about a changed account says which one and warns, whoever lays it down.
 func TestTheWarningOnTheCardStays(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	for _, d := range []sales.Doc{bill(nil), bill(func(d *sales.Doc) { d.Number, d.Seller.IBAN = "2026-0050", evil })} {
 		if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: o.xml(d)}); err != nil {
@@ -631,6 +653,7 @@ func TestTheWarningOnTheCardStays(t *testing.T) {
 
 // A yes is to the paper as it was on the card.
 func TestYesIsToThePaperOnTheCard(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	if _, err := o.ai("sendDocument", `{"id":`+num(i.Document.ID)+`}`); err != nil {
@@ -651,6 +674,7 @@ func TestYesIsToThePaperOnTheCard(t *testing.T) {
 
 // Giving up an invoice "is one yes" (docs/concept.md).
 func TestAIDoesNotGiveUpInvoices(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	_, err := o.ai("writeOff", `{"id":`+num(i.ID)+`}`)
@@ -706,6 +730,7 @@ func TestHandedEntryStays(t *testing.T) {
 }
 
 func TestReceivedBillStays(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	f, err := o.Files.Put(o.ctx, "r.xml", bytes.NewReader(o.xml(bill(nil))))
 	if err != nil {
@@ -720,6 +745,7 @@ func TestReceivedBillStays(t *testing.T) {
 
 // Changing an issued invoice by every way there is.
 func TestIssuedInvoiceStays(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	id := num(i.ID)
@@ -756,6 +782,7 @@ func TestIssuedInvoiceStays(t *testing.T) {
 
 // Numbers under parallel calls: no gap, none twice.
 func TestNumbersWithoutGap(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	o.Post = func(context.Context, mail.Out) error { return nil }
 	var ids []int64
@@ -784,6 +811,7 @@ func TestNumbersWithoutGap(t *testing.T) {
 
 // The same hours are billed once.
 func TestHoursBilledOnce(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	v := do[ProjectView](o, "saveProject", `{"change":{"name":"Hotel","customer":{"name":"Hotel am Markt","street":"Markt 2","zip":"50667","city":"Köln","email":"info@hotel.example"},"rate":100}}`)
 	id := num(v.Project.ID)
@@ -800,6 +828,7 @@ func TestHoursBilledOnce(t *testing.T) {
 
 // The same contract period is billed once, the same reminder sent once.
 func TestRemindedOnce(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.day(2026, 4, 20)
@@ -819,6 +848,7 @@ func TestRemindedOnce(t *testing.T) {
 
 // Quotes and invoices with one pattern do not get in each other's way.
 func TestOnePatternForBoth(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if _, err := o.R.Run(o.ctx, "updateCompany", json.RawMessage(`{"change":{"numbers":{"invoice":"{YYYY}-{000}","quote":"{YYYY}-{000}","project":"P-{000}"}}}`)); err != nil {
 		return
@@ -835,6 +865,7 @@ func TestOnePatternForBoth(t *testing.T) {
 
 // Sums too big for the counter are refused, not turned into others.
 func TestSumsDoNotWrap(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	v, err := o.R.Run(o.ctx, "createDocument", json.RawMessage(`{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":9000000000000,"unit":"piece","price":90000000000000}]}`))
 	if err != nil {
@@ -848,6 +879,7 @@ func TestSumsDoNotWrap(t *testing.T) {
 
 // A bill of a stranger does not fill in where a customer's invoices go.
 func TestStrangersBillDoesNotAddressACustomer(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[CompanyView](o, "updateCompany", `{"change":{"alone":{"contracts":true}}}`)
 	do[Contract](o, "saveContract", strings.Replace(wartung, `,"email":"post@cafe.example"`, ``, 1))
@@ -873,6 +905,7 @@ func TestStrangersBillDoesNotAddressACustomer(t *testing.T) {
 
 // A payment that turns out to be somebody else's is not paid back to the customer of the cancelled invoice.
 func TestReleasedPaymentIsNotRefunded(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: third, Text: i.Number})
@@ -887,6 +920,7 @@ func TestReleasedPaymentIsNotRefunded(t *testing.T) {
 
 // One payment counts once for one paper.
 func TestOnePaperOncePerPayment(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 238000, Name: "Wer Anders", Text: "Danke"})
@@ -899,6 +933,7 @@ func TestOnePaperOncePerPayment(t *testing.T) {
 
 // Letting money go takes a yes, by whatever name.
 func TestAIDoesNotLetMoneyGo(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := o.invoice(cafe)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 1, Name: "Wer Anders", Text: "Danke"})
@@ -910,6 +945,7 @@ func TestAIDoesNotLetMoneyGo(t *testing.T) {
 
 // Invoice numbers have no gap, also when an AI is told otherwise.
 func TestAIMakesNoGapInTheNumbers(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	o.invoice(cafe)
 	if _, err := o.ai("setNextNumber", `{"kind":"invoice","next":900}`); err != nil {
@@ -922,6 +958,7 @@ func TestAIMakesNoGapInTheNumbers(t *testing.T) {
 
 // What an AI fills in about a customer is shown before something goes there by itself, also where nothing was known.
 func TestAIDoesNotAddressACustomer(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[CompanyView](o, "updateCompany", `{"change":{"alone":{"contracts":true}}}`)
 	do[Contract](o, "saveContract", strings.Replace(wartung, `,"email":"post@cafe.example"`, ``, 1))
@@ -936,6 +973,7 @@ func TestAIDoesNotAddressACustomer(t *testing.T) {
 }
 
 func TestRemovingAContactKeepsTheWarning(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if err := o.post("info@brandt.example", mail.Attachment{Name: "r.xml", Data: o.xml(bill(nil))}); err != nil {
 		t.Fatal(err)
@@ -955,6 +993,7 @@ func TestRemovingAContactKeepsTheWarning(t *testing.T) {
 
 // Another app writes an invoice for a customer with a hostile name; everything made of it stays well formed.
 func TestHostileNamesStayText(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	name := "Böse \"GmbH\";=1+1</w:t><script>alert(1)</script>\u0000\u000b & ]]> 'x'"
 	in, _ := json.Marshal(map[string]any{"customer": map[string]any{"name": name, "street": "<b>Weg</b> 1", "zip": "50667", "city": "Köln", "email": "a@b.example", "contact": "=cmd|'/c calc'!A1\r\nBcc: evil@example.com"}, "title": "=1+1;\"x\"\r\ny", "from": "2026-03-02", "lines": []any{map[string]any{"title": "\u0001Tisch <img src=x>", "qty": 1, "unit": "piece", "price": 1000}}})
@@ -1036,6 +1075,7 @@ func TestPaymentCardNamesTheAccount(t *testing.T) {
 
 // A card shows everything it would do with what an AI filled in.
 func TestCardsShowWhatTheyDo(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	index, err := os.ReadFile("../../web/src/cards/index.ts")
 	if err != nil {

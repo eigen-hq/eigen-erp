@@ -14,6 +14,7 @@ import (
 func has(e ExpenseView, code string) bool { return e.asks(code) }
 
 func TestTrip(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	const munich = `"name":"Jonas Becker","where":"München","purpose":"Aufmaß bei Weber","from":"2026-02-23","until":"2026-02-25","km":64.5`
 	if v := do[TripView](o, "previewTrip", `{`+munich+`}`); v.Total != 1935+5600 || len(v.Lines) != 4 {
@@ -62,6 +63,7 @@ func TestTrip(t *testing.T) {
 }
 
 func TestOtherCurrency(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	bill := func(id int64) ExpenseView { return do[ExpenseView](o, "getExpense", `{"id":`+num(id)+`}`) }
 	// By card: an estimate that says so, until the account tells what it cost.
@@ -106,6 +108,7 @@ func TestOtherCurrency(t *testing.T) {
 
 // TestLaidOutToTheAdvisor follows a trip, a business meal and a bill in dollars to the tax advisor.
 func TestLaidOutToTheAdvisor(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[ExpenseView](o, "createTrip", `{"name":"Jonas Becker","where":"Bonn","purpose":"Aufmaß bei Weber","from":"2026-03-02","leave":"07:00","back":"18:00","km":64}`)
 	m := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"number":"88","date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"cash"}`)

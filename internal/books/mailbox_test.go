@@ -69,6 +69,7 @@ func (o *office) collectNow() {
 
 // What a supplier sends to the address for bills is read.
 func TestBillsAddressIsRead(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	put := mailServer(t, o)
 	put("Shared Folders/"+billsAt+"/INBOX", "info@brandt.example", "1@brandt.example", "r.xml", o.xml(bill(nil)))
@@ -84,6 +85,7 @@ func TestBillsAddressIsRead(t *testing.T) {
 
 // One mail nobody can read does not stop all that come after it.
 func TestOneBadMailDoesNotBlockTheOthers(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	put := mailServer(t, o)
 	for _, f := range []string{"INBOX", "Shared Folders/" + billsAt + "/INBOX"} {

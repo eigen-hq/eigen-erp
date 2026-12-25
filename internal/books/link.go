@@ -304,16 +304,21 @@ func asChosen(d sales.Doc, chosen []int) sales.Doc {
 	return d
 }
 
-// taken makes the lines a customer chose online part of a quote, for the invoice that follows from it.
+// taken makes the lines a customer chose part of a quote, for the invoice that follows from it.
 func (b *Books) taken(ctx context.Context, d *Document) error {
 	if d.Kind != sales.Quote {
 		return nil
 	}
 	l, err := b.replies(ctx, d.ID)
-	if r := yes(l); err == nil && r != nil {
-		d.Doc = asChosen(d.Doc, r.Chosen)
+	if err != nil {
+		return err
 	}
-	return err
+	if r := yes(l); r != nil {
+		d.Doc = asChosen(d.Doc, r.Chosen)
+	} else {
+		d.Doc = asChosen(d.Doc, d.Chosen)
+	}
+	return nil
 }
 
 // saying is what a customer sends from their page.

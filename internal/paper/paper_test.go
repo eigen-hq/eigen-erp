@@ -102,3 +102,17 @@ func TestHours(t *testing.T) {
 		keep(t, "hours "+sheet, pdf)
 	}
 }
+
+func TestOrderAndDelivery(t *testing.T) {
+	d := salestest.Plain()
+	d.Kind, d.Number = sales.Quote, "A-2026-012"
+	pdf, err := Order{Doc: d, Day: d.Date.Plus(3)}.PDF(Look{Color: "#1f5b46"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "order", pdf)
+	if pdf, err = (Delivery{Doc: d, Day: d.Date.Plus(9), Lines: []Delivered{{No: 1}}}).PDF(Look{Color: "#1f5b46"}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "delivery", pdf)
+}

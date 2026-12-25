@@ -17,8 +17,11 @@
   import MailSheet from "../parts/MailSheet.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
   import Paper, { type Change } from "../parts/Paper.svelte";
+  import DeliverySheet from "../parts/DeliverySheet.svelte";
+  import OrderSheet from "../parts/OrderSheet.svelte";
   import PartSheet from "../parts/PartSheet.svelte";
   import ReminderSheet from "../parts/ReminderSheet.svelte";
+  import YesSheet from "../parts/YesSheet.svelte";
 
   let { id }: { id: number } = $props();
   const read = data(() => api.getDocument({ id, page: true }), ["document", "payment", "reminder", "partner", "setting", "link", "reply"]);
@@ -60,7 +63,7 @@
     }
   };
 
-  let sheet = $state<"" | "send" | "paid" | "remind" | "ask" | "cancel" | "part">("");
+  let sheet = $state<"" | "send" | "paid" | "remind" | "ask" | "yes" | "order" | "delivery" | "cancel" | "part">("");
   let again = $state(true), quiet = $state(false);
   const doing = new Doing();
   const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await f(), said && tell(said, { undo: true })));
@@ -74,10 +77,10 @@
   // What a quote was billed with so far, and the invoice over all of it.
   const bills = $derived(d?.kind === "quote" ? d.related.filter((r) => r.kind === "invoice" && r.state !== "cancelled") : []);
   const last = $derived(bills.find((r) => r.step !== "part")), waits = $derived(bills.find((r) => r.state === "draft"));
-  const whole = $derived(d?.job?.whole ?? said?.gross ?? d?.gross ?? 0), left = $derived(whole - (d?.job?.billed ?? 0) - (d?.job?.drafts ?? 0));
+  const whole = $derived(d?.job?.whole ?? d?.agreed?.gross ?? d?.gross ?? 0), left = $derived(whole - (d?.job?.billed ?? 0) - (d?.job?.drafts ?? 0));
   // Parts that were asked for and not paid in full: the final invoice asks for the rest.
   const short = $derived(d?.step === "final" && draft ? (d.doc.before ?? []).filter((e) => e.open).map((e) => e.number) : []);
-  const wanted = $derived((said?.chosen ?? []).map((n) => d?.doc.lines[n - 1]?.title).filter(Boolean));
+  const wanted = $derived((d?.agreed?.chosen ?? []).map((n) => d?.doc.lines[n - 1]?.title).filter(Boolean));
   let answers = $state<Record<number, string>>({});
   const share = () =>
     doing.do(async () => {
@@ -98,7 +101,7 @@
       return [
         ...first,
         ...(d.askedAt ? [{ label: t("Nachgefragt", "Asked again"), sub: day(d.askedAt), state: "done" as const }] : []),
-        { label: d.state === "declined" ? (said ? t("Vom Kunden abgelehnt", "Declined by the customer") : t("Abgelehnt", "Declined")) : d.state === "accepted" ? (said ? t("Vom Kunden angenommen", "Accepted by the customer") : t("Angenommen", "Accepted")) : t("Antwort", "Answer"), sub: said ? day(said.at) + (said.name ? t(`, durch ${said.name}`, `, by ${said.name}`) : "") + (wanted.length ? t(`, mit ${wanted.join(", ")}`, `, with ${wanted.join(", ")}`) : "") : d.state === "sent" && d.due ? t(`gültig bis ${shortDay(d.due)}`, `valid until ${shortDay(d.due)}`) : undefined, state: d.state === "accepted" || d.state === "declined" ? "done" : d.state === "sent" ? "now" : "next" },
+        { label: d.state === "declined" ? (said ? t("Vom Kunden abgelehnt", "Declined by the customer") : t("Abgelehnt", "Declined")) : d.state === "accepted" ? (said ? t("Vom Kunden angenommen", "Accepted by the customer") : t("Angenommen", "Accepted")) : t("Antwort", "Answer"), sub: said ? day(said.at) + (said.name ? t(`, durch ${said.name}`, `, by ${said.name}`) : "") + (wanted.length ? t(`, mit ${wanted.join(", ")}`, `, with ${wanted.join(", ")}`) : "") : wanted.length ? t(`mit ${wanted.join(", ")}`, `with ${wanted.join(", ")}`) : d.state === "sent" && d.due ? t(`gültig bis ${shortDay(d.due)}`, `valid until ${shortDay(d.due)}`) : undefined, state: d.state === "accepted" || d.state === "declined" ? "done" : d.state === "sent" ? "now" : "next" },
         ...(d.state === "declined" ? [] : [{ label: t("Abgerechnet", "Billed"), sub: !bills.length ? undefined : last ? called(last) : t(`${exact(d.job?.billed ?? 0)} von ${exact(whole)}`, `${exact(d.job?.billed ?? 0)} of ${exact(whole)}`), state: last && last.state !== "draft" ? ("done" as const) : bills.length ? ("now" as const) : d.state === "accepted" ? ("now" as const) : ("next" as const) }]),
       ];
     }
@@ -128,6 +131,8 @@
     }
     if (draft && !d.step) l.push({ label: d.kind === "quote" ? t("Lieber eine Rechnung", "Make it an invoice") : t("Lieber ein Angebot", "Make it a quote"), press: () => change({ kind: d.kind === "quote" ? "invoice" : "quote" }) });
     if (d.kind === "quote" && d.state === "sent" && d.sentAt) l.push({ label: t("Nachfragen", "Ask about it"), hint: d.askedAt ? t("Du hast schon einmal gefragt.", "You have asked once already.") : t("Eine freundliche Mail, falls es untergegangen ist.", "A kind mail, in case it got buried."), press: () => (sheet = "ask") });
+    if (job && !said) l.push({ label: t("Auftrag bestätigen", "Confirm the order"), hint: t("Mit einer Auftragsbestätigung.", "With a written confirmation."), press: () => (sheet = "order") });
+    if (job || (d.kind === "invoice" && !draft && d.state !== "cancelled")) l.push({ label: t("Lieferschein schreiben", "Write a delivery note"), hint: t("Ohne Preise, zum Unterschreiben.", "Without prices, to be signed."), press: () => (sheet = "delivery") });
     if (!draft && d.kind !== "cancellation") l.push({ label: t("Noch einmal senden", "Send again"), press: () => (sheet = "send") });
     if (d.kind !== "cancellation") l.push({ label: t("Als Vorlage nehmen", "Use as a template"), press: () => copy() });
     if (d.link) l.push({ label: t("Link für den Kunden kopieren", "Copy the customer's link"), hint: t("Damit öffnet er das Papier ohne Anmeldung.", "It opens the paper without signing in."), press: share });
@@ -154,7 +159,7 @@
         <div class="card now">
           <div class="sum">
             <h1>{d.number ? called(d) : kindOf(d)}</h1>
-            <p class="t-num">{exact(open && d.paid > 0 ? rest : (said?.gross ?? d.gross))}</p>
+            <p class="t-num">{exact(open && d.paid > 0 ? rest : (d.agreed?.gross ?? d.gross))}</p>
             <Dot tone={st!.tone} text={saving ? t("Wird gespeichert …", "Saving …") : st!.text} />
           </div>
           {#if draft && d.gaps.length}
@@ -172,7 +177,7 @@
             {#if draft}
               <button class="b p l" disabled={d.gaps.length > 0} onclick={() => save().then(() => (sheet = "send"))}><Icon name="mail" size={14} />{t("Ansehen und senden", "Review and send")}</button>
             {:else if d.kind === "quote" && d.state === "sent"}
-              <button class="b p l" disabled={doing.now} onclick={() => act(() => api.answerQuote({ id, yes: true }), t("Glückwunsch! Der Auftrag gehört euch.", "Congratulations! The job is yours."))}><Icon name="check" size={14} />{t("Hat zugesagt", "They said yes")}</button>
+              <button class="b p l" disabled={doing.now} onclick={() => (d!.doc.lines.some((l) => l.optional) ? (sheet = "yes") : act(() => api.answerQuote({ id, yes: true }), t("Glückwunsch! Der Auftrag gehört euch.", "Congratulations! The job is yours.")))}><Icon name="check" size={14} />{t("Hat zugesagt", "They said yes")}</button>
               <button class="b l" disabled={doing.now} onclick={() => act(() => api.answerQuote({ id, yes: false }), t("Schade. Notiert.", "A pity. Noted."))}>{t("Hat abgesagt", "They said no")}</button>
             {:else if d.kind === "quote" && d.state === "accepted"}
               {#if waits ?? last}<a class="b p l" href="/income/{(waits ?? last)!.id}"><Icon name="files" size={14} />{waits ? t("Entwurf ansehen", "See the draft") : t("Zur Rechnung", "To the invoice")}</a>
@@ -203,7 +208,7 @@
             {/if}
           </div>
         {/each}
-        {#if d.payments.length || d.related.length || d.project || d.link?.url || (!draft && d.doc.with?.length)}
+        {#if d.payments.length || d.related.length || d.letters.length || d.project || d.link?.url || (!draft && d.doc.with?.length)}
           <div class="card with">
             {#if d.link?.url}<a class="row" href={d.link.url} target="_blank" rel="noopener"><Icon name="globe" size={16} /><span class="mid">{t("Seite des Kunden", "The customer's page")}<small>{d.link.accept ? t("Dort kann er annehmen, ablehnen oder fragen", "They can accept, decline or ask there") : t("So sieht er das Papier", "This is how they see the paper")}</small></span></a>{/if}
             {#each d.payments as p (p.id)}
@@ -212,11 +217,12 @@
             {#each d.related as r (r.id)}
               <a class="row" href="/income/{r.id}"><Icon name="files" size={16} /><span class="mid">{r.number ? called(r) : kindOf(r)}<small>{stands(r).text}</small></span><b>{exact(r.gross)}</b></a>
             {/each}
+            {#each d.letters as l (l.id)}<a class="row" href={fileURL(l.file)} target="_blank" rel="noopener"><Icon name="files" size={16} /><span class="mid">{l.kind === "order" ? t("Auftragsbestätigung", "Order confirmation") : t("Lieferschein", "Delivery note")}<small>{day(l.day)}{l.sentTo ? t(`, an ${l.sentTo}`, `, to ${l.sentTo}`) : ""}</small></span></a>{/each}
             {#if !draft}{#each d.doc.with ?? [] as f (f.file)}<a class="row" href={fileURL(f.file)} target="_blank" rel="noopener"><Icon name="clip" size={16} /><span class="mid">{f.name.replace(/\.\w+$/, "")}<small>{t("Ging mit", "Went along")}</small></span></a>{/each}{/if}
             {#if d.project}<a class="row" href="/projects/{d.project}"><Icon name="todo" size={16} /><span class="mid">{t("Zum Projekt", "To the project")}{#if d.hours || d.costs}<small>{[d.hours && plural(d.hours, ["Stunde", "Stunden"], ["hour", "hours"]), d.costs && plural(d.costs, ["Beleg", "Belege"], ["bill", "bills"])].filter(Boolean).join(t(" und ", " and "))} {t("abgerechnet", "billed here")}</small>{/if}</span></a>{/if}
           </div>
         {/if}
-        {#if !draft}<details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="document/{id}" tables={["document", "payment", "reminder", "reply", "link"]} limit={20} /></details>{/if}
+        {#if !draft}<details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="document/{id}" tables={["document", "payment", "reminder", "reply", "link", "letter"]} limit={20} /></details>{/if}
       </aside>
     </div>
 
@@ -237,6 +243,9 @@
     {:else if sheet === "paid"}<PaidSheet ref="document/{id}" open={rest} onclose={() => (sheet = "")} />
     {:else if sheet === "part"}<PartSheet quote={id} {whole} {left} usual={d.doc.down} onclose={() => (sheet = "")} />
     {:else if sheet === "ask"}<AskSheet {id} file="{kindOf(d)}.pdf" onclose={() => (sheet = "")} />
+    {:else if sheet === "yes"}<YesSheet {id} doc={d.doc} onclose={() => (sheet = "")} />
+    {:else if sheet === "order"}<OrderSheet {id} onclose={() => (sheet = "")} />
+    {:else if sheet === "delivery"}<DeliverySheet {id} doc={d.doc} agreed={d.agreed?.chosen} onclose={() => (sheet = "")} />
     {:else if sheet === "remind"}<ReminderSheet documents={[id]} onclose={() => (sheet = "")} />
     {:else if sheet === "cancel"}
       <Sheet title={t(`${called(d)} stornieren?`, `Cancel ${called(d)}?`)} onclose={() => (sheet = "")}>

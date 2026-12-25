@@ -60,6 +60,7 @@ func (o *office) confirmed() {
 const theke = `[{"title":"Theke aus Eiche","qty":1,"unit":"flat","price":1000},{"title":"Beleuchtung","qty":1,"unit":"flat","price":200,"optional":true},{"title":"Glas","qty":2,"unit":"piece","price":50.05,"optional":true}]`
 
 func TestCustomerAccepts(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	d := o.quote(theke)
@@ -123,6 +124,7 @@ func TestCustomerAccepts(t *testing.T) {
 }
 
 func TestCustomerAsksOrDeclines(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	d := o.quote(theke)
@@ -171,6 +173,7 @@ func TestCustomerAsksOrDeclines(t *testing.T) {
 // A private customer says yes online only where the company has its own notice, on a button that names the
 // obligation to pay (§ 312j BGB), and can withdraw on the same page (§ 356a BGB).
 func TestPrivateCustomer(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	d := o.quote(theke)
@@ -207,6 +210,7 @@ func TestPrivateCustomer(t *testing.T) {
 }
 
 func TestInvoicePage(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	d := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-01","lines":[{"title":"Theke","qty":1,"unit":"flat","price":1000}]}`)
@@ -236,6 +240,7 @@ func TestInvoicePage(t *testing.T) {
 
 // Whoever has no link, or none that counts any more, learns nothing: not even that there was one.
 func TestLinkIsSafe(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	d, other := o.quote(theke), o.quote(theke)
@@ -302,6 +307,7 @@ func TestLinkIsSafe(t *testing.T) {
 
 // In a cell the link goes into the mail only once somebody outside got through, or a person switched it on.
 func TestOnlyWhereItIsReached(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	visit := customer(o)
 	o.Demo = false

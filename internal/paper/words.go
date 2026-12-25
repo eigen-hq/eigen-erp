@@ -19,6 +19,8 @@ type words struct {
 	TakesBack, VatID, TaxNo, Page, Dear, DearAll                        string
 	Paper, Of, WasDue, Open, Interest, Lump, Fee, All, ItsNumber        string
 	With, WithMany, HoursList, HoursFor, Hours, HoursAll, Who, Other    string
+	OrderFor, OrderIntro, Delivery, DeliveryFor, DeliveryIntro          string
+	Received, SignDay, SignName                                         string
 	Remind                                                              []reminderWords
 }
 
@@ -38,6 +40,8 @@ func wordsFor(lang string) words {
 			Close: "Kind regards", TakesBack: "This cancels our invoice %s of %s in full.", VatID: "VAT ID", TaxNo: "Tax no.", Page: "Page", Dear: "Dear %s,", DearAll: "Dear Sir or Madam,",
 			Paper: "Invoice", Of: "Date", WasDue: "Due", Open: "Open", Interest: "Interest on arrears until %s", Lump: "Lump sum under section 288 (5) BGB", Fee: "Reminder fee", All: "Total due", ItsNumber: "the invoice number",
 			With: "Enclosed: %s", WithMany: "Enclosed: %s", HoursList: "Timesheet", HoursFor: "Timesheet for %s", Hours: "Hours", HoursAll: "Hours in all", Who: "By", Other: "Other",
+			OrderFor: "Order confirmation for %s", OrderIntro: "thank you for your order, which we hereby confirm:", Delivery: "Delivery note", DeliveryFor: "Delivery note for %s", DeliveryIntro: "This is what we bring you today:",
+			Received: "Everything has arrived, without any visible damage.", SignDay: "Place, date", SignName: "Signature",
 			Remind: []reminderWords{
 				{"Payment reminder", "you may simply have missed it: we have not received a payment for this invoice yet.", "you may simply have missed it: we have not received a payment for these invoices yet.", "Please transfer the amount by %s. If you have paid in the meantime, please ignore this letter."},
 				{"Second reminder", "the invoice below is still unpaid.", "the invoices below are still unpaid.", "Please transfer the amount by %s. If something about it is unclear, just call us, we will sort it out."},
@@ -59,6 +63,8 @@ func wordsFor(lang string) words {
 		Close: "Freundliche Grüße", TakesBack: "hiermit nehmen wir unsere Rechnung %s vom %s vollständig zurück.", VatID: "USt-IdNr.", TaxNo: "Steuernummer", Page: "Seite", Dear: "Guten Tag %s,", DearAll: "Guten Tag,",
 		Paper: "Rechnung", Of: "Vom", WasDue: "Fällig am", Open: "Offen", Interest: "Verzugszinsen bis %s", Lump: "Pauschale nach § 288 Abs. 5 BGB", Fee: "Mahnkosten", All: "Zu zahlen", ItsNumber: "die Rechnungsnummer",
 		With: "Anlage: %s", WithMany: "Anlagen: %s", HoursList: "Stundennachweis", HoursFor: "Stundennachweis zu %s", Hours: "Stunden", HoursAll: "Stunden zusammen", Who: "Wer", Other: "Sonstiges",
+		OrderFor: "Auftragsbestätigung zu %s", OrderIntro: "vielen Dank für Ihren Auftrag, den wir hiermit bestätigen:", Delivery: "Lieferschein", DeliveryFor: "Lieferschein zu %s", DeliveryIntro: "Das bringen wir Ihnen:",
+		Received: "Alles ist vollständig und ohne sichtbare Schäden angekommen.", SignDay: "Ort, Datum", SignName: "Unterschrift",
 		Remind: []reminderWords{
 			{"Zahlungserinnerung", "vielleicht ist es nur untergegangen: Zu dieser Rechnung haben wir noch keine Zahlung erhalten.", "vielleicht ist es nur untergegangen: Zu diesen Rechnungen haben wir noch keine Zahlung erhalten.", "Bitte überweisen Sie den Betrag bis zum %s. Falls Sie inzwischen bezahlt haben, betrachten Sie dieses Schreiben als erledigt."},
 			{"Mahnung", "die folgende Rechnung ist weiterhin offen.", "die folgenden Rechnungen sind weiterhin offen.", "Bitte überweisen Sie den Betrag bis zum %s. Falls etwas unklar ist, rufen Sie uns gern an, wir finden eine Lösung."},
