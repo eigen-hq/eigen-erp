@@ -33,9 +33,10 @@ type Slip struct {
 
 // SlipLine is one sum of a slip and how it came about.
 type SlipLine struct {
-	Title, Text string
-	Sum         string // "64 km × 0,30 €"
-	Is          string
+	Title string `json:"title"`
+	Text  string `json:"text,omitempty"`
+	Sum   string `json:"sum,omitempty" jsonschema:"how it is worked out, such as 64 km × 0.30"`
+	Is    string `json:"is"`
 }
 
 // PDF writes the slip in the look of the company's letters.

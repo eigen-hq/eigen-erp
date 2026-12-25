@@ -275,9 +275,29 @@ export interface paths {
         put?: never;
         /**
          * Entered an expense
-         * @description Enters an expense there is no file for, such as a parking meter that gave no receipt. With a file use takeIn.
+         * @description Enters an expense there is no file for, such as a parking meter that gave no receipt. With a file use takeIn, for kilometres and days on the road createTrip.
          */
         post: operations["createExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/createTrip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Entered a trip
+         * @description Someone was on the road for the company, such as "Tuesday with my own car to Weber in Bonn, 64 km there and back" or "Monday 7 to Wednesday 18 in Munich". It works out the money for kilometres in their own vehicle and for meals away from home by the German tax rules, writes a slip for the tax advisor and enters it as money that person gets back. Receipts of the trip, such as train, hotel or parking, are handed in on their own with takeIn. For a trip of one day ask for the hours: over eight there is money for meals.
+         */
+        post: operations["createTrip"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1144,6 +1164,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/previewTrip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Worked out a trip
+         * @description Works out what someone would get back for a trip, line by line, without entering it.
+         */
+        post: operations["previewTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordPayment": {
         parameters: {
             query?: never;
@@ -1495,9 +1535,29 @@ export interface paths {
         put?: never;
         /**
          * Changed an expense
-         * @description Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one.
+         * @description Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one. A business meal needs occasion and guests: ask for them when they are missing. A trip is changed with updateTrip.
          */
         post: operations["updateExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/updateTrip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changed a trip
+         * @description Corrects a trip: days, hours, kilometres, meals somebody else paid, who it was. Only what you name changes; the money is worked out again and the slip written anew. To take a trip out, use discardExpense.
+         */
+        post: operations["updateTrip"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1650,6 +1710,7 @@ export interface operations {
                                 net: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                owner?: boolean;
                             }[];
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
@@ -1670,6 +1731,94 @@ export interface operations {
                             paid?: boolean;
                             customer?: string;
                             refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
                         };
                         findings: {
                             code: string;
@@ -1735,6 +1884,66 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
                         };
                     };
                 };
@@ -1835,6 +2044,7 @@ export interface operations {
                                 net: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                owner?: boolean;
                             }[];
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
@@ -1855,6 +2065,94 @@ export interface operations {
                             paid?: boolean;
                             customer?: string;
                             refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
                         };
                         findings: {
                             code: string;
@@ -1920,6 +2218,66 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
                         };
                     };
                 };
@@ -2372,7 +2730,7 @@ export interface operations {
                         state: string;
                         /** @description what it is for when no paper belongs to it */
                         purpose?: string;
-                        /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                        /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                         why?: string;
                         /** @description what it could be; a person decides */
                         hint?: {
@@ -3198,7 +3556,7 @@ export interface operations {
                          * @description what their bills are usually for
                          * @enum {string}
                          */
-                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /** @enum {string} */
                         tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
                         /** @description where the CRM has them, such as company/12 */
@@ -4320,8 +4678,14 @@ export interface operations {
                     due?: string;
                     /** @description in a few words what it is for */
                     text?: string;
-                    /** @description the whole sum with tax, always above zero */
+                    /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
                     gross: number;
+                    /** @description three letters, when the paper is not in euros; gross and splits are then in it */
+                    currency?: string;
+                    /** @description only for another currency: what it really cost in euros, when someone knows. Never work it out: paid by card or transfer it comes by itself with the payment on the account */
+                    euros?: number;
+                    /** @description only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one */
+                    rate?: number;
                     /** @description its parts by kind of cost and tax; left out with one category and tax the sum is split by itself */
                     splits?: {
                         category?: string;
@@ -4332,12 +4696,13 @@ export interface operations {
                         net: number;
                         /** @description euros, such as 1200.50 */
                         vat?: number;
+                        owner?: boolean;
                     }[];
                     /**
                      * @description what it is for, when it is one thing
                      * @enum {string}
                      */
-                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     /**
                      * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods
                      * @enum {string}
@@ -4350,6 +4715,387 @@ export interface operations {
                     how?: string;
                     /** @description who paid for the company, a contact with staff set */
                     person?: number;
+                    project?: number;
+                    note?: string;
+                    /** @description only for a business meal (category entertainment): what it was about, such as: Abstimmung neue Website. Without it and the guests the tax office does not accept the meal. Never make it up: ask */
+                    occasion?: string;
+                    /** @description only for a business meal: the names of all who took part, our own people too, with their companies */
+                    guests?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description reading, look (a person has to), ok or gone */
+                        state: string;
+                        /** @description the supplier */
+                        partner?: number;
+                        project?: number;
+                        number?: string;
+                        day?: string;
+                        due?: string;
+                        /** @description with tax; below zero when money comes back */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        /** @description transfer: we pay it; card: it leaves the account by itself (card, direct debit); cash; person: someone paid for the company and gets it back */
+                        how: string;
+                        /** @description who paid for the company */
+                        person?: number;
+                        doc: {
+                            supplier: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            taxNumber?: string;
+                            iban?: string;
+                            bic?: string;
+                            number?: string;
+                            buyer?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            text?: string;
+                            currency?: string;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            splits: {
+                                category?: string;
+                                text?: string;
+                                /** @enum {string} */
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                vat?: number;
+                                owner?: boolean;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            foreignTax?: number;
+                            items?: {
+                                title: string;
+                                /** @description a quantity, such as 1.5 */
+                                qty?: number;
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            credit?: boolean;
+                            debit?: boolean;
+                            paid?: boolean;
+                            customer?: string;
+                            refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
+                        };
+                        findings: {
+                            code: string;
+                            stop?: boolean;
+                            seen?: string;
+                            expected?: string;
+                            /** @description a person looked and it is all right */
+                            fine?: boolean;
+                            /** @description what it is, for the person */
+                            says: string;
+                        }[];
+                        file?: number;
+                        /** @description pictures of its pages, by file */
+                        pages: number[];
+                        /** @description upload, hand, or the mail address it came to */
+                        source?: string;
+                        sender?: string;
+                        /** @description data: it was an e-invoice; model; person */
+                        readBy?: string;
+                        note?: string;
+                        handed?: string;
+                        at: string;
+                        /** @description the supplier */
+                        name: string;
+                        /** @description who paid for the company */
+                        payer?: string;
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            at: string;
+                        }[];
+                        pay?: {
+                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            ref: string;
+                            /** @description who gets it */
+                            name: string;
+                            /** @description what for */
+                            what?: string;
+                            /** @description what to transfer today; less than the bill when a discount still counts */
+                            sum: number;
+                            /** @description the discount in it for paying by early */
+                            saves?: number;
+                            /** @description the last day for the discount */
+                            early?: string;
+                            due?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            /** @description empty: we do not know their account yet */
+                            iban?: string;
+                            /** @description what stands on the transfer */
+                            text: string;
+                            /** @description the day it was prepared for the bank; the statement will tell when it left */
+                            ready?: string;
+                            page?: number;
+                            partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    createTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the place, such as Bonn */
+                    where?: string;
+                    /** @description what for and with whom, in a few words */
+                    purpose?: string;
+                    /** @description the day they left */
+                    from?: string;
+                    /** @description the day they came back; left out for a trip of one day */
+                    until?: string;
+                    /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                    leave?: string;
+                    /** @description when they were back, such as 18:00 */
+                    back?: string;
+                    /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                    awake?: boolean;
+                    /** @description kilometres driven in their own vehicle, there and back together */
+                    km?: number;
+                    /**
+                     * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                     * @enum {string}
+                     */
+                    vehicle?: "car" | "motorcycle" | "other" | "";
+                    /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                    meals?: {
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        day: string;
+                        breakfast?: boolean;
+                        lunch?: boolean;
+                        dinner?: boolean;
+                    }[];
+                    /** @description two letters; left out for Germany */
+                    country?: string;
+                    /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                    whole?: number;
+                    /** @description only abroad: the same for the day of leaving and coming back */
+                    part?: number;
+                    /** @description who travelled, a contact with staff set */
+                    person?: number;
+                    /** @description or their name; person and name left out: whoever asks */
+                    name?: string;
+                    /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                    owner?: null | boolean;
+                    /** @description the project it was for */
                     project?: number;
                     note?: string;
                 };
@@ -4426,6 +5172,7 @@ export interface operations {
                                 net: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                owner?: boolean;
                             }[];
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
@@ -4446,6 +5193,94 @@ export interface operations {
                             paid?: boolean;
                             customer?: string;
                             refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
                         };
                         findings: {
                             code: string;
@@ -4511,6 +5346,66 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
                         };
                     };
                 };
@@ -5360,7 +6255,7 @@ export interface operations {
                             state: string;
                             /** @description what it is for when no paper belongs to it */
                             purpose?: string;
-                            /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                            /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                             why?: string;
                             /** @description what it could be; a person decides */
                             hint?: {
@@ -5402,6 +6297,8 @@ export interface operations {
                             rest: number;
                             /** @description the likeliest */
                             hint?: boolean;
+                            /** @description the sum on a paper in another currency; rest is then only an estimate, and the whole movement pays it */
+                            printed?: string;
                         }[];
                     };
                 };
@@ -5502,6 +6399,7 @@ export interface operations {
                                 net: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                owner?: boolean;
                             }[];
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
@@ -5522,6 +6420,94 @@ export interface operations {
                             paid?: boolean;
                             customer?: string;
                             refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
                         };
                         findings: {
                             code: string;
@@ -5587,6 +6573,66 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
                         };
                     };
                 };
@@ -5757,7 +6803,7 @@ export interface operations {
                         handedAt?: string;
                         sentTo?: string;
                         gaps: {
-                            /** @description paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; draft: an invoice that never went out; statement: the bank statement is missing */
+                            /** @description paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; meal: a business meal without what it was about or who was there; abroad: a bill in another currency whose payment was not found; draft: an invoice that never went out; statement: the bank statement is missing */
                             kind: string;
                             ref?: string;
                             name?: string;
@@ -5881,7 +6927,7 @@ export interface operations {
                              * @description what their bills are usually for
                              * @enum {string}
                              */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             /** @enum {string} */
                             tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
                             /** @description where the CRM has them, such as company/12 */
@@ -5949,7 +6995,7 @@ export interface operations {
                             number?: string;
                             text?: string;
                             /** @enum {string} */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -5964,6 +7010,12 @@ export interface operations {
                             findings?: number;
                             handed?: string;
                             at: string;
+                            /** @description when the paper is not in euros */
+                            currency?: string;
+                            /** @description the sum on it, in that currency */
+                            printed?: number;
+                            /** @description gross is an estimate until the payment is found on the account */
+                            guess?: boolean;
                         }[];
                         projects: {
                             id: number;
@@ -6199,7 +7251,7 @@ export interface operations {
                             number?: string;
                             text?: string;
                             /** @enum {string} */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -6214,6 +7266,12 @@ export interface operations {
                             findings?: number;
                             handed?: string;
                             at: string;
+                            /** @description when the paper is not in euros */
+                            currency?: string;
+                            /** @description the sum on it, in that currency */
+                            printed?: number;
+                            /** @description gross is an estimate until the payment is found on the account */
+                            guess?: boolean;
                         }[];
                         /** @description the app people book their time in; empty: here */
                         elsewhere?: string;
@@ -6659,7 +7717,7 @@ export interface operations {
                         handedAt?: string;
                         sentTo?: string;
                         gaps: {
-                            /** @description paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; draft: an invoice that never went out; statement: the bank statement is missing */
+                            /** @description paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; meal: a business meal without what it was about or who was there; abroad: a bill in another currency whose payment was not found; draft: an invoice that never went out; statement: the bank statement is missing */
                             kind: string;
                             ref?: string;
                             name?: string;
@@ -7528,7 +8586,7 @@ export interface operations {
                             state: string;
                             /** @description what it is for when no paper belongs to it */
                             purpose?: string;
-                            /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                            /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                             why?: string;
                             /** @description what it could be; a person decides */
                             hint?: {
@@ -7589,7 +8647,7 @@ export interface operations {
                     partner?: number;
                     project?: number;
                     /** @enum {string} */
-                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     from?: string;
                     to?: string;
                     text?: string;
@@ -7613,7 +8671,7 @@ export interface operations {
                             number?: string;
                             text?: string;
                             /** @enum {string} */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -7628,6 +8686,12 @@ export interface operations {
                             findings?: number;
                             handed?: string;
                             at: string;
+                            /** @description when the paper is not in euros */
+                            currency?: string;
+                            /** @description the sum on it, in that currency */
+                            printed?: number;
+                            /** @description gross is an estimate until the payment is found on the account */
+                            guess?: boolean;
                         }[];
                     };
                 };
@@ -7876,6 +8940,8 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
                         }[];
                         /** @description euros, such as 1200.50 */
                         sum: number;
@@ -8230,7 +9296,7 @@ export interface operations {
                          * @description what their bills are usually for
                          * @enum {string}
                          */
-                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /** @enum {string} */
                         tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
                         /** @description where the CRM has them, such as company/12 */
@@ -8267,7 +9333,7 @@ export interface operations {
                      * @description what it was for
                      * @enum {string}
                      */
-                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                    category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     reason?: string;
                 };
             };
@@ -8292,7 +9358,7 @@ export interface operations {
                         state: string;
                         /** @description what it is for when no paper belongs to it */
                         purpose?: string;
-                        /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                        /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                         why?: string;
                         /** @description what it could be; a person decides */
                         hint?: {
@@ -8518,6 +9584,143 @@ export interface operations {
             };
         };
     };
+    previewTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the place, such as Bonn */
+                    where?: string;
+                    /** @description what for and with whom, in a few words */
+                    purpose?: string;
+                    /** @description the day they left */
+                    from?: string;
+                    /** @description the day they came back; left out for a trip of one day */
+                    until?: string;
+                    /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                    leave?: string;
+                    /** @description when they were back, such as 18:00 */
+                    back?: string;
+                    /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                    awake?: boolean;
+                    /** @description kilometres driven in their own vehicle, there and back together */
+                    km?: number;
+                    /**
+                     * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                     * @enum {string}
+                     */
+                    vehicle?: "car" | "motorcycle" | "other" | "";
+                    /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                    meals?: {
+                        /** @description a day, such as 2026-03-31; empty: none */
+                        day: string;
+                        breakfast?: boolean;
+                        lunch?: boolean;
+                        dinner?: boolean;
+                    }[];
+                    /** @description two letters; left out for Germany */
+                    country?: string;
+                    /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                    whole?: number;
+                    /** @description only abroad: the same for the day of leaving and coming back */
+                    part?: number;
+                    /** @description who travelled, a contact with staff set */
+                    person?: number;
+                    /** @description or their name; person and name left out: whoever asks */
+                    name?: string;
+                    /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                    owner?: null | boolean;
+                    /** @description the project it was for */
+                    project?: number;
+                    note?: string;
+                    /** @description when it is about a trip that is entered already */
+                    expense?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        trip: {
+                            /** @description the place, such as Bonn */
+                            where?: string;
+                            /** @description what for and with whom, in a few words */
+                            purpose?: string;
+                            /** @description the day they left */
+                            from?: string;
+                            /** @description the day they came back; left out for a trip of one day */
+                            until?: string;
+                            /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                            leave?: string;
+                            /** @description when they were back, such as 18:00 */
+                            back?: string;
+                            /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                            awake?: boolean;
+                            /** @description kilometres driven in their own vehicle, there and back together */
+                            km?: number;
+                            /**
+                             * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                             * @enum {string}
+                             */
+                            vehicle?: "car" | "motorcycle" | "other" | "";
+                            /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                            meals?: {
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                day: string;
+                                breakfast?: boolean;
+                                lunch?: boolean;
+                                dinner?: boolean;
+                            }[];
+                            /** @description two letters; left out for Germany */
+                            country?: string;
+                            /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                            whole?: number;
+                            /** @description only abroad: the same for the day of leaving and coming back */
+                            part?: number;
+                            /** @description who travelled, a contact with staff set */
+                            person?: number;
+                            /** @description or their name; person and name left out: whoever asks */
+                            name?: string;
+                            /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                            owner?: null | boolean;
+                            /** @description the project it was for */
+                            project?: number;
+                            note?: string;
+                        };
+                        /** @description what there is money for, and how much */
+                        lines: {
+                            title: string;
+                            text?: string;
+                            /** @description how it is worked out, such as 64 km × 0.30 */
+                            sum?: string;
+                            is: string;
+                        }[];
+                        /** @description euros, such as 1200.50 */
+                        total: number;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     recordPayment: {
         parameters: {
             query?: never;
@@ -8530,7 +9733,7 @@ export interface operations {
                 "application/json": {
                     /** @description the paper, such as document/12 or expense/3 */
                     ref: string;
-                    /** @description left out: all that is open */
+                    /** @description left out: all that is open; for a paper in another currency what it cost in euros */
                     sum?: number;
                     /** @description left out: today */
                     day?: string;
@@ -8602,7 +9805,7 @@ export interface operations {
                         state: string;
                         /** @description what it is for when no paper belongs to it */
                         purpose?: string;
-                        /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                        /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                         why?: string;
                         /** @description what it could be; a person decides */
                         hint?: {
@@ -8915,7 +10118,7 @@ export interface operations {
                          * @description what their bills are usually for
                          * @enum {string}
                          */
-                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /** @description where the CRM has them, such as company/12 */
                         crm?: string;
                         note?: string;
@@ -8984,7 +10187,7 @@ export interface operations {
                              * @description what their bills are usually for
                              * @enum {string}
                              */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             /** @enum {string} */
                             tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
                             /** @description where the CRM has them, such as company/12 */
@@ -9179,7 +10382,7 @@ export interface operations {
                             number?: string;
                             text?: string;
                             /** @enum {string} */
-                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -9194,6 +10397,12 @@ export interface operations {
                             findings?: number;
                             handed?: string;
                             at: string;
+                            /** @description when the paper is not in euros */
+                            currency?: string;
+                            /** @description the sum on it, in that currency */
+                            printed?: number;
+                            /** @description gross is an estimate until the payment is found on the account */
+                            guess?: boolean;
                         }[];
                         /** @description the app people book their time in; empty: here */
                         elsewhere?: string;
@@ -9978,7 +11187,7 @@ export interface operations {
                         state: string;
                         /** @description what it is for when no paper belongs to it */
                         purpose?: string;
-                        /** @description how that was found: number, transfer, person, several, part, sum, words, before, hand */
+                        /** @description how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand */
                         why?: string;
                         /** @description what it could be; a person decides */
                         hint?: {
@@ -10900,8 +12109,14 @@ export interface operations {
                         due?: string;
                         /** @description in a few words what it is for */
                         text?: string;
-                        /** @description the whole sum with tax, always above zero */
+                        /** @description the whole sum with tax as it is printed, in the currency of the paper, always above zero */
                         gross?: number;
+                        /** @description three letters, when the paper is not in euros; gross and splits are then in it */
+                        currency?: string;
+                        /** @description only for another currency: what it really cost in euros, when someone knows. Never work it out: paid by card or transfer it comes by itself with the payment on the account */
+                        euros?: number;
+                        /** @description only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one */
+                        rate?: number;
                         /** @description its parts by kind of cost and tax; left out with one category and tax the sum is split by itself */
                         splits?: {
                             category?: string;
@@ -10912,12 +12127,13 @@ export interface operations {
                             net: number;
                             /** @description euros, such as 1200.50 */
                             vat?: number;
+                            owner?: boolean;
                         }[];
                         /**
                          * @description what it is for, when it is one thing
                          * @enum {string}
                          */
-                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                        category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                         /**
                          * @description 19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods
                          * @enum {string}
@@ -10930,6 +12146,391 @@ export interface operations {
                         how?: string;
                         /** @description who paid for the company, a contact with staff set */
                         person?: number;
+                        project?: number;
+                        note?: string;
+                        /** @description only for a business meal (category entertainment): what it was about, such as: Abstimmung neue Website. Without it and the guests the tax office does not accept the meal. Never make it up: ask */
+                        occasion?: string;
+                        /** @description only for a business meal: the names of all who took part, our own people too, with their companies */
+                        guests?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description reading, look (a person has to), ok or gone */
+                        state: string;
+                        /** @description the supplier */
+                        partner?: number;
+                        project?: number;
+                        number?: string;
+                        day?: string;
+                        due?: string;
+                        /** @description with tax; below zero when money comes back */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        /** @description transfer: we pay it; card: it leaves the account by itself (card, direct debit); cash; person: someone paid for the company and gets it back */
+                        how: string;
+                        /** @description who paid for the company */
+                        person?: number;
+                        doc: {
+                            supplier: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            taxNumber?: string;
+                            iban?: string;
+                            bic?: string;
+                            number?: string;
+                            buyer?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            text?: string;
+                            currency?: string;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            splits: {
+                                category?: string;
+                                text?: string;
+                                /** @enum {string} */
+                                tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                vat?: number;
+                                owner?: boolean;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            foreignTax?: number;
+                            items?: {
+                                title: string;
+                                /** @description a quantity, such as 1.5 */
+                                qty?: number;
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            credit?: boolean;
+                            debit?: boolean;
+                            paid?: boolean;
+                            customer?: string;
+                            refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
+                        };
+                        findings: {
+                            code: string;
+                            stop?: boolean;
+                            seen?: string;
+                            expected?: string;
+                            /** @description a person looked and it is all right */
+                            fine?: boolean;
+                            /** @description what it is, for the person */
+                            says: string;
+                        }[];
+                        file?: number;
+                        /** @description pictures of its pages, by file */
+                        pages: number[];
+                        /** @description upload, hand, or the mail address it came to */
+                        source?: string;
+                        sender?: string;
+                        /** @description data: it was an e-invoice; model; person */
+                        readBy?: string;
+                        note?: string;
+                        handed?: string;
+                        at: string;
+                        /** @description the supplier */
+                        name: string;
+                        /** @description who paid for the company */
+                        payer?: string;
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            at: string;
+                        }[];
+                        pay?: {
+                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            ref: string;
+                            /** @description who gets it */
+                            name: string;
+                            /** @description what for */
+                            what?: string;
+                            /** @description what to transfer today; less than the bill when a discount still counts */
+                            sum: number;
+                            /** @description the discount in it for paying by early */
+                            saves?: number;
+                            /** @description the last day for the discount */
+                            early?: string;
+                            due?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            /** @description empty: we do not know their account yet */
+                            iban?: string;
+                            /** @description what stands on the transfer */
+                            text: string;
+                            /** @description the day it was prepared for the bank; the statement will tell when it left */
+                            ready?: string;
+                            page?: number;
+                            partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    updateTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the expense it became */
+                    id: number;
+                    change: {
+                        /** @description the place, such as Bonn */
+                        where?: string;
+                        /** @description what for and with whom, in a few words */
+                        purpose?: string;
+                        /** @description the day they left */
+                        from?: string;
+                        /** @description the day they came back; left out for a trip of one day */
+                        until?: string;
+                        /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                        leave?: string;
+                        /** @description when they were back, such as 18:00 */
+                        back?: string;
+                        /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                        awake?: boolean;
+                        /** @description kilometres driven in their own vehicle, there and back together */
+                        km?: number;
+                        /**
+                         * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                         * @enum {string}
+                         */
+                        vehicle?: "car" | "motorcycle" | "other" | "";
+                        /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                        meals?: {
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day: string;
+                            breakfast?: boolean;
+                            lunch?: boolean;
+                            dinner?: boolean;
+                        }[];
+                        /** @description two letters; left out for Germany */
+                        country?: string;
+                        /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                        whole?: number;
+                        /** @description only abroad: the same for the day of leaving and coming back */
+                        part?: number;
+                        /** @description who travelled, a contact with staff set */
+                        person?: number;
+                        /** @description or their name; person and name left out: whoever asks */
+                        name?: string;
+                        /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                        owner?: null | boolean;
+                        /** @description the project it was for */
                         project?: number;
                         note?: string;
                     };
@@ -11007,6 +12608,7 @@ export interface operations {
                                 net: number;
                                 /** @description euros, such as 1200.50 */
                                 vat?: number;
+                                owner?: boolean;
                             }[];
                             /** @description euros, such as 1200.50 */
                             foreignTax?: number;
@@ -11027,6 +12629,94 @@ export interface operations {
                             paid?: boolean;
                             customer?: string;
                             refers?: string;
+                            foreign?: {
+                                /** @description as printed, in the paper's currency */
+                                gross: number;
+                                /** @description as printed */
+                                splits: {
+                                    category?: string;
+                                    text?: string;
+                                    /** @enum {string} */
+                                    tax?: "19" | "7" | "none" | "reverse" | "eu-goods" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    vat?: number;
+                                    owner?: boolean;
+                                }[];
+                                /** @description tax of another country in it, as printed */
+                                tax?: number;
+                                /** @description how much of the currency one euro is, as the sums in euros stand */
+                                rate?: number;
+                                /** @description where the euros come from: bank (what really left the account) and said (a person entered it) stand; quoted, last and rough are an estimate until the payment is found; empty: no idea yet */
+                                by?: string;
+                                /** @description euros, such as 1200.50 */
+                                euros?: number;
+                                /** @description an exchange rate: how much of another currency one euro is, such as 1.0704 */
+                                quote?: number;
+                            };
+                            meal?: {
+                                occasion?: string;
+                                guests?: string;
+                                by?: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                on?: string;
+                            };
+                            trip?: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                            };
+                            money?: {
+                                /** @description euros, such as 1200.50 */
+                                perKm?: number;
+                                /** @description for the kilometres */
+                                road: number;
+                                days: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    /** @description whole: 24 hours away; edge: left or came back; long: over 8 hours; night: through the night; none for short: 8 hours or less, no-times: times missing, before: another trip has it, months: over three months there, no-rate: the country's sum is missing */
+                                    why: string;
+                                    /** @description euros, such as 1200.50 */
+                                    rate: number;
+                                    /** @description for meals somebody else paid */
+                                    cut?: number;
+                                }[];
+                                /** @description for eating away from home */
+                                food: number;
+                            };
                         };
                         findings: {
                             code: string;
@@ -11092,6 +12782,66 @@ export interface operations {
                             ready?: string;
                             page?: number;
                             partner?: number;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        };
+                        trip?: {
+                            trip: {
+                                /** @description the place, such as Bonn */
+                                where?: string;
+                                /** @description what for and with whom, in a few words */
+                                purpose?: string;
+                                /** @description the day they left */
+                                from?: string;
+                                /** @description the day they came back; left out for a trip of one day */
+                                until?: string;
+                                /** @description when they left home or work, such as 07:00; a trip of one day needs both times for the meal allowance */
+                                leave?: string;
+                                /** @description when they were back, such as 18:00 */
+                                back?: string;
+                                /** @description only for a trip through one night: they slept nowhere, so both days count as one */
+                                awake?: boolean;
+                                /** @description kilometres driven in their own vehicle, there and back together */
+                                km?: number;
+                                /**
+                                 * @description their own car or motorcycle (a scooter too), or other: train, company car, bicycle, a lift; other gives no money for kilometres
+                                 * @enum {string}
+                                 */
+                                vehicle?: "car" | "motorcycle" | "other" | "";
+                                /** @description meals they did not pay themselves, day by day: the company or a host paid, or breakfast was on the hotel bill */
+                                meals?: {
+                                    /** @description a day, such as 2026-03-31; empty: none */
+                                    day: string;
+                                    breakfast?: boolean;
+                                    lunch?: boolean;
+                                    dinner?: boolean;
+                                }[];
+                                /** @description two letters; left out for Germany */
+                                country?: string;
+                                /** @description only abroad: the meal allowance of that country for a whole day, from the list of the ministry of finance. Never guess it: leave it out and say it is missing */
+                                whole?: number;
+                                /** @description only abroad: the same for the day of leaving and coming back */
+                                part?: number;
+                                /** @description who travelled, a contact with staff set */
+                                person?: number;
+                                /** @description or their name; person and name left out: whoever asks */
+                                name?: string;
+                                /** @description whether they own the company and it is no GmbH, UG or AG; left out it is worked out */
+                                owner?: null | boolean;
+                                /** @description the project it was for */
+                                project?: number;
+                                note?: string;
+                            };
+                            /** @description what there is money for, and how much */
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description how it is worked out, such as 64 km × 0.30 */
+                                sum?: string;
+                                is: string;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            total: number;
                         };
                     };
                 };

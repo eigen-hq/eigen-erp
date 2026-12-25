@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/app"
@@ -53,10 +54,12 @@ type Payable struct {
 	Ready   string       `json:"ready,omitempty" jsonschema:"the day it was prepared for the bank; the statement will tell when it left"`
 	Page    int64        `json:"page,omitempty"`
 	Partner int64        `json:"partner,omitempty"`
+	// Printed is the sum of a bill in another currency.
+	Printed string `json:"printed,omitempty" jsonschema:"the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate"`
 }
 
 // payables lists what we have to pay, the most urgent first; only one expense when given.
-func (b *Books) payables(ctx context.Context, expense int64) ([]Payable, error) {
+func (b *Books) payables(ctx context.Context, only int64) ([]Payable, error) {
 	type row struct {
 		Ref     string       `json:"ref"`
 		Name    string       `json:"name"`
@@ -72,15 +75,16 @@ func (b *Books) payables(ctx context.Context, expense int64) ([]Payable, error) 
 		Partner int64        `json:"partner"`
 		Ready   string       `json:"ready"`
 		Early   sales.Early  `json:"early" db:"early,json"`
+		Doc     expense.Doc  `json:"doc" db:"doc,json"`
 	}
 	l, err := store.All[row](ctx, b.DB, `SELECT * FROM (
 		SELECT 'expense/'||e.id AS ref, coalesce(w.name, p.name, e.doc->>'$.supplier.name', '') AS name, coalesce(e.doc->>'$.text','') AS what, e.number, e.gross-e.paid AS rest, e.gross, e.day, e.due,
 			CASE WHEN e.how='person' THEN '' ELSE coalesce(e.doc->>'$.iban','') END AS iban, coalesce(w.ibans, p.ibans) AS ibans, coalesce(e.pages->>'$[0]',0) AS page, coalesce(e.person, e.partner) AS partner,
-			(SELECT max(day) FROM transfer t WHERE t.expense=e.id AND t.state='ready') AS ready, e.doc->'$.early' AS early
+			(SELECT max(day) FROM transfer t WHERE t.expense=e.id AND t.state='ready') AS ready, e.doc->'$.early' AS early, CASE WHEN e.how='transfer' THEN e.doc ELSE '{}' END AS doc
 		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state='ok' AND e.how IN ('transfer','person') AND e.gross>e.paid AND (?1=0 OR e.id=?1)
 		UNION ALL SELECT 'document/'||d.id, coalesce(p.name,''), d.number, d.number, d.paid-d.gross, 0, d.day, d.due, '', p.ibans, 0, d.partner,
-			(SELECT max(day) FROM transfer t WHERE t.document=d.id AND t.state='ready'), NULL
-		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind='cancellation' AND d.state='open' AND d.paid>d.gross AND ?1=0) ORDER BY due, rest DESC`, expense)
+			(SELECT max(day) FROM transfer t WHERE t.document=d.id AND t.state='ready'), NULL, '{}'
+		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind='cancellation' AND d.state='open' AND d.paid>d.gross AND ?1=0) ORDER BY due, rest DESC`, only)
 	today := b.Today()
 	out := []Payable{}
 	for _, r := range l {
@@ -91,6 +95,7 @@ func (b *Books) payables(ctx context.Context, expense int64) ([]Payable, error) 
 		if p.Text = r.Number; p.Text == "" {
 			p.Text = strings.TrimSpace(r.What + " " + r.Day)
 		}
+		p.Printed = printed(r.Doc, b.lang(ctx))
 		if due, err := sales.ParseDay(r.Due); err == nil && !due.IsZero() {
 			p.Late = max(0, due.Until(today))
 		}
@@ -189,6 +194,11 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 			if p == nil {
 				return notOpen()
 			}
+			if p.Printed != "" {
+				return fault.New(409, "other-currency",
+					fmt.Sprintf("%s bekommt %s, keine Euro. | So eine Überweisung kann ich nicht vorbereiten. | Überweise den Betrag bei deiner Bank ins Ausland. Ich erkenne die Zahlung, sobald sie auf dem Konto steht.", p.Name, p.Printed),
+					fmt.Sprintf("%s gets %s, not euros. | I cannot prepare such a transfer. | Transfer it abroad at your bank. I recognize the payment as soon as it is on the account.", p.Name, p.Printed))
+			}
 			if p.IBAN == "" {
 				return fault.New(409, "no-iban",
 					fmt.Sprintf("Wohin soll das Geld für %s? | Die Kontonummer kenne ich noch nicht. | Trag sie beim Kontakt ein.", p.Name),
@@ -252,7 +262,7 @@ func (b *Books) payDue(ctx context.Context) error {
 	var refs, names []string
 	var sum, saves amount.Cents
 	for _, p := range l {
-		if p.Ready != "" || p.IBAN == "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
+		if p.Ready != "" || p.IBAN == "" || p.Printed != "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
 			continue
 		}
 		refs, names = append(refs, p.Ref), append(names, p.Name)

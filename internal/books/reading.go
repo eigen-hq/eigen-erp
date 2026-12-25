@@ -59,7 +59,9 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		if err != nil || !now.unread() {
 			return err // someone was faster than the model: what a person typed in stays
 		}
-		now.ReadBy, now.Doc, now.Pages = r.by, r.doc, e.Pages
+		if now.ReadBy, now.Doc, now.Pages = r.by, r.doc, e.Pages; now.Doc.Meal != nil {
+			now.Doc.Meal.On = b.Today()
+		}
 		if now.How == "transfer" && (r.doc.Paid || r.doc.Debit) {
 			now.How = "card"
 		}
@@ -206,6 +208,7 @@ type form struct {
 	BIC      string `json:"bic,omitempty"`
 	Currency string `json:"currency" jsonschema:"three letters, such as EUR"`
 	Gross    string `json:"gross" jsonschema:"the total with tax exactly as printed, such as 1.234,56"`
+	Euros    string `json:"euros,omitempty" jsonschema:"only when the paper is not in euros and also prints that total in euros: this sum, exactly as printed"`
 	Taxes    []struct {
 		Rate string `json:"rate" jsonschema:"per cent, such as 19, 7 or 0"`
 		Net  string `json:"net" jsonschema:"exactly as printed, or empty"`
@@ -218,6 +221,8 @@ type form struct {
 	Within   int    `json:"within,omitempty" jsonschema:"days for that"`
 	Text     string `json:"text" jsonschema:"in at most six words what was bought, in the company's language"`
 	Category string `json:"category" jsonschema:"the best fitting one of the listed categories"`
+	Occasion string `json:"occasion,omitempty" jsonschema:"only on a restaurant's bill where someone wrote it down: what the meal was about (Anlass)"`
+	Guests   string `json:"guests,omitempty" jsonschema:"the same for who took part (Bewirtete Personen)"`
 	Items    []struct {
 		Title string `json:"title"`
 		Qty   string `json:"qty,omitempty"`
@@ -281,7 +286,7 @@ func (f form) doc() expense.Doc {
 	d := expense.Doc{
 		Supplier:  sales.Party{Name: strings.TrimSpace(f.Supplier.Name), Street: f.Supplier.Street, Zip: f.Supplier.Zip, City: f.Supplier.City, Country: strings.ToUpper(f.Supplier.Country), VatID: strings.ReplaceAll(f.Supplier.VatID, " ", ""), Email: f.Supplier.Email},
 		TaxNumber: f.Supplier.TaxNumber, BIC: f.BIC, Buyer: f.Buyer, Number: strings.TrimSpace(f.Number), Customer: f.Customer, Date: day(f.Date), From: day(f.From), To: day(f.To), Due: day(f.Due),
-		Currency: strings.ToUpper(f.Currency), Gross: money(f.Gross), Text: strings.TrimSpace(f.Text), Credit: f.Kind == "credit",
+		Currency: coin(f.Currency), Gross: money(f.Gross), Text: strings.TrimSpace(f.Text), Credit: f.Kind == "credit",
 	}
 	if len(d.Supplier.Country) != 2 {
 		d.Supplier.Country = ""
@@ -344,5 +349,9 @@ func (f form) doc() expense.Doc {
 			d.Splits[i].Tax = t
 		}
 	}
+	if d.Abroad() {
+		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Quote: amount.CourseOf(d.Gross, money(f.Euros))}
+	}
+	d.Meal = meal(nil, f.Occasion, f.Guests, "", sales.Day{})
 	return d
 }

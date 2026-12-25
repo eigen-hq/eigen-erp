@@ -3,6 +3,7 @@
 package expense
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -117,21 +118,22 @@ type Meal struct {
 	On sales.Day `json:"on,omitzero"`
 }
 
+// Entertains says whether a part of it is a business meal.
+func (d Doc) Entertains() bool {
+	return slices.ContainsFunc(d.Splits, func(s Split) bool { return s.Category == Entertainment })
+}
+
 // Missing says what is still to be said about a business meal: occasion, guests, both, or nothing.
 func (d Doc) Missing() string {
-	for _, s := range d.Splits {
-		if s.Category != Entertainment {
-			continue
-		}
-		m := d.Meal
-		switch {
-		case m == nil || m.Occasion == "" && m.Guests == "":
-			return "both"
-		case m.Occasion == "":
-			return "occasion"
-		case m.Guests == "":
-			return "guests"
-		}
+	m := d.Meal
+	switch {
+	case !d.Entertains():
+	case m == nil || m.Occasion == "" && m.Guests == "":
+		return "both"
+	case m.Occasion == "":
+		return "occasion"
+	case m.Guests == "":
+		return "guests"
 	}
 	return ""
 }
