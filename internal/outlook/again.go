@@ -51,15 +51,45 @@ func Again(l []Move) []Series {
 	for _, k := range keys {
 		pool := by[k]
 		slices.SortStableFunc(pool, func(a, b int) int { return l[a].Day.Compare(l[b].Day.Time) })
-		for _, b := range beats {
-			for {
-				s := longest(l, pool, b)
-				if s == nil {
-					break
-				}
-				out = append(out, Series{s, b.months})
-				pool = slices.DeleteFunc(pool, func(i int) bool { return slices.Contains(s, i) })
+		if len(pool) <= crowd {
+			out = append(out, series(l, pool)...)
+			continue
+		}
+		var sums []amount.Cents
+		same := map[amount.Cents][]int{}
+		for _, i := range pool {
+			if same[l[i].Sum] == nil {
+				sums = append(sums, l[i].Sum)
 			}
+			same[l[i].Sum] = append(same[l[i].Sum], i)
+		}
+		for _, sum := range sums {
+			if n := len(same[sum]); n < 5 || n > crowd {
+				continue
+			}
+			for _, s := range series(l, same[sum]) {
+				if n := len(s.At); n >= 5 && around(l, same[sum], s.At)*2 <= n*3 {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// crowd is how much may go to one side before it is a crowd: a shop, or the card machine.
+const crowd = 200
+
+func series(l []Move, pool []int) (out []Series) {
+	pool = slices.Clone(pool)
+	for _, b := range beats {
+		for {
+			s := longest(l, pool, b)
+			if s == nil {
+				break
+			}
+			out = append(out, Series{s, b.months})
+			pool = slices.DeleteFunc(pool, func(i int) bool { return slices.Contains(s, i) })
 		}
 	}
 	return out
@@ -115,13 +145,7 @@ func believed(l []Move, pool, s []int, b beat) bool {
 	if len(s) < b.least {
 		return false
 	}
-	first, last := l[s[0]].Day, l[s[len(s)-1]].Day
-	around := 0
-	for _, i := range pool {
-		if !l[i].Day.Before(first.Time) && !l[i].Day.After(last.Time) {
-			around++
-		}
-	}
+	near := around(l, pool, s)
 	changes := 0
 	for i := 1; i < len(s); i++ {
 		if l[s[i]].Sum != l[s[i-1]].Sum {
@@ -130,9 +154,20 @@ func believed(l []Move, pool, s []int, b beat) bool {
 	}
 	if len(s) == 2 { // two are little to go by
 		a, z := l[s[0]].Sum, l[s[1]].Sum
-		return around <= 3 && (z-a).Abs()*7 <= z.Abs()
+		return near <= 3 && (z-a).Abs()*7 <= z.Abs()
 	}
-	return around*2 <= len(s)*3 || changes < 2 && len(s) > 4+changes // several contracts with one side
+	return near*2 <= len(s)*3 || changes < 2 && len(s) > 4+changes // several contracts with one side
+}
+
+// around counts what else there was while a series went on, the series with it.
+func around(l []Move, pool, s []int) (n int) {
+	first, last := l[s[0]].Day, l[s[len(s)-1]].Day
+	for _, i := range pool {
+		if !l[i].Day.Before(first.Time) && !l[i].Day.After(last.Time) {
+			n++
+		}
+	}
+	return n
 }
 
 // alike says whether two sums are the same but for rounding.

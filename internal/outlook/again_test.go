@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -73,4 +74,24 @@ func TestAgain(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("found\n%q\nwant\n%q", got, want)
 	}
+
+	// Years of a busy company, and half of it with one side that takes the cards: that is a moment's work.
+	l = nil
+	for i := range 20000 {
+		who := "cards"
+		if i%2 == 0 {
+			who = fmt.Sprint(r.IntN(200))
+		}
+		pay(who, amount.Cents(500+r.IntN(3000)*10), on(2024, 1, 1).Plus(r.IntN(1000)))
+	}
+	pay("cards", 1995, every(on(2024, 3, 9), 1, 20)...)
+	start := time.Now()
+	all := Again(l)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	if !slices.ContainsFunc(all, func(s Series) bool { return len(s.At) == 20 && l[s.At[0]].Sum == -1995 }) {
+		t.Error("what costs the same every month is lost in the crowd")
+	}
+	t.Log(len(all), time.Since(start))
 }
