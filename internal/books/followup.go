@@ -38,6 +38,15 @@ func (b *Books) askOps() {
 				return "", ""
 			}
 			return text("Nach dem "+b.nameIn(d, "de")+" fragen", "Ask about "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
+		}), op.May(func(ctx context.Context, in sendIn) error { // an AI hears what is missing before it asks for a yes
+			if !byAI(ctx) {
+				return nil
+			}
+			d, m, err := b.followUp(ctx, in)
+			if err == nil && m.To == "" {
+				err = noAddress(d.Doc.Buyer.Name)
+			}
+			return cmp.Or(err, b.canMail())
 		}))
 }
 

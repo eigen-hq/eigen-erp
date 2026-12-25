@@ -57,7 +57,20 @@ func (b *Books) dunningOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text(v.Letter.NameIn("de")+" an "+v.Letter.Buyer.Name, v.Letter.NameIn("en")+" to "+v.Letter.Buyer.Name).Both(), ref("document", docs[0].ID)
+			return v.title().Both(), ref("document", docs[0].ID)
+		}), op.May(func(ctx context.Context, in remindIn) error { // an AI hears what is missing before it asks for a yes
+			if !byAI(ctx) {
+				return nil
+			}
+			v, _, err := b.reminder(ctx, in)
+			if err != nil {
+				return err
+			}
+			c, err := b.company(ctx)
+			if err != nil {
+				return err
+			}
+			return b.canRemind(c, v)
 		}))
 	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"),
 		About: "Sends no reminder about an invoice before a day, for example because the customer promised to pay then."},
@@ -198,19 +211,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
-	if g := c.sender(); len(g) > 0 {
-		var de, en []string
-		for _, x := range g {
-			w := gapWords(x)
-			de, en = append(de, w.De), append(en, w.En)
-		}
-		return v, fault.New(409, "not-ready", "Auf der Erinnerung steht noch nicht alles über euch. | "+strings.Join(de, " ")+" | Trag es in den Einstellungen ein, dann kann sie raus.",
-			"The reminder does not say everything about you yet. | "+strings.Join(en, " ")+" | Enter it in the settings, then it can go out.").Then("updateCompany")
-	}
-	if v.Mail.To == "" {
-		return v, noAddress(v.Letter.Buyer.Name)
-	}
-	if err := b.canMail(); err != nil {
+	if err := b.canRemind(c, v); err != nil {
 		return v, err
 	}
 	for _, d := range docs {
@@ -368,7 +369,7 @@ func (b *Books) chase(ctx context.Context) error {
 		wde, wen := one(fmt.Sprintf("Die Rechnung %s ist seit %d Tagen fällig.", g.docs[0].Number, late), fmt.Sprintf("Invoice %s is %d days overdue.", g.docs[0].Number, late),
 			fmt.Sprintf("%d Rechnungen sind fällig, die älteste seit %d Tagen.", len(g.docs), late), fmt.Sprintf("%d invoices are due, the oldest for %d days.", len(g.docs), late))
 		if err := b.propose(ctx, desk.Proposal{Op: "sendReminder", Kind: "reminder", Ref: ref("document", g.docs[0].ID), Rank: 50 + g.level}, in,
-			text(fmt.Sprintf("%s an %s über %s", v.Letter.NameIn("de"), name, v.Total.Text("de", "EUR")), fmt.Sprintf("%s to %s for %s", v.Letter.NameIn("en"), name, v.Total.Text("en", "EUR"))),
+			v.title(),
 			text(wde+noMail.De, wen+noMail.En), text("Das Geld fehlt weiter, und mit der Zeit wird es schwerer, es zu bekommen.", "The money stays away, and with time it gets harder to get.")); err != nil {
 			return err
 		}
@@ -444,4 +445,25 @@ func (b *Books) reminded(ctx context.Context, paper string) error {
 		return b.Desk.Drop(ctx, paper, "reminder")
 	}
 	return nil
+}
+
+func (v ReminderView) title() words.T {
+	return text(v.Letter.NameIn("de")+" an "+v.Letter.Buyer.Name+" über "+v.Total.Text("de", "EUR"), v.Letter.NameIn("en")+" to "+v.Letter.Buyer.Name+" for "+v.Total.Text("en", "EUR"))
+}
+
+// canRemind says what keeps a reminder from going out.
+func (b *Books) canRemind(c Company, v ReminderView) error {
+	if g := c.sender(); len(g) > 0 {
+		var de, en []string
+		for _, x := range g {
+			w := gapWords(x)
+			de, en = append(de, w.De), append(en, w.En)
+		}
+		return fault.New(409, "not-ready", "Auf der Erinnerung steht noch nicht alles über euch. | "+strings.Join(de, " ")+" | Trag es in den Einstellungen ein, dann kann sie raus.",
+			"The reminder does not say everything about you yet. | "+strings.Join(en, " ")+" | Enter it in the settings, then it can go out.").Then("updateCompany")
+	}
+	if v.Mail.To == "" {
+		return noAddress(v.Letter.Buyer.Name)
+	}
+	return b.canMail()
 }

@@ -462,7 +462,7 @@ func (b *Books) documentOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
-		b.send, op.Card(b.toSend))
+		b.send, op.Card(b.toSend), op.May(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }))
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: text("Papier ausgestellt", "Issued a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
@@ -480,7 +480,7 @@ func (b *Books) documentOps() {
 			}
 			what := b.offered(d)
 			return text(what.De+" ausstellen", "Issue "+what.En).Both(), ref("document", d.ID)
-		}))
+		}), op.May(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, false) }))
 	op.Add(b.R, op.Op{Name: "cancelInvoice", Kind: op.Final, Lasting: "Eine Stornorechnung bleibt in den Büchern.", Title: text("Rechnung storniert", "Cancelled an invoice"),
 		About: "Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct; what the customer paid already counts for that one, otherwise it goes back to them."},
 		b.cancel, op.Card(func(ctx context.Context, in cancelIn) (string, string) {
@@ -1015,6 +1015,46 @@ func noAddress(name string) error {
 		"Where should this go? | There is no mail address for "+name+" yet. | Add the address and off it goes.").Then("savePartner")
 }
 
+// canGo says what keeps a paper from going out by mail. What is missing on it is said before the address.
+func (b *Books) canGo(ctx context.Context, c Company, p Partner, d Document, to string) error {
+	if err := b.canMail(); err != nil {
+		return err
+	}
+	if d.IssuedAt == "" {
+		d.Doc.Buyer.Email = cmp.Or(d.Doc.Buyer.Email, to) // it becomes theirs in a moment
+		if g := b.gaps(c, p, d); len(g) > 0 {
+			return b.notReady(ctx, g)
+		}
+	}
+	if to == "" {
+		return noAddress(d.Doc.Buyer.Name)
+	}
+	return nil
+}
+
+// complete keeps an AI from asking for a yes that then does nothing: it hears what is missing instead.
+func (b *Books) complete(ctx context.Context, in sendIn, mail bool) error {
+	if !byAI(ctx) {
+		return nil
+	}
+	d, err := b.document(ctx, in.ID)
+	if err != nil {
+		return err
+	}
+	d, c, p, err := b.whole(ctx, d)
+	switch {
+	case err != nil:
+		return err
+	case mail:
+		return b.canGo(ctx, c, p, d, cmp.Or(strings.TrimSpace(in.To), b.letter(c, p, d).To))
+	case d.IssuedAt == "":
+		if g := b.gaps(c, p, d); len(g) > 0 {
+			return b.notReady(ctx, g)
+		}
+	}
+	return nil
+}
+
 func (b *Books) canMail() error {
 	if b.Cell.Post == nil && !b.Demo {
 		return fault.New(409, "no-mail",
@@ -1057,19 +1097,8 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	if d.SentAt != "" && d.SentTo == to && in.Subject+in.Text == "" && b.Now().Sub(store.Parse(d.SentAt)) < time.Minute {
 		return b.view(ctx, d.ID) // the same press once more: nobody sends the same mail twice within a minute
 	}
-	if err := b.canMail(); err != nil {
+	if err := b.canGo(ctx, c, p, d, to); err != nil {
 		return DocumentView{}, err
-	}
-	// What is missing on the paper is said before the address.
-	if fresh {
-		x := d
-		x.Doc.Buyer.Email = cmp.Or(x.Doc.Buyer.Email, to) // it becomes theirs in a moment
-		if g := b.gaps(c, p, x); len(g) > 0 {
-			return DocumentView{}, b.notReady(ctx, g)
-		}
-	}
-	if to == "" {
-		return DocumentView{}, noAddress(d.Doc.Buyer.Name)
 	}
 	if fresh {
 		err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {

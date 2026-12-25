@@ -71,4 +71,8 @@ func TestOnlyATaxNumber(t *testing.T) {
 	if len(d.Gaps) != 1 || d.Gaps[0].Name != "seller-vat-id" {
 		t.Fatalf("%+v", d.Gaps)
 	}
+	// An AI hears it too, before anybody is asked for a yes that would do nothing.
+	if _, err := o.ai("sendDocument", `{"id":`+num(d.Document.ID)+`}`); err == nil || !strings.Contains(err.Error(), "Your VAT ID is missing") || one[int](o, `SELECT count(*) FROM proposal WHERE op='sendDocument'`) != 0 {
+		t.Fatal(err)
+	}
 }
