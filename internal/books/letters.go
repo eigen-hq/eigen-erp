@@ -84,13 +84,7 @@ func (b *Books) letterOps() {
 		})
 	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"),
 		About: "Mails a customer the written confirmation of their order (Auftragsbestätigung): what they took of an accepted quote, with prices, as a PDF. Whoever accepted on their own page got one already. Leave out subject and text for the usual ones."},
-		b.confirmOrder, op.Card(func(ctx context.Context, in sendIn) (string, string) {
-			d, err := b.document(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Auftrag bestätigen: "+b.nameIn(d, "de"), "Confirm the order: "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
-		}))
+		b.confirmOrder, asks(b.askOrder))
 	op.Add(b.R, op.Op{Name: "writeDelivery", Kind: op.Write, Title: text("Lieferschein geschrieben", "Wrote a delivery note"),
 		About: "Writes a delivery note (Lieferschein) for an accepted quote or an invoice: what is handed over, without prices, with a place to sign. It is kept with the paper as a PDF to print; nothing is sent."},
 		b.writeDelivery)

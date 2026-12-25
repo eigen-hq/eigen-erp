@@ -347,49 +347,26 @@ func (e Expense) newAccount() string {
 	return ""
 }
 
+type companyChange struct {
+	Change Patch[Company] `json:"change"`
+}
+
+type accountChange struct {
+	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
+	IBAN string `json:"iban" jsonschema:"their new account"`
+}
+
 func (b *Books) trustOps() {
-	type change struct {
-		Change Patch[Company] `json:"change"`
-	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
 		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
-		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
-		op.Card(func(ctx context.Context, in change) (string, string) {
-			old, err := b.settings(ctx)
-			if err != nil {
-				return "", ""
-			}
-			n, err := in.Change.On(old)
-			if err != nil {
-				return "", ""
-			}
-			t := text("Diese Angaben zur Firma ändern?", "Change these details of the company?")
-			switch {
-			case n.Seller.IBAN != old.Seller.IBAN:
-				t = text("Sollen Kunden künftig auf ein anderes Konto zahlen?", "Should customers pay to another account from now on?")
-			case n.Seller.Email != old.Seller.Email:
-				t = text("Sollen Kunden künftig an eine andere Adresse antworten?", "Should customers answer to another address from now on?")
-			case n.Advisor.Email != old.Advisor.Email:
-				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
-			case n.Alone != old.Alone:
-				t = text("Soll ich das künftig ohne Rückfrage verschicken?", "Should I send this without asking from now on?")
-			case n.Tax.Office.Debit && !old.Tax.Office.Debit:
-				t = text("Bucht das Finanzamt die Umsatzsteuer selbst ab?", "Does the tax office take the VAT from the account by itself?")
-			case n.Tax.Office.IBAN != old.Tax.Office.IBAN:
-				t = text("Soll die Umsatzsteuer künftig auf dieses Konto gehen?", "Should the VAT go to this account from now on?")
-			case n.Online != old.Online:
-				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
-			}
-			return t.Both(), "company"
-		}))
+		edit(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
+			return b.changeCompany(ctx, in.Change)
+		}),
+		asks(b.askCompany))
 
-	type account struct {
-		ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
-		IBAN string `json:"iban" jsonschema:"their new account"`
-	}
 	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
 		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account."},
-		func(ctx context.Context, in account) (Partner, error) {
+		func(ctx context.Context, in accountChange) (Partner, error) {
 			clean, err := pay.IBAN(in.IBAN)
 			if err != nil {
 				return Partner{}, badIBAN(err)
@@ -407,13 +384,7 @@ func (b *Books) trustOps() {
 			}
 			return b.partner(ctx, p.ID)
 		},
-		op.Card(func(ctx context.Context, in account) (string, string) {
-			p, err := b.partner(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Geld für "+p.Name+" künftig auf ein anderes Konto?", "Money for "+p.Name+" to another account from now on?").Both(), ref("partner", p.ID)
-		}))
+		asks(b.askAccount))
 
 	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),
 		About: "Says that a bill is right although it names another account than before: it can be paid there, and the account is the supplier's from now on. Everything else about a bill: acceptExpense."},

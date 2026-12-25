@@ -264,14 +264,7 @@ func (b *Books) companyOps() {
 				return CompanyView{}, err
 			}
 			return b.companyView(ctx)
-		}, op.Card(func(ctx context.Context, in nextNumber) (string, string) {
-			c, err := b.company(ctx)
-			if err != nil {
-				return "", ""
-			}
-			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
-			return text("Mit der Nummer "+write(in.Next)+" weitermachen?", "Go on with the number "+write(in.Next)+"?").Both(), "company"
-		}))
+		}, asks(b.askNumber))
 }
 
 type nextNumber struct {

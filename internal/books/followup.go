@@ -32,13 +32,7 @@ func (b *Books) askOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendFollowUp", Kind: op.Reach, Lasting: "Die Nachfrage ist beim Kunden.", Title: text("Nach einem Angebot gefragt", "Asked about a quote"),
 		About: "Mails a customer a kind question about a quote they have not answered, with the quote and the link to it once more. Leave out subject and text for the usual ones. A rule prepares this once for each quote after a week; use it earlier when the person wants to."},
-		b.sendFollowUp, op.Card(func(ctx context.Context, in sendIn) (string, string) {
-			d, err := b.document(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Nach dem "+b.nameIn(d, "de")+" fragen", "Ask about "+b.nameIn(d, "en")).Both(), ref("document", d.ID)
-		}), op.May(func(ctx context.Context, in sendIn) error { // an AI hears what is missing before it asks for a yes
+		b.sendFollowUp, asks(b.askFollowUp), op.May(func(ctx context.Context, in sendIn) error { // an AI hears what is missing before it asks for a yes
 			if !byAI(ctx) {
 				return nil
 			}

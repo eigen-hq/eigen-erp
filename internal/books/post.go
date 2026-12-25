@@ -178,13 +178,7 @@ func (b *Books) postOps() {
 	jobs.Handle(b.Jobs, "once-more", 1, 5, b.onceMore)
 	op.Add(b.R, op.Op{Name: "sendAgain", Kind: op.Reach, Lasting: "Die Mail ist unterwegs.", Title: text("Mail noch einmal verschickt", "Sent a mail again"),
 		About: "Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one; without one it goes where it went before. getDocument lists the mails and why one came back."},
-		b.sendAgain, op.Card(func(ctx context.Context, in againIn) (string, string) {
-			p, err := b.sent(ctx, in.ID)
-			if err != nil {
-				return "", ""
-			}
-			return text("Noch einmal an "+cmp.Or(in.To, p.To)+" schicken", "Send it again to "+cmp.Or(in.To, p.To)).Both(), p.Ref
-		}))
+		b.sendAgain, asks(b.askAgain))
 }
 
 type againIn struct {

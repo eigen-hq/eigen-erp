@@ -259,7 +259,9 @@ func (b *Books) retitle(c store.Changed) {
 			}
 			title := b.offered(d).Both()
 			if x.Kind == "sendDocument" && err == nil {
-				title, _ = b.toSend(ctx, sendIn{ID: x.Paper, To: x.To})
+				var t words.T
+				t, _, err = b.askSend(ctx, sendIn{ID: x.Paper, To: x.To})
+				title = t.Both()
 			}
 			if err == nil && title != "" && title != x.Title {
 				_, _, err = b.DB.Exec(ctx, `UPDATE proposal SET title=? WHERE id=?`, title, x.ID)

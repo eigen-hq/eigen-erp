@@ -340,9 +340,7 @@ func (b *Books) monthOps() {
 				return MonthView{}, err
 			}
 			return b.month(ctx, in.Month)
-		}, op.Card(func(ctx context.Context, in handIn) (string, string) {
-			return text("Unterlagen für "+monthName(in.Month, "de")+" übergeben", "Hand over the papers for "+monthName(in.Month, "en")).Both(), "month/" + in.Month
-		}))
+		}, asks(b.askHandOver))
 }
 
 // handOver makes the files of a month and sends them.

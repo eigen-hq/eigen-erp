@@ -52,13 +52,7 @@ func (b *Books) dunningOps() {
 		})
 	op.Add(b.R, op.Op{Name: "sendReminder", Kind: op.Reach, Lasting: "Die Erinnerung ist beim Kunden.", Title: text("An Zahlung erinnert", "Reminded about a payment"),
 		About: "Mails a customer a reminder about overdue invoices, with the letter as a PDF. Each invoice gets one letter per step."},
-		b.remind, op.Card(func(ctx context.Context, in remindIn) (string, string) {
-			v, docs, err := b.reminder(ctx, in)
-			if err != nil {
-				return "", ""
-			}
-			return v.title().Both(), ref("document", docs[0].ID)
-		}), op.May(func(ctx context.Context, in remindIn) error { // an AI hears what is missing before it asks for a yes
+		b.remind, asks(b.askRemind), op.May(func(ctx context.Context, in remindIn) error { // an AI hears what is missing before it asks for a yes
 			if !byAI(ctx) {
 				return nil
 			}
