@@ -77,6 +77,7 @@
       <div class="files">
         <a class="file" href="{{.At}}/pdf">PDF</a>
         {{if .Data}}<a class="file" href="{{.At}}/xml" download>{{.T "E-Rechnung" "E-invoice"}}<small>{{.T "für Ihre Buchhaltung" "for your bookkeeping"}}</small></a>{{end}}
+        {{range $i, $w := .With}}<a class="file" href="{{$.At}}/with-{{$w.N}}">{{$w.Name}}</a>{{end}}
       </div>
     </div>
     {{with .Pay}}

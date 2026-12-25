@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addCosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put purchases on the invoice
+         * @description Puts what was bought for a project on a draft invoice of it, as lines of their own, so the customer pays for that too: material, tickets, someone else's work. getDocument lists under more what there is. From then on it goes along by itself whenever the project is billed.
+         */
+        post: operations["addCosts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/answerQuestion": {
         parameters: {
             query?: never;
@@ -135,7 +155,7 @@ export interface paths {
         put?: never;
         /**
          * Billed a project
-         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it.
+         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it.
          */
         post: operations["billProject"];
         delete?: never;
@@ -2609,6 +2629,431 @@ export interface operations {
             };
         };
     };
+    addCosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the draft */
+                    id: number;
+                    /** @description which, by the number of the bill; left out: all that are not billed on yet */
+                    bills?: number[];
+                    /** @description per cent on top; left out: as the last time for this project */
+                    markup?: null | number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description quote, invoice or cancellation */
+                        kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
+                        /** @description empty while it is a draft */
+                        number?: string;
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
+                        state: string;
+                        partner?: number;
+                        project?: number;
+                        contract?: number;
+                        /** @description the quote it came from */
+                        quote?: number;
+                        /** @description the invoice a cancellation takes back */
+                        refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
+                        title?: string;
+                        day: string;
+                        /** @description to be paid by; for a quote: good until */
+                        due?: string;
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
+                        net: number;
+                        /** @description the same with tax */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        doc: {
+                            kind: string;
+                            number?: string;
+                            lang: string;
+                            seller: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                                taxNumber?: string;
+                                /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                                register?: string;
+                                directors?: string;
+                                website?: string;
+                                bank?: string;
+                                iban?: string;
+                                bic?: string;
+                            };
+                            buyer: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            title?: string;
+                            intro?: string;
+                            outro?: string;
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description a quantity, such as 1.5 */
+                                qty?: number;
+                                /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
+                                unit?: string;
+                                /** @description for one, without tax, in euros */
+                                price?: number;
+                                /** @description off this line, in per cent */
+                                discount?: number;
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description offered but not counted, on quotes only */
+                                optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            refers?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            refersDate?: string;
+                            order?: string;
+                            /** @description euros, such as 1200.50 */
+                            paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
+                        };
+                        /** @description the file as it went out */
+                        pdf?: number;
+                        xml?: number;
+                        issuedAt?: string;
+                        sentAt?: string;
+                        sentTo?: string;
+                        /** @description no reminder before this day */
+                        waitUntil?: string;
+                        /** @description the month it went to the tax advisor with */
+                        handed?: string;
+                        at: string;
+                        totals: {
+                            groups: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            tax: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description what is missing before it may go out */
+                        gaps: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                        /** @description the mail it goes out with */
+                        mail: {
+                            to: string;
+                            subject: string;
+                            text: string;
+                        };
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
+                            at: string;
+                        }[];
+                        reminders: {
+                            id: number;
+                            document: number;
+                            level: number;
+                            day: string;
+                            until: string;
+                            /** @description interest and fees asked for */
+                            extra?: number;
+                            file?: number;
+                            at: string;
+                        }[];
+                        /** @description the quote, the invoices or the cancellation that belong to it */
+                        related: {
+                            id: number;
+                            kind: string;
+                            step?: string;
+                            number?: string;
+                            state: string;
+                            partner?: number;
+                            /** @description who it is for */
+                            name: string;
+                            project?: number;
+                            title?: string;
+                            day: string;
+                            due?: string;
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            sentAt?: string;
+                            /** @description how many reminders went out */
+                            reminded?: number;
+                            paidOn?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            handed?: string;
+                        }[];
+                        /** @description days it is overdue */
+                        late?: number;
+                        /** @description booked hours that are billed with it */
+                        hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
+                        /** @description word for word what stands on it, when asked for */
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            /** @description what goes along */
+                            with?: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
+                        /** @description the customer's own page for it, without an account */
+                        link?: {
+                            /** @description whoever has this address can open the paper; empty: nobody has it yet, openLink makes it */
+                            url?: string;
+                            /** @description the last day it works; empty: as long as the invoice is open */
+                            until?: string;
+                            /** @description the customer can say yes to the quote there */
+                            accept?: boolean;
+                        };
+                        /** @description what the customer said there */
+                        replies: {
+                            id: number;
+                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            kind: string;
+                            /** @description as they typed it */
+                            name: string;
+                            /** @description their own words */
+                            text?: string;
+                            /** @description the optional lines they took, by number */
+                            chosen?: number[];
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description what they said yes to, with what they chose */
+                            gross?: number;
+                            /** @description the PDF it was said to */
+                            sha256?: string;
+                            /** @description the notice of withdrawal they were shown, for a private customer */
+                            terms?: string;
+                            sentTo?: string;
+                            answeredAt?: string;
+                            at: string;
+                            note?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     answerQuestion: {
         parameters: {
             query?: never;
@@ -2747,6 +3192,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -2779,6 +3226,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -2890,6 +3343,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -2963,6 +3428,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -3146,6 +3613,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -3178,6 +3647,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3289,6 +3764,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -3362,6 +3849,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -3519,6 +4008,12 @@ export interface operations {
                     share?: number;
                     /** @description instead of share, also for work billed by the hour: how much to ask for now, without tax */
                     sum?: number;
+                    /** @description for work by the hour: days sends a list of the hours along, names the same with who worked, empty text none; left out: as the last time */
+                    sheet?: null | string;
+                    /** @description for work by the hour: also bill what was bought for the project and is not billed on yet; left out: as the last time */
+                    costs?: null | boolean;
+                    /** @description per cent on top of those costs; left out: as the last time */
+                    markup?: null | number;
                 };
             };
         };
@@ -3639,6 +4134,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -3671,6 +4168,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -3782,6 +4285,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -3855,6 +4370,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -4041,6 +4558,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -4073,6 +4592,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -4184,6 +4709,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -4257,6 +4794,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -4508,6 +5047,8 @@ export interface operations {
                                     vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                     /** @description offered but not counted, on quotes only */
                                     optional?: boolean;
+                                    /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                    bill?: number;
                                 }[];
                                 early?: {
                                     /** @description per cent, such as 19 */
@@ -4540,6 +5081,12 @@ export interface operations {
                                 }[];
                                 /** @description per cent, such as 19 */
                                 down?: number;
+                                sheet?: string;
+                                with?: {
+                                    file: number;
+                                    name: string;
+                                    made?: boolean;
+                                }[];
                             };
                             /** @description the file as it went out */
                             pdf?: number;
@@ -4651,6 +5198,18 @@ export interface operations {
                             late?: number;
                             /** @description booked hours that are billed with it */
                             hours?: number;
+                            /** @description how many of the project's costs it bills on */
+                            costs?: number;
+                            /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                            more?: {
+                                /** @description the bill */
+                                id: number;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                day?: string;
+                                text: string;
+                                /** @description what it cost, without the tax that comes back */
+                                sum: number;
+                            }[];
                             /** @description how far the job is billed, when it is billed in several steps */
                             job?: {
                                 /** @description what was agreed, with tax; left out when nobody said */
@@ -4724,6 +5283,8 @@ export interface operations {
                                 outro?: string;
                                 close: string;
                                 signed: string;
+                                /** @description what goes along */
+                                with?: string;
                                 foot: string[][];
                                 /** @description the logo's file, shown in place of the name */
                                 logo?: number;
@@ -5056,6 +5617,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -5088,6 +5651,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -5199,6 +5768,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -5272,6 +5853,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -5652,6 +6235,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -5803,6 +6388,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -5835,6 +6422,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -5946,6 +6539,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -6019,6 +6624,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -6135,6 +6742,10 @@ export interface operations {
                     };
                     /** @description on a quote: per cent to be paid with the order; the progress invoice for it is ready once they accept */
                     down?: number;
+                    /** @description on an invoice that bills booked hours: days sends a list of them along, names the same with who worked; left out: no list */
+                    sheet?: string;
+                    /** @description files that go along with it, by their number: PDF, PNG, JPG, CSV, XLSX or ODS, 10 MB in all */
+                    with?: number[];
                     lines: {
                         title: string;
                         text?: string;
@@ -6153,6 +6764,8 @@ export interface operations {
                         vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                         /** @description offered but not counted, on quotes only */
                         optional?: boolean;
+                        /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                        bill?: number;
                     }[];
                 };
             };
@@ -6274,6 +6887,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -6306,6 +6921,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -6417,6 +7038,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -6490,6 +7123,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -7883,6 +8518,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -8036,6 +8673,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -8068,6 +8707,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -8179,6 +8824,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -8252,6 +8909,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -9227,6 +9886,8 @@ export interface operations {
                             page?: number;
                             findings?: number;
                             handed?: string;
+                            /** @description the customer's invoice it is billed on with */
+                            billed?: number;
                             at: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
@@ -9259,6 +9920,12 @@ export interface operations {
                             billed: number;
                             /** @description what was bought for it, without tax */
                             spent: number;
+                            /** @description of that, what is not billed on to the customer */
+                            costs?: number;
+                            /** @description it is billed on with the hours; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description per cent, such as 19 */
+                            markup?: number;
                             /** @description the last day someone worked on it */
                             last?: string;
                             due?: string;
@@ -9383,6 +10050,12 @@ export interface operations {
                             due?: string;
                             /** @description open or done */
                             state: string;
+                            /** @description how it is billed: days sends a list of the hours along, names the same with who worked */
+                            sheet?: string;
+                            /** @description and what is bought for it goes on its invoices too; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description with so many per cent on top */
+                            markup?: number;
                             at: string;
                         };
                         sum: {
@@ -9409,6 +10082,12 @@ export interface operations {
                             billed: number;
                             /** @description what was bought for it, without tax */
                             spent: number;
+                            /** @description of that, what is not billed on to the customer */
+                            costs?: number;
+                            /** @description it is billed on with the hours; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description per cent, such as 19 */
+                            markup?: number;
                             /** @description the last day someone worked on it */
                             last?: string;
                             due?: string;
@@ -9484,6 +10163,8 @@ export interface operations {
                             page?: number;
                             findings?: number;
                             handed?: string;
+                            /** @description the customer's invoice it is billed on with */
+                            billed?: number;
                             at: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
@@ -9491,6 +10172,16 @@ export interface operations {
                             printed?: number;
                             /** @description gross is an estimate until the payment is found on the account */
                             guess?: boolean;
+                        }[];
+                        /** @description for a customer's project by the hour: what of that is not billed on yet */
+                        costs?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
                         }[];
                         /** @description the app people book their time in; empty: here */
                         elsewhere?: string;
@@ -9671,6 +10362,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -10264,6 +10957,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -10296,6 +10991,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -10407,6 +11108,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -10480,6 +11193,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -10747,6 +11462,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -10904,6 +11621,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             months: number;
                             ahead: boolean;
@@ -11153,6 +11872,8 @@ export interface operations {
                             page?: number;
                             findings?: number;
                             handed?: string;
+                            /** @description the customer's invoice it is billed on with */
+                            billed?: number;
                             at: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
@@ -11518,6 +12239,12 @@ export interface operations {
                             billed: number;
                             /** @description what was bought for it, without tax */
                             spent: number;
+                            /** @description of that, what is not billed on to the customer */
+                            costs?: number;
+                            /** @description it is billed on with the hours; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description per cent, such as 19 */
+                            markup?: number;
                             /** @description the last day someone worked on it */
                             last?: string;
                             due?: string;
@@ -12109,6 +12836,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -12141,6 +12870,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -12252,6 +12987,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -12325,6 +13072,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -12914,6 +13663,8 @@ export interface operations {
                             vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                             /** @description offered but not counted, on quotes only */
                             optional?: boolean;
+                            /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                            bill?: number;
                         }[];
                         /** @description every 1, 3, 6 or 12 months; 1 when left out */
                         months?: number;
@@ -12961,6 +13712,8 @@ export interface operations {
                             vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                             /** @description offered but not counted, on quotes only */
                             optional?: boolean;
+                            /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                            bill?: number;
                         }[];
                         months: number;
                         ahead: boolean;
@@ -13190,6 +13943,12 @@ export interface operations {
                         due?: string;
                         /** @description open or done */
                         state?: string;
+                        /** @description for work by the hour: what goes along with its invoices: days sends a list of the hours, names the same with who worked, empty text none */
+                        sheet?: string;
+                        /** @description for work by the hour: what is bought for it goes on its invoices too */
+                        passOn?: null | boolean;
+                        /** @description with so many per cent on top */
+                        markup?: number;
                     };
                 };
             };
@@ -13224,6 +13983,12 @@ export interface operations {
                             due?: string;
                             /** @description open or done */
                             state: string;
+                            /** @description how it is billed: days sends a list of the hours along, names the same with who worked */
+                            sheet?: string;
+                            /** @description and what is bought for it goes on its invoices too; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description with so many per cent on top */
+                            markup?: number;
                             at: string;
                         };
                         sum: {
@@ -13250,6 +14015,12 @@ export interface operations {
                             billed: number;
                             /** @description what was bought for it, without tax */
                             spent: number;
+                            /** @description of that, what is not billed on to the customer */
+                            costs?: number;
+                            /** @description it is billed on with the hours; left out: nobody said yet */
+                            passOn?: null | boolean;
+                            /** @description per cent, such as 19 */
+                            markup?: number;
                             /** @description the last day someone worked on it */
                             last?: string;
                             due?: string;
@@ -13325,6 +14096,8 @@ export interface operations {
                             page?: number;
                             findings?: number;
                             handed?: string;
+                            /** @description the customer's invoice it is billed on with */
+                            billed?: number;
                             at: string;
                             /** @description when the paper is not in euros */
                             currency?: string;
@@ -13332,6 +14105,16 @@ export interface operations {
                             printed?: number;
                             /** @description gross is an estimate until the payment is found on the account */
                             guess?: boolean;
+                        }[];
+                        /** @description for a customer's project by the hour: what of that is not billed on yet */
+                        costs?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
                         }[];
                         /** @description the app people book their time in; empty: here */
                         elsewhere?: string;
@@ -13564,6 +14347,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -13596,6 +14381,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -13707,6 +14498,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -13780,6 +14583,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -13922,6 +14727,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -14170,6 +14977,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -14801,6 +15610,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -14886,6 +15697,10 @@ export interface operations {
                         };
                         /** @description on a quote: per cent to be paid with the order; the progress invoice for it is ready once they accept */
                         down?: number;
+                        /** @description on an invoice that bills booked hours: days sends a list of them along, names the same with who worked; left out: no list */
+                        sheet?: string;
+                        /** @description files that go along with it, by their number: PDF, PNG, JPG, CSV, XLSX or ODS, 10 MB in all */
+                        with?: number[];
                         lines?: {
                             title: string;
                             text?: string;
@@ -14904,6 +15719,8 @@ export interface operations {
                             vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                             /** @description offered but not counted, on quotes only */
                             optional?: boolean;
+                            /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                            bill?: number;
                         }[];
                     };
                 };
@@ -15026,6 +15843,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -15058,6 +15877,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -15169,6 +15994,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -15242,6 +16079,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -16228,6 +17067,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -16260,6 +17101,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -16371,6 +17218,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -16444,6 +17303,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
@@ -16686,6 +17547,8 @@ export interface operations {
                                 vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
                                 /** @description offered but not counted, on quotes only */
                                 optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
                             }[];
                             early?: {
                                 /** @description per cent, such as 19 */
@@ -16718,6 +17581,12 @@ export interface operations {
                             }[];
                             /** @description per cent, such as 19 */
                             down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                         };
                         /** @description the file as it went out */
                         pdf?: number;
@@ -16829,6 +17698,18 @@ export interface operations {
                         late?: number;
                         /** @description booked hours that are billed with it */
                         hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
                         /** @description how far the job is billed, when it is billed in several steps */
                         job?: {
                             /** @description what was agreed, with tax; left out when nobody said */
@@ -16902,6 +17783,8 @@ export interface operations {
                             outro?: string;
                             close: string;
                             signed: string;
+                            /** @description what goes along */
+                            with?: string;
                             foot: string[][];
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;

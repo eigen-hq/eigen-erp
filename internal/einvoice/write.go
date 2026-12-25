@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -16,6 +18,14 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 )
+
+// Kind is the type of a file that may go along with an e-invoice, by its name; empty: it may not.
+func Kind(name string) string {
+	return map[string]string{
+		".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".csv": "text/csv",
+		".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+	}[strings.ToLower(path.Ext(name))]
+}
 
 // Profile is how the data is written.
 type Profile string
@@ -35,9 +45,17 @@ type Problems []string
 
 func (p Problems) Error() string { return strings.Join(p, "; ") }
 
-// Write makes the XML. It refuses what a recipient's software would refuse.
-func Write(d sales.Doc, p Profile) ([]byte, error) {
+// Write makes the XML. It refuses what a recipient's software would refuse. What goes along is named in
+// it; with an XRechnung, which comes alone, the files themselves are inside.
+func Write(d sales.Doc, p Profile, along ...File) ([]byte, error) {
 	inv := build(d, p)
+	for _, e := range d.With {
+		doc := lib.Document{IssuerAssignedID: e.Name, TypeCode: "916", Name: strings.TrimSuffix(e.Name, path.Ext(e.Name))}
+		if i := slices.IndexFunc(along, func(f File) bool { return f.Name == e.Name }); i >= 0 && p == XRechnung {
+			doc.AttachmentFilename, doc.AttachmentMimeCode, doc.AttachmentBinaryObject = e.Name, Kind(e.Name), along[i].Data
+		}
+		inv.AdditionalReferencedDocument = append(inv.AdditionalReferencedDocument, doc)
+	}
 	if err := inv.Validate(); err != nil {
 		var v *lib.ValidationError
 		if !errors.As(err, &v) {

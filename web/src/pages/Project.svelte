@@ -32,6 +32,8 @@
   let sheet = $state<"" | "bill" | "time" | "edit">(""), w = $state<Out<"getProject">["worked"][number]>();
   const byDay = $derived([...Map.groupBy(d?.worked ?? [], (x) => x.day)]);
   let all = $state(false);
+  // Bought for the customer and not billed on yet, unless they said it never is.
+  const costs = $derived(p?.passOn === false ? [] : (d?.costs ?? []));
   // An invoice that is written and not out yet: it goes first, before another one starts.
   const waits = $derived(d?.papers.find((x) => x.kind === "invoice" && x.state === "draft"));
   const doing = new Doing();
@@ -65,8 +67,8 @@
         />
         <div class="acts">
           {#if waits}<a class="b p l" href="/income/{waits.id}"><Icon name="files" size={14} />{t("Entwurf ansehen", "See the draft")}</a>{/if}
-          {#if s.openSum > 0 && waits?.step !== "final"}<button class={["b l", !waits && "p"]} onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
-          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && !waits && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
+          {#if (s.openSum > 0 || costs.length) && waits?.step !== "final"}<button class={["b l", !waits && "p"]} onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
+          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && !costs.length && !waits && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
           <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, ...(p.billing === "hours" && s.openSum <= 0 && s.partner && p.state === "open" ? [{ label: t("Abschlag verlangen", "Ask for a part in advance"), hint: t("Geld für Arbeit, die noch kommt.", "Money for work still to come."), press: () => void (sheet = "bill") }] : []), p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
         </div>
       </div>
@@ -90,6 +92,7 @@
     {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={9} /></section>{/if}
     <section class="card">
       <p class="ct">{t("Was es gekostet hat", "What it cost")}{#if d.bills.length}<span class="end">{plural(d.bills.length, ["Beleg", "Belege"], ["bill", "bills"])}, {about(s.spent)}</span>{/if}</p>
+      {#if costs.length && !waits}<p class="t2 small on">{t(`${plural(costs.length, ["Beleg ist", "Belege sind"], ["", ""])} noch nicht an ${s.who || "den Kunden"} weiterberechnet. Beim Abrechnen kommt das mit auf die Rechnung.`, `${plural(costs.length, ["", ""], ["bill is", "bills are"])} not billed on to ${s.who || "the customer"} yet. It goes on the next invoice you write.`)}</p>{/if}
       {#if d.bills.length}<Bills bills={d.bills} {names} open={9} />{/if}
       <Drop slim project={id} title={t("Belege für dieses Projekt hierher ziehen", "Drop bills for this project here")} />
     </section>

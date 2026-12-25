@@ -1,6 +1,7 @@
 package sales
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/vat"
@@ -17,6 +18,19 @@ type Gap struct {
 	Where string `json:"where"`
 	// Line counts from 1, 0 for the whole document.
 	Line int `json:"line,omitempty"`
+}
+
+// Authority checks what an XRechnung needs on top: whom to ask, where to answer electronically, and
+// both places with their postal code.
+func (d Doc) Authority() []Gap {
+	var g []Gap
+	for _, x := range []struct{ is, name, where string }{{d.Seller.Phone, "seller-phone", "company"}, {d.Seller.Email, "seller-email", "company"}, {d.Buyer.Email, "buyer-email", "customer"},
+		{d.Seller.Zip, "seller-address", "company"}, {d.Buyer.Zip, "buyer-address", "customer"}, {d.Buyer.City, "buyer-address", "customer"}} {
+		if x.is == "" && !slices.ContainsFunc(g, func(o Gap) bool { return o.Name == x.name }) {
+			g = append(g, Gap{Name: x.name, Where: x.where})
+		}
+	}
+	return g
 }
 
 // Gaps checks what § 14 UStG wants on an invoice. An invoice with gaps never gets a number.

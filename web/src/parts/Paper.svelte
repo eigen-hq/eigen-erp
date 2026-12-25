@@ -239,6 +239,7 @@
         <Words class="e outro" placeholder={t("Noch ein Satz zum Schluss?", "A sentence at the end?")} label={t("Satz am Ende", "Closing sentence")} value={doc.outro} change={(outro) => change?.({ outro })} />
       {:else if page.outro}<p class="outro">{page.outro}</p>{/if}
       <p class="close">{page.close}<br />{page.signed}</p>
+      {#if page.with}<p class="with">{page.with}</p>{/if}
       <footer>{#each page.foot as col, i (i)}<div>{#each col as l (l)}{l}<br />{/each}</div>{/each}</footer>
     {/if}
   </div>
@@ -485,7 +486,12 @@
     font-size: calc(var(--pt) * 7);
     line-height: 1.4;
   }
-  .close {
+  .with {
+    margin-top: calc(var(--m) * 4);
+    color: var(--g);
+    font-size: calc(var(--pt) * 8.5);
+  }
+  :is(.close, .with):last-of-type {
     margin-bottom: calc(var(--m) * 6);
   }
 

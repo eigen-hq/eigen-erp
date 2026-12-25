@@ -77,6 +77,8 @@ type Line struct {
 	Vat      vat.Key     `json:"vat,omitempty"`
 	// Optional is offered but not counted, on quotes only.
 	Optional bool `json:"optional,omitempty" jsonschema:"offered but not counted, on quotes only"`
+	// Bill is the company's own bill this line passes on. It stands nowhere on the paper.
+	Bill int64 `json:"bill,omitempty" jsonschema:"on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes"`
 }
 
 // Net is what the line comes to, without tax.
@@ -115,6 +117,24 @@ type Doc struct {
 	Before []Earlier `json:"before,omitempty"`
 	// Down is what a quote asks for with the order, off the whole.
 	Down amount.Rate `json:"down,omitempty"`
+	// Sheet lists the hours of the invoice on a paper of their own that goes along: Days, or Names with who worked.
+	Sheet string `json:"sheet,omitempty"`
+	// With is what goes along with it.
+	With []Enclosure `json:"with,omitempty"`
+}
+
+// How the hours go along.
+const (
+	Days  = "days"
+	Names = "names"
+)
+
+// Enclosure is a file that goes along with a document.
+type Enclosure struct {
+	File int64  `json:"file"`
+	Name string `json:"name"`
+	// Made by the app when the paper went out, such as the list of hours.
+	Made bool `json:"made,omitempty"`
 }
 
 // Earlier is a part invoice and what was paid on it, by its tax.
@@ -255,6 +275,7 @@ func Cancel(d Doc) Doc {
 	c := d
 	c.Kind, c.Number, c.Refers, c.RefersDate = Cancellation, "", d.Number, d.Date
 	c.Date, c.Due, c.Early, c.Paid, c.Intro, c.Outro = Day{}, Day{}, Early{}, 0, "", ""
+	c.Sheet, c.With = "", nil
 	c.Lines = make([]Line, len(d.Lines))
 	for i, l := range d.Lines {
 		l.Qty = -l.Qty

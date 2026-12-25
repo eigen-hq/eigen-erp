@@ -389,7 +389,7 @@ func (d *demo) plan() {
 	})
 	d.on(58, func() {
 		d.do("answerQuote", m{"id": d.last("quote"), "yes": true})
-		d.ids["desk"] = d.do("saveProject", m{"change": m{"name": "Empfang Hotel am Markt", "partner": d.known("hotel"), "about": "Empfangstresen in Nussbaum, Abrechnung nach Stunden", "rate": 68, "minutes": 120 * 60, "activities": []string{"Werkstatt", "Montage"}, "due": d.day(-12)}})
+		d.ids["desk"] = d.do("saveProject", m{"change": m{"name": "Empfang Hotel am Markt", "partner": d.known("hotel"), "about": "Empfangstresen in Nussbaum, Abrechnung nach Stunden", "rate": 68, "minutes": 120 * 60, "activities": []string{"Werkstatt", "Montage"}, "due": d.day(-12), "sheet": "days"}})
 	})
 	d.hours()
 
@@ -451,6 +451,9 @@ func (d *demo) plan() {
 	wood(4, "26-12640", 147000, -1, func(x *sales.Doc) { x.Seller.IBAN, x.Seller.Bank = iban("50010517", 5433221), "" })
 	d.bill(71, "fitting", "BN-88120", "Scharniere und Griffe", 9, nil, line("Topfscharnier 110°", 40000, "piece", 620), line("Griff Messing", 16000, "piece", 990))
 	d.bill(30, "fitting", "BN-90417", "Auszüge", 12, nil, line("Vollauszug 500 mm, Paar", 14000, "piece", 2330))
+	d.on(30, func() { // for the hotel's counter, and not billed on yet
+		d.do("updateExpense", m{"id": d.newest("BN-90417"), "change": m{"project": d.ids["desk"]}})
+	})
 	d.bill(9, "tools", "R-55218", "Tauchsäge", -1, func(x *sales.Doc) { x.Due = d.day(-2) }, flat("Tauchsäge mit Führungsschiene", 54538))
 	d.bill(6, "paint", "WL-3307", "Hartwachsöl", -1, func(x *sales.Doc) { x.Early = sales.Early{Rate: 300, Days: 10}; x.Due = d.day(-24) }, line("Hartwachsöl seidenmatt, 10 l", 3000, "piece", 11900))
 
@@ -479,6 +482,13 @@ func (d *demo) known(customer string) int64 {
 	p, err := d.meet(who.With(d.ctx, who.App(who.Rule, "de")), PartnerInfo{Party: customers[customer]})
 	d.fail(err)
 	return p.ID
+}
+
+// newest finds a bill by its number.
+func (d *demo) newest(number string) int64 {
+	id, err := store.One[int64](d.ctx, d.DB, `SELECT max(id) FROM expense WHERE number=?`, number)
+	d.fail(err)
+	return id
 }
 
 func (d *demo) last(kind string) int64 {

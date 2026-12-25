@@ -94,7 +94,7 @@ b { font-weight: 600; }
 <table class="do"><tr><td><b>Das regeln wir selbst:</b> Haben wir eine Kasse, braucht sie ein eigenes Kassenbuch und eine eigene Beschreibung. Das gilt auch für jede elektronische Kasse und für andere Programme, aus denen Umsätze kommen.</td></tr></table>
 
 <h2>8. Stunden</h2>
-<p>Arbeitszeit auf Projekten {{if .Hours}}kommt aus {{join .Hours}} und wird dort gebucht{{else}}wird im Programm gebucht{{end}}. Aus berechenbaren Stunden wird ein Entwurf, und eine Person gibt die Rechnung frei. Berechnete Stunden sind mit ihrer Rechnung verbunden.</p>
+<p>Arbeitszeit auf Projekten {{if .Hours}}kommt aus {{join .Hours}} und wird dort gebucht{{else}}wird im Programm gebucht{{end}}. Aus berechenbaren Stunden wird ein Entwurf, und eine Person gibt die Rechnung frei. Berechnete Stunden sind mit ihrer Rechnung verbunden. Auf Wunsch geht eine Liste davon als Anlage mit und wird mit der Rechnung aufbewahrt. Was für ein Projekt gekauft wurde, kann auf dessen Rechnung weiterberechnet werden. Der Beleg ist dann mit ihr verbunden und kommt auf keine zweite.</p>
 
 <h2>9. Der Monat und die Übergabe</h2>
 <p>Das Programm schaut nach jedem Monat, ob jede Zahlung einen Beleg hat, jeder Beleg geprüft ist und der Kontoauszug da ist, und fragt nach, was fehlt. {{if .Advisor.Email}}Der Monat geht an {{if .Advisor.Name}}{{.Advisor.Name}} ({{.Advisor.Email}}){{else}}{{.Advisor.Email}}{{end}}{{else}}Der Monat wird heruntergeladen und weitergegeben{{end}}: Buchungen und Kontakte im Format von DATEV (Kontenrahmen SKR{{.Advisor.Chart}}) und alle Belege als Dateien. Die übergebenen Dateien bleiben gespeichert. Kommt später etwas dazu, geht es als Nachtrag hinterher.</p>

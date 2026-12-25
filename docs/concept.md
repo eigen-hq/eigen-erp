@@ -79,7 +79,8 @@ who book their hours and hand in receipts without seeing everybody's money.
    car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
    left the account; until then the sum is an estimate and says so.
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
-   is there, otherwise here.
+   is there, otherwise here. What was bought for the customer goes on the invoice too, once and with or without
+   something on top, and a list of the hours goes along. How it was done the last time holds for the next.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
    and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how

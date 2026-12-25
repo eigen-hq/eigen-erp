@@ -36,6 +36,12 @@ func gapWords(g sales.Gap) words.T {
 		return text("Die eigene Steuernummer oder USt-IdNr. fehlt.", "Your own tax number or VAT ID is missing.")
 	case "seller-iban":
 		return text("Das eigene Bankkonto fehlt, auf das gezahlt werden soll.", "Your own bank account to pay to is missing.")
+	case "seller-phone":
+		return text("Eure Telefonnummer fehlt. Behörden nehmen eine Rechnung nur mit ihr an.", "Your phone number is missing. Authorities take an invoice only with it.")
+	case "seller-email":
+		return text("Eure Mailadresse fehlt. Behörden nehmen eine Rechnung nur mit ihr an.", "Your mail address is missing. Authorities take an invoice only with it.")
+	case "buyer-email":
+		return text("Die Mailadresse des Kunden fehlt. Ohne sie weist seine Software die E-Rechnung ab.", "The customer's mail address is missing. Without it their software turns the e-invoice away.")
 	case "buyer-name":
 		return text("Es steht noch nicht darauf, für wen es ist.", "It does not say yet who it is for.")
 	case "buyer-address":

@@ -87,3 +87,18 @@ func TestSlip(t *testing.T) {
 		keep(t, x.Name, pdf)
 	}
 }
+
+func TestHours(t *testing.T) {
+	h := Hours{Doc: salestest.Plain()}
+	for i := range 60 {
+		h.Time = append(h.Time, Time{Day: h.Doc.Date.Plus(i/3 - 30), What: []string{"Werkstatt", "Montage", ""}[i%3], Note: "Tresen, Nussbaum", Who: "Jonas Becker", Minutes: 20 + i})
+	}
+	for _, sheet := range []string{sales.Days, sales.Names} {
+		h.Doc.Sheet = sheet
+		pdf, err := h.PDF(Look{Color: "#1f5b46"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep(t, "hours "+sheet, pdf)
+	}
+}

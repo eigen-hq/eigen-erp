@@ -46,6 +46,7 @@ h1 { font-size: 17pt; font-weight: 700; line-height: 1.2; margin: 0 0 1mm 0; col
 .pay .hint { font-size: 8pt; color: #6b6e76; }
 .outro { margin-top: 5mm; }
 .close { margin-top: 5mm; page-break-inside: avoid; }
+.with { margin-top: 5mm; font-size: 8.5pt; color: #6b6e76; }
 .foot { position: running(foot); font-family: paper; font-size: 7pt; line-height: 1.4; color: #6b6e76; }
 .foot table { width: 100%; border-top: 0.3pt solid #dcdde1; }
 .foot td { vertical-align: top; padding: 2.4mm 4mm 0 0; }

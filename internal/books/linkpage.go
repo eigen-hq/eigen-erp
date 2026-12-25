@@ -65,6 +65,7 @@ type guestPage struct {
 	Pay                    *payHere
 	Keep                   string // the way back with what was ticked
 	Data                   bool   // there is an e-invoice
+	With                   []numbered
 	Next, NextName         string // the paper that counts in place of this one
 	Mail                   string
 	Said                   string
@@ -76,6 +77,12 @@ type guestPage struct {
 
 // T picks the words in the paper's language.
 func (p guestPage) T(de, en string) string { return text(de, en).In(p.Lang) }
+
+// numbered is a file that goes along, by its place.
+type numbered struct {
+	N    int
+	Name string
+}
 
 // row is a line of the paper; an optional one can be taken here.
 type row struct {
@@ -303,6 +310,10 @@ func (b *Books) pageFile(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Content-Disposition", `attachment; filename="factur-x.xml"`)
 		_, _ = w.Write(raw)
 		return nil
+	case strings.HasPrefix(file, "with-"):
+		if n, err := strconv.Atoi(file[5:]); err == nil && n >= 1 && n <= len(d.Doc.With) {
+			return b.Files.Serve(w, r, d.Doc.With[n-1].File)
+		}
 	case file == "logo" && c.Look.Logo != 0:
 		return b.Files.Serve(w, r, c.Look.Logo)
 	case file == "sum" && d.Kind == sales.Quote && d.State == sent:
@@ -325,6 +336,9 @@ func (b *Books) guestPage(r *http.Request, with []int) (guestPage, error) {
 	}
 	l, today, doc := d.Doc.Lang, b.Today(), d.Doc
 	v := guestPage{Lang: l, At: "/p/" + r.PathValue("token"), View: "paper", Quote: d.Kind == sales.Quote, Private: p.Private, Mail: d.SentTo, Seller: doc.Seller, Colors: colorsOf(c.Look.Color)}
+	for i, e := range doc.With {
+		v.With = append(v.With, numbered{i + 1, e.Name})
+	}
 	y := yes(said)
 	var chosen []int
 	v.Can = c.mayAccept(p, d) && d.State == sent && doc.Due.Until(today) <= 0

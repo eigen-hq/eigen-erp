@@ -167,7 +167,7 @@ test("a customer accepts a quote on their own page, and the office knows at once
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Abschlagsrechnung");
   await page.getByRole("button", { name: "Ansehen und senden" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
-  await page.getByRole("button", { name: "Ist schon bezahlt" }).click();
+  await page.getByRole("button", { name: "Schon bezahlt" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Ja, ist da" }).click();
   await page.locator("aside").getByRole("link", { name: /^Angebot A-/ }).click();
   await page.getByRole("button", { name: "Schlussrechnung schreiben" }).click();

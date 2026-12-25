@@ -152,9 +152,10 @@ func (x *pack) sheets() []sheet {
 		{Table: table("ausgangsbelege", "Rechnungen, Stornos und Angebote, die verschickt wurden", key(""), txt("Art", "Rechnung, Abschlagsrechnung, Schlussrechnung, Storno oder Angebot"), txt("Belegnummer", ""), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", "bei Angeboten: gültig bis"), to("Kontakt", "Kontakte"), txt("Empfaenger", "Name auf dem Papier"), txt("Betreff", ""),
 			to("Projekt", "Projekte"), to("Vertrag", "Vertraege"), to("Storniert", "Ausgangsbelege"), to("Ersetzt", "Ausgangsbelege"), to("Schlussrechnung", "Ausgangsbelege"), txt("Aus_Angebot", "Nummer des Angebots"), eur("Netto", "wie auf dem Papier"), eur("Steuer", ""), eur("Brutto", ""),
 			eur("Abschlaege_netto", "auf einer Schlussrechnung abgezogen, weil es auf Abschlagsrechnungen bezahlt wurde"), eur("Abschlaege_Steuer", ""), eur("Bezahlt", "Zahlungen und gewährtes Skonto"), txt("Stand", "heute"),
-			txt("Ausgestellt", stamp), txt("Verschickt", stamp), txt("Verschickt_an", ""), txt("Uebergeben_mit", "Monat, mit dem die Steuerberatung es bekam"), txt("Datei", "das Papier in diesem Paket"), txt("Datei_XML", "die E-Rechnung als Daten"), txt("SHA256", "Prüfsumme der Datei")),
+			txt("Ausgestellt", stamp), txt("Verschickt", stamp), txt("Verschickt_an", ""), txt("Uebergeben_mit", "Monat, mit dem die Steuerberatung es bekam"), txt("Datei", "das Papier in diesem Paket"), txt("Datei_XML", "die E-Rechnung als Daten"), txt("SHA256", "Prüfsumme der Datei"), txt("Anlagen", "was mitging, in diesem Paket")),
 			sql: `SELECT d.id, ` + inGerman("CASE WHEN d.kind='invoice' THEN d.kind||d.step ELSE d.kind END", map[string]string{"invoice": "Rechnung", "invoicepart": "Abschlagsrechnung", "invoicefinal": "Schlussrechnung", "cancellation": "Storno", "quote": "Angebot"}) + `, d.number, d.day, d.doc->>'from', d.doc->>'to', d.due, d.partner, d.doc->'buyer'->>'name', d.title, d.project, d.contract, d.refers, d.replaces, d.merged, (SELECT number FROM document q WHERE q.id=d.quote),
-				d.doc, 0, 0, 0, 0, d.paid, ` + inGerman("d.state", map[string]string{"open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt", merged: "in der Schlussrechnung"}) + `, d.issued_at, d.sent_at, d.sent_to, d.handed, p.name, p.size, p.sha256, q.name, q.size, q.sha256
+				d.doc, 0, 0, 0, 0, d.paid, ` + inGerman("d.state", map[string]string{"open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt", merged: "in der Schlussrechnung"}) + `, d.issued_at, d.sent_at, d.sent_to, d.handed, p.name, p.size, p.sha256, q.name, q.size, q.sha256,
+				(SELECT json_group_array(json_object('name', w.value->>'name', 'size', f.size, 'sha', f.sha256)) FROM json_each(d.doc, '$.with') w JOIN kit_file f ON f.id=w.value->>'file')
 				FROM document d LEFT JOIN kit_file p ON p.id=d.pdf LEFT JOIN kit_file q ON q.id=d.xml WHERE d.id IN (` + docs + `) ORDER BY d.id`,
 			row: func(v []any, put func(...any) error) error {
 				dir := "rechnungen"
@@ -175,7 +176,18 @@ func (x *pack) sheets() []sheet {
 				if pdf == nil {
 					v[29] = v[32]
 				}
-				return put(append(v[:27:27], pdf, xml, v[29])...)
+				var with []struct {
+					Name, SHA string
+					Size      int64
+				}
+				if err := json.Unmarshal([]byte(str(v[33])), &with); err != nil {
+					return err
+				}
+				var along []string
+				for _, w := range with {
+					along = append(along, str(x.paper(dir, str(v[2])+" "+strings.TrimSuffix(w.Name, path.Ext(w.Name)), w.Name, w.Size, w.SHA)))
+				}
+				return put(append(v[:27:27], pdf, xml, v[29], strings.Join(along, "; "))...)
 			}},
 		{Table: table("ausgangspositionen", "Die Zeilen der Ausgangsbelege", audit.Column{Name: "Beleg", About: "Nr in der Tabelle Ausgangsbelege", Kind: audit.Whole, Key: true, Of: "Ausgangsbelege"}, audit.Column{Name: "Zeile", Kind: audit.Whole, Key: true},
 			txt("Leistung", ""), txt("Beschreibung", ""), audit.Column{Name: "Menge", Kind: audit.Fine}, txt("Einheit", ""), eur("Einzelpreis", "ohne Umsatzsteuer"), eur("Rabatt", "Prozent"), eur("Netto", ""), txt("Steuer", ""), eur("Steuersatz", "Prozent"), txt("Zaehlt", "nein: wahlweise angeboten, nicht in der Summe")),

@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"path"
 	"strings"
 	"time"
 
@@ -165,6 +166,7 @@ type Page struct {
 	Outro    string       `json:"outro,omitempty"`
 	Close    string       `json:"close"`
 	Signed   string       `json:"signed"`
+	With     string       `json:"with,omitempty" jsonschema:"what goes along"`
 	Foot     [][]string   `json:"foot"`
 	Logo     string       `json:"-"`
 	LogoFile int64        `json:"logo,omitempty" jsonschema:"the logo's file, shown in place of the name"`
@@ -301,6 +303,7 @@ func view(d sales.Doc, look Look) Page {
 		}
 	}
 	v.Close, v.Signed = w.Close, cmp.Or(s.Contact, s.Name)
+	v.With = along(w, d)
 	v.Foot = [][]string{
 		filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)),
 		filled(s.Phone, s.Email, s.Website),
@@ -308,6 +311,25 @@ func view(d sales.Doc, look Look) Page {
 		filled(s.Bank, iban(s.IBAN), label("BIC", s.BIC)),
 	}
 	return v
+}
+
+// along names what goes along, without the ends of the files' names.
+func along(w words, d sales.Doc) string {
+	var l []string
+	made := false
+	for _, e := range d.With {
+		l, made = append(l, strings.TrimSuffix(e.Name, path.Ext(e.Name))), made || e.Made
+	}
+	if d.Sheet != "" && !made {
+		l = append(l, w.HoursList)
+	}
+	switch len(l) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf(w.With, l[0])
+	}
+	return fmt.Sprintf(w.WithMany, strings.Join(l, ", "))
 }
 
 // earlier is the line about a part invoice, with the tax in what was paid on it.

@@ -7,7 +7,8 @@
   import Menu, { type Item } from "@cell/app/Menu.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, called, eur, exact, kindOf, plus, stands, today } from "../lib.ts";
+  import { api, called, eur, exact, kindOf, plural, plus, stands, today } from "../lib.ts";
+  import Along from "../parts/Along.svelte";
   import Asked from "../parts/Asked.svelte";
   import Dot from "../parts/Dot.svelte";
   import Job from "../parts/Job.svelte";
@@ -178,7 +179,7 @@
               <button class="b p l" onclick={() => (sheet = "remind")}><Icon name="bell" size={14} />{t("An die Zahlung erinnern", "Remind them")}</button>
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Ist bezahlt", "It is paid")}</button>
             {:else if open}
-              <button class="b l" onclick={() => (sheet = "paid")}>{t("Ist schon bezahlt", "It is already paid")}</button>
+              <button class="b l" onclick={() => (sheet = "paid")}>{t("Schon bezahlt", "Already paid")}</button>
             {/if}
             {#if d.pdf && !job}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
             {#if more.length}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
@@ -186,6 +187,7 @@
         </div>
         {#if d.job}<div class="card"><Job j={d.job} /></div>{/if}
         <div class="card"><Life {steps} /></div>
+        {#if draft}<div class="card"><Along {d} {change} /></div>{/if}
         {#each asked as r (r.id)}
           <div class="card ask">
             <b>{r.kind === "withdrawn" ? t("Der Kunde widerruft", "The customer withdraws") : t("Der Kunde fragt", "The customer asks")}</b>
@@ -198,7 +200,7 @@
             {/if}
           </div>
         {/each}
-        {#if d.payments.length || d.related.length || d.project || d.hours || d.link?.url}
+        {#if d.payments.length || d.related.length || d.project || d.link?.url || (!draft && d.doc.with?.length)}
           <div class="card with">
             {#if d.link?.url}<a class="row" href={d.link.url} target="_blank" rel="noopener"><Icon name="globe" size={16} /><span class="mid">{t("Seite des Kunden", "The customer's page")}<small>{d.link.accept ? t("Dort kann er annehmen, ablehnen oder fragen", "They can accept, decline or ask there") : t("So sieht er das Papier", "This is how they see the paper")}</small></span></a>{/if}
             {#each d.payments as p (p.id)}
@@ -207,7 +209,8 @@
             {#each d.related as r (r.id)}
               <a class="row" href="/income/{r.id}"><Icon name="files" size={16} /><span class="mid">{r.number ? called(r) : kindOf(r)}<small>{stands(r).text}</small></span><b>{exact(r.gross)}</b></a>
             {/each}
-            {#if d.project}<a class="row" href="/projects/{d.project}"><Icon name="todo" size={16} /><span class="mid">{t("Zum Projekt", "To the project")}{#if d.hours}<small>{t(`${d.hours} Stunden sind hier abgerechnet`, `${d.hours} hours are billed here`)}</small>{/if}</span></a>{/if}
+            {#if !draft}{#each d.doc.with ?? [] as f (f.file)}<a class="row" href={fileURL(f.file)} target="_blank" rel="noopener"><Icon name="clip" size={16} /><span class="mid">{f.name.replace(/\.\w+$/, "")}<small>{t("Ging mit", "Went along")}</small></span></a>{/each}{/if}
+            {#if d.project}<a class="row" href="/projects/{d.project}"><Icon name="todo" size={16} /><span class="mid">{t("Zum Projekt", "To the project")}{#if d.hours || d.costs}<small>{[d.hours && plural(d.hours, ["Stunde", "Stunden"], ["hour", "hours"]), d.costs && plural(d.costs, ["Beleg", "Belege"], ["bill", "bills"])].filter(Boolean).join(t(" und ", " and "))} {t("abgerechnet", "billed here")}</small>{/if}</span></a>{/if}
           </div>
         {/if}
         {#if !draft}<details class="card"><summary>{t("Was damit passiert ist", "What happened with it")}</summary><Log ref="document/{id}" tables={["document", "payment", "reminder", "reply", "link"]} limit={20} /></details>{/if}
@@ -219,7 +222,7 @@
         title={draft ? t(`${kindOf(d)} senden`, "Send it") : t("Noch einmal senden", "Send again")}
         mail={d.mail}
         partner={d.partner}
-        files={[kindOf(d) + ".pdf" + (d.kind === "quote" ? "" : t(", mit E-Rechnung darin", ", with the e-invoice inside"))]}
+        files={[kindOf(d) + ".pdf" + (d.kind === "quote" ? "" : t(", mit E-Rechnung darin", ", with the e-invoice inside")), ...(d.doc.with ?? []).map((f) => f.name), ...(draft && d.doc.sheet ? [t("Stundennachweis.pdf", "Timesheet.pdf")] : [])]}
         yes={t("Senden", "Send")}
         hint={draft ? t("Statt … setze ich beim Senden die Nummer ein. Danach ändert sich nichts mehr.", "I fill in the number for … when it goes out. After that nothing changes any more.") : ""}
         onclose={() => (sheet = "")}

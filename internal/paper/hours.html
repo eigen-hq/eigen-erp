@@ -1,0 +1,15 @@
+<!doctype html>
+<html><body>
+<footer class="foot"><table><tr>{{range .Foot}}<td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td>{{end}}</tr></table></footer>
+<div class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Seller.Name}}" class="logo">{{else}}{{.Seller.Name}}{{end}}</div>
+<div class="sender">{{.Sender}}</div>
+<div class="to">{{range $i, $l := .To}}{{if $i}}<br>{{end}}{{$l}}{{end}}</div>
+<div class="facts"><table>{{range .Facts}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}</table></div>
+<h1>{{.Name}}</h1>
+{{if .Title}}<p class="title">{{.Title}}</p>{{end}}
+<table class="lines">
+<thead><tr><th class="label what">{{.W.Date}}</th><th class="what">{{.W.What}}</th>{{if .Names}}<th class="what">{{.W.Who}}</th>{{end}}<th class="n sum">{{.W.Hours}}</th></tr></thead>
+<tbody>{{$names := .Names}}{{range .Rows}}<tr><td class="label">{{.Day}}</td><td class="what">{{if .What}}<b>{{.What}}</b>{{if .Note}}, {{end}}{{end}}{{.Note}}</td>{{if $names}}<td class="what">{{.Who}}</td>{{end}}<td class="n sum">{{.Hours}}</td></tr>{{end}}</tbody>
+</table>
+<table class="sums">{{range .Sums}}<tr><td class="l">{{.Label}}</td><td class="v">{{.Value}}</td></tr>{{end}}<tr class="total"><td class="l">{{.Total.Label}}</td><td class="v">{{.Total.Value}}</td></tr></table>
+</body></html>

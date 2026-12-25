@@ -83,6 +83,7 @@ type ExpenseLine struct {
 	Page     int64        `json:"page,omitempty" jsonschema:"a picture of its first page, by file"`
 	Findings int          `json:"findings,omitempty"`
 	Handed   string       `json:"handed,omitempty"`
+	Billed   int64        `json:"billed,omitempty" jsonschema:"the customer's invoice it is billed on with"`
 	At       string       `json:"at"`
 	Currency string       `json:"currency,omitempty" jsonschema:"when the paper is not in euros"`
 	Printed  amount.Cents `json:"printed,omitempty" jsonschema:"the sum on it, in that currency"`
@@ -91,7 +92,7 @@ type ExpenseLine struct {
 
 const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
   coalesce(e.doc->>'$.splits[0].category','') AS category, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
-  (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.at,
+  (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
   CASE WHEN e.doc->'$.foreign' IS NOT NULL THEN e.doc->>'$.currency' ELSE '' END AS currency, CAST(round(coalesce(e.doc->>'$.foreign.gross',0)*100) AS INTEGER) AS printed,
   e.doc->'$.foreign' IS NOT NULL AND e.how IN ('card','transfer') AND coalesce(e.doc->>'$.foreign.by','') NOT IN ('bank','said') AS guess
   FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person LEFT JOIN kit_file f ON f.id=e.file `

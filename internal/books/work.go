@@ -73,8 +73,13 @@ func (b *Books) billMonth(ctx context.Context) error {
 			continue
 		}
 		h := hours(x.Minutes)
-		if err := b.offer(ctx, id, text(fmt.Sprintf("Das sind die %s Stunden, die bis Ende %s gebucht und noch nicht berechnet sind.", amount.Group(h.Decimal(), "de"), monthName(until.Format("2006-01"), "de")),
-			fmt.Sprintf("These are the %s hours booked until the end of %s and not billed yet.", amount.Group(h.Decimal(), "en"), monthName(until.Format("2006-01"), "en"))), 35); err != nil {
+		why := text(fmt.Sprintf("Das sind die %s Stunden, die bis Ende %s gebucht und noch nicht berechnet sind.", amount.Group(h.Decimal(), "de"), monthName(until.Format("2006-01"), "de")),
+			fmt.Sprintf("These are the %s hours booked until the end of %s and not billed yet.", amount.Group(h.Decimal(), "en"), monthName(until.Format("2006-01"), "en")))
+		more, err := b.aboutCosts(ctx, x.Project, id)
+		if err != nil {
+			return err
+		}
+		if err := b.offer(ctx, id, text(why.De+more.De, why.En+more.En), 35); err != nil {
 			return err
 		}
 	}
