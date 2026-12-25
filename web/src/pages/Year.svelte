@@ -9,6 +9,7 @@
   import Bars from "../parts/Bars.svelte";
   import Export from "../parts/Export.svelte";
   import Howto from "../parts/Howto.svelte";
+  import Limit from "../parts/Limit.svelte";
   import SpendingSheet from "../parts/SpendingSheet.svelte";
   import YearBars from "../parts/YearBars.svelte";
   let { year }: { year: number } = $props();
@@ -47,6 +48,14 @@
           <details><summary>{t("Was diese Zahlen sind", "What these numbers are")}</summary><p class="t2 small">{y.means}</p></details>
         </div>
       </section>
+
+      {#if y.small}
+        <section class="card">
+          <p class="ct">{t("Ohne Umsatzsteuer als Kleinunternehmer", "Without VAT as a small business")}</p>
+          <Limit small={y.small} />
+          <p class="aside">{y.small.says}{#if y.small.since}{" "}{t(`Was ihr vor dem ${day(y.small.since)} eingenommen habt, kenne ich nicht. Rechnet es dazu.`, `What you took in before ${day(y.small.since)} I do not know. Add it.`)}{/if}</p>
+        </section>
+      {/if}
 
       <div class="grid2">
         {#if buyers.length || y.pays.papers || y.open.count}

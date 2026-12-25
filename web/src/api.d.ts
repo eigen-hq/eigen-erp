@@ -984,6 +984,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/getSmallBusiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the limits of a small business
+         * @description For a small business without VAT (Kleinunternehmer, § 19 UStG): what came in this year, how far it is to the limits of 25,000 and 100,000 euros and what follows from it. Answers whether they may stay one and from when their invoices need VAT.
+         */
+        post: operations["getSmallBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/getTalk": {
         parameters: {
             query?: never;
@@ -1118,6 +1138,26 @@ export interface paths {
          * @description Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks.
          */
         post: operations["learnCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/leaveSmallBusiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * VAT from a day on
+         * @description A small business starts to add VAT from a day on, also one that is still to come. Until then everything stays. After that new invoices, quotes and contracts carry VAT by the day the work is done, and the company reports it every quarter. Invoices that went out without it though they need it are put on the stack to be written again. Look at getSmallBusiness for the right day first.
+         */
+        post: operations["leaveSmallBusiness"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6012,6 +6052,8 @@ export interface operations {
                     again?: boolean;
                     /** @description do not mail the cancellation to the customer */
                     quiet?: boolean;
+                    /** @description the new draft carries VAT: for an invoice that went out without it as from a small business, though it needs it */
+                    taxed?: boolean;
                 };
             };
         };
@@ -7359,8 +7401,10 @@ export interface operations {
                             logo?: number;
                         };
                         tax?: {
-                            /** @description a small business that adds no tax (§ 19 UStG) */
+                            /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                            until?: string;
                             /**
                              * @description the tax most sales have
                              * @enum {string}
@@ -7489,8 +7533,10 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -10647,8 +10693,10 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -12945,6 +12993,62 @@ export interface operations {
             };
         };
     };
+    getSmallBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description left out: this year */
+                    year?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        year: number;
+                        /** @description what customers paid in this year, without tax; this is what the limits are about */
+                        came: number;
+                        /** @description what is billed and not paid yet: it counts once it comes in */
+                        open: number;
+                        /** @description above it the company adds VAT from the next January on; in its very first year at once */
+                        limit: number;
+                        /** @description above it VAT is due at once, with the very invoice that brings it there */
+                        top: number;
+                        /** @description what came in before this day is not known here and counts on top; missing: the year is here whole */
+                        since?: string;
+                        /** @description the last day as a small business, when that is settled */
+                        until?: string;
+                        /** @description the day the money went over the limit */
+                        passed?: string;
+                        /** @description the invoice whose money went over the top */
+                        over?: string;
+                        /** @description where this leaves the company */
+                        says: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     getTalk: {
         parameters: {
             query?: never;
@@ -13392,6 +13496,28 @@ export interface operations {
                         };
                         /** @description the years there is something of, newest first */
                         years: number[];
+                        /** @description for a business without VAT: how far it is to the limits */
+                        small?: {
+                            year: number;
+                            /** @description what customers paid in this year, without tax; this is what the limits are about */
+                            came: number;
+                            /** @description what is billed and not paid yet: it counts once it comes in */
+                            open: number;
+                            /** @description above it the company adds VAT from the next January on; in its very first year at once */
+                            limit: number;
+                            /** @description above it VAT is due at once, with the very invoice that brings it there */
+                            top: number;
+                            /** @description what came in before this day is not known here and counts on top; missing: the year is here whole */
+                            since?: string;
+                            /** @description the last day as a small business, when that is settled */
+                            until?: string;
+                            /** @description the day the money went over the limit */
+                            passed?: string;
+                            /** @description the invoice whose money went over the top */
+                            over?: string;
+                            /** @description where this leaves the company */
+                            says: string;
+                        };
                     };
                 };
             };
@@ -14057,8 +14183,10 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -14224,6 +14352,47 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    leaveSmallBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the first day with VAT, such as 2027-01-01: 1 January after a year with more than 25,000 euros; the day of the payment that went over 100,000 euros; in the very first year of a business the day of the one that went over 25,000 */
+                    from: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the last day without VAT */
+                        until: string;
+                        /** @description invoices that went out without VAT though they need it: for each one the correction is on the stack */
+                        again: number[];
                     };
                 };
             };
@@ -18912,8 +19081,10 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}
@@ -19423,8 +19594,10 @@ export interface operations {
                             logo?: number;
                         };
                         tax?: {
-                            /** @description a small business that adds no tax (§ 19 UStG) */
+                            /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                            until?: string;
                             /**
                              * @description the tax most sales have
                              * @enum {string}
@@ -19553,8 +19726,10 @@ export interface operations {
                                 logo?: number;
                             };
                             tax: {
-                                /** @description a small business that adds no tax (§ 19 UStG) */
+                                /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
+                                until?: string;
                                 /**
                                  * @description the tax most sales have
                                  * @enum {string}

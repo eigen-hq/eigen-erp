@@ -5,7 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Look from "@cell/app/Look.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, type In } from "../lib.ts";
+  import { api, fullDay, type In } from "../lib.ts";
   import Answers from "../parts/Answers.svelte";
   import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
@@ -178,8 +178,10 @@
     </section>
     <section class="card">
       <p class="ct">{t("Umsatzsteuer", "VAT")}</p>
-      <Switch on={!!c.tax.small} change={(x) => save({ tax: { small: x } })} label={t("Wir sind Kleinunternehmer", "We are a small business")} hint={t("Auf Rechnungen steht dann keine Umsatzsteuer.", "Invoices then carry no VAT.")} />
-      {#if !c.tax.small}
+      <Switch on={!!c.tax.small} change={(x) => save({ tax: { small: x } })} label={t("Wir sind Kleinunternehmer", "We are a small business")} hint={c.tax.small && c.tax.until ? t(`Bis zum ${fullDay(c.tax.until)}. Was ihr danach leistet, berechne ich mit Umsatzsteuer.`, `Until ${fullDay(c.tax.until)}. What you do after that I bill with VAT.`) : t("Auf Rechnungen steht dann keine Umsatzsteuer.", "Invoices then carry no VAT.")} />
+      {#if c.tax.small && c.tax.until}<p class="small"><button class="lk" onclick={() => save({ tax: { small: true } })}>{t("Doch Kleinunternehmer bleiben", "Stay a small business after all")}</button></p>
+      {:else if c.tax.small}<p class="small"><a class="lk" href="/years/{new Date().getFullYear()}">{t("Wie weit es bis zur Grenze ist, steht beim Jahr", "How far it is to the limit stands with the year")}</a></p>{/if}
+      {#if !c.tax.small || c.tax.until}
         <div class="line"><span>{t("Meistens gilt", "Usually it is")}</span><div class="seg" role="radiogroup" aria-label={t("Meistens gilt", "Usually it is")}>{#each ["19", "7"] as k (k)}<button role="radio" aria-checked={(c.tax.usual || "19") === k} onclick={() => save({ tax: { usual: k as "19" } })}>{k} %</button>{/each}</div></div>
         <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}</span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each [["month", t("jeden Monat", "every month")], ["quarter", t("jedes Vierteljahr", "every quarter")], ["never", t("einmal im Jahr", "once a year")]] as k (k[0])}<button role="radio" aria-checked={(c.tax.every || "month") === k[0]} onclick={() => save({ tax: { every: k[0] } })}>{k[1]}</button>{/each}</div></div>
         <Switch on={!!c.tax.paid} change={(x) => save({ tax: { paid: x } })} label={t("Erst zahlen, wenn der Kunde gezahlt hat", "Owed once the customer has paid")} hint={t("Das Finanzamt nennt es Ist-Versteuerung und muss es genehmigt haben.", "The tax office calls it Ist-Versteuerung and has to have approved it.")} />

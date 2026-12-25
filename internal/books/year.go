@@ -37,6 +37,7 @@ type Year struct {
 	Open      Heap           `json:"open" jsonschema:"invoices written up to the end of this year that are not paid today, with tax"`
 	Late      Heap           `json:"late" jsonschema:"of those, what is overdue"`
 	Years     []int          `json:"years" jsonschema:"the years there is something of, newest first"`
+	Small     *SmallView     `json:"small,omitempty" jsonschema:"for a business without VAT: how far it is to the limits"`
 }
 
 // YearNote is something the numbers leave out, and where it can be set right.
@@ -188,7 +189,7 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 	}
 	for _, p := range parts {
 		s := at(p.Month)
-		if c.Tax.Small { // no tax comes back, so it is a cost like the rest
+		if c.Tax.smallOn(p.Month + "-31") { // no tax comes back, so it is a cost like the rest
 			p.Net += p.Vat
 		}
 		s.costs[p.Category] += p.Net
@@ -509,6 +510,13 @@ func (b *Books) year(ctx context.Context, y int) (Year, error) {
 	if v.Notes, err = b.yearNotes(ctx, c, from, to, sums); err != nil {
 		return v, err
 	}
+	if c.Tax.smallOn(from) {
+		small, err := b.smallView(ctx, c, y)
+		if err != nil {
+			return v, err
+		}
+		v.Small = &small
+	}
 	v.Means = text("Rechnungen und Belege ohne Umsatzsteuer nach ihrem Datum, auch wenn sie noch nicht bezahlt sind. Löhne kommen vom Konto. Das ist nicht das Ergebnis für das Finanzamt: Abschreibungen, Steuern auf den Gewinn, Kredite und was jemand privat entnimmt, sind nicht dabei.",
 		"Invoices and bills without VAT by their date, also when they are not paid yet. Wages come from the account. This is not the result for the tax office: depreciation, taxes on profit, loans and what someone takes out privately are not in it.").In(lang)
 	v.Says = v.words().In(lang)
@@ -618,7 +626,7 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 	if x.Banks == 0 && len(sums) > 0 {
 		say("wages", text("Ohne Kontoauszug weiß ich nichts von Löhnen und Abgaben. Gib mir einen, dann zählen sie mit.", "Without a bank statement I know nothing of wages and duties. Hand me one, and they count too."))
 	}
-	if c.Tax.Small && len(sums) > 0 {
+	if c.Tax.smallOn(to) && len(sums) > 0 {
 		say("small", text("Als Kleinunternehmer bekommt ihr keine Umsatzsteuer zurück, deshalb zählt sie bei den Ausgaben mit.", "As a small business you get no VAT back, so it counts in what was spent."))
 	}
 	return out, nil
@@ -702,7 +710,9 @@ func (b *Books) spending(ctx context.Context, y int, category string) (Spending,
 	v.Name = costName(category).Name[lang]
 	from, to := yearSpan(y)
 	cost := splitSum("net")
-	if c.Tax.Small {
+	if until := c.Tax.Until; until != "" { // by the month, like the sums of the year
+		cost += "+CASE WHEN substr(e.day,1,7)||'-31'<='" + until + "' THEN " + splitSum("vat") + " ELSE 0 END"
+	} else if c.Tax.Small {
 		cost += "+" + splitSum("vat")
 	}
 	type item struct {

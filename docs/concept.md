@@ -113,6 +113,10 @@ who book their hours and hand in receipts without seeing everybody's money.
    advance VAT return is here: the sum, until when, and a file that fills in the form at ELSTER. A person signs in
    there and sends it. What comes in later and changes a month that was reported is said at once; a bill that is
    only late counts with the month it is here, so nothing has to be corrected.
+   A small business without VAT (§ 19 UStG) is told in time when it is none any more: from January after a year with
+   more than 25,000 euros, at once with 100,000. One yes settles the day, also ahead of time. From then on it is the
+   day the work was done that decides about the tax on a paper, and an invoice that went out without it is written
+   again (`internal/books/small.go`).
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.

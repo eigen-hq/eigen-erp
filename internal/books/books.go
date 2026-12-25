@@ -111,6 +111,7 @@ func New(k *app.Kit) *Books {
 	b.monthOps()
 	b.taxOps()
 	b.yearOps()
+	b.smallOps()
 	b.exportOps()
 	b.howtoOps()
 	b.todayOps()

@@ -44,6 +44,7 @@
     "numbers.quote": t("Muster für Angebotsnummern", "Pattern of quote numbers"),
     "numbers.project": t("Muster für Projektnummern", "Pattern of project numbers"),
     "tax.small": t("Kleinunternehmer", "Small business"),
+    "tax.until": t("Kleinunternehmer bis", "Small business until"),
     "tax.usual": t("Übliche Steuer in Prozent", "Usual tax in per cent"),
     "tax.every": t("Umsatzsteuer-Meldung", "VAT return"),
     "tax.paid": t("Steuer erst, wenn Kunden bezahlt haben", "Tax only once customers have paid"),

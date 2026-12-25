@@ -45,7 +45,9 @@ type Look struct {
 
 // Tax is how the company stands to the tax office.
 type Tax struct {
-	Small bool    `json:"small,omitempty" jsonschema:"a small business that adds no tax (§ 19 UStG)"`
+	Small bool `json:"small,omitempty" jsonschema:"a small business that adds no tax (§ 19 UStG); with until it follows from the day"`
+	// Until settles when that ends, also ahead of time.
+	Until string  `json:"until,omitempty" jsonschema:"the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness"`
 	Usual vat.Key `json:"usual,omitempty" jsonschema:"the tax most sales have"`
 	// Every says how often the advance return goes out: month, quarter, never.
 	Every string `json:"every,omitempty" jsonschema:"how often VAT is paid to the tax office: month, quarter or never"`
@@ -135,7 +137,7 @@ func (b *Books) company(ctx context.Context) (Company, error) {
 	if c, err = p.On(c); err == nil && c.Seller.Name == "" {
 		c.Seller.Name = b.Company(ctx)
 	}
-	return c, err
+	return c.on(b.Today()), err
 }
 
 // CompanyView is the company with what it still has to say before its first invoice.
@@ -250,6 +252,9 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	if c, err = change.On(c); err != nil {
 		return CompanyView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 	}
+	if tax, _ := change.raw["tax"].(map[string]any); tax["until"] == nil && tax["small"] != nil {
+		c.Tax.Until = "" // said for now and from now on
+	}
 	if err := c.check(); err != nil {
 		return CompanyView{}, err
 	}
@@ -312,7 +317,10 @@ func (c *Company) check() error {
 	if c.Look.Color != "" && !color.MatchString(c.Look.Color) {
 		c.Look.Color = ""
 	}
-	if c.Tax.Small {
+	if _, err := sales.ParseDay(c.Tax.Until); err != nil {
+		c.Tax.Until = ""
+	}
+	if c.Tax.Small && c.Tax.Until == "" {
 		c.Tax.Every = "never"
 	}
 	if c.Tax.Land != "" && !elster.Known(c.Tax.Land) {

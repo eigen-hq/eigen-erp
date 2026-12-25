@@ -522,6 +522,9 @@ func (b *Books) firm(c Company) []any {
 	if c.Tax.Small {
 		small, vat, every = "ja", "keine, Paragraf 19 UStG", ""
 	}
+	if c.Tax.Until != "" {
+		small = "bis " + c.Tax.Until
+	}
 	s := c.Seller
 	return []any{int64(1), s.Name, s.Street, s.Zip, s.City, s.Country, s.TaxNumber, s.VatID, s.IBAN, s.Register, small, vat, every, "SKR" + string(c.Advisor.Chart), c.Advisor.Name}
 }

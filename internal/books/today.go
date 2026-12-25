@@ -329,12 +329,12 @@ func (b *Books) arriving(ctx context.Context) (map[string]amount.Cents, error) {
 
 // taxDue is the VAT that will go to the tax office, on the day of each return.
 func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]outlook.Item, error) {
-	if c.taxStep() == 0 || c.Tax.Small {
+	if c.taxStep() == 0 {
 		return nil, nil
 	}
 	var periods []taxPeriod
 	for p := c.taxPeriod(months(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
-		if due := c.taxDay(p); due.After(today.Time) && !due.After(end.Time) {
+		if due := c.taxDay(p); due.After(today.Time) && !due.After(end.Time) && !c.on(p.To).Tax.Small {
 			periods = append(periods, p)
 		}
 	}

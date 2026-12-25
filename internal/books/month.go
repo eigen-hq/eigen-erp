@@ -140,6 +140,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 	if err != nil {
 		return v, err
 	}
+	small := c.Tax.smallOn(from.Format("2006-01") + "-31")
 	costs := map[string]amount.Cents{}
 	for _, e := range bills {
 		sign := amount.Cents(1)
@@ -149,7 +150,7 @@ func (b *Books) month(ctx context.Context, name string) (MonthView, error) {
 		for _, s := range e.Doc.Splits {
 			costs[s.Category] += sign * s.Net
 			v.Out += sign * s.Net
-			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
+			if small { // no tax comes back, so it is a cost like the rest
 				costs[s.Category] += sign * s.Vat
 				v.Out += sign * s.Vat
 			}
@@ -590,7 +591,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 			return nil, err
 		}
 		for _, s := range e.Doc.Splits {
-			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
+			if c.Tax.smallOn(e.Day) { // no tax comes back, so it is a cost like the rest
 				s.Net, s.Vat = s.Gross(), 0
 				if s.Tax == expense.Full || s.Tax == expense.Reduced {
 					s.Tax = expense.None

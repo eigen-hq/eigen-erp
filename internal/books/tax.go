@@ -45,7 +45,7 @@ type taxed struct {
 // taxedBetween finds everything that counts for the VAT between two days, in a handful of statements.
 func (b *Books) taxedBetween(ctx context.Context, c Company, from, to string) ([]taxed, error) {
 	var out []taxed
-	if !c.Tax.Small {
+	if !c.Tax.smallOn(to) {
 		sold, err := b.taxedSales(ctx, c, from, to)
 		if err != nil {
 			return nil, err
@@ -193,6 +193,7 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 	}
 	add := func(x bill, s expense.Split, sign amount.Cents) {
 		t := taxed{Day: x.Day, Ref: ref("expense", x.ID), Name: x.Doc.Supplier.Name, Written: x.Written}
+		small := c.Tax.smallOn(cmp.Or(x.Written, x.Day)) // what was bought then brings no tax back later
 		put := func(box vat.Box, net, tax amount.Cents) {
 			t.Amount = vat.Amount{Box: box, Net: sign * net, Tax: sign * tax}
 			out = append(out, t)
@@ -200,7 +201,7 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		owe := func(box, back vat.Box) {
 			tax := s.Net.Percent(1900)
 			put(box, s.Net, tax)
-			if !c.Tax.Small { // a small business owes this tax as well, and gets none of it back
+			if !small { // a small business owes this tax as well, and gets none of it back
 				put(back, 0, -tax)
 			}
 		}
@@ -214,7 +215,7 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		case expense.EUGoods:
 			owe(vat.BoughtEUGoods, vat.BackEUGoods)
 		default:
-			if s.Vat != 0 && !c.Tax.Small {
+			if s.Vat != 0 && !small {
 				put(vat.Back, 0, -s.Vat)
 			}
 		}
@@ -315,6 +316,7 @@ type taxPeriod struct {
 }
 
 func (c Company) taxPeriod(day sales.Day) taxPeriod {
+	c = c.on(day)
 	if c.taxStep() != 3 {
 		return taxPeriod{day.Format("2006-01"), sales.On(day.Year(), day.Month(), 1), endOfMonth(day.Year(), day.Month())}
 	}
@@ -356,7 +358,7 @@ func (p taxPeriod) name(lang string) string {
 // a standing extension, and the next working day after a weekend (§ 18 UStG, § 46 UStDV, § 108 AO).
 func (c Company) taxDay(p taxPeriod) sales.Day {
 	due := p.To.Plus(10)
-	if c.Tax.Later && !c.Tax.Small {
+	if c.Tax.Later && !c.on(p.To).Tax.Small {
 		due = months(due, 1)
 	}
 	return workday(due)
@@ -449,6 +451,7 @@ func (b *Books) filed(ctx context.Context, period string) (*filedRow, error) {
 // vatView writes the return for a stretch.
 func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box) (VatView, error) {
 	lang := b.lang(ctx)
+	c = c.on(p.To)
 	v := VatView{Period: p.Key, Name: p.name(lang), Until: c.taxDay(p).String(), Lines: []vat.Line{}, Notes: []string{}, Self: c.Advisor.Email == ""}
 	if c.taxStep() == 0 {
 		v.State, v.Until = "yearly", ""
@@ -771,6 +774,9 @@ func (b *Books) whoReports(ctx context.Context) error {
 		if err := b.dropAll(ctx, "month"); err != nil {
 			return err
 		}
+	}
+	if err := b.watchSmall(ctx); err != nil {
+		return err
 	}
 	return b.remindVat(ctx)
 }

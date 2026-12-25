@@ -634,7 +634,8 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 			return fault.Bad("So große Beträge kann ich nicht rechnen. | Menge mal Preis ist mehr, als eine Rechnung fassen kann. | Sieh beides noch einmal durch.", "I cannot work with sums that big. | Quantity times price is more than an invoice can hold. | Look both over once more.")
 		}
 		l.Title, l.Text = strings.TrimSpace(l.Title), strings.TrimSpace(l.Text)
-		if l.Unit = sales.UnitOf(l.Unit).Key; l.Vat == b.auto(c, p, *l) {
+		then := b.forSale(c, d)
+		if l.Unit = sales.UnitOf(l.Unit).Key; l.Vat == b.auto(then, p, *l) || l.Vat == vat.SmallTrade && !then.Tax.Small {
 			l.Vat = "" // what the rule says anyway follows the customer from now on
 		}
 	}
@@ -717,9 +718,10 @@ func (b *Books) fill(c Company, p Partner, d sales.Doc) sales.Doc {
 		d.Intro = usualIntro(d)
 	}
 	d.Lines = append([]sales.Line{}, d.Lines...)
+	then := b.forSale(c, d)
 	for i := range d.Lines {
 		if d.Lines[i].Vat == "" {
-			d.Lines[i].Vat = b.auto(c, p, d.Lines[i])
+			d.Lines[i].Vat = b.auto(then, p, d.Lines[i])
 		}
 	}
 	return d
@@ -788,7 +790,7 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	}
 	v := DocumentView{Document: d, Totals: d.Doc.Totals(), Mail: b.letter(c, p, d)}
 	if d.IssuedAt == "" {
-		v.Usual = b.auto(c, p, sales.Line{})
+		v.Usual = b.auto(b.forSale(c, d.Doc), p, sales.Line{})
 		for _, g := range b.gaps(c, p, d) {
 			v.Gaps = append(v.Gaps, b.gap(ctx, g))
 		}
@@ -1193,6 +1195,7 @@ type cancelIn struct {
 	ID    int64 `json:"id"`
 	Again bool  `json:"again,omitempty" jsonschema:"also make a new draft with the same content, to correct it"`
 	Quiet bool  `json:"quiet,omitempty" jsonschema:"do not mail the cancellation to the customer"`
+	Taxed bool  `json:"taxed,omitempty" jsonschema:"the new draft carries VAT: for an invoice that went out without it as from a small business, though it needs it"`
 }
 
 // Cancelled is a cancellation and what came of it.
@@ -1266,7 +1269,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 			return err
 		}
 		if in.Again {
-			if out.Draft, err = b.again(ctx, d); err != nil {
+			if out.Draft, err = b.again(ctx, d, in.Taxed); err != nil {
 				return err
 			}
 			out.Carried = came
@@ -1307,8 +1310,24 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 }
 
 // again writes a cancelled invoice once more as a draft, with the money that came in on it.
-func (b *Books) again(ctx context.Context, d Document) (int64, error) {
+func (b *Books) again(ctx context.Context, d Document, taxed bool) (int64, error) {
 	in := d.draft()
+	if taxed {
+		c, err := b.company(ctx)
+		if err != nil {
+			return 0, err
+		}
+		p, err := b.partner(ctx, d.Partner)
+		if err != nil {
+			return 0, err
+		}
+		c.Tax.Small = false
+		for i := range in.Lines {
+			if l := &in.Lines[i]; l.Vat == vat.SmallTrade {
+				l.Vat = b.auto(c, p, *l)
+			}
+		}
+	}
 	in.Date, in.Due = sales.Day{}, sales.Day{}
 	more := store.Set{"replaces": d.ID}
 	if d.Quote != 0 {
