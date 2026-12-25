@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
@@ -441,7 +442,7 @@ func (b *Books) follow(ctx context.Context, d Document, kind string, reply int64
 	name, on := d.Doc.Buyer.Name, ref("document", d.ID)
 	what := text("Angebot "+d.Number, "quote "+d.Number)
 	if d.Kind == sales.Invoice {
-		what = text("Rechnung "+d.Number, "invoice "+d.Number)
+		what = text(paper.NameOf(d.Kind, d.Step, "de")+" "+d.Number, strings.ToLower(paper.NameOf(d.Kind, d.Step, "en"))+" "+d.Number)
 	}
 	if d.Title != "" {
 		what = text(what.De+" („"+d.Title+"“)", what.En+" (\""+d.Title+"\")")
@@ -466,8 +467,12 @@ func (b *Books) follow(ctx context.Context, d Document, kind string, reply int64
 				return err
 			}
 		} else {
+			ask := billQuoteIn{ID: d.ID, Share: d.Doc.Down}
+			if ask.Share > 0 {
+				why = text("Vereinbart ist ein Abschlag bei Auftrag. Die Abschlagsrechnung liegt schon bereit.", "A payment with the order was agreed. The progress invoice for it is ready.")
+			}
 			var err error
-			if in.Draft, err = b.copy(ctx, d, sales.Invoice); err != nil {
+			if in.Draft, err = b.billQuote(ctx, ask); err != nil {
 				return err
 			}
 		}
@@ -554,7 +559,7 @@ func (b *Books) confirm(ctx context.Context, in documentID) error {
 		if err != nil {
 			return err
 		}
-		out.Files = append(out.Files, mail.Attachment{Name: kindWord(d.Kind, l) + " " + strings.ReplaceAll(d.Number, "/", "-") + ".pdf", Mime: "application/pdf", Data: raw})
+		out.Files = append(out.Files, mail.Attachment{Name: paper.NameOf(d.Kind, d.Step, l) + " " + strings.ReplaceAll(d.Number, "/", "-") + ".pdf", Mime: "application/pdf", Data: raw})
 	}
 	out.Text = strings.TrimSpace(text("Guten Tag ", "Hello ").In(l)+r.Name) + ",\n\n" + strings.Join(body, "\n\n") + "\n\n" + b.goodbye(c, l)
 	if r.Kind == accepted && r.Terms != "" {
@@ -653,7 +658,7 @@ func (b *Books) linkOps() {
 			}
 			l := d.Doc.Lang
 			quoted := "> " + strings.ReplaceAll(r.Text, "\n", "\n> ")
-			m := Mail{Subject: text("Ihre Frage zu "+kindWord(d.Kind, l)+" "+d.Number, "Your question about "+strings.ToLower(kindWord(d.Kind, l))+" "+d.Number).In(l),
+			m := Mail{Subject: text("Ihre Frage zu "+paper.NameOf(d.Kind, d.Step, l)+" "+d.Number, "Your question about "+strings.ToLower(paper.NameOf(d.Kind, d.Step, l))+" "+d.Number).In(l),
 				Text: text("Guten Tag ", "Hello ").In(l) + r.Name + ",\n\n" + in.Text + "\n\n" + b.goodbye(c, l) + "\n\n" + text("Ihre Frage vom "+b.moment(r.At, l)+":", "Your question of "+b.moment(r.At, l)+":").In(l) + "\n" + quoted}
 			if err := b.mail(ctx, to, r.Name, m); err != nil {
 				return DocumentView{}, unsent("Die Antwort", "The answer", err)

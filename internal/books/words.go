@@ -16,6 +16,15 @@ func (b *Books) lang(ctx context.Context) string {
 	return b.Lang()
 }
 
+// langOf is the language a customer gets their papers in.
+func (b *Books) langOf(ctx context.Context, partner int64) (string, error) {
+	p, err := b.partner(ctx, partner)
+	if p.Lang == "" {
+		p.Lang = "de"
+	}
+	return p.Lang, err
+}
+
 func (b *Books) gap(ctx context.Context, g sales.Gap) Gap { return Gap{g, gapWords(g).In(b.lang(ctx))} }
 
 // gapWords says what is missing on a paper.
@@ -47,6 +56,8 @@ func gapWords(g sales.Gap) words.T {
 		return text(fmt.Sprintf("Zeile %d ist nur ein Vorschlag, der auf keine Rechnung gehört.", g.Line), fmt.Sprintf("Line %d is only an option, which does not belong on an invoice.", g.Line))
 	case "small-mixed":
 		return text("Mit und ohne Steuer geht nicht auf einem Papier.", "With and without tax does not go on one paper.")
+	case "less-than-paid":
+		return text("Der Kunde hat schon mehr angezahlt, als hier steht. Nimm auf, was noch fehlt, oder storniere eine Abschlagsrechnung und schreib sie kleiner neu.", "The customer has paid more in advance than this comes to. Add what is still missing, or cancel a progress invoice and write it again for less.")
 	case "negative":
 		return text("Die Summe liegt unter null. Dafür ist eine Stornorechnung da.", "The total is below zero. A cancellation is there for that.")
 	}

@@ -43,6 +43,14 @@ func (c Cents) Times(q Qty) Cents { return Cents(MulDiv(int64(c), int64(q), 1000
 // Percent is the share of an amount.
 func (c Cents) Percent(r Rate) Cents { return Cents(MulDiv(int64(c), int64(r), 10000)) }
 
+// Share is what falls on a part of a whole.
+func (c Cents) Share(part, whole Cents) Cents {
+	if whole == 0 {
+		return 0
+	}
+	return Cents(MulDiv(int64(c), int64(part), int64(whole)))
+}
+
 // Net takes the tax at a rate out of a gross amount.
 func (c Cents) Net(r Rate) Cents { return Cents(MulDiv(int64(c), 10000, 10000+int64(r))) }
 

@@ -144,7 +144,7 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 		Tax    amount.Cents `json:"tax"`
 		Papers int          `json:"papers"`
 		Fresh  int          `json:"fresh"`
-	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, sum(gross-net) AS tax, count(*) AS papers, sum(handed='') AS fresh
+	}](ctx, b.DB, `SELECT substr(day,1,7) AS month, sum(net) AS net, coalesce(sum(CASE WHEN step<>'part' THEN gross-net END),0) AS tax, count(*) AS papers, sum(handed='') AS fresh
 		FROM document WHERE kind<>'quote' AND issued_at<>'' AND day BETWEEN ? AND ? GROUP BY 1`, from, to)
 	if err != nil {
 		return nil, err
@@ -157,17 +157,28 @@ func (b *Books) monthSums(ctx context.Context, c Company, from, to string) (map[
 			s.Tax += d.Tax
 		}
 	}
-	if c.Tax.Paid { // tax is owed once the money is there
-		paid, err := store.All[struct {
-			Month string       `json:"month"`
-			Tax   amount.Cents `json:"tax"`
-		}](ctx, b.DB, `SELECT substr(y.day,1,7) AS month, coalesce(sum(CAST(round(1.0*(y.sum)*(d.gross-d.net)/nullif(d.gross,0)) AS INTEGER) * CASE WHEN d.gross<0 THEN -1 ELSE 1 END),0) AS tax
-			FROM payment y JOIN document d ON d.id=y.document WHERE y.day BETWEEN ? AND ? GROUP BY 1`, from, to)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range paid {
-			at(p.Month).Tax += p.Tax
+	paid, err := store.All[struct {
+		Month string       `json:"month"`
+		Tax   amount.Cents `json:"tax"`
+	}](ctx, b.DB, `SELECT substr(y.day,1,7) AS month, coalesce(sum(`+taxPaid+`),0) AS tax
+		FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part') AND y.day BETWEEN ? AND ? GROUP BY 1`, c.Tax.Paid, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range paid {
+		at(p.Month).Tax += p.Tax
+	}
+	gone, err := store.All[struct {
+		Month string `json:"month"`
+		given
+	}](ctx, b.DB, `SELECT substr(l.day,1,7) AS month, `+givenUp+` WHERE l.day BETWEEN ? AND ? GROUP BY 1`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range gone {
+		s := at(g.Month)
+		if s.In -= g.Net; !c.Tax.Paid {
+			s.Tax -= g.Tax
 		}
 	}
 	bills, err := store.All[struct {

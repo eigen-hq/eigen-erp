@@ -20,6 +20,10 @@ type Open struct {
 	In bool
 	// Numbers that name it: the invoice's, the customer's, the ID of our own transfer.
 	Number, Customer, Ref string
+	// Also are numbers of papers this one took the place of: a part in a final invoice, a cancelled one.
+	Also []string
+	// Lost was given up. It is meant only when the payment names it, or nothing else fits as well.
+	Lost bool
 	// Rest is what is left to pay, always positive.
 	Rest amount.Cents
 	// Early is the smaller sum that is enough until EarlyUntil.
@@ -75,15 +79,21 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 			return Hit{Parts: []Part{{ID: o.ID, Sum: sum}}, Sure: true, Why: "transfer"}, true
 		}
 		all = append(all, o)
-		if says(text, o.Number) {
+		if says(text, o.Number) || slices.ContainsFunc(o.Also, func(n string) bool { return says(text, n) }) {
 			named = append(named, o)
 		}
 		if person(e, o) {
 			theirs = append(theirs, o)
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Due.Before(all[j].Due.Time) })
-	sort.SliceStable(theirs, func(i, j int) bool { return theirs[i].Due.Before(theirs[j].Due.Time) })
+	for _, l := range [][]Open{all, theirs} {
+		sort.SliceStable(l, func(i, j int) bool {
+			if l[i].Lost != l[j].Lost {
+				return l[j].Lost
+			}
+			return l[i].Due.Before(l[j].Due.Time)
+		})
+	}
 
 	if len(named) > 0 {
 		if p, ok := whole(named, sum, e.Day); ok {
@@ -112,7 +122,7 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 		}
 	}
 	// Someone who owes us pays less than they owe: most likely a part of the oldest.
-	if len(theirs) > 0 && in && sum < theirs[0].Rest {
+	if len(theirs) > 0 && in && !theirs[0].Lost && sum < theirs[0].Rest {
 		return Hit{[]Part{{ID: theirs[0].ID, Sum: sum}}, false, "part"}, true
 	}
 	if h, ok := other(e, abroad); ok {

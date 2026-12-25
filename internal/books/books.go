@@ -83,6 +83,7 @@ func New(k *app.Kit) *Books {
 	b.learnOps()
 	b.partnerOps()
 	b.documentOps()
+	b.stepOps()
 	b.linkOps()
 	b.contractOps()
 	b.expenseOps()

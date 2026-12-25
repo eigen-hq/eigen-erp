@@ -216,9 +216,11 @@ func TestCancelAndRefund(t *testing.T) {
 	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: "DE75512108001245126199", Text: "2026-001"})
 	c := do[Cancelled](o, "cancelInvoice", `{"id":`+num(i.Document.ID)+`,"again":true}`)
-	if c.Cancellation.Document.Number != "2026-002" || c.Draft == 0 || c.Refund != 119000 {
+	if c.Cancellation.Document.Number != "2026-002" || c.Draft == 0 || c.Refund != 0 || c.Carried != 119000 || c.Cancellation.Document.State != paid {
 		t.Fatalf("%+v", c)
 	}
+	// Nobody wants the corrected one after all: the money goes back.
+	do[struct{}](o, "deleteDraft", `{"id":`+num(c.Draft)+`}`)
 	l := do[struct {
 		Payables []Payable `json:"payables"`
 	}](o, "listPayables", `{}`)

@@ -174,7 +174,9 @@ type billIn struct {
 	Project int64       `json:"project"`
 	Until   sales.Day   `json:"until,omitzero" jsonschema:"time up to this day; left out: all of it"`
 	By      string      `json:"by,omitempty" jsonschema:"how the lines are grouped: activity, person or day; activity when left out"`
-	Share   amount.Rate `json:"share,omitempty" jsonschema:"of a fixed price: how many per cent to bill now; left out: all that is left"`
+	Share   amount.Rate `json:"share,omitempty" jsonschema:"of a fixed price: how many per cent to ask for now, before the work is done; left out: all that is left"`
+	// Sum is for a project by the hour, or when a share is not what was agreed.
+	Sum amount.Cents `json:"sum,omitempty" jsonschema:"instead of share, also for work billed by the hour: how much to ask for now, without tax"`
 }
 
 func (b *Books) projectOps() {
@@ -347,7 +349,7 @@ func (b *Books) projectOps() {
 			return struct{}{}, b.DB.Delete(ctx, "worked", w.ID)
 		})
 	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Title: text("Projekt abgerechnet", "Billed a project"),
-		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price or part of it. sendDocument then sends it."},
+		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it."},
 		func(ctx context.Context, in billIn) (DocumentView, error) {
 			b.syncProject(ctx, in.Project)
 			id, err := b.billProject(ctx, in)
@@ -415,18 +417,41 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 	} else {
 		d.From = b.Today()
 	}
-	switch p.Billing {
-	case "fixed":
-		left := p.Price - sum.Billed
+	parts, err := b.parts(ctx, Document{Project: p.ID, Partner: p.Partner})
+	if err != nil {
+		return 0, err
+	}
+	var asked amount.Cents // on parts that no final invoice accounts for yet
+	for _, x := range parts {
+		asked += x.Net
+	}
+	if len(parts) > 0 {
+		d.Step = sales.Final
+	}
+	switch {
+	case in.Share > 0 || in.Sum > 0:
+		now := in.Sum
+		if in.Share > 0 {
+			if p.Billing != "fixed" {
+				return 0, fault.Bad("Wie viel soll es jetzt sein? | Bei Arbeit nach Stunden steht vorher nicht fest, was das Ganze kostet. | Nenn einen Betrag statt eines Anteils.", "How much should it be now? | With work by the hour nobody knows beforehand what the whole will cost. | Name a sum instead of a share.")
+			}
+			now = p.Price.Percent(in.Share)
+		}
+		if left := p.Price - sum.Billed; p.Billing == "fixed" && now > left {
+			return 0, tooMuchAsked(left)
+		}
+		lang, err := b.langOf(ctx, p.Partner)
+		if err != nil {
+			return 0, err
+		}
+		d.Step, d.From, d.To, list = sales.Part, sales.Day{}, sales.Day{}, nil
+		d.Lines = partLines(p.Name, "", lang, in.Share, now, []sales.Group{{Net: now}})
+	case p.Billing == "fixed":
+		left := p.Price - sum.Billed + asked // a final invoice names the whole price and takes the parts off
 		if left <= 0 {
 			return 0, nothingToBill()
 		}
-		line := sales.Line{Title: p.Name, Text: p.About, Qty: amount.One, Unit: "flat", Price: left}
-		if in.Share > 0 && in.Share < 10000 {
-			line.Price = min(left, p.Price.Percent(in.Share))
-			line.Title = text("Teilbetrag ", "Part ").In(b.Lang()) + amount.Group(in.Share.Decimal(), b.Lang()) + " %: " + p.Name
-		}
-		d.Lines = []sales.Line{line}
+		d.Lines = []sales.Line{{Title: p.Name, Text: p.About, Qty: amount.One, Unit: "flat", Price: left}}
 	default:
 		if len(list) == 0 {
 			return 0, nothingToBill()

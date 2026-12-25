@@ -4,6 +4,7 @@
 package sales
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -19,6 +20,16 @@ const (
 	Invoice Kind = "invoice"
 	// Cancellation takes a whole invoice back, line by line with the sign turned.
 	Cancellation Kind = "cancellation"
+)
+
+// Step is where an invoice stands when a job is billed in several; empty for the usual one.
+type Step string
+
+const (
+	// Part asks for money before the work is done (Abschlagsrechnung). Its tax is due once it is paid.
+	Part Step = "part"
+	// Final bills the whole work and takes off what was paid on the parts before it (Schlussrechnung).
+	Final Step = "final"
 )
 
 // Party is one side of a document, kept in it as it was on that day.
@@ -92,13 +103,81 @@ type Doc struct {
 	Outro string `json:"outro,omitempty"`
 	Lines []Line `json:"lines"`
 	Early Early  `json:"early,omitzero"`
-	// Refers names the invoice a cancellation takes back.
+	// Refers names the invoice a cancellation takes back, or the cancelled one an invoice stands in for.
 	Refers     string `json:"refers,omitempty"`
 	RefersDate Day    `json:"refersDate,omitzero"`
 	// Order is the buyer's own order number.
 	Order string `json:"order,omitempty"`
 	// Paid is what was paid before the invoice was written.
 	Paid amount.Cents `json:"paid,omitempty"`
+	Step Step         `json:"step,omitempty"`
+	// Before is what was paid on the parts a final invoice comes after.
+	Before []Earlier `json:"before,omitempty"`
+	// Down is what a quote asks for with the order, off the whole.
+	Down amount.Rate `json:"down,omitempty"`
+}
+
+// Earlier is a part invoice and what was paid on it, by its tax.
+type Earlier struct {
+	Number string  `json:"number"`
+	Date   Day     `json:"date"`
+	Groups []Group `json:"groups"`
+	// Open: more was asked for than paid. The rest is in the final invoice.
+	Open bool `json:"open,omitempty"`
+}
+
+// Net and Tax of it, and Gross for both.
+func (e Earlier) Net() (sum amount.Cents) {
+	for _, g := range e.Groups {
+		sum += g.Net
+	}
+	return sum
+}
+
+func (e Earlier) Tax() (sum amount.Cents) {
+	for _, g := range e.Groups {
+		sum += g.Tax
+	}
+	return sum
+}
+
+func (e Earlier) Gross() amount.Cents { return e.Net() + e.Tax() }
+
+// Own is what a document adds by itself, by its tax: a final invoice only what its parts did not bring yet.
+func (d Doc) Own() []Group {
+	out := slices.Clone(d.Totals().Groups)
+	for _, e := range d.Before {
+		for _, g := range e.Groups {
+			i := slices.IndexFunc(out, func(x Group) bool { return x.Vat == g.Vat })
+			if i < 0 {
+				i, out = len(out), append(out, Group{Vat: g.Vat})
+			}
+			out[i].Net -= g.Net
+			out[i].Tax -= g.Tax
+		}
+	}
+	return slices.DeleteFunc(out, func(g Group) bool { return g.Net == 0 && g.Tax == 0 })
+}
+
+// Received is what a payment on this document means for its taxes: all of it, or each treatment's share.
+func (d Doc) Received(sum amount.Cents) []Group {
+	own := d.Own()
+	_, gross := d.Totals().Own()
+	if sum == gross || gross == 0 {
+		return own
+	}
+	out := make([]Group, len(own))
+	rest := sum
+	for i, g := range own {
+		part := rest
+		if i < len(own)-1 {
+			part = sum.Share(g.Net+g.Tax, gross)
+		}
+		rest -= part
+		tax := part.Share(g.Tax, g.Net+g.Tax)
+		out[i] = Group{Vat: g.Vat, Net: part - tax, Tax: tax}
+	}
+	return out
 }
 
 // Early is a discount for paying soon (Skonto).
@@ -123,8 +202,16 @@ type Totals struct {
 	Net    amount.Cents `json:"net"`
 	Tax    amount.Cents `json:"tax"`
 	Gross  amount.Cents `json:"gross"`
+	// Before is what was paid on earlier parts, BeforeTax the tax in it.
+	Before    amount.Cents `json:"before,omitempty" jsonschema:"what was paid on the part invoices before a final one, with tax"`
+	BeforeTax amount.Cents `json:"beforeTax,omitempty"`
 	// Due is what is left to pay.
 	Due amount.Cents `json:"due"`
+}
+
+// Own is what a document adds by itself: a final invoice only what its parts did not bring yet.
+func (t Totals) Own() (net, gross amount.Cents) {
+	return t.Net - (t.Before - t.BeforeTax), t.Gross - t.Before
 }
 
 // Totals adds the document up the way EN 16931 does: lines rounded one by one, tax once per
@@ -153,7 +240,11 @@ func (d Doc) Totals() Totals {
 	}
 	sort.SliceStable(t.Groups, func(i, j int) bool { return rate(t.Groups[i].Vat) > rate(t.Groups[j].Vat) })
 	t.Gross = t.Net + t.Tax
-	t.Due = t.Gross - d.Paid
+	for _, e := range d.Before {
+		t.Before += e.Gross()
+		t.BeforeTax += e.Tax()
+	}
+	t.Due = t.Gross - t.Before - d.Paid
 	return t
 }
 
@@ -168,6 +259,13 @@ func Cancel(d Doc) Doc {
 	for i, l := range d.Lines {
 		l.Qty = -l.Qty
 		c.Lines[i] = l
+	}
+	c.Before = make([]Earlier, len(d.Before)) // they stand for themselves again
+	for i, e := range d.Before {
+		c.Before[i] = Earlier{Number: e.Number, Date: e.Date, Open: e.Open, Groups: make([]Group, len(e.Groups))}
+		for j, g := range e.Groups {
+			c.Before[i].Groups[j] = Group{Vat: g.Vat, Net: -g.Net, Tax: -g.Tax}
+		}
 	}
 	return c
 }

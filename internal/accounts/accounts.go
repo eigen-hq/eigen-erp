@@ -169,6 +169,33 @@ var income = map[vat.Key]Pair{
 // Income is where a sale goes.
 func Income(c Chart, k vat.Key) int { return income[k].In(c) }
 
+// Advance is where money goes that came in before the work was done, until the final invoice takes it
+// up. The accounts know their tax, which is due with the money.
+func Advance(c Chart, k vat.Key) int {
+	switch k {
+	case vat.Full:
+		return Pair{1718, 3272}.In(c)
+	case vat.Reduced:
+		return Pair{1711, 3260}.In(c)
+	case vat.Zero:
+		return Pair{1714, 3264}.In(c)
+	}
+	return Pair{1719, 3280}.In(c)
+}
+
+// BadDebt is the account for an invoice nobody will pay. It brings the tax back.
+func BadDebt(c Chart, k vat.Key) int {
+	switch k {
+	case vat.Full:
+		return Pair{2406, 6936}.In(c)
+	case vat.Reduced:
+		return Pair{2401, 6931}.In(c)
+	case vat.EUGoods, vat.EUService:
+		return Pair{2402, 6932}.In(c)
+	}
+	return Pair{2400, 6930}.In(c)
+}
+
 // EarlyGiven is the account for a discount a customer took for paying soon.
 func EarlyGiven(c Chart, k vat.Key) int {
 	switch k {

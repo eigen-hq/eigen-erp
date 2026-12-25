@@ -39,7 +39,7 @@ func (d Doc) Gaps() []Gap {
 	} else if invoice && t.Gross.Abs() > smallInvoice && (d.Buyer.Street == "" || d.Buyer.City == "") {
 		add("buyer-address", "customer", 0)
 	}
-	if invoice && d.From.IsZero() {
+	if invoice && d.From.IsZero() && d.Step != Part { // a part asks for money before the work is done
 		add("when-done", "document", 0)
 	}
 	if len(d.Lines) == 0 {
@@ -71,8 +71,12 @@ func (d Doc) Gaps() []Gap {
 	if small > 0 && small < len(d.Lines) {
 		add("small-mixed", "document", 0)
 	}
-	if d.Kind == Invoice && len(d.Lines) > 0 && t.Gross < 0 {
+	switch {
+	case d.Kind != Invoice || len(d.Lines) == 0:
+	case t.Gross < 0:
 		add("negative", "document", 0)
+	case t.Gross < t.Before:
+		add("less-than-paid", "document", 0)
 	}
 	return g
 }

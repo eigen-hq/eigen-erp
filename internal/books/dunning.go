@@ -146,7 +146,7 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 			list += at + "\n"
 		}
 	}
-	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, kindWord(sales.Invoice, l), strings.Join(numbers, ", "))}
+	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, paper.NameOf(sales.Invoice, "", l), strings.Join(numbers, ", "))}
 	if v.Mail.To == "" {
 		if v.Mail.To = docs[0].SentTo; v.Mail.To == "" {
 			v.Mail.To = p.Party.Email

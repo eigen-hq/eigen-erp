@@ -466,6 +466,8 @@ func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
 		Day      string       `json:"day"`
 		Due      string       `json:"due"`
 		Gross    amount.Cents `json:"gross"`
+		Lost     bool         `json:"lost"`
+		Also     []string     `json:"also" db:"also,json"`
 		Early    struct {
 			Rate amount.Rate `json:"rate"`
 			Days int         `json:"days"`
@@ -473,17 +475,18 @@ func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
 		Currency string           `json:"currency"`
 		Foreign  *expense.Foreign `json:"foreign" db:"foreign,json"`
 	}
-	l, err := store.All[row](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.gross-d.paid>0 AS "in", d.number, p.customer, abs(d.gross-d.paid) AS rest, coalesce(p.name,'') AS name, p.ibans, d.day, d.due, abs(d.gross) AS gross, d.doc->'$.early' AS early, '' AS currency, NULL AS "foreign"
-		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind<>'quote' AND d.state='open' AND d.gross<>d.paid
+	l, err := store.All[row](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.gross-d.paid>0 AS "in", d.number, p.customer, abs(d.gross-d.paid) AS rest, coalesce(p.name,'') AS name, p.ibans, d.day, d.due, abs(d.gross) AS gross, d.doc->'$.early' AS early, '' AS currency, NULL AS "foreign",
+			d.state='lost' AS lost, (SELECT json_group_array(number) FROM document x WHERE x.merged=d.id OR x.id=d.replaces) AS also
+		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind<>'quote' AND d.state IN ('open','lost') AND d.gross<>d.paid
 		UNION ALL SELECT 'expense/'||e.id, e.gross-e.paid<0 OR e.gross=0 AND e.doc->>'$.credit'=1, e.number, NULL, abs(e.gross-e.paid), coalesce(w.name, p.name, ''), coalesce(w.ibans, p.ibans), e.day, e.due, abs(e.gross), e.doc->'$.early',
-			coalesce(e.doc->>'$.currency',''), CASE WHEN e.how<>'person' THEN e.doc->'$.foreign' END
+			coalesce(e.doc->>'$.currency',''), CASE WHEN e.how<>'person' THEN e.doc->'$.foreign' END, 0, '[]'
 		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state IN ('ok','look') AND e.how<>'cash' AND (e.gross<>e.paid OR e.gross=0 AND e.paid=0 AND e.how<>'person' AND e.doc->'$.foreign' IS NOT NULL)`)
 	if err != nil {
 		return nil, err
 	}
 	var out []match.Open
 	for _, r := range l {
-		o := match.Open{ID: r.Ref, In: r.In, Number: r.Number, Rest: r.Rest, Name: r.Name, IBANs: r.IBANs}
+		o := match.Open{ID: r.Ref, In: r.In, Number: r.Number, Rest: r.Rest, Name: r.Name, IBANs: r.IBANs, Lost: r.Lost, Also: r.Also}
 		if r.Customer != 0 {
 			o.Customer = itoa(r.Customer)
 		}
@@ -566,6 +569,11 @@ func (b *Books) addPayment(ctx context.Context, paper string, entry int64, day s
 	id, document := refID(paper, "document")
 	if document {
 		s["document"] = id
+		if d, err := b.document(ctx, id); err != nil {
+			return err
+		} else if d.Step == sales.Part {
+			s["early"] = amount.Cents(0) // the final invoice asks for what is left
+		}
 	} else if id, _ = refID(paper, "expense"); id != 0 {
 		s["expense"] = id
 	}
@@ -666,6 +674,11 @@ func (b *Books) unpay(ctx context.Context, where string, args ...any) error {
 	for _, p := range l {
 		if p.Handed != "" {
 			return handedStays()
+		}
+		if p.Document != 0 {
+			if err := b.uncounted(ctx, p); err != nil {
+				return err
+			}
 		}
 		if err := b.DB.Delete(ctx, "payment", p.ID); err != nil {
 			return err
