@@ -162,7 +162,17 @@ test("a customer accepts a quote on their own page, and the office knows at once
   // The page that was open all along says so without being loaded again.
   await expect(page.getByText(/^Vom Kunden angenommen.*durch Anna Lindgren, mit Beleuchtung unter der Platte$/)).toBeVisible();
   await card(page, /^Café Lindgren nimmt an/);
+  // 30 per cent were agreed to come with the order. The rest follows with the final invoice, less what came in.
   await page.getByRole("link", { name: "Entwurf der Rechnung" }).click();
-  await expect(page.locator("aside").getByText("10.248,28 €")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Abschlagsrechnung");
+  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
+  await page.getByRole("button", { name: "Ist schon bezahlt" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ja, ist da" }).click();
+  await page.locator("aside").getByRole("link", { name: /^Angebot A-/ }).click();
+  await page.getByRole("button", { name: "Schlussrechnung schreiben" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Schlussrechnung");
+  await expect(page.locator("aside .card.now")).toContainText("7.173,80 €");
+  await expect(page.locator("aside .job")).toContainText("10.248,28 €");
   await phone.close();
 });
