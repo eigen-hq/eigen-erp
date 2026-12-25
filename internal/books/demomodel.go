@@ -65,6 +65,7 @@ var (
 	demoHours  = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(?:stunden|std|hours|h\b)`)
 	demoBill   = regexp.MustCompile(`(?i)rechnung|berechne|rechne|invoice|bill`)
 	demoOwed   = regexp.MustCompile(`(?i)schuld|offen|überfällig|säumig|gezahlt|bezahlt|owe|overdue|late|paid`)
+	demoYear   = regexp.MustCompile(`(?i)\bjahr|\byear|beste[nr]? kunde|best customer`)
 	demoStands = regexp.MustCompile(`(?i)wie steh|lage|konto|geld|reicht|how .*(do|stand)|money|account`)
 	demoGerman = regexp.MustCompile(`(?i)\b(der|die|das|und|wer|wie|ist|schreib|bitte|uns|eine|dem|für|stunden|rechnung)\b`)
 	demoNames  = map[string]string{"weber": "Architekturbüro Weber", "lindgren": "Café Lindgren", "café": "Café Lindgren", "klee": "Buchhandlung Klee", "bibliothek": "Stadtbibliothek Köln", "library": "Stadtbibliothek Köln", "duval": "Atelier Duval SARL"}
@@ -108,6 +109,8 @@ func demoAnswer(l []demoMsg) (text, tool string, args any) {
 		n, _ := strconv.ParseFloat(strings.Replace(h[1], ",", ".", 1), 64)
 		return "", "createDocument", map[string]any{"customer": map[string]any{"name": who}, "title": say("Arbeiten nach Aufwand", "Work by the hour"),
 			"lines": []any{map[string]any{"title": say("Arbeit in Werkstatt und vor Ort", "Work in the shop and on site"), "qty": n, "unit": "hour", "price": 68}}}
+	case demoYear.MatchString(asked):
+		return "", "getYear", map[string]any{}
 	case demoOwed.MatchString(asked):
 		return "", "listDocuments", map[string]any{"state": "overdue"}
 	case demoStands.MatchString(asked):
@@ -125,6 +128,17 @@ func demoResult(tool, raw string, say func(de, en string) string) string {
 		}
 		_ = json.Unmarshal([]byte(raw), &v)
 		return v.Says
+	case "getYear":
+		var v Year
+		_ = json.Unmarshal([]byte(raw), &v)
+		out := v.Says
+		for i, c := range v.Customers[:min(3, len(v.Customers))] {
+			if i == 0 {
+				out += "\n\n" + say("Am meisten kam von:", "Most came from:") + "\n"
+			}
+			out += fmt.Sprintf("\n- [%s](#partner/%d): %s", c.Name, c.ID, c.Sum.Text(say("de", "en"), "EUR"))
+		}
+		return out + "\n\n" + v.Means
 	case "listDocuments":
 		var v struct {
 			Papers []DocumentLine `json:"papers"`

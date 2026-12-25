@@ -6,6 +6,7 @@
   import Look from "@cell/app/Look.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, type In } from "../lib.ts";
+  import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
   import Paper from "../parts/Paper.svelte";
   import Switch from "../parts/Switch.svelte";
@@ -156,6 +157,8 @@
         <Switch on={!!c.tax.later} change={(x) => save({ tax: { later: x } })} label={t("Einen Monat länger Zeit", "One month more time")} hint={t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
       {/if}
     </section>
+    <Howto />
+    <p class="mute small">{t("Will das Finanzamt eure Daten sehen, findest du sie", "When the tax office wants to see your data, you find it")} <a class="lk" href="/years/{new Date().getFullYear()}">{t("beim Jahr, ganz unten", "with the year, at the bottom")}</a>.</p>
   {:else if on === "alone"}
     <section class="card">
       <p class="ct">{t("Was ohne dein Ja rausgeht", "What goes out without your yes")}</p>

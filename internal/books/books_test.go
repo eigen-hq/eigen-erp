@@ -99,6 +99,14 @@ func (o *office) refused(name, in, code string) {
 
 func (o *office) day(y int, m time.Month, d int) { o.now = time.Date(y, m, d, 9, 0, 0, 0, time.UTC) }
 
+// invoice writes one over 1000 euros net, or the price given, and sends it, dated the day the clock shows.
+func (o *office) invoice(customer string, price ...string) Document {
+	o.t.Helper()
+	p := append(price, "1000")[0]
+	d := do[DocumentView](o, "createDocument", `{"customer":`+customer+`,"from":"`+o.Today().String()+`","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":`+p+`}]}`)
+	return do[DocumentView](o, "sendDocument", `{"id":`+num(d.Document.ID)+`}`).Document
+}
+
 func (o *office) job(f func(context.Context) error) {
 	o.t.Helper()
 	if err := f(who.With(o.ctx, who.App(who.Rule, "de"))); err != nil {
@@ -141,8 +149,6 @@ func (o *office) card(kind string) desk.Proposal {
 	o.t.Fatalf("no card %s in %+v", kind, o.cards())
 	return desk.Proposal{}
 }
-
-func num(n int64) string { return itoa(int(n)) }
 
 const cafe = `{"name":"Café Lindgren","street":"Marktplatz 1","zip":"50667","city":"Köln","email":"anna@lindgren.example","contact":"Anna Lindgren"}`
 
@@ -517,8 +523,8 @@ func TestDemo(t *testing.T) {
 	for _, m := range do[struct {
 		Months []Month `json:"months"`
 	}](o, "listMonths", `{}`).Months[1:] {
-		if m.Missing > 0 {
-			t.Errorf("%+v", m)
+		if one := do[MonthView](o, "getMonth", `{"month":"`+m.Month+`"}`); m.Missing > 0 || one.Month != m {
+			t.Errorf("%+v, the month itself %+v", m, one.Month)
 		}
 	}
 	for ask, want := range map[string]string{

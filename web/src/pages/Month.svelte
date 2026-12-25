@@ -5,7 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, iconOf, pageOf, plural, signed } from "../lib.ts";
+  import { api, exact, iconOf, pageOf, plural, signed, size } from "../lib.ts";
   import Bars from "../parts/Bars.svelte";
   import Drop from "../parts/Drop.svelte";
   import Folder from "../parts/Folder.svelte";
@@ -19,7 +19,6 @@
   let sheet = $state(false);
   const doing = new Doing();
   const self = () => doing.do(async () => (await api.handOverMonth({ month, self: true }), tell(t("Die Dateien liegen unten bereit.", "The files are ready below."), { undo: true })));
-  const size = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1).replace(".", t(",", "."))} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
 </script>
 
 <div class="page">

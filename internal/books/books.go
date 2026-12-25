@@ -90,6 +90,9 @@ func New(k *app.Kit) *Books {
 	b.dunningOps()
 	b.projectOps()
 	b.monthOps()
+	b.yearOps()
+	b.exportOps()
+	b.howtoOps()
 	b.todayOps()
 	b.work()
 	return b

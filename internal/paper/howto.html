@@ -1,0 +1,137 @@
+<!doctype html>
+<html><head><style>
+@page :first { margin-top: 42mm; }
+h1 { margin: 0 0 1.5mm 0; }
+h2 { font-size: 12.5pt; font-weight: 700; line-height: 1.25; margin: 8mm 0 2mm 0; break-after: avoid; }
+p { orphans: 2; widows: 2; }
+.title { margin: 0 0 6mm 0; }
+.two { width: 100%; margin: 1mm 0 4mm 0; }
+.two td, .two th { padding: 1.5mm 3mm 1.5mm 0; border-bottom: 0.3pt solid #dcdde1; vertical-align: top; text-align: left; font-weight: 400; }
+.two .l { width: 48mm; color: #6b6e76; }
+.two .s { width: 24mm; }
+.do { page-break-inside: avoid; width: 100%; margin: 1mm 0 4mm 0; }
+.do td { padding: 2.6mm 4mm; border-left: 2pt solid {{.Color}}; background-color: #f5f5f6; vertical-align: top; }
+.do b { font-weight: 600; }
+ul { margin: 0 0 3mm 0; padding-left: 5mm; }
+li { margin: 0 0 1.2mm 0; }
+b { font-weight: 600; }
+.sign { page-break-inside: avoid; width: 100%; margin-top: 16mm; }
+.sign td { border-top: 0.3pt solid #6b6e76; padding: 1.5mm 6mm 0 0; font-size: 8pt; color: #6b6e76; }
+</style></head><body>
+<footer class="foot"><table><tr>{{range .Foot}}<td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td>{{end}}</tr></table></footer>
+<div class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Seller.Name}}" class="logo">{{else}}{{.Seller.Name}}{{end}}</div>
+
+<h1>Verfahrensdokumentation</h1>
+<p class="title">Wie wir Rechnungen, Belege und Zahlungen festhalten. Fassung {{.Version}} vom {{.Day.Text "de"}}</p>
+
+<p>Dieses Papier beschreibt, wie Rechnungen und Belege bei uns entstehen und ankommen, wer sie prüft, wie sie aufbewahrt werden und wie sie zur Steuerberatung kommen. Die Finanzverwaltung verlangt so eine Beschreibung von jeder Firma (GoBD, Schreiben des Bundesfinanzministeriums vom 28. November 2019, zuletzt geändert am 14. Juli 2025, Abschnitt 10.1).</p>
+<p>Das Programm {{.App}} hat es aus unseren Einstellungen geschrieben. Ändert sich daran etwas Wichtiges, schreibt es eine neue Fassung, und die alten bleiben erhalten. Was das Programm nicht wissen kann, steht in den Kästen: Das regeln wir selbst. Das Papier ist keine Rechts- oder Steuerberatung.</p>
+
+<h2>1. Die Firma und wer was tut</h2>
+<table class="two">
+<tr><td class="l">Firma</td><td>{{.Seller.Name}}, {{.Seller.Street}}, {{.Seller.Zip}} {{.Seller.City}}</td></tr>
+{{if .Seller.Register}}<tr><td class="l">Register</td><td>{{.Seller.Register}}</td></tr>{{end}}
+{{if .Seller.TaxNumber}}<tr><td class="l">Steuernummer</td><td>{{.Seller.TaxNumber}}</td></tr>{{end}}
+{{if .Seller.VatID}}<tr><td class="l">USt-IdNr.</td><td>{{.Seller.VatID}}</td></tr>{{end}}
+<tr><td class="l">Umsatzsteuer</td><td>{{if .Small}}Kleinunternehmen nach § 19 UStG: Unsere Rechnungen enthalten keine Umsatzsteuer.{{else}}{{if eq .Every "month"}}Voranmeldung jeden Monat{{else if eq .Every "quarter"}}Voranmeldung jedes Quartal{{else}}Keine Voranmeldung{{end}}{{if .Later}}, mit Dauerfristverlängerung{{end}}. {{if .Paid}}Die Steuer entsteht, wenn der Kunde bezahlt hat (Ist-Versteuerung).{{else}}Die Steuer entsteht mit der Leistung, nicht erst mit der Zahlung (Soll-Versteuerung).{{end}}{{end}}</td></tr>
+<tr><td class="l">Geschäftsjahr</td><td>beginnt im {{.Start}}</td></tr>
+<tr><td class="l">Steuerberatung</td><td>{{if .Advisor.Name}}{{.Advisor.Name}}{{else if .Advisor.Email}}{{.Advisor.Email}}{{else}}Im Programm ist keine eingetragen.{{end}}</td></tr>
+<tr><td class="l">Verwaltung des Programms</td><td>{{if .Admins}}{{join .Admins}}{{else}}Noch hat sich niemand aus der Verwaltung angemeldet.{{end}}</td></tr>
+{{if .People}}<tr><td class="l">Arbeiten außerdem damit</td><td>{{join .People}} (an dem Tag, von dem diese Fassung ist)</td></tr>{{end}}
+</table>
+<p>Alle melden sich mit ihrem eigenen Zugang über die zentrale Anmeldung der Firma an. Wer das Programm öffnen darf, kann darin den Alltag erledigen: Rechnungen schreiben, Belege prüfen, Zahlungen vorbereiten und Monate übergeben. Postfächer anschließen und die Daten fürs Finanzamt herausgeben kann nur die Verwaltung. Eine feste Trennung, wer schreibt und wer freigibt, gibt es im Programm nicht. Das Protokoll hält fest, wer etwas getan hat.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer eingehende Rechnungen prüft und wer Zahlungen freigibt, am besten zwei verschiedene Personen, und wer sie im Urlaub vertritt.</td></tr></table>
+
+<h2>2. Das Programm</h2>
+<p>Wir arbeiten mit {{.App}}, beim Schreiben dieser Fassung in der Version {{.Release}}, erreichbar unter {{.URL}}. Alle Angaben liegen in einer Datenbank, jede Datei daneben unter ihrer Prüfsumme (SHA-256). Summen, Steuern, Fristen und die Zuordnung von Zahlungen berechnet das Programm nach festen Regeln: Dieselben Angaben ergeben immer dasselbe.</p>
+{{if .Model}}<p>Ein KI-Modell liest Papiere, die keine lesbaren Daten mitbringen, schlägt die Art der Ausgabe vor und schreibt Entwürfe. Es kann sich verlesen. Deshalb prüft das Programm alles, was es gelesen hat, mit denselben Regeln wie jede andere Eingabe und rechnet die Summen nach. Fällt nichts auf, gilt der Beleg als geprüft, ohne dass eine Person ihn gesehen hat. Assistenten arbeiten im Auftrag einer Person und mit deren Rechten. Das Protokoll sagt, wo einer beteiligt war.</p>
+{{else}}<p>Ein KI-Modell ist nicht angeschlossen. Belege ohne lesbare Daten trägt eine Person ein.</p>
+{{end}}<p>{{if or .Contracts .Remind .Months}}Ohne Rückfrage gehen hinaus, weil wir das so eingestellt haben:{{else}}Rechnungen, Mahnungen und Monate für die Steuerberatung gehen nur hinaus, wenn eine Person zugestimmt hat.{{end}}</p>
+{{if or .Contracts .Remind .Months}}<ul>
+{{if .Contracts}}<li>Rechnungen aus Verträgen, wenn sie fällig werden</li>{{end}}
+{{if .Remind}}<li>die erste, freundliche Zahlungserinnerung</li>{{end}}
+{{if .Months}}<li>vollständige Monate an die Steuerberatung</li>{{end}}
+</ul>
+<p>Alles andere geht nur hinaus, wenn eine Person zugestimmt hat.</p>{{end}}
+
+<h2>3. Rechnungen, die wir schreiben</h2>
+<p>Eine Rechnung beginnt als Entwurf, aus Angeboten, Verträgen, gebuchten Stunden oder von Hand. Der Entwurf hat keine Nummer. Beim Ausstellen prüft das Programm die Pflichtangaben und vergibt im selben Schritt die nächste freie Nummer, ohne Lücke und nie zweimal. Rechnungen und Stornos zählen nach dem Muster <b>{{.Invoice}}</b>, Angebote nach <b>{{.Quote}}</b>. Dabei steht YYYY oder YY für das Jahr und die Nullen für die laufende Nummer.</p>
+<p>{{if .XRechnung}}Rechnungen entstehen in der Regel als XRechnung, einer reinen Datendatei nach EN 16931.{{else}}Rechnungen entstehen in der Regel als PDF mit eingebetteten Daten (ZUGFeRD, EN 16931).{{end}} Verschickt werden sie als Mail aus dem Programm, oder eine Person lädt sie herunter und verschickt sie selbst. Die verschickte Datei bleibt so gespeichert, wie sie hinausging.</p>
+<p>Eine ausgestellte Rechnung lässt sich nicht mehr ändern und nicht löschen. Die Datenbank verhindert es. Ist etwas falsch, wird sie mit einer eigenen Stornorechnung zurückgenommen und neu geschrieben.</p>
+{{if .Reminders}}<p>Bleibt eine Rechnung unbezahlt, bereitet das Programm Erinnerungen vor:</p>
+<table class="two">{{range $i, $s := .Reminders}}<tr><td class="l">{{if $i}}Danach{{else}}Zuerst{{end}}</td><td>{{$s.Text}}</td></tr>{{end}}</table>{{end}}
+
+<h2>4. Rechnungen und Belege, die wir bekommen</h2>
+<p>{{if .Mailboxes}}Rechnungen per Mail kommen an {{join .Mailboxes}}. Das Programm sieht alle fünf Minuten nach und übernimmt die Anhänge. Alles andere laden Personen hoch{{else}}Personen laden Belege hoch{{end}}, als PDF, Foto oder E-Rechnung, oder tragen sie von Hand ein. Jede Datei wird sofort und unverändert gespeichert, mit Datum, Herkunft und Prüfsumme.</p>
+<p>Danach wird der Beleg gelesen: eine E-Rechnung aus ihren Daten{{if .Model}}, alles andere vom KI-Modell{{else}}, alles andere von einer Person{{end}}. Bei einer E-Rechnung sind die Daten das Original, und sie bleiben in der Datei erhalten. Zu jedem Beleg steht dabei, wer oder was ihn gelesen hat.</p>
+<p>Jeden Beleg prüft das Programm darauf,</p>
+<ul>
+<li>ob er schon da ist oder von uns selbst stammt,</li>
+<li>ob er auf unsere Firma ausgestellt ist,</li>
+<li>ob Nummer, Datum, Absender und Steuernummer darauf stehen, soweit sie für den Vorsteuerabzug nötig sind,</li>
+<li>ob Teile, Steuer und Summe zusammenpassen,</li>
+<li>ob die Bankverbindung stimmt und dieselbe ist wie zuvor,</li>
+<li>ob der Betrag ungewöhnlich hoch, die Währung fremd oder das Datum unmöglich ist.</li>
+</ul>
+<p>Fällt nichts auf, ist der Beleg geprüft. Fällt etwas auf, legt das Programm ihn einer Person vor, und erst ihre Entscheidung gibt ihn frei. Ob die Ware oder Leistung wirklich ankam, kann das Programm nicht wissen. Ein aussortierter Beleg verschwindet aus den Listen, bleibt aber gespeichert.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer prüft, ob geliefert wurde, was berechnet ist. Und dass Rechnungen, die woanders ankommen, etwa in persönlichen Postfächern oder Kundenportalen, bald ins Programm kommen.{{if .Model}} Und wer ab und zu Belege, an denen nichts auffiel, mit dem Papier vergleicht.{{end}}</td></tr></table>
+
+<h2>5. Papier und Fotos</h2>
+<p>Ein Foto oder Scan wird gespeichert, wie er aufgenommen wurde, ohne ihn zu verändern. Das Programm kann nicht prüfen, ob er mit dem Papier übereinstimmt.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> ob das Papier danach weg darf. Solange wir dazu nichts Eigenes aufgeschrieben haben, heben wir es auf. Wer Papier wegwerfen will, braucht eine kurze Anweisung: wer fotografiert, wann, wie die Lesbarkeit geprüft wird und wann das Papier vernichtet wird. Manches bleibt immer im Original, etwa notarielle Urkunden und Unterlagen für den Zoll.</td></tr></table>
+
+<h2>6. Bank und Zahlungen</h2>
+{{if .Accounts}}<table class="two">{{range .Accounts}}<tr><td class="l">{{.Name}}</td><td>{{if .IBAN}}{{iban .IBAN}}{{else}}ohne IBAN im Programm{{end}}</td></tr>{{end}}</table>{{else}}<p>Im Programm ist noch kein Kontoauszug angekommen.</p>{{end}}
+<p>Eine Person lädt die Kontoauszüge bei der Bank herunter und gibt sie dem Programm (CAMT, MT940 oder CSV). Die Datei der Bank bleibt unverändert gespeichert. Jede Bewegung wird nur einmal übernommen, auch wenn Auszüge sich überschneiden.</p>
+<p>Welche Zahlung zu welchem Beleg gehört, findet das Programm nach festen Regeln: über die Rechnungsnummer, die eigene Überweisung, Person und Betrag. Ist die Zuordnung sicher, wird sie gebucht, und es steht dabei, woran sie erkannt wurde. Sonst entscheidet eine Person. Bei Zahlungen ohne Beleg steht, wofür sie waren oder warum der Beleg fehlt.</p>
+<p>Das Programm bewegt kein Geld. Es bereitet Überweisungen vor, und eine Person gibt sie bei der Bank frei. Ein neues Konto eines Lieferanten muss eine Person bestätigen.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> dass die Auszüge regelmäßig und lückenlos hereinkommen, am besten jede Woche, und wer bei der Bank freigeben darf.</td></tr></table>
+
+<h2>7. Bargeld</h2>
+<p>Das Programm hält fest, wenn eine Rechnung oder ein Beleg bar bezahlt wurde. Ein Kassenbuch führt es nicht.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> Haben wir eine Kasse, braucht sie ein eigenes Kassenbuch und eine eigene Beschreibung. Das gilt auch für jede elektronische Kasse und für andere Programme, aus denen Umsätze kommen.</td></tr></table>
+
+<h2>8. Stunden</h2>
+<p>Arbeitszeit auf Projekten {{if .Hours}}kommt aus {{join .Hours}} und wird dort gebucht{{else}}wird im Programm gebucht{{end}}. Aus berechenbaren Stunden wird ein Entwurf, und eine Person gibt die Rechnung frei. Berechnete Stunden sind mit ihrer Rechnung verbunden.</p>
+
+<h2>9. Der Monat und die Übergabe</h2>
+<p>Das Programm schaut nach jedem Monat, ob jede Zahlung einen Beleg hat, jeder Beleg geprüft ist und der Kontoauszug da ist, und fragt nach, was fehlt. {{if .Advisor.Email}}Der Monat geht an {{if .Advisor.Name}}{{.Advisor.Name}} ({{.Advisor.Email}}){{else}}{{.Advisor.Email}}{{end}}{{else}}Der Monat wird heruntergeladen und weitergegeben{{end}}: Buchungen und Kontakte im Format von DATEV (Kontenrahmen SKR{{.Advisor.Chart}}) und alle Belege als Dateien. Die übergebenen Dateien bleiben gespeichert. Kommt später etwas dazu, geht es als Nachtrag hinterher.</p>
+<p>Die Buchführung, die Umsatzsteuer-Voranmeldung und die Abschlüsse sind nicht Teil dieses Programms. {{if .Small}}{{else}}Die Steuer, die es anzeigt, ist eine Schätzung zur Planung.{{end}}</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> mit der Steuerberatung abstimmen, wer bucht, bis wann ein Monat festgeschrieben wird und wer die Voranmeldung abgibt. Ihre Arbeitsweise beschreibt sie selbst.</td></tr></table>
+
+<h2>10. Nachvollziehbar und unverändert</h2>
+<p>Jede Änderung steht mit Zeit, Person, altem und neuem Wert in einem Protokoll, das nur wächst. Auch wer etwas zurücknimmt, hinterlässt einen neuen Eintrag. Ausgestellte Rechnungen und die Fassungen dieses Papiers sind in der Datenbank gegen Ändern und Löschen gesperrt. Ein übergebener Beleg lässt sich nicht mehr entfernen. Wird er berichtigt, steht das Vorher im Protokoll. An der Prüfsumme einer Datei zeigt sich, ob sie noch dieselbe ist.</p>
+<p>Diese Sperren gelten im Programm. Wer den Server selbst verwaltet, könnte sie technisch umgehen. Deshalb gehört dazu, wer dort Zugang hat.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> wer den Server verwaltet, und dass dieser Zugang auf wenige Personen beschränkt ist.</td></tr></table>
+
+<h2>11. Wie lange wir aufbewahren</h2>
+<table class="two">
+<tr><td class="l">Rechnungen und Belege</td><td>8 Jahre, auch Kontoauszüge, soweit sie Belege sind</td></tr>
+<tr><td class="l">Bücher und dieses Papier</td><td>10 Jahre, dazu Aufzeichnungen, Abschlüsse und das Protokoll</td></tr>
+<tr><td class="l">Geschäftsbriefe</td><td>6 Jahre, etwa Angebote, Aufträge und Mahnungen</td></tr>
+</table>
+<p>Die Zeit beginnt am Ende des Jahres, in dem etwas entstanden ist, und endet nicht, solange die Steuer dafür noch offen ist (§ 147 AO). Das Programm löscht Rechnungen, geprüfte Belege und das Protokoll nicht von sich aus, auch nicht nach Ablauf.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> Hören wir mit dem Programm auf, nehmen wir vorher alle Jahre als Datei mit und bewahren sie so lange auf. Aufträge, Lieferscheine und Mails, die nur in Postfächern liegen, bewahren wir dort auf.</td></tr></table>
+
+<h2>12. Sicherung</h2>
+<p>Das Programm legt vor einer Sicherung eine vollständige Kopie der Datenbank neben die Dateien. Wann gesichert wird, wohin und wie lange die Kopien bleiben, bestimmt die Plattform oder der Server, auf dem es läuft. Dieses Papier kann das nicht sehen.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> dass die Sicherung eingeschaltet ist und an einem zweiten Ort liegt, und mindestens einmal im Jahr ausprobieren, ob sich daraus alles wiederherstellen lässt.</td></tr></table>
+
+<h2>13. Wenn das Finanzamt prüft</h2>
+<ul>
+<li><b>Hineinsehen (Z1):</b> an einem Bildschirm bei uns, begleitet von einer Person. Einen Zugang nur zum Lesen gibt es im Programm nicht.</li>
+<li><b>Auswerten lassen (Z2):</b> Wir stellen zusammen, was die Prüfung sehen will.</li>
+<li><b>Daten mitnehmen (Z3):</b> Die Verwaltung erstellt im Programm eine Datei für ein Jahr oder mehrere, mit allen Tabellen, einer Beschreibung für Prüfprogramme (index.xml) und jedem Beleg.</li>
+</ul>
+<p>Gebuchte Stunden stehen in dieser Datei ohne Namen, es sei denn, jemand hat sich bewusst dafür entschieden.</p>
+
+<h2>14. Kontrollen</h2>
+<p>Das Programm prüft jeden Beleg, wenn er ankommt, jeden Monat auf Lücken und jede Datei beim Herausgeben gegen ihre Prüfsumme. Der Rest liegt bei Menschen.</p>
+<table class="do"><tr><td><b>Das regeln wir selbst:</b> Einmal im Jahr liest jemand dieses Papier durch, vergleicht es mit dem Alltag, ergänzt, was in den Kästen steht, und unterschreibt es. Am besten sieht auch die Steuerberatung darüber.</td></tr></table>
+
+<h2>15. Fassungen</h2>
+<table class="two">
+{{range .History}}<tr><td class="s">Fassung {{.Version}}</td><td class="s">{{.Day.Text "de"}}</td><td>{{if .Changed}}Neu: {{join .Changed}}{{else}}Die erste{{end}}</td></tr>{{end}}
+</table>
+<table class="sign"><tr><td>Ort und Datum</td><td>Geprüft und ergänzt von</td><td>Unterschrift</td></tr></table>
+</body></html>

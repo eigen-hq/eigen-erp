@@ -33,6 +33,9 @@ Only for building and testing, not in the image: Vite and its Svelte plugin (MIT
 The program is linked from about fifty Go modules. All of them are MIT, BSD, Apache-2.0 or CC0; the image
 carries each license in `/notices`.
 
+`internal/audit/gdpdu.dtd` is written by us. The original of the "Beschreibungsstandard für die Datenträgerüberlassung"
+is under copyright and may not be passed on without the publisher's permission, so it is not in this repo.
+
 The column names in `internal/datev/*.txt` are those of DATEV's published EXTF format.
 
 No block calls home. Nothing leaves the cell but what a person sends.

@@ -397,7 +397,9 @@ func (b *Books) takeIn(ctx context.Context, file int64, source, sender string, m
 		}
 		out.Kind = "statement"
 		store.Note(ctx, "account", f.Name)
-		out.New, out.Seen, err = b.addStatements(ctx, st)
+		if out.New, out.Seen, err = b.addStatements(ctx, st); err == nil {
+			err = b.keepStatement(ctx, f, st)
+		}
 		b.matchSoon(ctx)
 		return out, err
 	}

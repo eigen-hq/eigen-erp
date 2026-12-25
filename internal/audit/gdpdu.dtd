@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Eigene, verkürzte Beschreibung der Elemente, die in dieser index.xml vorkommen.
+  Sie folgt dem Aufbau des "Beschreibungsstandards für die Datenträgerüberlassung"
+  und ersetzt dessen Originaldatei nicht. Das Original gibt der Herausgeber
+  (Audicon, heute CaseWare Germany) kostenlos ab; wer es hat, legt es unter
+  demselben Namen an diese Stelle.
+-->
+<!ELEMENT DataSet (Version, DataSupplier, Media)>
+<!ELEMENT DataSupplier (Name, Location, Comment)>
+<!ELEMENT Media (Name, Table+)>
+<!ELEMENT Table (URL, Name, Description, UTF8, DecimalSymbol, DigitGroupingSymbol, Range, VariableLength)>
+<!ELEMENT Range (From)>
+<!ELEMENT VariableLength (ColumnDelimiter, RecordDelimiter, TextEncapsulator, VariablePrimaryKey+, VariableColumn*, ForeignKey*)>
+<!ELEMENT VariablePrimaryKey (Name, Description?, (Numeric | AlphaNumeric | Date))>
+<!ELEMENT VariableColumn (Name, Description?, (Numeric | AlphaNumeric | Date))>
+<!ELEMENT ForeignKey (Name, References)>
+<!ELEMENT Numeric (Accuracy?)>
+<!ELEMENT Date (Format)>
+<!ELEMENT AlphaNumeric EMPTY>
+<!ELEMENT UTF8 EMPTY>
+<!ELEMENT Version (#PCDATA)>
+<!ELEMENT Name (#PCDATA)>
+<!ELEMENT Location (#PCDATA)>
+<!ELEMENT Comment (#PCDATA)>
+<!ELEMENT URL (#PCDATA)>
+<!ELEMENT Description (#PCDATA)>
+<!ELEMENT DecimalSymbol (#PCDATA)>
+<!ELEMENT DigitGroupingSymbol (#PCDATA)>
+<!ELEMENT From (#PCDATA)>
+<!ELEMENT ColumnDelimiter (#PCDATA)>
+<!ELEMENT RecordDelimiter (#PCDATA)>
+<!ELEMENT TextEncapsulator (#PCDATA)>
+<!ELEMENT References (#PCDATA)>
+<!ELEMENT Accuracy (#PCDATA)>
+<!ELEMENT Format (#PCDATA)>

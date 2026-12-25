@@ -116,12 +116,6 @@ func (o *office) file(id int64) []byte {
 	return raw
 }
 
-func (o *office) invoice(customer string) Document {
-	o.t.Helper()
-	i := do[DocumentView](o, "createDocument", `{"customer":`+customer+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
-	return do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`).Document
-}
-
 func csvOf(account string, rows ...string) []byte {
 	return []byte("Auftragskonto;Buchungstag;Beguenstigter/Zahlungspflichtiger;Verwendungszweck;Kontonummer/IBAN;Betrag\n" + strings.Join(rows, "\n") + "\n")
 }
