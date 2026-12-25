@@ -6,7 +6,7 @@
   import Log from "@cell/app/Log.svelte";
   import Menu, { type Item } from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, days, exact, inCoin, type In, type Tone } from "../lib.ts";
+  import { api, days, exact, iban, inCoin, type In, type Tone } from "../lib.ts";
   import Dot from "../parts/Dot.svelte";
   import Num from "../parts/Num.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
@@ -14,6 +14,7 @@
   import Sum from "../parts/Sum.svelte";
   import Told from "../parts/Told.svelte";
   import TripSheet from "../parts/TripSheet.svelte";
+  import Which from "../parts/Which.svelte";
   import Who from "../parts/Who.svelte";
 
   let { id }: { id: number } = $props();
@@ -26,7 +27,7 @@
     return () => (talk.ref = "");
   });
   type Change = In<"updateExpense">["change"];
-  let pending: Change = {}, timer: ReturnType<typeof setTimeout> | undefined, saving = $state(false), paid = $state(false), trip = $state(false);
+  let pending: Change = {}, timer: ReturnType<typeof setTimeout> | undefined, saving = $state(false), to = $state<string>(), paid = $state(false), trip = $state(false);
   function change(c: Change, soon = false) {
     pending = { ...pending, ...c };
     saving = true;
@@ -67,6 +68,7 @@
     if (e.state === "gone") return { text: t("Aussortiert", "Set aside"), tone: "mute" };
     if (done) return { text: e.payments.at(-1) ? t(`Bezahlt ${day(e.payments.at(-1)!.day)}`, `Paid ${day(e.payments.at(-1)!.day)}`) : t("Bezahlt", "Paid"), tone: "ok" };
     if (e.pay?.sent) return { text: t("Bei der Bank abgeschickt", "Sent at the bank"), tone: "" };
+    if (e.pay?.accounts) return { text: t("Welches Konto gilt?", "Which account counts?"), tone: "warn" };
     if (e.pay?.ready) return { text: t("Überweisung ist vorbereitet", "The transfer is prepared"), tone: "" };
     if (e.pay?.late) return { text: t(`${days(e.pay.late)} überfällig`, `${days(e.pay.late)} overdue`), tone: "warn" };
     if (e.pay?.printed) return { text: t("Ins Ausland zu überweisen", "To be transferred abroad"), tone: "" };
@@ -112,8 +114,13 @@
           </div>
           {#if e.call}<p class="off"><Icon name="info" size={16} /><span>{t("Die Nummer, die ich schon vorher kannte: ", "The number I knew before: ")}<a class="lk" href="tel:{e.call.replace(/[^+\d]/g, "")}">{e.call}</a></span></p>{/if}
           {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}</span></p>{/each}
+          {#if e.pay?.accounts}
+            <Which accounts={e.pay.accounts} value={to ?? e.pay.accounts.best} pick={(x) => (to = x)} />
+          {:else if e.how === "transfer" && !done && e.pay?.iban && e.doc.iban && iban(e.pay.iban) !== iban(e.doc.iban)}<p class="off"><Icon name="info" size={16} /><span>{t(`Das Geld geht an ${iban(e.pay.iban)}, nicht an das Konto auf der Rechnung. So ist es entschieden.`, `The money goes to ${iban(e.pay.iban)}, not to the account on the bill. That was decided.`)}</span></p>{/if}
+          {#if e.pay?.stale}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung an ${iban(e.pay.stale)} war schon vorbereitet und gilt nicht mehr. Hast du sie bei der Bank schon abgeschickt?`, `A transfer to ${iban(e.pay.stale)} was prepared already and no longer counts. Have you sent it at the bank?`)} <a class="lk" href="/expenses?pay">{t("Dann sag es hier", "Then say so here")}</a></span></p>{/if}
           {#if e.state !== "gone" && !e.handed}<div class="acts">
             {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => (e.findings.some((f) => f.code === "new-iban" && !f.fine) ? api.acceptAccount({ id }) : api.acceptExpense({ id })), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{e.findings.some((f) => f.code === "new-iban" && !f.fine) ? t("Konto stimmt", "It is right") : guess && e.gross && off.length === 1 ? t(`Mit ${exact(e.gross)} eintragen`, `Enter it as ${exact(e.gross)}`) : off.length ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
+            {:else if e.pay?.accounts}<button class="b p l" disabled={doing.now || !(to ?? e.pay.accounts.best)} onclick={() => act(async () => (await api.chooseAccount({ bills: [id], iban: to ?? e.pay!.accounts!.best!, prepare: true }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Dorthin überweisen", "Pay it there")}</button>
             {:else if e.state === "ok" && e.pay && !e.pay.ready && !e.pay.printed}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
             {:else if e.pay?.ready && !e.pay.sent}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
             <Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>

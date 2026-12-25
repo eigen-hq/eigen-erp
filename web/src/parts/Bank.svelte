@@ -8,16 +8,17 @@
   import { api, exact, iban, plural, type Out } from "../lib.ts";
   import Qr from "./Qr.svelte";
   let { batch }: { batch: Out<"getPayments">["batches"][number] } = $props();
-  const ready = $derived(batch.transfers);
+  const ready = $derived(batch.transfers.filter((x) => !x.stale)), old = $derived(batch.transfers.filter((x) => x.stale));
   let at = $state(0), codes = $state(false);
   const x = $derived(ready[Math.min(at, ready.length - 1)]);
   const sum = $derived(ready.reduce((s, r) => s + r.sum, 0));
   const doing = new Doing();
-  const sent = () => doing.do(async () => (await api.sentPayments({ batch: batch.batch }), tell(t("Gut. Der nächste Kontoauszug bestätigt es.", "Good. The next statement will confirm it."), { undo: true })), true);
+  const sent = (transfer?: number) => doing.do(async () => (await api.sentPayments({ batch: batch.batch, transfer }), tell(t("Gut. Der nächste Kontoauszug bestätigt es.", "Good. The next statement will confirm it."), { undo: true })), true);
 </script>
 
-{#if ready.length && x}
+{#if ready.length || old.length}
   <section class="card need">
+    {#if x}
     <div class="head">
       <div>
         <h2 class="t-title">{t(`${plural(ready.length, ["Überweisung", "Überweisungen"], ["", ""])} über ${exact(sum)}`, `${plural(ready.length, ["", ""], ["transfer", "transfers"])}, ${exact(sum)}`)} {t("bereit für die Bank", "ready for the bank")}</h2>
@@ -41,12 +42,34 @@
         {/if}
       </div>
     </div>
-    <div class="acts sent"><button class="b" disabled={doing.now} onclick={sent}><Icon name="check" size={14} />{t("Ist abgeschickt", "It is sent")}</button><span class="mute small">{t("Dann erinnere ich dich nicht mehr daran.", "Then I stop reminding you.")}</span></div>
+    <div class="acts sent"><button class="b" disabled={doing.now} onclick={() => sent()}><Icon name="check" size={14} />{t("Ist abgeschickt", "It is sent")}</button><span class="mute small">{t("Dann erinnere ich dich nicht mehr daran.", "Then I stop reminding you.")}</span></div>
+    {/if}
+    {#each old as o (o.id)}
+      <div class="old">
+        <p>{t(`Die Überweisung an ${o.name} über ${exact(o.sum)} gilt nicht mehr.`, `The transfer to ${o.name} of ${exact(o.sum)} no longer counts.`)}</p>
+        <p class="t2">{t(`Sie ging an ${iban(o.iban)}, und das Konto hat sich danach geändert. Schick sie nicht mehr ab.`, `It was made out to ${iban(o.iban)}, and the account has changed since. Do not send it any more.`)}</p>
+        <div class="acts"><button class="b" disabled={doing.now} onclick={() => sent(o.id)}>{t("War schon abgeschickt", "It was sent already")}</button><a class="lk" href={o.expense ? `/expenses/${o.expense}` : `/income/${o.document}`}>{t("Neu überweisen", "Transfer it anew")}</a></div>
+      </div>
+    {/each}
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}
   </section>
 {/if}
 
 <style>
+  .old {
+    display: grid;
+    gap: 6px;
+    padding: 16px 20px;
+    border-radius: var(--r-md);
+    background: var(--field);
+  }
+  .old:not(:first-child) {
+    margin-top: 16px;
+  }
+  .old .acts {
+    align-items: center;
+    margin-top: 6px;
+  }
   .sent {
     align-items: center;
     margin-top: 16px;

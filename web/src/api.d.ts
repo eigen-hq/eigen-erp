@@ -235,9 +235,29 @@ export interface paths {
         put?: never;
         /**
          * Changed a contact's account
-         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so.
+         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account.
          */
         post: operations["changeAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chooseAccount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Picked the account for a payment
+         * @description For bills whose payable has accounts: the bill names another account than the contact has, and only the person says which one counts. Show both, recommend the one a person confirmed last, never decide it yourself. It holds for these bills only and for everything about them: card, QR code and the file for the bank. Did they ask for the transfer, say prepare, and the same yes prepares it.
+         */
+        post: operations["chooseAccount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1215,7 +1235,7 @@ export interface paths {
         put?: never;
         /**
          * See what we have to pay
-         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts.
+         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did.
          */
         post: operations["listPayables"];
         delete?: never;
@@ -1495,7 +1515,7 @@ export interface paths {
         put?: never;
         /**
          * Prepared transfers
-         * @description Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left.
+         * @description Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes.
          */
         post: operations["preparePayments"];
         delete?: never;
@@ -1655,7 +1675,7 @@ export interface paths {
         put?: never;
         /**
          * Saved a contact
-         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Drafts for them follow; issued papers stay as they are.
+         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are.
          */
         post: operations["savePartner"];
         delete?: never;
@@ -2382,8 +2402,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -2728,8 +2763,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -6076,6 +6126,121 @@ export interface operations {
             };
         };
     };
+    chooseAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the bills it is for, by number: expenses of one contact that name the same account */
+                    bills: number[];
+                    /** @description the account the money goes to: the one on the bill or the one the contact has, from listPayables */
+                    iban: string;
+                    /** @description true when the person asked for the transfer: it is prepared with the same yes */
+                    prepare?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the bills, as they are to be paid now */
+                        payables: {
+                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            ref: string;
+                            /** @description who gets it */
+                            name: string;
+                            /** @description what for */
+                            what?: string;
+                            /** @description what to transfer today; less than the bill when a discount still counts */
+                            sum: number;
+                            /** @description the discount in it for paying by early */
+                            saves?: number;
+                            /** @description the last day for the discount */
+                            early?: string;
+                            due?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
+                            iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
+                            /** @description what stands on the transfer */
+                            text: string;
+                            /** @description the day it was prepared for the bank; the statement will tell when it left */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            page?: number;
+                            partner?: number;
+                            /** @description nothing was ever paid to this account before: say so */
+                            fresh?: boolean;
+                            /** @description the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate */
+                            printed?: string;
+                        }[];
+                        prepared?: {
+                            batch: number;
+                            /** @description the file with all of them, to upload at the bank (SEPA) */
+                            file?: number;
+                            transfers: {
+                                id: number;
+                                batch: number;
+                                expense?: number;
+                                document?: number;
+                                /** @description comes back on the statement, so we recognize it */
+                                ref: string;
+                                name: string;
+                                iban: string;
+                                bic?: string;
+                                text: string;
+                                /** @description euros, such as 1200.50 */
+                                sum: number;
+                                day: string;
+                                /** @description ready: prepared for the bank; sent: a person said they carried it out there; seen: it left the account */
+                                state: string;
+                                at: string;
+                                /** @description what the QR code for the banking app says */
+                                code?: string;
+                                /** @description the account has changed since: this transfer no longer counts and must not be sent any more. When it was sent before, sentPayments says so */
+                                stale?: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     closeAnswers: {
         parameters: {
             query?: never;
@@ -8863,8 +9028,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -9252,8 +9432,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -10812,8 +11007,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -11650,6 +11860,8 @@ export interface operations {
                                 at: string;
                                 /** @description what the QR code for the banking app says */
                                 code?: string;
+                                /** @description the account has changed since: this transfer no longer counts and must not be sent any more. When it was sent before, sentPayments says so */
+                                stale?: boolean;
                             }[];
                         }[];
                     };
@@ -13859,8 +14071,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -15170,6 +15397,8 @@ export interface operations {
                             at: string;
                             /** @description what the QR code for the banking app says */
                             code?: string;
+                            /** @description the account has changed since: this transfer no longer counts and must not be sent any more. When it was sent before, sentPayments says so */
+                            stale?: boolean;
                         }[];
                     };
                 };
@@ -17428,6 +17657,8 @@ export interface operations {
                 "application/json": {
                     /** @description those that were prepared together, from getPayments */
                     batch: number;
+                    /** @description only this one of them, by its id; a stale one is only noted when it is named here */
+                    transfer?: number;
                 };
             };
         };
@@ -19220,8 +19451,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */
@@ -19613,8 +19859,23 @@ export interface operations {
                             due?: string;
                             /** @description days it is overdue */
                             late?: number;
-                            /** @description empty: we do not know their account yet */
+                            /** @description where the money goes; empty: we do not know their account yet, or two are in question (accounts) */
                             iban?: string;
+                            /** @description the bill names another account than the contact has now, so nothing can be transferred until the person picks one with chooseAccount: show them both */
+                            accounts?: {
+                                /** @description the account on the bill */
+                                bill: string;
+                                /** @description the account the contact has now */
+                                contact: string;
+                                /** @description the one a person confirmed last: recommend it. Empty: nobody confirmed either of them, say so */
+                                best?: string;
+                                /** @description the day the contact got its account */
+                                since?: string;
+                                /** @description who confirmed it */
+                                by?: string;
+                            };
+                            /** @description a transfer to this account was prepared before the account changed. It no longer counts. Ask whether they sent it at the bank already: then nothing is to be paid again */
+                            stale?: string;
                             /** @description what stands on the transfer */
                             text: string;
                             /** @description the day it was prepared for the bank; the statement will tell when it left */

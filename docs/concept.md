@@ -58,6 +58,11 @@ known account, where months go, what leaves without asking, and what customers m
 new. After an AI wrote a contract or changed a customer's address, the next thing to them is shown first, also
 where that went by itself. New operations of this sort go into `internal/books/trust.go`.
 
+**Two accounts, one question.** When a bill names another account than its contact has, nothing is transferred until a
+person has picked one for that bill. Both are shown, the one a person confirmed last is recommended. A transfer that
+was prepared for the other one no longer counts. `payables` decides it once (`internal/books/account.go`), and the list, the
+card, the QR code and the file for the bank all follow.
+
 **Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
 asking, and the numbers of invoices. Everyone else sees them and who to ask.
 

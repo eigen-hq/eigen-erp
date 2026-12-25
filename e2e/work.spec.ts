@@ -32,6 +32,24 @@ test("bills get paid: one yes, then a file for the bank or a code for the phone"
   await expect(page.getByRole("link", { name: "Datei laden" })).toBeVisible();
 });
 
+test("a supplier has a new account: what was prepared stops, and one answer says where the money goes", async ({ page }) => {
+  const ask = async (op: string, data: object) => (await page.request.post(`/api/${op}`, { data })).json();
+  const { payables } = await ask("listPayables", {});
+  await ask("changeAccount", { id: payables.find((p: { name: string }) => p.name === "Werkzeug Maier KG").partner, iban: "NL91ABNA0417164300" });
+  await page.goto("/expenses");
+  await expect(page.getByText("Die Überweisung an Werkzeug Maier KG über 649,00 € gilt nicht mehr.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Datei laden" })).toHaveCount(0);
+  await card(page, /^Auf welches Konto soll das Geld für Werkzeug Maier/);
+  await expect(page.getByRole("radio", { name: /NL91 ABNA/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Auf der Rechnung DE75/ })).toBeVisible();
+  await page.getByRole("button", { name: "Dorthin zahlen" }).click();
+  await card(page, /^Werkzeug Maier KG bezahlen/);
+  await page.getByRole("button", { name: "Vorbereiten" }).click();
+  await expect(page).toHaveURL(/\/expenses/);
+  await page.getByRole("button", { name: "Codes zeigen" }).first().click();
+  await expect(page.getByText("NL91 ABNA 0417 1643 00")).toBeVisible();
+});
+
 test("money that nearly fits is matched with one yes", async ({ page }) => {
   await page.goto("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bei 2 Zahlungen brauche ich dich.");

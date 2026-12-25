@@ -145,7 +145,7 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	return !byAI(ctx) || !now.delicate(old)
 }
 
-// movesBack says whether taking an act back changes where money for a contact or our papers to them go.
+// movesBack says whether taking an act back changes where money for a contact or a bill, or our papers to them, go.
 func (b *Books) movesBack(ctx context.Context, act int64) bool {
 	l, err := b.DB.Changes(ctx, act)
 	if err != nil {
@@ -154,6 +154,7 @@ func (b *Books) movesBack(ctx context.Context, act int64) bool {
 	type where struct {
 		IBANs string `json:"ibans"`
 		Party string `json:"party"`
+		PayTo string `json:"pay_to"`
 	}
 	email := func(party string) string {
 		var p sales.Party
@@ -161,11 +162,11 @@ func (b *Books) movesBack(ctx context.Context, act int64) bool {
 		return p.Email
 	}
 	for _, x := range l {
-		if x.Table != "partner" || x.Kind != "u" {
+		if x.Table != "partner" && x.Table != "expense" || x.Kind != "u" {
 			continue
 		}
 		var was, is where
-		if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal(x.After, &is) != nil || was.IBANs != is.IBANs || email(was.Party) != email(is.Party) {
+		if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal(x.After, &is) != nil || was.IBANs != is.IBANs || was.PayTo != is.PayTo || email(was.Party) != email(is.Party) {
 			return true
 		}
 	}
@@ -272,7 +273,7 @@ func (b *Books) trustOps() {
 		IBAN string `json:"iban" jsonschema:"their new account"`
 	}
 	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
-		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so."},
+		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account."},
 		func(ctx context.Context, in account) (Partner, error) {
 			clean, err := pay.IBAN(in.IBAN)
 			if err != nil {
@@ -284,6 +285,9 @@ func (b *Books) trustOps() {
 			}
 			store.Note(ctx, ref("partner", p.ID), p.Name)
 			if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
+				return p, err
+			}
+			if err := b.dueAnew(ctx); err != nil {
 				return p, err
 			}
 			return b.partner(ctx, p.ID)

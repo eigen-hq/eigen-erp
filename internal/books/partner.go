@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
@@ -197,7 +198,7 @@ func (b *Books) partnerOps() {
 		New     bool    `json:"new"`
 	}
 	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
-		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Drafts for them follow; issued papers stay as they are."},
+		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
@@ -228,6 +229,9 @@ func (b *Books) partnerOps() {
 				}
 				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.info().shows(info) {
 					err = b.unsure(ctx, old.ID, true)
+				}
+				if err == nil && !slices.Equal(old.IBANs, out.Partner.IBANs) {
+					err = b.dueAnew(ctx)
 				}
 				return err
 			})
@@ -275,7 +279,10 @@ func (b *Books) partnerOps() {
 				if keep.Supplier == 0 && gone.Supplier != 0 {
 					s["supplier"] = gone.Supplier
 				}
-				return b.DB.Update(ctx, "partner", keep.ID, s)
+				if err := b.DB.Update(ctx, "partner", keep.ID, s); err != nil {
+					return err
+				}
+				return b.dueAnew(ctx)
 			})
 			if err != nil {
 				return keep, err
