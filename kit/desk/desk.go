@@ -136,7 +136,7 @@ func New(r *op.Registry) *Desk {
 
 type acceptIn struct {
 	ID      int64          `json:"id" jsonschema:"the proposal's number"`
-	Changes map[string]any `json:"changes,omitempty" jsonschema:"fields of its input the person changed, by name"`
+	Changes map[string]any `json:"changes,omitempty" jsonschema:"fields of its input the person changed on the page, by name"`
 }
 
 // Accepted is a step carried out.
@@ -182,6 +182,12 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 				"Das muss der Mensch erst sehen. | Seit die Karte da ist, hat niemand etwas dazu gesagt. | Zeig sie und warte auf die Antwort.",
 				"The person has to see this first. | Nobody has said anything since the card appeared. | Show it and wait for the answer.")
 		}
+	}
+	if o := d.r.Get(p.Op); len(in.Changes) > 0 && o != nil && o.Waits(me.Via) {
+		// Their yes was to what the card showed. What an AI changed since, nobody has seen.
+		return Accepted{}, fault.New(403, "not-seen-yet",
+			"So hat es der Mensch noch nicht gesehen. | Sein Ja galt dem, was auf der Karte steht. | Leg es geändert neu hin und warte auf die Antwort.",
+			"The person has not seen it like this yet. | Their yes was to what the card says. | Call "+p.Op+" with its whole input as it should be, about the same thing: the new card takes this one's place. Then wait for their answer.")
 	}
 	if len(in.Changes) > 0 {
 		var m map[string]any

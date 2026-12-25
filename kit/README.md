@@ -27,6 +27,9 @@ A person who presses a button on the page has said yes by pressing it.
 `Registry.Alone` lets the app's agent do a `reach` by itself where the person
 set it so.
 
+A yes said to an AI counts for what the card showed. If the AI changed it since,
+it lays down a new card.
+
 A card from a talk belongs to who asked. What the agent prepares by itself is
 everyone's, unless `Proposal.For` names someone.
 
