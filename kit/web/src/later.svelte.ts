@@ -3,6 +3,8 @@
 // getMe names them. Each input is written down before it is sent, so nothing
 // is lost when the network goes in the middle, or the app is closed.
 import { asFault, Fault, post, send as give, type Uploaded } from "./api.ts";
+import { tidy } from "./copy.ts";
+import { draft } from "./draft.ts";
 import { all, drop, put } from "./kept.ts";
 import { here } from "./me.svelte.ts";
 import { net, onBack } from "./net.svelte.ts";
@@ -10,8 +12,8 @@ import { hush, tell } from "./say.svelte.ts";
 import { talk } from "./talk.svelte.ts";
 import { t } from "./words.ts";
 
-/** An input the server does not have yet. wrong: it was refused, and why. */
-export type Input = { id: number; key: string; sub: string; op: string; input: Record<string, unknown>; at: string; wrong?: { error: string; code: string; detail: string; next: string; raw: string } };
+/** An input the server does not have yet. card: the prepared step it settles. wrong: it was refused, and why. */
+export type Input = { id: number; key: string; sub: string; op: string; input: Record<string, unknown>; at: string; card?: number; wrong?: { error: string; code: string; detail: string; next: string; raw: string } };
 /** A file that was taken without a network. real: its number, once the server has it. */
 type Kept = { id: number; sub: string; at: string; file?: File; real?: number };
 
@@ -25,6 +27,12 @@ class Later {
   /** Those of them that were refused. */
   get refused() {
     return this.inputs.filter((x) => x.wrong);
+  }
+  /** Cards whose yes just arrived: the page may not have heard yet. */
+  arrived = $state.raw<number[]>([]);
+  /** Whether this prepared step has its yes, though the page or even the server does not know yet: it is off the desk. */
+  settled(card: number) {
+    return this.arrived.includes(card) || this.inputs.some((x) => x.card === card && !x.wrong);
   }
   async drop(x: Input) {
     await drop("inputs", x.id);
@@ -52,6 +60,8 @@ async function read(changed = true) {
 /** Once it is known who is here: what waited from before goes out. */
 export async function wake() {
   await read(false).catch(() => {}); // a browser that keeps nothing
+  draft.clear(draft.stale());
+  void tidy().catch(() => {});
   for (const f of files.values()) if (Date.parse(f.at) < Date.now() - 15 * 86_400_000) void drop("files", f.id);
   if (later.inputs.length) await send();
 }
@@ -61,10 +71,21 @@ const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b
 /** Whoever waits for an answer right now, by the input's number. */
 const asked = new Map<number, (r: { out?: unknown; wrong?: Fault }) => void>();
 
+let card = 0;
+/** What f asks for is the yes to this card. */
+export function forCard<T>(id: number, f: () => T): T {
+  card = id;
+  try {
+    return f();
+  } finally {
+    card = 0;
+  }
+}
+
 let told = 0;
 /** Does an operation that may wait. Undefined: it waits, and the person was told. */
 export async function hold(op: string, input: object): Promise<unknown> {
-  const x = { key: hex(16), sub: me(), op, input: JSON.parse(JSON.stringify(input)), at: new Date().toISOString() };
+  const x = { key: hex(16), sub: me(), op, input: JSON.parse(JSON.stringify(input)), at: new Date().toISOString(), ...(card ? { card } : {}) };
   let id = 0;
   try {
     id = await put("inputs", x);
@@ -101,6 +122,7 @@ async function pass() {
       const input = await whole(x.input);
       if (input !== x.input) await put("inputs", { ...x, input });
       const out = await post(x.op, input, { "Idempotency-Key": x.key, "X-At": x.at, "X-Now": new Date().toISOString(), "X-For": x.sub }, 10_000);
+      if (x.card) (later.arrived = [...later.arrived, x.card]), setTimeout(() => (later.arrived = later.arrived.filter((c) => c !== x.card)), 2500);
       await drop("inputs", x.id);
       const done = asked.get(x.id);
       done ? done({ out }) : sent.push(x);
@@ -138,6 +160,11 @@ export function keptURL(id: number): string {
   if (f?.real) return `/api/files/${f.real}`;
   if (!urls.has(id) && f?.file) urls.set(id, URL.createObjectURL(f.file));
   return urls.get(id) ?? "";
+}
+/** What such a file is, while only this device has it. */
+export function keptFile(id: number): Uploaded | undefined {
+  const f = files.get(id)?.file;
+  return f && { id, name: f.name, mime: f.type, size: f.size };
 }
 /** An input with the files it speaks of at the server, and their real numbers in it. */
 export async function whole<T>(v: T): Promise<T> {

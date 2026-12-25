@@ -24,6 +24,9 @@ import (
 // State is where a prepared step stands: gone is no longer needed, timed has its yes and is done at Until.
 type State string
 
+// Report is the kind of a card with what a standing order found.
+const Report = "report"
+
 // Proposal is one prepared step.
 type Proposal struct {
 	ID    int64           `json:"id"`
@@ -68,6 +71,8 @@ type Desk struct {
 	Spoke func(ctx context.Context, talk int64) Said
 	// Person finds who said yes to something that is done later.
 	Person func(ctx context.Context, sub string) (who.Person, error)
+	// Zone is the company's time zone.
+	Zone *time.Location
 	// shared says whether this person sees the cards of colleagues.
 	shared func(ctx context.Context) bool
 
@@ -84,6 +89,9 @@ type (
 func InTalk(ctx context.Context, id int64) context.Context {
 	return context.WithValue(ctx, talkKey{}, id)
 }
+
+// Talk is the talk a call comes from, or the one its card was prepared in; 0: none.
+func Talk(ctx context.Context) int64 { t, _ := ctx.Value(talkKey{}).(int64); return t }
 
 // Waiting is what a caller learns whose call waits for a yes.
 type Waiting struct {
@@ -132,26 +140,26 @@ func New(r *op.Registry) *Desk {
 		}) (Proposal, error) {
 			return d.Get(ctx, in.ID)
 		})
-	op.Add(r, op.Op{Name: "acceptProposal", Kind: op.Write, Heavy: true, Title: words.T{De: "Ja gesagt", En: "Said yes"},
+	op.Add(r, op.Op{Name: "acceptProposal", Kind: op.Write, Heavy: true, Decides: true, Title: words.T{De: "Ja gesagt", En: "Said yes"}, Does: words.T{De: "Ja sagen", En: "Say yes"},
 		About: "Says yes to a prepared step and carries it out. Only after the person themself said yes to exactly this step, having seen it."},
 		d.accept)
 	type decline struct {
 		ID     int64  `json:"id" jsonschema:"the proposal's number"`
 		Reason string `json:"reason,omitempty" jsonschema:"why not, in the person's words; the agent learns from it"`
 	}
-	op.Add(r, op.Op{Name: "declineProposal", Kind: op.Write, Title: words.T{De: "Abgelehnt", En: "Declined"},
+	op.Add(r, op.Op{Name: "declineProposal", Kind: op.Write, Title: words.T{De: "Abgelehnt", En: "Declined"}, Does: words.T{De: "Ablehnen", En: "Decline"},
 		About: "Says no to a prepared step, with the reason if the person gave one."},
 		func(ctx context.Context, in decline) (Proposal, error) {
 			return d.change(ctx, in.ID, store.Set{"state": "no", "answer": in.Reason})
 		})
 	type later struct {
-		ID    int64  `json:"id" jsonschema:"the proposal's number"`
-		Until string `json:"until" jsonschema:"when it comes back: a day (2026-01-31) or a time in UTC (RFC 3339)"`
+		ID    int64   `json:"id" jsonschema:"the proposal's number"`
+		Until op.When `json:"until" jsonschema:"when it comes back: a day, 2026-01-31, or a time, 2026-01-31 10:00, local"`
 	}
-	op.Add(r, op.Op{Name: "postponeProposal", Kind: op.Write, Title: words.T{De: "Auf später gelegt", En: "Put off"},
+	op.Add(r, op.Op{Name: "postponeProposal", Kind: op.Write, Title: words.T{De: "Auf später gelegt", En: "Put off"}, Does: words.T{De: "Auf später legen", En: "Put off"},
 		About: "Puts a prepared step off until a day or time; it comes back by itself. With a time that has passed it is back at once, also one agreed for later."},
 		func(ctx context.Context, in later) (Proposal, error) {
-			t := store.Parse(in.Until)
+			t := store.Parse(string(in.Until))
 			if t.IsZero() {
 				return Proposal{}, fault.Bad("Wann soll das wiederkommen? | Ich habe keinen Tag verstanden. | Nenn einen Tag, zum Beispiel nächsten Montag.", "When should this come back? | I did not understand a day. | Name a day, such as next Monday.")
 			}
@@ -169,10 +177,10 @@ func New(r *op.Registry) *Desk {
 func (d *Desk) Share(may func(ctx context.Context) bool) {
 	d.shared = func(ctx context.Context) bool { return may == nil || may(ctx) }
 	type hand struct {
-		ID int64  `json:"id" jsonschema:"the proposal's number"`
-		To string `json:"to,omitempty" jsonschema:"the colleague's sub from listPeople, or me; left out: whoever comes first"`
+		ID int64   `json:"id" jsonschema:"the proposal's number"`
+		To op.Mate `json:"to,omitempty" jsonschema:"a colleague: name or me; left out: whoever comes first"`
 	}
-	op.Add(d.r, op.Op{Name: "handProposal", Kind: op.Write, Title: words.T{De: "Weitergegeben", En: "Handed on"},
+	op.Add(d.r, op.Op{Name: "handProposal", Kind: op.Write, Title: words.T{De: "Weitergegeben", En: "Handed on"}, Does: words.T{De: "Weitergeben", En: "Hand on"},
 		About: "Hands a prepared step to a colleague, takes one over (to: me), or leaves it to whoever comes first."},
 		func(ctx context.Context, in hand) (Proposal, error) {
 			p, free, err := d.take(ctx, in.ID)
@@ -180,11 +188,8 @@ func (d *Desk) Share(may func(ctx context.Context) bool) {
 				return p, err
 			}
 			defer free()
-			if in.To == "me" {
-				in.To = who.From(ctx).Sub
-			}
 			if in.To != "" {
-				c, err := d.person(ctx, in.To)
+				c, err := d.person(ctx, string(in.To))
 				if err != nil {
 					return p, err
 				}
@@ -195,7 +200,7 @@ func (d *Desk) Share(may func(ctx context.Context) bool) {
 				}
 			}
 			store.Note(ctx, p.Ref, p.Title)
-			p.For = in.To
+			p.For = string(in.To)
 			return p, d.r.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 				if err := d.r.DB.Update(ctx, "proposal", p.ID, store.Set{"for_sub": in.To}); err != nil || d.Handed == nil {
 					return err
@@ -218,7 +223,7 @@ func (d *Desk) person(ctx context.Context, sub string) (who.Person, error) {
 type acceptIn struct {
 	ID      int64          `json:"id" jsonschema:"the proposal's number"`
 	Title   string         `json:"title,omitempty" jsonschema:"its title word for word; an assistant gives it, so that the person sees what they agree to"`
-	At      string         `json:"at,omitempty" jsonschema:"when to do it, if not now: a time in UTC (RFC 3339)"`
+	At      op.Time        `json:"at,omitempty" jsonschema:"when to do it, if not now: a time, 2026-01-31 10:00, local"`
 	Changes map[string]any `json:"changes,omitempty" jsonschema:"fields of its input the person changed on the page, by name"`
 }
 
@@ -239,19 +244,20 @@ func (d *Desk) Get(ctx context.Context, id int64) (Proposal, error) {
 		err = store.ErrNone // someone else's
 	}
 	if err != nil {
-		return p, fault.Missing("Dieser Vorschlag", "This suggestion").With(err)
+		return p, fault.Missing("Diesen Vorschlag", "This suggestion").With(err)
 	}
 	return p, nil
 }
 
 // sees says whether a card is for the person in ctx: theirs or anyone's, and about something they may
-// do. What it would do stands on it, so whoever may not do that does not read it either.
+// do. What it would do stands on it, so whoever may not do that does not read it either. What a standing
+// order found is for whoever gave it, as their talks are: it was looked up with their rights.
 func (d *Desk) sees(ctx context.Context, p Proposal) bool {
 	me := who.From(ctx)
 	if me.Sub == "" {
 		return true // the app itself
 	}
-	return (p.For == "" || p.For == me.Sub || d.Shared(ctx)) && d.may(ctx, me, p)
+	return (p.For == "" || p.For == me.Sub || p.Kind != Report && d.Shared(ctx)) && d.may(ctx, me, p)
 }
 
 // may says whether somebody has the right to a step, by their own hand.
@@ -303,12 +309,31 @@ func (d *Desk) take(ctx context.Context, id int64) (p Proposal, free func(), err
 				return p, free, nil
 			}
 		}
-		err = fault.New(409, "decided",
-			"Das ist schon entschieden. | Jemand war schneller, oder es wird nicht mehr gebraucht. | Lade die Seite neu.",
-			"This is already decided. | Someone was faster, or it is no longer needed. | Reload the page.")
+		err = d.over(ctx, p)
 	}
 	free()
 	return p, nil, err
+}
+
+// over says why there is nothing left to decide on a card, and where the one is that has its place.
+func (d *Desk) over(ctx context.Context, p Proposal) error {
+	if p.State == "gone" {
+		now, err := store.One[Proposal](ctx, d.r.DB, cols+`WHERE first=? AND id>? AND state<>'gone' ORDER BY id DESC LIMIT 1`, cmp.Or(p.First, p.ID), p.ID)
+		if err == nil && d.sees(ctx, now) {
+			f := fault.New(409, "newer", "Davon gibt es eine neuere Fassung. | "+words.Read(now.Title, "de")+" | Sieh sie dir an und entscheide dort.",
+				"There is a newer version of this. | "+words.Read(now.Title, "en")+" | Look at it and decide there.")
+			if who.From(ctx).Via != who.Page {
+				f.Says = words.T{De: f.Says.De + fmt.Sprintf(" getProposal, id %d.", now.ID), En: f.Says.En + fmt.Sprintf(" getProposal, id %d.", now.ID)}
+			}
+			return f.Then("getProposal")
+		}
+		return fault.New(409, "decided",
+			"Das wird nicht mehr gebraucht. | Seit es vorbereitet wurde, hat sich etwas geändert. | ",
+			"This is no longer needed. | Something has changed since it was prepared. | ")
+	}
+	return fault.New(409, "decided",
+		"Das ist schon entschieden. | Jemand hat vorher darauf geantwortet. | ",
+		"This is already decided. | Someone has answered it before. | ")
 }
 
 const underWay = "under-way"
@@ -342,9 +367,12 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 			"A person decides this. | This step waits for the button on its card. | Tell them where it is; do not say it is done.")
 	}
 	if o != nil && o.Waits(ctx, p.Input) { // what an AI may do by itself needs no proof that they agreed
-		if err := d.agreed(ctx, p, in.Title, o.Kind == op.Final); err != nil {
+		if err := d.sure(ctx, p, in, o); err != nil {
 			return Accepted{}, err
 		}
+	}
+	if op.OnlyAsks(ctx) { // there is nothing to ask
+		return Accepted{Proposal: p}, nil
 	}
 	if len(in.Changes) > 0 {
 		if p.Input = changed(p.Input, in.Changes); o != nil && o.Waits(ctx, p.Input) {
@@ -357,7 +385,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 			run = ctx // an AI's change is its own call, with what it may do by itself
 		}
 	}
-	if at := store.Parse(in.At); in.At != "" {
+	if at := store.Parse(string(in.At)); in.At != "" {
 		if o == nil || at.Before(time.Now().Add(-time.Minute)) || at.After(time.Now().AddDate(1, 0, 0)) {
 			return Accepted{}, fault.Bad("Wann soll das passieren? | Diese Zeit geht nicht. | Nenn eine, die noch kommt, zum Beispiel morgen um 8.", "When should this happen? | That time does not work. | Name one that is still to come, such as tomorrow at 8.")
 		}
@@ -377,6 +405,9 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 		// A page that is closed meanwhile stops nothing: half a step, or one nobody noted, would be done twice.
 		run, stop := context.WithTimeout(context.WithoutCancel(run), 10*time.Minute)
 		defer stop()
+		if Talk(run) == 0 && p.Talk != 0 {
+			run = InTalk(run, p.Talk) // what comes of it belongs there too
+		}
 		ctx = context.WithoutCancel(ctx)
 		out, err := d.r.Run(run, p.Op, p.Input)
 		if err != nil {
@@ -385,7 +416,40 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 		result, _ = json.Marshal(out)
 	}
 	p, err = d.settle(ctx, p, store.Set{"state": "done", "until": "", "input": string(p.Input), "result": string(result)})
+	if len(result) > 0 {
+		p.Result = "" // it stands beside it
+	}
 	return Accepted{Proposal: p, Result: result}, err
+}
+
+// sure says whether the person said yes to a card. Whose program can ask them hears it from the person
+// themself; else a rule looks at what they said.
+func (d *Desk) sure(ctx context.Context, p Proposal, in acceptIn, o *op.Op) error {
+	if !op.CanAsk(ctx) {
+		return d.agreed(ctx, p, in.Title, o.Kind == op.Final)
+	}
+	q := op.Question{Title: words.Read(p.Title, who.From(ctx).Lang) + d.when(ctx, string(in.At)), Text: o.Text(ctx, p.Input)}
+	if !q.Fits() {
+		if op.OnlyAsks(ctx) {
+			return nil
+		}
+		return fault.New(403, "read-first",
+			"Das liest der Mensch besser in der App. | Der Text ist zu lang für eine Frage. | Dort steht er ganz auf der Karte, mit dem Knopf darunter.",
+			"The person had better read this in the app. | The text is too long for a question. | It stands there in full on the card, with the button below. Tell them where it is; do not say it is done.")
+	}
+	return op.Asked(ctx, q)
+}
+
+// when is how a question says that a step is done later, "" for now.
+func (d *Desk) when(ctx context.Context, at string) string {
+	t := store.Parse(at)
+	if t.IsZero() {
+		return ""
+	}
+	if d.Zone != nil {
+		t = t.In(d.Zone)
+	}
+	return words.T{De: t.Format(" (am 2.1. um 15:04)"), En: t.Format(" (on 2 January at 15:04)")}.In(who.From(ctx).Lang)
 }
 
 // changed is a card's input with what somebody changed on it.
@@ -416,8 +480,8 @@ func (d *Desk) agreed(ctx context.Context, p Proposal, title string, final bool)
 			"Say what it is. | The title of the card belongs to the yes, so that the person sees what they agree to. | Show it to them, and call this again with this title: "+en)
 	case who.Chat:
 		var said Said
-		if talk, _ := ctx.Value(talkKey{}).(int64); d.Spoke != nil {
-			said = d.Spoke(ctx, talk)
+		if d.Spoke != nil {
+			said = d.Spoke(ctx, Talk(ctx))
 		}
 		if !said.At.After(store.Parse(p.At)) {
 			return fault.New(403, notSeen,
@@ -480,9 +544,7 @@ func (d *Desk) Propose(ctx context.Context, p Proposal) (Proposal, error) {
 	if p.Op != "" && d.r.Get(p.Op) == nil {
 		return p, fmt.Errorf("no operation %q", p.Op)
 	}
-	if t, ok := ctx.Value(talkKey{}).(int64); ok && p.Talk == 0 {
-		p.Talk = t
-	}
+	p.Talk = cmp.Or(p.Talk, Talk(ctx))
 	if p.State == "" {
 		p.State = "open"
 	}

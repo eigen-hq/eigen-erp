@@ -64,11 +64,12 @@ func (t Table) Head(cols Columns) Head {
 		}
 		var hits []hit
 		fields, cells := map[int]bool{}, 0
-		for j, c := range common(r) {
+		short := common(r)
+		for j, c := range r {
 			if c != "" {
 				cells++
 			}
-			if s, loose, ok := match(c, names); ok {
+			if s, loose, ok := meant(c, short[j], names); ok {
 				hits, fields[s.field] = append(hits, hit{s, loose, j}), true
 			}
 		}
@@ -203,6 +204,19 @@ func match(cell string, names map[string]spot) (s spot, loose int, ok bool) {
 	return s, 0, false
 }
 
+// meant is match for a name that may begin with what the row is about, "Deal - Title". The whole name
+// says more than its end: a title alone is Dr.
+func meant(cell, short string, names map[string]spot) (spot, int, bool) {
+	s, loose, ok := match(cell, names)
+	if short == cell {
+		return s, loose, ok
+	}
+	if s2, loose2, ok2 := match(short, names); ok2 && (!ok || loose2 < loose) {
+		return s2, loose2, true
+	}
+	return s, loose, ok
+}
+
 func aside(s string) string {
 	var out []string
 	for _, w := range strings.Fields(s) {
@@ -213,27 +227,30 @@ func aside(s string) string {
 	return strings.Join(out, " ")
 }
 
-// common drops what most names begin with, such as "Person - ".
+// common drops what names begin with to say whose they are, such as "Person - ". An export may mix
+// them, and a number in it counts instead: "Phone 1 - Value".
 func common(row []string) []string {
-	n, all := map[string]int{}, 0
+	n := map[string]int{}
 	for _, c := range row {
-		if c != "" {
-			all++
-		}
-		if p, _, ok := strings.Cut(c, " - "); ok {
-			n[p+" - "]++
+		if p, _, ok := strings.Cut(c, " - "); ok && !strings.ContainsAny(p, "0123456789") {
+			n[p]++
 		}
 	}
-	for p, k := range n {
-		if k > 2 && k*3 >= all*2 {
-			out := make([]string, len(row))
-			for i, c := range row {
-				out[i] = strings.TrimPrefix(c, p)
-			}
-			return out
+	out := slices.Clone(row)
+	for i, c := range row {
+		if p, rest, ok := strings.Cut(c, " - "); ok && n[p] > 2 {
+			out[i] = rest
 		}
 	}
-	return row
+	return out
+}
+
+// Titles are the names of the columns in a row, without what they begin with again and again.
+func (t Table) Titles(row int) []string {
+	if row < 0 || row >= len(t.Rows) {
+		return nil
+	}
+	return common(t.Rows[row])
 }
 
 var (

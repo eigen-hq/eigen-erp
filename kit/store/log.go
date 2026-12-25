@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,13 +16,29 @@ import (
 	"github.com/eigen-hq/eigen-kit/words"
 )
 
+// Why something cannot be taken back, as most of it goes.
+var (
+	WhyOut  = words.T{De: "Es ist schon draußen.", En: "It is out."}.Both()
+	WhyGone = words.T{De: "Es ist für immer weg.", En: "It is gone for good."}.Both()
+	WhyAnew = words.T{De: "Einstellungen stellst du einfach neu ein.", En: "Settings are simply set anew."}.Both()
+)
+
 func sortStrings(s []string) { sort.Strings(s) }
 
 // The log is written by the database itself: triggers on every table of the
 // app note what a write changed. Tables that start with kit_ or x_ (what the
 // app can work out again: sync state, search) are left out.
 
-type table struct{ cols []string }
+type table struct {
+	cols []string
+	refs []hook
+}
+
+// hook is a column whose row cannot be without the one it names in another table.
+type hook struct {
+	Col   string `json:"col"`
+	Table string `json:"table"`
+}
 
 func (d *DB) watch(ctx context.Context) error {
 	rows, err := d.write.QueryContext(ctx, `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'kit\_%' ESCAPE '\' AND name NOT LIKE 'x\_%' ESCAPE '\'`)
@@ -68,7 +86,14 @@ next:
 		if err != nil {
 			return err
 		}
-		d.logged[x.Name] = table{cols: cols}
+		if rows, err = d.write.QueryContext(ctx, `SELECT "from" AS col, "table" FROM pragma_foreign_key_list(?) WHERE on_delete<>'SET NULL'`, x.Name); err != nil {
+			return err
+		}
+		refs, err := scan[hook](rows)
+		if err != nil {
+			return err
+		}
+		d.logged[x.Name] = table{cols: cols, refs: refs}
 		pick := func(side string) string {
 			var parts []string
 			for _, c := range cols {
@@ -149,6 +174,12 @@ type Change struct {
 	After  json.RawMessage `json:"after,omitempty" db:"after,json"`
 }
 
+// Removed is the act that took a row out, if it is one the log knows.
+func (d *DB) Removed(ctx context.Context, table string, row int64) (Entry, bool) {
+	e, err := One[Entry](ctx, d, entries+`WHERE a.id=(SELECT act FROM kit_change WHERE tbl=? AND rid=? AND kind='d' ORDER BY id DESC LIMIT 1)`, table, row)
+	return e, err == nil && e.Op != "-"
+}
+
 // Changes is what an act changed, in order.
 func (d *DB) Changes(ctx context.Context, act int64) ([]Change, error) {
 	return All[Change](ctx, d, `SELECT tbl, rid, kind, before, after FROM kit_change WHERE act=? ORDER BY id`, act)
@@ -159,10 +190,18 @@ type Undone struct {
 	Act  int64 `json:"act" jsonschema:"the undo's own act; undo it to have everything back"`
 	Back int   `json:"back" jsonschema:"rows brought back"`
 	Kept int   `json:"kept" jsonschema:"rows someone changed again since, left as they are"`
+	// Stays are the things of an act that added many, such as a list, that are more than it by now.
+	Stays []string `json:"stays,omitempty" jsonschema:"by name, at most 20: what the act added and is still here, because something new came to it since"`
+	More  int      `json:"more,omitempty" jsonschema:"how many more of these there are"`
 }
 
+// Derives names the acts in which the app works something out from what is there, such as reading it.
+// That goes along when an undo takes back what it rests on; anything else that is new holds it.
+func (d *DB) Derives(ops ...string) { d.derived = append(d.derived, ops...) }
+
 // Undo takes an act back: what it added goes, what it changed or removed
-// returns. What somebody changed again since then stays as they left it.
+// returns. What somebody changed again since then stays as they left it, and
+// so does what it added where something new hangs on it since.
 func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 	var u Undone
 	e, err := One[Entry](ctx, d, entries+`WHERE a.id=?`, act)
@@ -170,9 +209,7 @@ func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 		return u, fault.Missing("Diese Änderung", "This change")
 	}
 	if e.Lasting != "" || e.Counter != "" {
-		return u, fault.New(409, "lasting",
-			"Das lässt sich nicht zurücknehmen. | Es gilt schon, auch außerhalb dieser App. | Dafür gibt es einen eigenen Weg, der es aufhebt.",
-			"This cannot be taken back. | It already counts, also outside this app. | There is a way of its own that cancels it.").Then(e.Counter)
+		return u, lasting(e.Lasting, e.Counter)
 	}
 	if e.Undone != 0 {
 		return u, fault.New(409, "undone-already",
@@ -197,16 +234,36 @@ func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 		if err != nil {
 			return err
 		}
+		held, names, n, err := d.held(ctx, act, changes)
+		if err != nil {
+			return err
+		}
 		for i := len(changes) - 1; i >= 0; i-- {
-			n, err := d.back(ctx, tx, changes[i])
-			if err != nil {
-				return err
+			c, done := changes[i], false
+			if c.Kind != "i" || !held[row{c.Table, c.Row}] {
+				if done, err = d.back(ctx, tx, c); err != nil {
+					return err
+				}
 			}
-			if n {
+			if done {
 				u.Back++
 			} else {
 				u.Kept++
 			}
+		}
+		if n > 0 && u.Back == 0 {
+			return inUse
+		}
+		if len(changes) == 0 || u.Back == 0 {
+			return fault.New(409, "nothing-back",
+				"Davon ist nichts mehr zurückzunehmen. | Es ist für immer weg, oder jemand hat es seitdem noch einmal geändert, und das bleibt. | ",
+				"There is nothing left to take back. | It is gone for good, or someone has changed it again since, and that stays. | ")
+		}
+		u.Stays = names[:min(len(names), 20)]
+		u.More = n - len(u.Stays)
+		// A step that waits about something that is gone goes with it, and comes back with it.
+		if _, err := tx.ExecContext(ctx, `UPDATE proposal SET state='gone', decided_at=? WHERE state IN ('open','later','timed','failed') AND ref IN (SELECT tbl||'/'||rid FROM kit_change WHERE act=(SELECT act FROM kit_now) AND kind='d')`, Now()); err != nil {
+			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT "table" FROM pragma_foreign_key_check LIMIT 1`)
 		if err != nil {
@@ -228,6 +285,149 @@ func (d *DB) Undo(ctx context.Context, act int64) (Undone, error) {
 	}
 	u.Act = a.id
 	return u, err
+}
+
+// lasting says that something cannot be taken back, with the reason it was given.
+func lasting(why, counter string) *fault.Fault {
+	de, en := words.Read(why, "de"), words.Read(why, "en")
+	if de == en { // written in one language, for an AI
+		de = "Es gilt schon, auch außerhalb dieser App."
+	}
+	next := words.T{}
+	if counter != "" {
+		next = words.T{De: "Dafür gibt es einen eigenen Weg, der es aufhebt.", En: "There is a way of its own that cancels it."}
+	}
+	return fault.New(409, "lasting", "Das lässt sich nicht zurücknehmen. | "+de+" | "+next.De, "This cannot be taken back. | "+en+" | "+next.En).Then(counter)
+}
+
+type row struct {
+	tbl string
+	id  int64
+}
+
+// listed is a list as a query takes it, with json_each.
+func listed(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// held finds what an undo has to leave: rows the act added that hang together, a company with its people
+// and what was said, stay whole when something new came to one of them. names are those of their heads, n is how many.
+func (d *DB) held(ctx context.Context, act int64, changes []Change) (held map[row]bool, names []string, n int, err error) {
+	// Everything that would go, each row with one it hangs on; at the top stands its head.
+	over, own := map[row]row{}, map[string][]int64{}
+	var added []row
+	for _, c := range changes {
+		if r := (row{c.Table, c.Row}); c.Kind == "i" && over[r] == (row{}) {
+			over[r], added, own[r.tbl] = r, append(added, r), append(own[r.tbl], r.id)
+		}
+	}
+	head := func(r row) row {
+		for over[r] != r {
+			over[r] = over[over[r]]
+			r = over[r]
+		}
+		return r
+	}
+	isNew := map[row]bool{}
+	type hang struct {
+		ID   int64  `json:"id"`
+		On   int64  `json:"on"`
+		Act  int64  `json:"act"`
+		Op   string `json:"op"`
+		Self bool   `json:"self"`
+	}
+	// One thing alone goes with all that came to it by itself. Of many nobody looks at each before an
+	// undo: there a mail that arrived counts as something new, and only what the app worked out does not.
+	alone := false
+	heads := func() map[row]bool {
+		out := map[row]bool{}
+		for r := range over {
+			out[head(r)] = true
+		}
+		return out
+	}
+	for look := own; len(look) > 0; {
+		next := map[string][]int64{}
+		for _, child := range slices.Sorted(maps.Keys(d.logged)) {
+			for _, f := range d.logged[child].refs {
+				if len(look[f.Table]) == 0 {
+					continue
+				}
+				hs, err := All[hang](ctx, d, fmt.Sprintf(`SELECT x.rowid AS id, x.%[1]q AS "on", coalesce(a.id,0) AS act, coalesce(a.op,'') AS op, coalesce(a.via IN ('auto','rule'),0) AS self FROM %[2]q x
+					LEFT JOIN kit_act a ON a.id=(SELECT k.act FROM kit_change k JOIN kit_act b ON b.id=k.act WHERE k.tbl=? AND k.rid=x.rowid AND k.kind='i' AND b.undo_of IS NULL ORDER BY k.id DESC LIMIT 1)
+					WHERE x.%[1]q IN (SELECT value FROM json_each(?))`, f.Col, child), child, listed(look[f.Table]))
+				if err != nil {
+					return nil, nil, 0, err
+				}
+				for _, h := range hs {
+					kid, on := row{child, h.ID}, row{f.Table, h.On}
+					switch _, goes := over[kid]; {
+					case goes:
+						if a, b := head(kid), head(on); a != b {
+							over[a] = b
+						}
+					case h.Self && (alone || slices.Contains(d.derived, h.Op)):
+						over[kid] = on
+						next[child] = append(next[child], h.ID)
+					default:
+						isNew[on] = true
+					}
+				}
+			}
+		}
+		if look = next; len(look) == 0 && !alone && len(isNew) > 0 && len(heads()) == 1 {
+			alone, isNew = true, map[row]bool{} // once more, from all of it
+			for r := range over {
+				look[r.tbl] = append(look[r.tbl], r.id)
+			}
+		}
+	}
+	if len(heads()) > 1 { // of many things, those somebody has worked on since are no longer only the list's
+		type ref struct {
+			Tbl string `json:"tbl"`
+			ID  int64  `json:"id"`
+		}
+		by, err := All[ref](ctx, d, `SELECT DISTINCT k.tbl, k.rid AS id FROM kit_change k JOIN kit_act a ON a.id=k.act WHERE k.act>? AND k.kind='u' AND a.via IN ('page','chat','assistant') AND a.undo_of IS NULL
+			AND a.op NOT IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM kit_act u WHERE u.undo_of=a.id AND NOT EXISTS (SELECT 1 FROM kit_act r WHERE r.undo_of=u.id))`, act, listed(d.derived))
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		for _, r := range by {
+			if _, goes := over[row{r.Tbl, r.ID}]; goes {
+				isNew[row{r.Tbl, r.ID}] = true
+			}
+		}
+	}
+	stays := map[row]bool{}
+	for r := range isNew {
+		stays[head(r)] = true
+	}
+	held = map[row]bool{}
+	for _, r := range added {
+		if !stays[head(r)] {
+			continue
+		}
+		held[r] = true
+		if head(r) != r {
+			continue
+		}
+		n++
+		for _, c := range []string{"name", "title"} {
+			if !slices.Contains(d.logged[r.tbl].cols, c) {
+				continue
+			}
+			name, err := One[string](ctx, d, fmt.Sprintf(`SELECT %q FROM %q WHERE rowid=?`, c, r.tbl), r.id)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			if name != "" {
+				names = append(names, name)
+				break
+			}
+		}
+	}
+	return held, names, n, nil
 }
 
 func (d *DB) back(ctx context.Context, tx *Tx, c Change) (bool, error) {
@@ -257,12 +457,16 @@ func (d *DB) back(ctx context.Context, tx *Tx, c Change) (bool, error) {
 	sort.Strings(names)
 	switch c.Kind {
 	case "i":
-		r, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE rowid=?`, c.Table), c.Row)
-		if err != nil {
+		// An app may keep such a row and set it aside with a trigger, as a bill that came in. That counts too.
+		var before, after int64
+		if err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&before); err != nil {
 			return false, err
 		}
-		n, _ := r.RowsAffected()
-		return n > 0, nil
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE rowid=?`, c.Table), c.Row); err != nil {
+			return false, err
+		}
+		err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&after)
+		return after > before, err
 	case "u":
 		done := false
 		for _, k := range names {

@@ -136,7 +136,9 @@ func example() Sheet {
 func TestWriteAndRead(t *testing.T) {
 	cols := Columns{{Field: "name", Names: []string{"Firma"}}, {Field: "phone", Names: []string{"Telefon"}, Kind: Phone}, {Field: "sum", Names: []string{"Umsatz"}, Kind: Money}, {Field: "since", Names: []string{"Kunde seit"}, Kind: Day}, {Field: "note", Names: []string{"Notiz"}}, {Field: "n", Names: []string{"Anzahl"}, Kind: Number}, {Field: "kg", Names: []string{"Gewicht"}, Kind: Number}, {Field: "on", Names: []string{"Aktiv"}, Kind: YesNo}, {Field: "last", Names: []string{"Zuletzt"}, Kind: Day}}
 	var x, de, en bytes.Buffer
-	if err := XLSX(&x, example(), Sheet{Name: "kunden köln bonn"}, Sheet{}); err != nil {
+	first := example()
+	first.More = []Sheet{{Name: "kunden köln bonn"}}
+	if err := XLSX(&x, first, Sheet{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := CSV(&de, example(), "de"); err != nil {

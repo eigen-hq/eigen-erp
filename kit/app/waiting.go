@@ -61,6 +61,7 @@ type task struct {
 	TimeZone    string          `json:"timeZone,omitempty"`
 	Updated     string          `json:"updated"`
 	Links       map[string]link `json:"links"`
+	Proposal    int64           `json:"cell.internal:proposal,omitempty" jsonschema:"the number of the card, for getProposal, acceptProposal and declineProposal"`
 	Actions     []Action        `json:"cell.internal:actions,omitempty" jsonschema:"buttons: a tool of this app and what to call it with once the person pressed it; the first is what we recommend"`
 }
 
@@ -102,6 +103,7 @@ func (k *Kit) waiting() {
 					s.Yes = words.T{De: "Gelesen", En: "Got it"}
 				}
 				t := k.task(ref("proposal", cmp.Or(p.First, p.ID)), ref("proposal", p.ID), p.Title, about(p, me.Lang), s.Due, p.At)
+				t.Proposal = p.ID
 				if !s.Yes.Empty() {
 					t.Actions = append(t.Actions, Action{s.Yes.In(me.Lang), "acceptProposal", map[string]any{"id": p.ID, "title": p.Title}})
 					if !s.No.Empty() {

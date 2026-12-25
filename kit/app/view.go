@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/scan"
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 // What the viewer on the page asks for (View.svelte): a PDF comes as pictures of its pages.
@@ -16,7 +18,11 @@ import (
 // asks here and not Files.Get: numbers can be guessed.
 func (k *Kit) File(ctx context.Context, id int64) (files.File, error) {
 	f, err := k.Files.Get(ctx, id)
-	if err == nil && k.App.MayFile != nil {
+	if me := who.From(ctx); err == nil && f.Of != "" {
+		if f.By != me.Sub && (me.Sub != "" || me.Via == who.Visitor) { // not even an admin reads what somebody fetched about themselves
+			err = fault.Missing("Diese Datei", "This file")
+		}
+	} else if err == nil && k.App.MayFile != nil {
 		err = k.App.MayFile(ctx, f)
 	}
 	if err != nil {

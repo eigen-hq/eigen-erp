@@ -39,7 +39,9 @@ type DB struct {
 	mu     sync.Mutex
 	heard  []func(Changed)
 	logged map[string]table
-	copy   *time.Timer // makes the copy at rest anew after something was forgotten
+	// derived are the acts that only work out what is already there.
+	derived []string
+	copy    *time.Timer // makes the copy at rest anew after something was forgotten
 }
 
 // Changed is what one write touched, for live pages and the index.
@@ -185,7 +187,7 @@ func (d *DB) OnChange(f func(Changed)) {
 type Act struct {
 	Op    string
 	Title words.T
-	// Lasting says why it has no undo; Counter names the operation that takes it back instead.
+	// Lasting says why it has no undo, one sentence (WhyOut, WhyGone, WhyAnew); Counter names the operation that takes it back instead.
 	Lasting string
 	Counter string
 	// At is when it was, for example data; now when left out.

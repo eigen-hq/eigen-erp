@@ -16,6 +16,8 @@ function pick(): Lang {
   return (navigator.languages ?? [navigator.language]).map((l) => l.slice(0, 2)).find((l) => l === "de" || l === "en") === "de" ? "de" : "en";
 }
 export const lang: Lang = pick();
+// Long names part where this language parts them, and a screen reader speaks it.
+document.documentElement.lang = lang;
 
 /** Another language is another page: everything is drawn anew. */
 export function speak(l: Lang) {
@@ -53,8 +55,8 @@ export function spoke(): boolean {
   }
 }
 
-/** The text in the person's language. */
-export const t = (de: string, en: string): string => (lang === "de" ? de : en);
+/** The text in the person's language. A name that ends in a full stop, such as "Sportverein e.V.", ends the sentence with it. */
+export const t = (de: string, en: string): string => (lang === "de" ? de : en).replace(/(?<!\.)\.\.(?!\.)/g, ".");
 export const say = (x: T): string => x[lang];
 
 const locale = lang === "de" ? "de-DE" : "en-GB";
@@ -89,6 +91,11 @@ export function utc(local: string): string {
   const p = Object.fromEntries(fmt({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(want)).map((x) => [x.type, +x.value]));
   const off = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!) - want; // how far its clock is ahead
   return new Date(want - off).toISOString().replace(".000Z", "Z");
+}
+/** The other way round: what the company's clock shows then, as a field for a day and time wants it. */
+export function local(iso: string): string {
+  const p = Object.fromEntries(fmt({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 /** So many days from today at this hour, where the company is. */
 export function ahead(days: number, hour: number): string {

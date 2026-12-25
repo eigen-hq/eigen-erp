@@ -26,7 +26,6 @@ function paint() {
 }
 dark.addEventListener("change", paint);
 paint();
-root.lang = lang;
 document.title = [say(house.title), house.company].filter(Boolean).join(" | ");
 
 const broken = (raw: string) =>

@@ -2,11 +2,13 @@
   // A prepared step: what it is, why now, the thing itself to look at and
   // change, and one yes. Whoever says no can say why; the agent learns from it.
   import Icon from "@cell/ui/Icon.svelte";
-  import type { Snippet } from "svelte";
-  import { call, Fault as Broken, lastAct } from "./api.ts";
+  import { untrack, type Snippet } from "svelte";
+  import { call, Fault as Broken } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import { lookOf, type Proposal } from "./cards.svelte.ts";
+  import { draft } from "./draft.ts";
   import Fault from "./Fault.svelte";
+  import { forCard } from "./later.svelte.ts";
   import { here, team, type Colleague } from "./me.svelte.ts";
   import Menu from "./Menu.svelte";
   import Prose from "./Prose.svelte";
@@ -17,15 +19,31 @@
 
   let { p, lead, again }: { p: Proposal; lead?: Snippet; again?: () => void } = $props();
   const look = $derived(lookOf(p));
-  let patch = $state.raw<Record<string, any>>({});
+  // What the person changed and nobody heard of yet outlives the page.
+  const kept = `card/${untrack(() => p.id)}`;
+  let patch = $state.raw<Record<string, any>>(draft.get(kept) ?? {});
+  const change = (x: Record<string, any>) => draft.set(kept, (patch = { ...patch, ...x }));
   const input = $derived({ ...p.input, ...patch });
   const over = $derived(p.state !== "open" && p.state !== "failed");
   // What is not complete yet can be agreed to neither now nor for later.
   const ready = $derived(look.ready?.(input) !== false);
   // What a standing order found: there to read and to ask on about, nothing is carried out.
   const report = $derived(p.kind === "report");
+  const before = $derived(over ? undefined : look.first?.(input, p));
   const doing = new Doing();
   let tall = $state(44);
+  // A line of news on a phone stands above the bar (Toasts.svelte).
+  $effect(() => document.documentElement.style.setProperty("--bar", `${tall}px`));
+  $effect(() => {
+    if (over) draft.set(kept, undefined);
+  });
+  /** It is decided: says so, by the card's name, and the page looks again. */
+  const settle = (text: string, o: { undo?: boolean; act?: number }) => {
+    more = "";
+    draft.set(kept, undefined);
+    tell(text, { ...o, about: p.title });
+    again?.();
+  };
   // What stands in place of the buttons while one says more: why not, who else, when.
   let more = $state<"" | "no" | "hand" | "time">(""), reason = $state(""), colleagues = $state.raw<Colleague[]>([]);
   const me = $derived(here.me?.person.sub ?? "");
@@ -36,12 +54,17 @@
 
   const yes = (at?: string) =>
     doing.do(async () => {
+      // The card may be gone from the page before the answer is here: what follows goes by how it looked.
+      const { by, did, lasting, then } = look;
+      if (by && !at) {
+        const r = await forCard(p.id, () => by(input, p));
+        if (r === undefined) return void ((more = ""), draft.set(kept, undefined)); // it waits for a network, and that was said
+        settle(did ? say(did) : t("Erledigt.", "Done."), { undo: !lasting });
+        return then?.(r);
+      }
       const r = await call<{ result?: unknown }>("acceptProposal", { id: p.id, at, changes: Object.keys(patch).length ? patch : undefined });
-      const act = lastAct();
-      more = "";
-      tell(at ? t(`Abgemacht: ${when(at)}.`, `Agreed: ${when(at)}.`) : look.did ? say(look.did) : t("Erledigt.", "Done."), { act: (!look.lasting && act) || undefined });
-      again?.();
-      if (!at) look.then?.(r?.result);
+      settle(at ? t(`Abgemacht: ${when(at)}.`, `Agreed: ${when(at)}.`) : did ? say(did) : t("Erledigt.", "Done."), { undo: !lasting });
+      if (!at) then?.(r?.result);
     }, true);
   const times = () => {
     const monday = [1, 2, 3, 4, 5, 6, 7].find((n) => new Date(ahead(n, 12)).getUTCDay() === 1)!;
@@ -51,7 +74,7 @@
     doing.do(async () => {
       const until = ahead(days, 7);
       await call("postponeProposal", { id: p.id, until });
-      tell(t(`Kommt ${onDay(until)} wieder.`, `Comes back ${onDay(until)}.`), { undo: true });
+      tell(t(`Kommt ${onDay(until)} wieder.`, `Comes back ${onDay(until)}.`), { undo: true, about: p.title });
       again?.();
     });
   // Not yet after all: it is on the desk again.
@@ -60,16 +83,14 @@
     doing.do(async () => {
       await call("handProposal", { id: p.id, to });
       more = "";
-      tell(to === "me" ? t("Liegt jetzt bei dir.", "It is yours now.") : name ? t(`Liegt jetzt bei ${name}.`, `${name} has it now.`) : t("Nimmt sich jetzt, wer zuerst kommt.", "Whoever comes first takes it now."), { undo: true });
+      tell(to === "me" ? t("Liegt jetzt bei dir.", "It is yours now.") : name ? t(`Liegt jetzt bei ${name}.`, `${name} has it now.`) : t("Nimmt sich jetzt, wer zuerst kommt.", "Whoever comes first takes it now."), { undo: true, about: p.title });
       again?.();
     });
   const choose = () => doing.do(async () => ((colleagues = (await team()).filter((c) => c.sub !== (p.for || me))), (more = "hand")));
   const decline = () =>
     doing.do(async () => {
       await call("declineProposal", { id: p.id, reason: reason.trim() || undefined });
-      more = "";
-      tell(reason.trim() ? t("Gut, das merke ich mir.", "All right, I will keep that in mind.") : t("Gut, dann nicht.", "All right, then not."), { undo: true });
-      again?.();
+      settle(reason.trim() ? t("Gut, das merke ich mir.", "All right, I will keep that in mind.") : t("Gut, dann nicht.", "All right, then not."), { undo: true });
     });
   const ask = () => (p.talk ? (talk.focus++, void talk.show(p.talk)) : talk.begin({ ref: `proposal/${p.id}`, label: p.title, ask: t("Was möchtest du wissen?", "What would you like to know?") }));
   const retry = () =>
@@ -112,17 +133,14 @@
     {#if over}<span class="tag"><Icon name={p.state === "done" ? "check" : p.state === "later" || p.state === "timed" ? "clock" : "x"} size={12} />{settled}</span>
     {:else if theirs}<span class="tag">{t(`Liegt bei ${first(theirs)}`, `With ${first(theirs)}`)}</span>{/if}
   </header>
-  {#if p.why || p.without}
-    <div class="why" class:report>
-      {#if p.why}<Prose text={p.why} />{/if}
-      {#if p.without && !over}<p class="without">{t("Wenn nicht: ", "If not: ")}{p.without}</p>{/if}
-    </div>
-  {/if}
+  {#if p.why}<div class="why" class:report><Prose text={p.why} /></div>{/if}
   {#if look.card}
-    <look.card {p} {input} change={(x) => (patch = { ...patch, ...x })} done={over} />
+    <look.card {p} {input} {change} done={over} />
   {:else if plain.length && !report}
     <dl>{#each plain as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
   {/if}
+  <!-- Beside the buttons it is about: what matters first is the thing itself. -->
+  {#if p.without && !over}<p class="without">{t("Wenn nicht: ", "If not: ")}{p.without}</p>{/if}
   {#if doing.fault}<div class="broke" tabindex="-1" use:shown><Fault fault={doing.fault} small /></div>{:else if went}<Fault fault={went} small />{/if}
   {#if p.state === "timed"}
     <div class="acts">
@@ -139,7 +157,7 @@
         <button class="b l" onclick={ask}><Icon name="chat" size={14} />{t("Nachfragen", "Ask about it")}</button>
       {/if}
     </div>
-  {:else if !over}
+  {:else if !over && look.acts !== "none"}
     <!-- Whatever is asked stands where the buttons were, also while the card is longer than the window. -->
     <div class="veil" aria-hidden="true" style:--bar="{tall}px"><i></i></div>
     {#if more === "no"}
@@ -163,13 +181,16 @@
         <button class="b q" onclick={() => (more = "")}>{t("Zurück", "Back")}</button>
       </div>
     {:else}
-      <div class="acts bar" class:tight={(look.yes ? say(look.yes) : "").length > 12} bind:offsetHeight={tall}>
-        <span class="yes" class:two={look.later && ready}>
-          <button class="b p l" disabled={doing.now || !ready} onclick={() => yes()}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>
-          {#if look.later && ready}<Menu label={t("Später machen", "Do it later")} class="b p l at" items={[...times(), { label: t("Andere Zeit", "Another time"), press: () => (more = "time") }]}><Icon name="caret" size={12} /></Menu>{/if}
+      <div class="acts bar" class:tight={(before?.label ?? (look.yes ? say(look.yes) : "")).length > 12} bind:offsetHeight={tall}>
+        <span class="yes" class:two={look.later && ready && !before}>
+          {#if before?.href}<a class="b p l" href={before.href} onclick={() => before.press?.(yes)}>{#if before.icon}<Icon name={before.icon} size={16} />{/if}{before.label}</a>
+          {:else if before}<button class="b p l" disabled={doing.now || !ready} onclick={() => before.press?.(yes)}>{before.label}</button>
+          {:else}<button class="b p l" disabled={doing.now || !ready} onclick={() => yes()}>{look.yes ? say(look.yes) : t("Ja, machen", "Yes, do it")}</button>{/if}
+          {#if look.later && ready && !before}<Menu label={t("Später machen", "Do it later")} class="b p l at" items={[...times(), { label: t("Andere Zeit", "Another time"), press: () => (more = "time") }]}><Icon name="caret" size={12} /></Menu>{/if}
         </span>
+        {#if before?.or}<button class="b l" onclick={before.or.press}>{#if before.or.icon}<Icon name={before.or.icon} size={14} />{/if}{before.or.label}</button>{/if}
         {#if !look.fixed}<button class="b l" aria-label={t("Ändern lassen", "Have it changed")} onclick={() => talk.begin({ ref: `proposal/${p.id}`, label: p.title })}><Icon name="ai" size={14} /><span class="long">{t("Ändern lassen", "Have it changed")}</span><span class="short">{t("Ändern", "Change")}</span></button>{/if}
-        <Menu
+        {#if look.acts !== "yes"}<Menu
           label={t("Nicht jetzt", "Not now")}
           class="b q l"
           items={[
@@ -181,14 +202,14 @@
             ...(here.me?.team ? [{ label: t("Weitergeben", "Hand it on"), press: () => void choose() }] : []),
             { label: t("Brauche ich nicht", "I do not need this"), press: () => (more = "no") },
           ]}>{t("Nicht jetzt", "Not now")}</Menu
-        >
+        >{/if}
       </div>
     {/if}
   {/if}
 </article>
 
 <style>
-  .p {
+  article.p {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -231,7 +252,6 @@
     color: var(--ink);
   }
   .without {
-    margin-top: 4px;
     color: var(--mute);
     font-size: var(--t-sm);
   }

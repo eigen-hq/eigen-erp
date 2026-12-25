@@ -111,11 +111,11 @@ func Of(err error) *Fault {
 		"That did not work. | The mistake is ours, not yours. Nothing is lost. | Try again in a moment.").With(err)
 }
 
-// Missing: the thing is not there, or not for this person.
+// Missing: there is no such thing here, or not for this person. Whether there ever was one is not known.
 func Missing(de, en string) *Fault {
 	return New(404, "gone",
-		fmt.Sprintf("%s gibt es hier nicht mehr. | Vielleicht wurde es gelöscht oder zusammengelegt. | Such danach oder nimm die letzte Änderung zurück.", de),
-		fmt.Sprintf("%s is no longer here. | It may have been deleted or merged. | Search for it, or undo the last change.", en))
+		fmt.Sprintf("%s gibt es hier nicht. | Die Nummer oder der Link passt zu nichts, was hier steht. | Such nach dem Namen.", de),
+		fmt.Sprintf("%s is not here. | The number or the link fits nothing there is. | Search for it by name.", en))
 }
 
 // Bad: the input cannot be used; the caller learns which part.

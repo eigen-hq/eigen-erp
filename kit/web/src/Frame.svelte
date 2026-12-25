@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { IconName } from "@cell/ui/icons";
-  export type Area = { href: string; label: string; icon: IconName; /** Something waits there: how many. That of the first area also stands on the app's icon and in the title. */ count?: number };
+  export type Area = { href: string; label: string; /** What a phone says instead where the label is long. */ short?: string; icon: IconName; /** Something waits there: how many. That of the first area also stands on the app's icon and in the title. */ count?: number };
   export type Mood = "ok" | "warn" | "bad";
 </script>
 
@@ -47,11 +47,13 @@
     ideas: string[];
     find?: (q: string) => Promise<Hit[]>;
     /** What the app does by itself with a file given to the line. */
-    offer?: (file: Uploaded) => Hit | undefined;
+    offer?: (file: Uploaded, all: Uploaded[]) => Hit | undefined;
     on?: (a: Area) => boolean;
     children: Snippet;
   } = $props();
-  let menu = $state(false);
+  let menu = $state(false), types = $state(false);
+  // On a phone the areas lie under the thumb, two on each side of the face one asks. Only more than four need the menu as well.
+  const foot = $derived(areas.length > 1 ? areas.slice(0, 4) : []), half = $derived(Math.ceil(foot.length / 2));
   const one = $derived(Number(/^\/proposals\/(\d+)$/.exec(at.path)?.[1] ?? 0));
   $effect(() => {
     void at.path;
@@ -73,7 +75,11 @@
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && (menu = false)} />
 
-<div class="shell" class:menu use:links>
+{#snippet place(a: Area)}
+  <a href={a.href} class:on={on(a)} aria-current={on(a) ? "page" : undefined}><span><Icon name={a.icon} size={20} />{#if a.count}<b>{a.count > 99 ? "99+" : a.count}</b>{/if}</span><small class="cut">{a.short ?? a.label}</small></a>
+{/snippet}
+
+<div class="shell" class:menu class:few={foot.length === areas.length && foot.length > 0} use:links>
   <a class="skip" href="#main" onclick={(e) => (e.preventDefault(), document.querySelector<HTMLElement>("main")?.focus())}>{t("Zum Inhalt", "To the content")}</a>
   <nav class="side" aria-label={t("Bereiche", "Areas")}>
     <div class="glow" aria-hidden="true"><i class="g1"></i><i class="g2"></i></div>
@@ -89,14 +95,14 @@
     <Aurora {mood} />
     <header class="top">
       <button class="burger" aria-label={t("Menü", "Menu")} aria-expanded={menu} onclick={() => (menu = !menu)}><i></i></button>
-      <a class="who" href="/"><Mark size={22} />{title}</a>
+      <a class="who" href="/"><Mark size={22} />{title}{#if me.demo}<small>{t("Beispieldaten", "Example data")}</small>{/if}</a>
       {#if tabs.length > 1}
         <nav class="tabs" aria-label={t("Seiten", "Pages")} use:strip={at.path}>
           {#each tabs as x (x.href)}<a href={x.href} class:on={at.path === x.href} aria-current={at.path === x.href ? "page" : undefined}>{x.label}</a>{/each}
         </nav>
       {/if}
       <span class="sp"></span>
-      <a class="av" href="/settings" aria-label={me.person.name} title={me.person.name} data-i={initials(me.person.name)}></a>
+      <a class="av" href="/settings" aria-label={t(`Einstellungen, ${me.person.name}`, `Settings, ${me.person.name}`)} title={me.person.name} data-i={initials(me.person.name)}></a>
     </header>
     <main id="main" tabindex="-1" use:alive>
       {#if me.still && at.path === "/"}
@@ -105,7 +111,14 @@
       {#if one}{#key one}<One id={one} home={areas[0]?.label ?? title} />{/key}{:else}{@render children()}{/if}
     </main>
   </div>
-  <Line {ideas} {find} {offer} speech={me.speech} model={me.model} />
+  {#if foot.length}
+    <nav class="foot" class:off={types} aria-label={t("Bereiche", "Areas")}>
+      <!-- Between them lies the face, Line.svelte. -->
+      <div>{#each foot.slice(0, half) as a (a.href)}{@render place(a)}{/each}</div>
+      <div>{#each foot.slice(half) as a (a.href)}{@render place(a)}{/each}</div>
+    </nav>
+  {/if}
+  <Line {ideas} {find} {offer} speech={me.speech} model={me.model} rests={foot.length > 0} bind:types />
 </div>
 <View />
 <Toasts />
@@ -276,7 +289,8 @@
     flex: 1;
   }
   .burger,
-  .who {
+  .who,
+  .foot {
     display: none;
   }
   .tabs {
@@ -409,8 +423,83 @@
       background: var(--white);
       color: #000;
     }
+    .who small {
+      color: rgba(255, 255, 255, 0.6);
+      font-size: var(--t-cap);
+      font-weight: 400;
+      letter-spacing: 0;
+    }
+    .few .burger {
+      display: none;
+    }
+    .few .who {
+      left: 16px;
+    }
     .sp {
       display: none;
+    }
+    :global(:root:has(.foot)) {
+      --foot: calc(60px + env(safe-area-inset-bottom));
+    }
+    .foot {
+      position: fixed;
+      z-index: 46;
+      inset: auto 0 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 72px;
+      height: var(--foot);
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--bg-page);
+      box-shadow: 0 -1px 0 var(--edge);
+      color: var(--t2);
+    }
+    .foot.off {
+      visibility: hidden;
+    }
+    .foot div {
+      display: flex;
+      min-width: 0;
+    }
+    .foot a {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: end;
+      justify-items: center;
+      gap: 4px;
+      min-width: 0;
+      padding: 0 4px 8px;
+    }
+    .foot small {
+      max-width: 100%;
+      font-size: var(--t-cap);
+      line-height: 14px;
+    }
+    .foot a.on {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .foot span {
+      position: relative;
+      display: grid;
+    }
+    .foot b {
+      position: absolute;
+      left: 14px;
+      top: -6px;
+      display: grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--r-pill);
+      background: var(--ink);
+      color: var(--bg-page);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
     }
   }
 </style>

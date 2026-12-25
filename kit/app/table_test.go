@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/table"
 	"github.com/eigen-hq/eigen-kit/words"
 )
@@ -76,6 +77,9 @@ func TestTable(t *testing.T) {
 	}
 	if res, b := get("/api/table/exportNotes.csv"); res.StatusCode != 200 || string(b) != "\ufeffFirma;Umsatz\r\nMüller ;1234,50\r\n" {
 		t.Errorf("%d %q", res.StatusCode, b)
+	}
+	if es, err := k.DB.Log(ctx, store.LogQuery{}, "de"); err != nil || len(es) != 2 || es[0].Op != "exportNotes" || es[0].Note != "Kunden: Köln/Bonn: 1" || es[0].Lasting == "" {
+		t.Errorf("who took it along: %+v %v", es, err)
 	}
 	for path, code := range map[string]string{"changeNotes.xlsx": "no-table", "say.csv?in=%7B%22text%22:%22x%22%7D": "no-table", "getMe.xlsx": "no-table", "exportNotes.pdf": "no-table", "exportNotes": "no-table", "nothing.csv": "no-such-operation", "exportNotes.csv?in=%7B": "input", "exportNotes.csv?in=%7B%22x%22:1%7D": "input"} {
 		var f map[string]string

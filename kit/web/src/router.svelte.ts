@@ -8,6 +8,7 @@ import { turn } from "./release.svelte.ts";
 
 let path = $state(location.pathname);
 let query = $state.raw(new URLSearchParams(location.search));
+let part = $state(location.hash.slice(1));
 const kept = new Map<string, number>(); // where one was on a page, for the way back
 
 export const at = {
@@ -16,6 +17,10 @@ export const at = {
   },
   get query() {
     return query;
+  },
+  /** What follows the #: the part of a page that shows one at a time. */
+  get part() {
+    return part;
   },
 };
 
@@ -30,9 +35,10 @@ async function show(url: URL, top: number) {
   const set = async () => {
     path = url.pathname;
     query = url.searchParams;
+    part = url.hash.slice(1);
     await tick();
-    const part = top || !url.hash ? null : document.getElementById(url.hash.slice(1));
-    part ? part.scrollIntoView() : scrollTo(0, top);
+    const there = top || !part ? null : document.getElementById(part);
+    there ? there.scrollIntoView() : scrollTo(0, top);
   };
   if (url.pathname === path || !document.startViewTransition || !moves()) return set();
   const root = document.documentElement;
@@ -87,6 +93,7 @@ export function links(node: HTMLElement) {
     shut?.();
     // A step without another page is one that lay over this one.
     if (location.pathname !== path || new URLSearchParams(location.search).toString() !== query.toString()) void show(new URL(location.href), kept.get(location.pathname) ?? 0);
+    else if (location.hash.slice(1) !== part) (part = location.hash.slice(1)), void tick().then(() => scrollTo(0, kept.get(location.pathname) ?? 0));
   };
   history.scrollRestoration = "manual";
   node.addEventListener("click", click);

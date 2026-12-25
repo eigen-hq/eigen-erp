@@ -379,25 +379,23 @@ func (b *Box) Send(ctx context.Context, m Out) ([]byte, error) {
 		return nil, err
 	}
 	d := net.Dialer{Timeout: 20 * time.Second}
-	var c *smtp.Client
+	var nc net.Conn
 	if b.SMTP.TLS == "tls" {
-		nc, err := (&tls.Dialer{NetDialer: &d, Config: b.tls(b.SMTP.Host)}).DialContext(ctx, "tcp", b.SMTP.addr())
-		if err != nil {
-			return nil, unreachable(b.SMTP.Host, err)
-		}
-		c = smtp.NewClient(nc)
+		nc, err = (&tls.Dialer{NetDialer: &d, Config: b.tls(b.SMTP.Host)}).DialContext(ctx, "tcp", b.SMTP.addr())
 	} else {
-		nc, err := d.DialContext(ctx, "tcp", b.SMTP.addr())
-		if err != nil {
-			return nil, unreachable(b.SMTP.Host, err)
-		}
-		if b.SMTP.TLS == "starttls" {
-			if c, err = smtp.NewClientStartTLS(nc, b.tls(b.SMTP.Host)); err != nil {
-				return nil, unreachable(b.SMTP.Host, err)
-			}
-		} else {
-			c = smtp.NewClient(nc)
-		}
+		nc, err = d.DialContext(ctx, "tcp", b.SMTP.addr())
+	}
+	if err != nil {
+		return nil, unreachable(b.SMTP.Host, err)
+	}
+	if at, ok := ctx.Deadline(); ok { // a server that falls silent. A page somebody closes stops no mail half way.
+		defer time.AfterFunc(time.Until(at), func() { _ = nc.Close() }).Stop()
+	}
+	var c *smtp.Client
+	if b.SMTP.TLS != "starttls" {
+		c = smtp.NewClient(nc)
+	} else if c, err = smtp.NewClientStartTLS(nc, b.tls(b.SMTP.Host)); err != nil {
+		return nil, unreachable(b.SMTP.Host, err)
 	}
 	defer c.Close()
 	if ok, _ := c.Extension("AUTH"); ok && b.User != "" {

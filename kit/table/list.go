@@ -84,7 +84,7 @@ func (t Table) With(h Head, cols Columns, lang string) List {
 			for _, j := range h.Of[c.Field] {
 				r.ranks[j] = -1 - j
 				if j < len(head) {
-					if s, _, ok := match(head[j], names); ok {
+					if s, _, ok := meant(t.Rows[h.Row][j], head[j], names); ok {
 						r.ranks[j] = s.rank
 					}
 				}
@@ -171,6 +171,17 @@ func (x Row) can(c Column) (ok bool) {
 		ok = len(x.All(c.Field)) > 0
 	}
 	return ok
+}
+
+// Cells are all values of the line as they stand there, also in columns nothing here understood.
+func (x Row) Cells() []string {
+	var out []string
+	for j := range x.l.t.Rows[x.at] {
+		if v := x.l.cell(x.at, j); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // All are the values of a field, from all its columns, each once: every mail address, every number.

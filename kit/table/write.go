@@ -26,6 +26,8 @@ type Sheet struct {
 	Name string   `json:"name" jsonschema:"what the table holds"`
 	Head []string `json:"head" jsonschema:"the names of the columns"`
 	Rows [][]any  `json:"rows" jsonschema:"the rows, each with its cells in the order of the columns. A day is 2026-03-31, an amount is in whole units such as 1234.50, null is an empty cell"`
+	// More sheets of the same Excel file. An AI and a CSV get the first alone.
+	More []Sheet `json:"-"`
 }
 
 // Amount is money in whole cents. An AI reads 1234.50, Excel shows it with the thousands set apart.
@@ -52,8 +54,9 @@ func (a *Amount) UnmarshalJSON(b []byte) error {
 // Date is a day as 2026-03-31, for Excel a real one.
 type Date string
 
-// flat makes one of a few types of whatever an app puts into a cell.
-func flat(v any) any {
+// Flat makes one of a few types of whatever an app puts into a cell: a text, a bool, a float64, an int64, an
+// Amount, a Date, a time.Time or nil.
+func Flat(v any) any {
 	switch x := v.(type) {
 	case nil, string, bool, float64, int64, Amount, Date:
 		return x
@@ -76,7 +79,7 @@ func flat(v any) any {
 		if r.IsNil() {
 			return nil
 		}
-		return flat(r.Elem().Interface())
+		return Flat(r.Elem().Interface())
 	case r.CanInt():
 		return r.Int()
 	case r.CanUint() && r.Uint() <= math.MaxInt64:
@@ -128,6 +131,11 @@ func XLSX(w io.Writer, sheets ...Sheet) error {
 		f(b)
 		return b.Flush() // it keeps the first error of all that was written
 	}
+	var all []Sheet
+	for _, s := range sheets {
+		all = append(append(all, s), s.More...)
+	}
+	sheets = all
 	names, had := make([]string, len(sheets)), map[string]bool{}
 	for i, s := range sheets {
 		if len(s.Rows) >= 1<<20 {
@@ -197,7 +205,7 @@ func (s Sheet) xlsx(w *bufio.Writer, open bool) {
 	}
 	for _, r := range s.Rows {
 		for j := range min(len(r), len(wide)) {
-			wide[j] = max(wide[j], width(flat(r[j])))
+			wide[j] = max(wide[j], width(Flat(r[j])))
 		}
 	}
 	if len(wide) > 0 {
@@ -215,7 +223,7 @@ func (s Sheet) xlsx(w *bufio.Writer, open bool) {
 	for i, r := range s.Rows {
 		fmt.Fprintf(w, `<row r="%d">`, i+2)
 		for j, v := range r {
-			value(w, letters(j)+strconv.Itoa(i+2), flat(v))
+			value(w, letters(j)+strconv.Itoa(i+2), Flat(v))
 		}
 		w.WriteString("</row>")
 	}
@@ -364,7 +372,7 @@ func CSV(w io.Writer, s Sheet, lang string) error {
 		row = row[:0]
 		for _, v := range r {
 			t := ""
-			switch x := flat(v).(type) {
+			switch x := Flat(v).(type) {
 			case string:
 				t = Tame(x)
 			case bool:

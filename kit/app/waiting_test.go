@@ -105,7 +105,7 @@ func TestWaiting(t *testing.T) {
 	if len(ps.Proposals) != 2 || ps.Proposals[0].For != "ben" && ps.Proposals[1].For != "ben" {
 		t.Fatalf("%+v", ps.Proposals)
 	}
-	if err := run(ben, "handProposal", M{"id": second.ID, "to": "nobody"}, nil); fault.Of(err).Code != "not-here-anymore" {
+	if err := run(ben, "handProposal", M{"id": second.ID, "to": "Niklas"}, nil); fault.Of(err).Code != "no-such-colleague" {
 		t.Fatal(err)
 	}
 

@@ -67,7 +67,7 @@ func TestEraseFindsSomebodyEverywhere(t *testing.T) {
 	put(t, d, "x_find", Set{"title": name})
 
 	w, err := d.Erase(t.Context(), Gone{Rows: map[string][]int64{"link": {link2}, "x_find": {1}}, Refs: []string{"person/12"}, Words: []string{name, "zoe@firm.de", "a", ""}})
-	if err != nil || w != (Went{Talks: 4, Cards: 1, Jobs: 1}) {
+	if err != nil || w.Talks != 4 || w.Cards != 1 || w.Jobs != 1 {
 		t.Fatalf("%+v %v", w, err)
 	}
 	for _, id := range []int64{all, about, link} {

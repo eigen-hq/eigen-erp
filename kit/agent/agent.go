@@ -394,19 +394,27 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 		last := &msgs[len(msgs)-1]
 		last.Text += "\n\n[They are looking at " + ref + " while they write this.]"
 	}
-	tools, o := a.tools(me, nil), a.others(ctx)
+	tools, o := a.tools(ctx, nil), a.others(ctx)
+	if t := a.more(ctx); t != nil {
+		tools = append(tools, *t)
+	}
 	if o.tool != nil {
 		tools = append(tools, *o.tool)
 	}
 	msgs[0].Text += o.lacking()
-	return a.loop(ctx, "talk", msgs, tools, o, rounds,
-		func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
-		func(b body) error {
+	said := ""
+	return a.loop(ctx, work{what: "talk", msgs: msgs, tools: tools, others: o, rounds: rounds,
+		on:    func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
+		again: func() { a.tell(me, talk, "again", map[string]any{"text": said}) },
+		keep: func(b body) error {
+			if b.Role == "assistant" && b.Text != "" {
+				said += b.Text + "\n\n"
+			}
 			if len(b.Steps) > 0 {
 				a.tell(me, talk, "step", map[string]any{"steps": b.Steps, "cards": b.Cards})
 			}
 			return a.keep(ctx, talk, b)
-		})
+		}})
 }
 
 // forgetThoughts drops the model's reasoning, of earlier turns only or of all. Several models take their
@@ -485,14 +493,11 @@ func (a *Agent) system(ctx context.Context, me who.Person) string {
 	return s
 }
 
-func (a *Agent) tools(me who.Person, only []string) []ai.Tool {
-	want := map[string]bool{}
-	for _, n := range only {
-		want[n] = true
-	}
+// tools are the ones named, or all that are in daily use: more leads to the rest.
+func (a *Agent) tools(ctx context.Context, only []string) []ai.Tool {
 	var out []ai.Tool
-	for _, o := range a.R.Tools(me) {
-		if only == nil || want[o.Name] {
+	for _, o := range a.R.Tools(ctx) {
+		if only == nil && !o.Rare || slices.Contains(only, o.Name) {
 			out = append(out, ai.Tool{Name: o.Name, About: o.ToolAbout(), Schema: o.ToolSchema()})
 		}
 	}
@@ -501,14 +506,36 @@ func (a *Agent) tools(me who.Person, only []string) []ai.Tool {
 
 const most = 24_000 // characters of a tool's answer the model reads
 
+// work is what the model is given, and who hears of it.
+type work struct {
+	what   string
+	msgs   []ai.Msg
+	tools  []ai.Tool
+	others others
+	rounds int
+	on     func(string)
+	// again hears that the answer on its way does not count, and comes once more.
+	again func()
+	keep  func(body) error
+}
+
 // loop lets the model work until it answers without calling a tool.
-func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai.Tool, o others, rounds int, on func(string), keep func(body) error) error {
-	me := who.From(ctx)
+func (a *Agent) loop(ctx context.Context, w work) error {
+	me, msgs, o, keep, looked := who.From(ctx), w.msgs, w.others, w.keep, false
 	lang := me.Lang
-	for range rounds {
-		m, err := a.AI.Chat(ctx, ai.Req{What: what, Msgs: msgs, Tools: tools, On: on})
+	for range w.rounds {
+		m, err := a.AI.Chat(ctx, ai.Req{What: w.what, Msgs: msgs, Tools: w.tools, On: w.on})
 		if err != nil {
 			return err
+		}
+		var doubt string
+		if m.Text, doubt = proof(m.Text, msgs); doubt != "" && len(m.Calls) == 0 && !looked {
+			looked = true // once: what it says after a second look stays
+			msgs = append(msgs, m, ai.Msg{Role: "user", Text: doubt})
+			if w.again != nil {
+				w.again()
+			}
+			continue
 		}
 		msgs = append(msgs, m)
 		if err := keep(body{Msg: m}); err != nil {
@@ -526,13 +553,16 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 			var out any
 			var err error
 			step := Step{Op: c.Name, Title: c.Name}
-			if c.Name == useOther && o.tool != nil {
+			switch {
+			case c.Name == useOther && o.tool != nil:
 				out, step.Title, err = a.use(ctx, o, c.Args)
-			} else {
-				if x := a.R.Get(c.Name); x != nil {
-					step.Title = x.Title.In(lang)
-				}
+			case c.Name == useMore:
+				out, step.Op, err = a.useMore(ctx, c.Args)
+			default:
 				out, err = a.R.Run(ctx, c.Name, c.Args)
+			}
+			if x := a.R.Get(step.Op); x != nil {
+				step.Title = x.Title.In(lang)
 			}
 			step.OK = err == nil
 			var text []byte
@@ -560,7 +590,9 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 			if len(text) > most {
 				text = append(text[:most:most], []byte("… [cut here: ask for less or for the next part]")...)
 			}
-			b.Text, b.Steps = string(text), []Step{step}
+			if b.Text = string(text); step.Op != useMore { // how something works is no step of the work
+				b.Steps = []Step{step}
+			}
 			msgs = append(msgs, b.Msg)
 			if err := keep(b); err != nil {
 				return err
@@ -576,12 +608,13 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 func (a *Agent) Work(ctx context.Context, what, task string, tools []string, rounds int) (string, error) {
 	me := who.From(ctx)
 	last := ""
-	err := a.loop(ctx, what, []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}, a.tools(me, tools), others{}, rounds, nil, func(b body) error {
+	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}
+	err := a.loop(ctx, work{what: what, msgs: msgs, tools: a.tools(ctx, tools), rounds: rounds, keep: func(b body) error {
 		if b.Role == "assistant" && b.Text != "" {
 			last = b.Text
 		}
 		return nil
-	})
+	}})
 	if err != nil {
 		return last, fmt.Errorf("%s: %w", what, err)
 	}

@@ -83,6 +83,11 @@ func TestExports(t *testing.T) {
 			"Herr,Åke,,Nyström,,,,,,,,,,0151 999888,ake@nystrom.example,SMTP,Åke,,,24.12.1966,\r\n"),
 			"person=Grete Groß company=Groß KG mail=grete@gross.example & g@gross.example phone=(0911) 1234-0 street=Ring 1 postcode=90762 town=Fürth born= | person=Åke Nyström mail=ake@nystrom.example phone=0151 999888 born=1966-12-24",
 			"Anrede, E-Mail-Typ, E-Mail: Angezeigter Name, E-Mail 2: Typ"},
+		// One view with fields of all three: what a name begins with says whose it is.
+		{"deals.csv", "Deal - Title,Deal - Value,Deal - Stage,Organization - Name,Organization - Label,Organization - Address,Person - Name,Person - Email - Work,Person - Phone - Work\n" +
+			"Umbau,1200,Offer,Novak Bau GmbH,,Am Markt 3,Mia Novak,mia@novak.example,+49 89 332211\n",
+			"person=Mia Novak company=Novak Bau GmbH mail=mia@novak.example phone=+49 89 332211",
+			"Deal - Title, Deal - Value, Deal - Stage, Organization - Address"},
 	} {
 		l := read(t, x.name, x.data, contacts)
 		var got []string
@@ -222,7 +227,9 @@ func TestValues(t *testing.T) {
 			t.Errorf("%q has %q", in, s)
 		}
 	}
-	for in, want := range map[string]string{"Tel.: 030 / 12 34": "030 / 12 34", "+49 30 1; 0171 22": "+49 30 1|0171 22", "4,93012E+11": "", "keine": "", "0171 123 (privat)": "0171 123 (privat)"} {
+	for in, want := range map[string]string{"Tel.: 030 / 12 34": "030 / 12 34", "+49 30 1; 0171 22": "+49 30 1|0171 22", "4,93012E+11": "", "keine": "", "0171 123 (privat)": "0171 123",
+		"08031 1234 / 0171 5550123": "08031 1234|0171 5550123", "08031/1234, 0171/5550123": "08031/1234|0171/5550123", "08031 1234 od. 0171 5550123 (abends)": "08031 1234|0171 5550123", "Tel 08031 1234 Fax 08031 1235": "08031 1234",
+		"0351/12 34-0": "0351/12 34-0", "+49 (0)351 1234-15": "+49 (0)351 1234-15", "0711 / 5550144": "0711 / 5550144", "Büro: 040 555010 App. 12 oder +49 171 5550123": "040 555010 App. 12|+49 171 5550123", "siehe Mail": ""} {
 		if s := strings.Join(phones(in), "|"); s != want {
 			t.Errorf("%q has %q", in, s)
 		}

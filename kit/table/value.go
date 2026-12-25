@@ -283,29 +283,60 @@ func mails(s string) []string { return mailLike.FindAllString(s, -1) }
 func isWeb(s string) bool { return webLike.MatchString(s) }
 
 var (
-	before  = regexp.MustCompile(`(?i)^(?:tel(?:efon)?|phone|fon|mobil|handy|fax)?[.:\s]+`)
 	crushed = regexp.MustCompile(`(?i)^\d[.,]\d+E\+?\d+$`) // 4,93012E+11: a spreadsheet lost the rest
+	// Two in one cell: "08031 1234 od. 0171 5550123", "08031 1234 / 0171 5550123", "Tel 08031 1234 Fax 08031 1235".
+	between = regexp.MustCompile(`(?i)[;,|\n&]|\b(?:oder|od|bzw|und|or|and)\b\.?|\su\.`)
+	another = regexp.MustCompile(`(\d)\s*/\s*(\+|00?[1-9])`)
+	called  = regexp.MustCompile(`(?i)\b(?:tele?fax|fax|telefon|tel|fon|phone|mobile?|handy|cell|privat|priv|gesch(?:äftlich)?|dienstl(?:ich)?|büro|office)\b`)
+	faxed   = regexp.MustCompile(`(?i)^\s*(?:tele?)?fax`)
+	remark  = regexp.MustCompile(`\s*[(\[]?\p{L}[\p{L}\s.:-]*[)\]]?\s*$`) // (abends), nur vormittags
 )
 
-// phones are the numbers in a cell, as somebody wrote them.
+// phones are the numbers in a cell, as somebody wrote them. A fax is none.
 func phones(s string) []string {
-	var out []string
-	for p := range strings.FieldsFuncSeq(s, func(r rune) bool { return r == ';' || r == ',' || r == '\n' }) {
-		p = strings.Join(strings.Fields(before.ReplaceAllString(p, "")), " ")
-		n := 0
-		for _, r := range p {
-			if r >= '0' && r <= '9' {
-				n++
-			}
-		}
-		if n >= 3 && len(p) <= 60 {
-			out = append(out, p)
-		}
-	}
 	if crushed.MatchString(strings.TrimSpace(s)) {
 		return nil
 	}
+	var out []string
+	for _, p := range between.Split(called.ReplaceAllString(s, ";$0"), -1) {
+		if faxed.MatchString(p) {
+			continue
+		}
+		// 0351/12 34 is one number, a second one begins with a zero or a plus after enough of the first.
+		for from := 0; ; {
+			at := another.FindStringSubmatchIndex(p[from:])
+			if at == nil {
+				break
+			}
+			if at = []int{from + at[3], from + at[4]}; count(p[:at[0]]) >= 6 && count(p[at[1]:]) >= 6 {
+				out, p, from = dialled(out, p[:at[0]]), p[at[1]:], 0
+			} else {
+				from = at[1]
+			}
+		}
+		out = dialled(out, p)
+	}
 	return out
+}
+
+func dialled(out []string, p string) []string {
+	if i := strings.IndexAny(p, "0123456789+("); i > 0 {
+		p = p[i:]
+	}
+	p = strings.TrimRight(strings.Join(strings.Fields(remark.ReplaceAllString(p, "")), " "), " ([-–/")
+	if count(p) >= 3 && len(p) <= 60 {
+		out = append(out, p)
+	}
+	return out
+}
+
+func count(s string) (n int) {
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
 }
 
 // nothing are the ways to write that there is no value.

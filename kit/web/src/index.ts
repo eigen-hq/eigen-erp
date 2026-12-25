@@ -1,7 +1,9 @@
 import "./tone.ts";
-import "./install.svelte.ts";
+export { install, there } from "./install.svelte.ts";
 export * from "./words.ts";
-export { later, type Input } from "./later.svelte.ts";
+export { forCard, later, type Input } from "./later.svelte.ts";
+export { keep, type Wanted } from "./copy.ts";
+export { draft } from "./draft.ts";
 export { signOut } from "./leave.svelte.ts";
 export { net } from "./net.svelte.ts";
 export { titled } from "./title.svelte.ts";
@@ -9,7 +11,7 @@ export { asFault, call, download, Fault, fileOf, fileURL, hear, lastAct, ops, ta
 export { data, onChange, onTalk, type Data } from "./data.svelte.ts";
 export { at, go, links } from "./router.svelte.ts";
 export { lazy, pages } from "./pages.svelte.ts";
-export { cards, type CardProps, type Proposal } from "./cards.svelte.ts";
+export { cards, type CardProps, type First, type Proposal } from "./cards.svelte.ts";
 export { Doing, news, tell, undo, wrong } from "./say.svelte.ts";
 export { talk } from "./talk.svelte.ts";
 export { view, type Seen } from "./view.svelte.ts";
