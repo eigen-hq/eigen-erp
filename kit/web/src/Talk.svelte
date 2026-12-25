@@ -8,7 +8,8 @@
   import Fault from "./Fault.svelte";
   import Prose from "./Prose.svelte";
   import { onChange } from "./data.svelte.ts";
-  import { talk, type Head, type Step } from "./talk.svelte.ts";
+  import { talk, type Head, type Step, type Turn } from "./talk.svelte.ts";
+  import { view } from "./view.svelte.ts";
   import { ago, t } from "./words.ts";
 
   let box = $state<HTMLElement>(), past = $state.raw<Head[]>();
@@ -33,6 +34,7 @@
     if (stick && box) requestAnimationFrame(() => box && (box.scrollTop = box.scrollHeight));
   });
   const history = async () => (past = past ? undefined : (await call<{ talks: Head[] }>("listTalks")).talks);
+  const kept = (x: Turn) => (x.files ?? []).flatMap((f) => (f.id ? [{ ...f, id: f.id }] : []));
   /** Steps as one line: each thing once, in the order it was done. */
   const did = (s: Step[]) => [...new Set(s.map((x) => x.title))].join(" · ");
 </script>
@@ -59,7 +61,10 @@
         {#if x.role === "user"}
           <div class="me">
             {#each x.files ?? [] as f, i (i)}
-              {#if f.mime.startsWith("image/") && f.id}<a href={fileURL(f.id)} target="_blank" rel="noreferrer"><img src={fileURL(f.id)} alt={f.name} /></a>{:else}<span class="tag"><Icon name="clip" size={12} />{f.name}</span>{/if}
+              {#if f.id}
+                {@const open = () => view({ ...f, id: f.id! }, kept(x))}
+                {#if f.mime.startsWith("image/")}<button class="pic" title={f.name} onclick={open}><img src={fileURL(f.id)} alt={f.name} /></button>{:else}<button class="tag" onclick={open}><Icon name="clip" size={12} /><span class="cut">{f.name}</span></button>{/if}
+              {:else}<span class="tag"><Icon name="clip" size={12} />{f.name}</span>{/if}
             {/each}
             {#if x.text}<p>{x.text}</p>{/if}
           </div>
@@ -136,6 +141,21 @@
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .me button {
+    max-width: 100%;
+    border: 0;
+  }
+  .me .tag {
+    height: 30px;
+  }
+  button.tag:hover {
+    color: var(--ink);
+  }
+  .pic {
+    padding: 0;
+    border-radius: 14px;
+    background: none;
   }
   .me img {
     display: block;

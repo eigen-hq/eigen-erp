@@ -41,6 +41,22 @@ home, and what leaves the house becomes a card there; the yes is given there,
 never from here. In any other app it only reads. A link to a thing in another
 app is `<its address>/to/company/12`.
 
+**A yes can be for later.** `acceptProposal` takes a time (`at`): the step is
+done then, as the person who agreed, and comes back with the reason if it does
+not work. A better version of the same matter stops it and says so. The page
+offers it where the look of a card says `later`.
+
+**Cards go round a team** where the app calls `k.Desk.Share(may)`: people see
+what waits for a colleague, take it over or hand it on (`handProposal`).
+
+**What waits shows in one place for all apps.** The platform asks every app's
+`listWaiting` as the person, every few minutes, tells them of what is urgent
+and puts the rest into their morning mail. So no app sends its own notices.
+Cards are in it by themselves; `App.Short` says which are urgent and which can
+be decided from title and reason alone (without a word for the yes they open the
+app, as a letter to a customer should), `App.Waiting` adds what is no card.
+`/to/proposal/12` opens that one card in every app, decided or not.
+
 **Everything is logged and undone.** Triggers in the database write down every
 change with the operation, the person and the way it came in. Nobody has to
 think of it. `undo` takes back any act; an operation that must not be taken
@@ -59,19 +75,32 @@ deletes a person's data for good: the entry stays, its content goes.
 | `agent` | the app's agent: talks with a person (`say`), works by itself (`Agent.Work`) |
 | `ai` | the cell's models: `Chat`, `ai.Ask[T]` (an answer in a fixed shape), files and pictures, `Hear` |
 | `jobs` | work in the background: `jobs.Handle`, `Add`, `Every`, `Daily` |
-| `files` | files by their SHA-256, unchanged for good |
+| `files` | files by their SHA-256, unchanged for good; the pages of a PDF as pictures: `Sizes`, `Page` (kept beside the files, at most 200 MB, gone with `Forget`); `files.Words`: what an Excel, Word or PowerPoint file, contacts or a text say, for a model |
+| `table` | lists people have, read and written: Excel, CSV, copied rows, contacts from a phone, see [Lists](#lists) |
 | `mail` | any mailbox over IMAP and SMTP: read, send, take apart |
 | `cell` | the platform: `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
-| `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell) |
+| `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
 | `who` | the person and the way in the context: `who.From(ctx)` |
 | `fault` | an error a person understands: what happened, why, what helps |
-| `live` | news to open pages |
+| `live` | news to open pages; the tabs of one browser share a connection |
 | `words` | a text in German and English |
-| `scan` | text, files and pictures out of a PDF; an app that uses it answers `scan.Command` first in its `main` |
+| `scan` | text, files and pictures out of a PDF. Every app answers `scan.Command` first in its `main`: the viewer on the page needs it, see [its README](scan/README.md) |
 | `web` | the page's half: `@cell/app`, see [its README](web/README.md) |
 
 `app/app_test.go` is a whole small app and the shortest way to see how it fits.
+
+## Addresses beside the operations
+
+All of them need a sign-in, and `App.MayFile` decides about a file each time.
+
+| Address | What it answers |
+|---|---|
+| `POST /api/files`, `GET /api/files/{id}` | takes a file, gives it |
+| `GET /api/files/{id}/pages` | how large each page of a PDF is, in points: `{"pages":[{"width":595,"height":842}]}` |
+| `GET /api/files/{id}/pages/{page}?width=` | a page as a JPEG, from 1, at the next larger of `files.Widths` |
+| `GET /api/logo/{domain}` | a company's logo, or 204. The first time that is always 204: a job looks for it, and a `changed` of `x_logo` with the ref `logo/<domain>` says when it is there. Kept for 30 days, also that there is none. The example asks nobody |
+| `GET /api/live` | news as server-sent events |
 
 ## Rules for operations
 
@@ -82,6 +111,45 @@ deletes a person's data for good: the entry stays, its content goes.
 - Errors are faults: `fault.New(status, code, "Was | Warum | Was hilft", "What | Why | What helps")`.
 - Changes go through `k.DB.Insert`, `Update`, `Delete` or `Exec`. `store.Note(ctx, "company/12", "Müller GmbH")` names what it was about.
 - Work that needs time goes into a job. An operation answers at once.
+
+## Lists
+
+People come from another program with a list, and want theirs out again. The
+app says which columns it wants and what lists call them. Rules do the rest, no
+model:
+
+```go
+var columns = table.Columns{
+	{Field: "name", Names: []string{"Firma", "Company", "Name"}},
+	{Field: "person", Names: []string{"Vorname", "First name", "Nachname", "Last name"}, Join: " "},
+	{Field: "email", Names: []string{"Email"}, Kind: table.Mail},
+	{Field: "since", Names: []string{"Kunde seit", "Customer since"}, Kind: table.Day},
+}
+
+t, ok, err := table.Open(file.Name, data) // or table.Text(pasted); ok is false for what is no list
+list := t.Read(columns, me.Lang)
+for _, row := range list.Rows {
+	since, ok := row.Day("since") // also Text, All, Number, Cents, YesNo
+}
+```
+
+- Capitals, accents, signs, numbers and units in a name do not matter: "Email"
+  is also E-Mail-Adresse, E-Mail 2 and E-mail 1 - Value. Two fields that share a
+  word need the whole name: Google calls a street "Address 1 - Street", so a
+  field for it lists "Address street".
+- A column decides together how its numbers and days are written. Show the person
+  what is left: `row.Unclear` are values nobody could read, `list.Notes` say how
+  something was read that could mean something else, `list.Strange` are columns
+  nothing understood, `list.Others` further sheets with such a list.
+- More than 20,000 rows, or a workbook that unpacks to more than 64 MB (32 MB of
+  shared texts), is a fault, never a list cut short. Columns after the 400th are
+  left out.
+
+An operation of kind `read` that answers a `table.Sheet` is a download as well:
+`GET /api/table/exportCompanies.xlsx?in={"q":"Bau"}`, or `.csv`, as the person
+who is signed in. An AI calls the same operation and reads the rows. Cells are
+texts, numbers, bools, `table.Amount` (cents), `table.Date` and `time.Time`. A
+text that begins like a formula stays a text.
 
 ## Tables
 

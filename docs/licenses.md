@@ -21,7 +21,8 @@ What the kit brings along:
 |---|---|---|---|
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | 1.64.0 | BSD-3-Clause; SQLite itself is public domain | The database |
 | [go-oidc](https://github.com/coreos/go-oidc), [x/oauth2](https://golang.org/x/oauth2) | 3.22.0, 0.38.0 | Apache-2.0, BSD-3-Clause | Sign-in |
-| [x/text](https://golang.org/x/text) | 0.45.0 | BSD-3-Clause | The letters of the file for ELSTER |
+| [x/text](https://golang.org/x/text) | 0.45.0 | BSD-3-Clause | The letters of lists from other programs and of the file for ELSTER |
+| [xlsxreader](https://github.com/thedatashed/xlsxreader) | 1.2.8 | MIT | Read Excel files |
 | [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), [jsonschema-go](https://github.com/google/jsonschema-go) | 1.9.1, 0.4.4 | MIT | The tools for assistants |
 | [go-imap](https://github.com/emersion/go-imap), go-smtp, go-message, go-sasl | 2.0.0-beta.10, 0.26.0, 0.18.2, 2024-10-20 | MIT | Mail |
 | [golang-ical](https://github.com/arran4/golang-ical) | 0.4.0 | Apache-2.0 | Invitations in mails |

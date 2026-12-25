@@ -53,6 +53,7 @@ type Op struct {
 	In, Out *jsonschema.Schema
 
 	check *jsonschema.Resolved
+	out   reflect.Type
 	run   func(ctx context.Context, in json.RawMessage) (any, error)
 	card  func(ctx context.Context, in json.RawMessage) (title, ref string)
 }
@@ -121,6 +122,7 @@ func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, erro
 	if o.In.Type != "object" || o.Out.Type != "object" {
 		panic(o.Name + " takes and answers a struct: a list goes into a field, so there is room for more later")
 	}
+	o.out = reflect.TypeFor[O]()
 	var err error
 	if o.check, err = o.In.Resolve(nil); err != nil {
 		panic(fmt.Sprintf("%s: %v", o.Name, err))
@@ -183,6 +185,9 @@ func (r *Registry) Tools(p who.Person) []*Op {
 	}
 	return out
 }
+
+// Answers says whether an operation answers this type, before it runs.
+func (o *Op) Answers(t reflect.Type) bool { return o.out == t }
 
 // Waits says whether a call through this way needs a person's yes first.
 func (o *Op) Waits(via who.Via) bool {

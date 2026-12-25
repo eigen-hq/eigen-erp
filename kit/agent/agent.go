@@ -332,8 +332,13 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 				return err
 			}
 			m.Files[j].Data = data
-			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" && len(data) > 200_000 {
-				m.Files[j].Data = append(data[:200_000:200_000], []byte("\n[the rest is left out]")...)
+			if !strings.HasPrefix(x.Mime, "image/") && x.Mime != "application/pdf" {
+				text, err := files.Words(x.Name, data, 200_000)
+				if err != nil { // the talk goes on without it
+					f := fault.Of(err).Say("en")
+					text = "[" + f.Error + " " + f.Detail + " " + f.Next + "]"
+				}
+				m.Files[j].Data = []byte(text)
 			}
 		}
 		msgs = append(msgs, m)

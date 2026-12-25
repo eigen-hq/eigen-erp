@@ -71,7 +71,9 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	out := http.NewResponseController(w)
-	fmt.Fprint(w, "retry: 2000\nevent: hello\ndata: {}\n\n")
+	// Whose news this is: tabs share one connection, and someone else may sign in meanwhile.
+	who, _ := json.Marshal(map[string]string{"who": sub})
+	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: %s\n\n", who)
 	_ = out.Flush()
 	beat := time.NewTicker(20 * time.Second)
 	defer beat.Stop()

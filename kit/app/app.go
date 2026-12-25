@@ -54,6 +54,10 @@ type App struct {
 	MayFile func(ctx context.Context, f files.File) error
 	// MayAct says whether the person in ctx may see this act of the log and take it back; nil: whoever may open the app.
 	MayAct func(ctx context.Context, e store.Entry) bool
+	// Waiting adds what waits for the person in ctx and is no card. It is asked often: quick, and without a model.
+	Waiting func(ctx context.Context, k *Kit) ([]Waiting, error)
+	// Short says how a card looks away from the app, where people see what waits for them everywhere; nil: they open the app.
+	Short func(ctx context.Context, p desk.Proposal) Short
 	// Demo fills an empty app with example data; DemoPeople are there then, the first one signed in.
 	Demo       func(ctx context.Context, k *Kit) error
 	DemoPeople []who.Person
@@ -232,7 +236,10 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 			return a.Prompt(ctx, k)
 		}}
 	k.Agent.Register(k.Desk)
+	k.Desk.Person = k.Auth.Active
 	k.operations()
+	k.waiting()
+	k.logos()
 	if a.Setup != nil {
 		if err := a.Setup(k); err != nil {
 			return nil, err

@@ -66,7 +66,8 @@ class Talk {
 
   private took(w: Whole) {
     this.id = w.talk.id;
-    this.turns = w.turns;
+    // What was just said stays the same thing on the page when it comes back with its number: a file opened from it finds its way back.
+    this.turns = w.turns.map((x, i) => ((this.turns[i]?.id ?? 0) < 0 ? { ...x, id: this.turns[i]!.id } : x));
     this.live = w.running ? (this.live ?? { text: "", steps: [], cards: [] }) : undefined;
   }
   async load(id: number) {

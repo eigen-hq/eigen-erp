@@ -69,6 +69,18 @@ export async function call<O = unknown>(name: string, input: object = {}): Promi
   return out;
 }
 
+/** Reads what lies at an address, such as a file. What does not work is a Fault. */
+export async function get(address: string, how: RequestInit = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(address, { ...how, headers: { "X-Lang": lang, ...how.headers } });
+  } catch {
+    throw away();
+  }
+  if (!res.ok) await answer(res);
+  return res;
+}
+
 export type Uploaded = { id: number; name: string; mime: string; size: number };
 async function send<O>(to: string, file: Blob, name: string): Promise<O> {
   const f = new FormData();
@@ -84,6 +96,19 @@ async function send<O>(to: string, file: Blob, name: string): Promise<O> {
 export const upload = (file: File) => send<Uploaded>("/api/files", file, file.name);
 export const hear = async (sound: Blob) => (await send<{ text: string }>("/api/hear", sound, "said.webm")).text;
 export const fileURL = (id: number) => `/api/files/${id}`;
+
+/** Where a read operation that answers a table lies as a file. */
+export const tableURL = (name: string, input: object = {}, kind: "xlsx" | "csv" = "xlsx") => `/api/table/${name}.${kind}?in=${encodeURIComponent(JSON.stringify(input))}`;
+/** Downloads it. Behind a button and not a link: what did not work is thrown, a link would show it raw. */
+export async function download(name: string, input: object = {}, kind: "xlsx" | "csv" = "xlsx") {
+  const res = await get(tableURL(name, input, kind));
+  const [, wide, plain] = /filename\*=utf-8''([^;]+)|filename="?([^";]+)/i.exec(res.headers.get("Content-Disposition") ?? "") ?? [];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = wide ? decodeURIComponent(wide) : (plain ?? `${name}.${kind}`);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
 
 type Body<P> = P extends { post: { requestBody: { content: { "application/json": infer B } } } } ? B : never;
 type Answer<P> = P extends { post: { responses: { 200: { content: { "application/json": infer O } } } } } ? O : never;

@@ -16,8 +16,10 @@
   import Line, { type Hit } from "./Line.svelte";
   import type { Me } from "./me.svelte.ts";
   import { strip } from "./more.ts";
+  import One from "./One.svelte";
   import { at, links } from "./router.svelte.ts";
   import Toasts from "./Toasts.svelte";
+  import View from "./View.svelte";
   import { initials, t } from "./words.ts";
 
   let {
@@ -44,6 +46,7 @@
     children: Snippet;
   } = $props();
   let menu = $state(false);
+  const one = $derived(Number(/^\/proposals\/(\d+)$/.exec(at.path)?.[1] ?? 0));
   $effect(() => {
     void at.path;
     menu = false;
@@ -81,11 +84,12 @@
       {#if me.still && at.path === "/"}
         <div class="still"><section class="card need"><Fault fault={{ message: me.still.error, detail: "", next: "", raw: "", ...me.still }} /></section></div>
       {/if}
-      {@render children()}
+      {#if one}{#key one}<One id={one} home={areas[0]?.label ?? title} />{/key}{:else}{@render children()}{/if}
     </main>
   </div>
   <Line {ideas} {find} speech={me.speech} model={me.model} />
 </div>
+<View />
 <Toasts />
 
 <style>

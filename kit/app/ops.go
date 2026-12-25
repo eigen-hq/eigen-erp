@@ -38,6 +38,7 @@ type Me struct {
 	Still  *fault.Said `json:"still,omitempty" jsonschema:"why the agent does nothing right now; missing while it works"`
 	Speech bool        `json:"speech" jsonschema:"spoken words can be written down"`
 	Tools  bool        `json:"tools" jsonschema:"other apps of the cell can be used from here"`
+	Team   bool        `json:"team" jsonschema:"people see each other's prepared steps here and can hand them on"`
 	// More is what this app adds.
 	More map[string]any `json:"more"`
 }
@@ -73,7 +74,7 @@ func (k *Kit) operations() {
 	op.Add(k.R, op.Op{Name: "getMe", Kind: op.Read, Title: words.T{De: "Wer ich bin", En: "Who I am"},
 		About: "Who is signed in, the company, and what works here (a model, speech, other apps)."},
 		func(ctx context.Context, _ None) (Me, error) {
-			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != ""}
+			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != "", Team: k.Desk.Shared(ctx)}
 			if f := k.AI.Still(); f != nil {
 				s := f.Say(m.Person.Lang)
 				m.Still = &s

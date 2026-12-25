@@ -418,6 +418,23 @@ func (a *Auth) Get(ctx context.Context, sub string) (who.Person, error) {
 	return ps[0], nil
 }
 
+// Active is a person who may still open the app: work goes on in nobody else's name.
+func (a *Auth) Active(ctx context.Context, sub string) (who.Person, error) {
+	for _, d := range a.Demo {
+		if d.Sub == sub {
+			return d, nil
+		}
+	}
+	ps, err := a.people(ctx, `sub = ? AND active = 1`, sub)
+	if err == nil && len(ps) == 0 {
+		err = fault.New(404, "not-here-anymore", "Diesen Menschen gibt es hier nicht mehr. | Das Konto ist gesperrt, oder es war noch nie in dieser App. | Nimm jemand anderen.", "This person is no longer here. | The account is locked, or has never opened this app. | Choose someone else.")
+	}
+	if err != nil {
+		return who.Person{}, err
+	}
+	return ps[0], nil
+}
+
 // People is everyone who may open the app, as far as it knows them.
 func (a *Auth) People(ctx context.Context) ([]who.Person, error) { return a.people(ctx, `active = 1`) }
 

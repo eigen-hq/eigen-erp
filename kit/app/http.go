@@ -55,8 +55,12 @@ func (k *Kit) Handler() http.Handler {
 		return nil
 	}))
 	mux.HandleFunc("GET /api/log.csv", k.signed(k.exportLog))
+	mux.HandleFunc("GET /api/table/{file}", k.signed(k.sendTable))
 	mux.HandleFunc("POST /api/files", k.signed(k.upload))
 	mux.HandleFunc("GET /api/files/{id}", k.signed(k.download))
+	mux.HandleFunc("GET /api/files/{id}/pages", k.signed(k.pages))
+	mux.HandleFunc("GET /api/files/{id}/pages/{page}", k.signed(k.picture))
+	mux.HandleFunc("GET /api/logo/{domain}", k.signed(k.logo))
 	mux.HandleFunc("POST /api/hear", k.signed(k.hear))
 	mux.Handle("/mcp", k.mcp())
 	if k.Cell.KnowledgeKey != "" {
@@ -205,17 +209,11 @@ func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (k *Kit) download(w http.ResponseWriter, r *http.Request) error {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if k.App.MayFile != nil {
-		f, err := k.Files.Get(r.Context(), id)
-		if err != nil {
-			return err
-		}
-		if err := k.App.MayFile(r.Context(), f); err != nil {
-			return err
-		}
+	f, err := k.mayFile(r)
+	if err != nil {
+		return err
 	}
-	return k.Files.Serve(w, r, id)
+	return k.Files.Serve(w, r, f.ID)
 }
 
 // hear writes down what someone said into the line.

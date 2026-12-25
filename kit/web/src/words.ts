@@ -51,6 +51,19 @@ export function daysTo(iso: string): number {
   return Math.round(num(at(iso)) - num(new Date()));
 }
 
+/** What the company's clock shows (2026-01-05T08:00) as a time in UTC. */
+export function utc(local: string): string {
+  const want = Date.parse(local.slice(0, 16) + ":00Z");
+  const p = Object.fromEntries(fmt({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(want)).map((x) => [x.type, +x.value]));
+  const off = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!) - want; // how far its clock is ahead
+  return new Date(want - off).toISOString().replace(".000Z", "Z");
+}
+/** So many days from today at this hour, where the company is. */
+export function ahead(days: number, hour: number): string {
+  const p = Object.fromEntries(fmt({ year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, +x.value]));
+  return utc(new Date(Date.UTC(p.year!, p.month! - 1, p.day! + days, hour)).toISOString());
+}
+
 export const time = (iso: string) => fmt({ hour: "2-digit", minute: "2-digit" }).format(at(iso));
 
 /** A day as people say it: heute, gestern, Freitag, 3. März. */

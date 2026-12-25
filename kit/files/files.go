@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -31,13 +32,14 @@ type File struct {
 }
 
 type Files struct {
-	db  *store.DB
-	dir string
+	db   *store.DB
+	dir  string
+	room int64
 }
 
 func New(db *store.DB, dir string) (*Files, error) {
 	dir = filepath.Join(dir, "files")
-	return &Files{db: db, dir: dir}, os.MkdirAll(dir, 0o700)
+	return &Files{db: db, dir: dir, room: room}, os.MkdirAll(dir, 0o700)
 }
 
 // Path is where a content lies.
@@ -107,7 +109,7 @@ func (f *Files) Read(ctx context.Context, id int64) (File, []byte, error) {
 	return x, b, err
 }
 
-// Forget deletes a file for good, its content once nothing else has the same.
+// Forget deletes a file for good, its content and what was drawn from it once nothing else has the same.
 func (f *Files) Forget(ctx context.Context, id int64) error {
 	x, err := f.Get(ctx, id)
 	if err != nil {
@@ -120,7 +122,8 @@ func (f *Files) Forget(ctx context.Context, id int64) error {
 	if err != nil || n > 0 {
 		return err
 	}
-	return os.Remove(f.Path(x.SHA256))
+	// The content first: a page being drawn right now looks for it before it stays.
+	return errors.Join(os.Remove(f.Path(x.SHA256)), os.RemoveAll(f.drawn(x.SHA256)))
 }
 
 // Serve sends a file to the browser. Only pictures and PDFs open in the page, everything else downloads.

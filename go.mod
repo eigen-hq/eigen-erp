@@ -48,6 +48,7 @@ require (
 	github.com/speedata/hyphenation v1.0.5 // indirect
 	github.com/speedata/pdfdisassembler v0.0.9 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
+	github.com/thedatashed/xlsxreader v1.2.8 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect

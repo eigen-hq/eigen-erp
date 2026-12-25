@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Hit = { href: string; title: string; sub?: string; company?: boolean; icon?: import("@cell/ui/icons").IconName };
+  export type Hit = { href: string; title: string; sub?: string; company?: boolean; web?: string; icon?: import("@cell/ui/icons").IconName };
 </script>
 
 <script lang="ts">
@@ -25,7 +25,7 @@
   let ear = $state.raw<Listening>(), writing = $state(false), level = $state(0);
   let idea = $state(0);
 
-  onTalk((e) => talk.heard(e));
+  onTalk((e) => talk.heard(e), () => void (talk.id && talk.load(talk.id)));
   $effect(() => talk.resume());
   $effect(() => {
     if (talk.focus) void tick().then(() => field?.focus());
@@ -132,7 +132,7 @@
     <div class="hits" role="listbox" aria-label={t("Gefunden", "Found")}>
       {#each hits as h, i (h.href)}
         <a class="row" class:on={i === at} role="option" aria-selected={i === at} href={h.href} onclick={(e) => (e.preventDefault(), open(h))}>
-          {#if h.icon}<Icon name={h.icon} size={18} />{:else}<Avatar name={h.title} company={h.company} size={28} />{/if}
+          {#if h.icon}<Icon name={h.icon} size={18} />{:else}<Avatar name={h.title} company={h.company} web={h.web} size={28} />{/if}
           <span class="mid"><span class="cut">{h.title}</span>{#if h.sub}<small class="cut">{h.sub}</small>{/if}</span>
         </a>
       {/each}
