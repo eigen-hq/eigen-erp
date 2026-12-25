@@ -933,6 +933,8 @@ func (b *Books) matchSoon(ctx context.Context) {
 // matchAll goes through every movement nobody has explained. What is certain is booked, each as an
 // act of its own that can be taken back; what is not is asked. What a person took back is left alone.
 func (b *Books) matchAll(ctx context.Context) (int, error) {
+	b.matching.Lock() // a statement that comes in and somebody who asks for it would both book the same payment
+	defer b.matching.Unlock()
 	list, err := b.entries(ctx, `e.state='open' AND e.why<>'hand' AND NOT EXISTS (SELECT 1 FROM kit_act a JOIN kit_act u ON u.undo_of=a.id WHERE a.ref='entry/'||e.id AND a.via='rule')`)
 	if err != nil || len(list) == 0 {
 		return 0, err
@@ -952,6 +954,11 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	found := 0
 	for i := len(list) - 1; i >= 0; i-- { // the oldest first
 		e := list[i]
+		if still, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM entry WHERE id=? AND state='open')`, e.ID); err != nil {
+			return found, err
+		} else if !still {
+			continue // a person was faster
+		}
 		act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Zahlung zugeordnet", "Matched a payment")})
 		if tax, err := b.taxLeft(act, e); err != nil {
 			return found, err
