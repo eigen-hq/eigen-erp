@@ -10,6 +10,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/bank"
+	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/match"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -46,7 +47,7 @@ type Entry struct {
 	Reason  string       `json:"-" db:"reason"`
 	State   string       `json:"state" jsonschema:"open: nobody knows yet what it is for; done"`
 	Purpose string       `json:"purpose,omitempty" jsonschema:"what it is for when no paper belongs to it"`
-	Why     string       `json:"why,omitempty" jsonschema:"how that was found: number, transfer, person, several, part, sum, words, before, hand"`
+	Why     string       `json:"why,omitempty" jsonschema:"how that was found: number, transfer, person, several, part, sum, currency (a paper in another currency), words, before, hand"`
 	Hint    *match.Hit   `json:"hint,omitempty" db:"hint,json" jsonschema:"what it could be; a person decides"`
 	Handed  string       `json:"handed,omitempty"`
 	At      string       `json:"at"`
@@ -120,6 +121,8 @@ type Candidate struct {
 	Day  string       `json:"day"`
 	Rest amount.Cents `json:"rest" jsonschema:"what is open on it"`
 	Hint bool         `json:"hint,omitempty" jsonschema:"the likeliest"`
+	// Printed is the sum on a paper in another currency. It is paid with whatever left the account.
+	Printed string `json:"printed,omitempty" jsonschema:"the sum on a paper in another currency; rest is then only an estimate, and the whole movement pays it"`
 }
 
 type assignIn struct {
@@ -193,7 +196,9 @@ func (b *Books) bankOps() {
 						return fault.New(409, "wrong-way", "Das passt nicht zusammen. | Hier kam Geld herein, das Papier will aber welches hinaus, oder umgekehrt. | Nimm ein anderes Papier.", "These do not belong together. | Money came in here while the paper wants it out, or the other way round. | Pick another paper.")
 					}
 					sum := p.Sum
-					if sum <= 0 {
+					if o.Currency != "" {
+						sum = left // whatever left the account is what it cost
+					} else if sum <= 0 {
 						sum = min(left, o.Rest)
 					}
 					if sum <= 0 || sum > left {
@@ -201,7 +206,7 @@ func (b *Books) bankOps() {
 					}
 					left -= sum
 					part := match.Part{ID: p.Ref, Sum: sum}
-					if in.Rest == "early" && o.Rest > sum {
+					if in.Rest == "early" && o.Rest > sum && o.Currency == "" {
 						if byAI(ctx) && (o.Rest-sum)*10 > o.Rest {
 							return needsYes("writeOff") // that is no discount, it is giving up on money
 						}
@@ -297,7 +302,7 @@ func (b *Books) bankOps() {
 		About: "Notes that a paper was paid without a movement on a known account: in cash, or because someone says so. With a bank statement this happens by itself."},
 		func(ctx context.Context, in struct {
 			Ref string       `json:"ref" jsonschema:"the paper, such as document/12 or expense/3"`
-			Sum amount.Cents `json:"sum,omitempty" jsonschema:"left out: all that is open"`
+			Sum amount.Cents `json:"sum,omitempty" jsonschema:"left out: all that is open; for a paper in another currency what it cost in euros"`
 			Day sales.Day    `json:"day,omitzero" jsonschema:"left out: today"`
 			How string       `json:"how,omitempty" jsonschema:"cash, or word (someone says so); word when left out"`
 		}) (Paid, error) {
@@ -307,7 +312,17 @@ func (b *Books) bankOps() {
 			if err != nil {
 				return Paid{}, err
 			}
-			if in.Sum <= 0 || in.Sum > o.Rest {
+			if o.Currency != "" && in.Sum <= 0 {
+				id, _ := refID(in.Ref, "expense")
+				e, err := b.expense(ctx, id)
+				if err != nil {
+					return Paid{}, err
+				}
+				if in.Sum = e.Doc.Gross; e.guessed() {
+					return Paid{}, needEuros(e.Doc, "recordPayment")
+				}
+			}
+			if in.Sum <= 0 || in.Sum > o.Rest && o.Currency == "" {
 				in.Sum = o.Rest
 			}
 			if in.How != "cash" {
@@ -455,11 +470,14 @@ func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
 			Rate amount.Rate `json:"rate"`
 			Days int         `json:"days"`
 		} `json:"early" db:"early,json"`
+		Currency string           `json:"currency"`
+		Foreign  *expense.Foreign `json:"foreign" db:"foreign,json"`
 	}
-	l, err := store.All[row](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.gross-d.paid>0 AS "in", d.number, p.customer, abs(d.gross-d.paid) AS rest, coalesce(p.name,'') AS name, p.ibans, d.day, d.due, abs(d.gross) AS gross, d.doc->'$.early' AS early
+	l, err := store.All[row](ctx, b.DB, `SELECT 'document/'||d.id AS ref, d.gross-d.paid>0 AS "in", d.number, p.customer, abs(d.gross-d.paid) AS rest, coalesce(p.name,'') AS name, p.ibans, d.day, d.due, abs(d.gross) AS gross, d.doc->'$.early' AS early, '' AS currency, NULL AS "foreign"
 		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind<>'quote' AND d.state='open' AND d.gross<>d.paid
-		UNION ALL SELECT 'expense/'||e.id, e.gross-e.paid<0, e.number, NULL, abs(e.gross-e.paid), coalesce(w.name, p.name, ''), coalesce(w.ibans, p.ibans), e.day, e.due, abs(e.gross), e.doc->'$.early'
-		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state IN ('ok','look') AND e.how<>'cash' AND e.gross<>e.paid`)
+		UNION ALL SELECT 'expense/'||e.id, e.gross-e.paid<0 OR e.gross=0 AND e.doc->>'$.credit'=1, e.number, NULL, abs(e.gross-e.paid), coalesce(w.name, p.name, ''), coalesce(w.ibans, p.ibans), e.day, e.due, abs(e.gross), e.doc->'$.early',
+			coalesce(e.doc->>'$.currency',''), CASE WHEN e.how<>'person' THEN e.doc->'$.foreign' END
+		FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person WHERE e.state IN ('ok','look') AND e.how<>'cash' AND (e.gross<>e.paid OR e.gross=0 AND e.paid=0 AND e.how<>'person' AND e.doc->'$.foreign' IS NOT NULL)`)
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +491,9 @@ func (b *Books) openPapers(ctx context.Context) ([]match.Open, error) {
 		o.Due, _ = sales.ParseDay(r.Due)
 		if r.Early.Rate != 0 && r.Rest == r.Gross && !o.Date.IsZero() {
 			o.Early, o.EarlyUntil = r.Rest-r.Rest.Percent(r.Early.Rate), o.Date.Plus(r.Early.Days)
+		}
+		if r.Foreign != nil {
+			o.Currency, o.Printed, o.Spread = r.Currency, r.Foreign.Gross, r.Foreign.Spread()
 		}
 		out = append(out, o)
 	}
@@ -523,6 +544,9 @@ func (b *Books) candidates(ctx context.Context, e Entry) ([]Candidate, error) {
 			continue
 		}
 		c := Candidate{Ref: o.ID, Name: o.Name, Text: o.Number, Day: o.Date.String(), Rest: o.Rest, Hint: hint[o.ID]}
+		if o.Currency != "" {
+			c.Printed = o.Printed.Text(b.lang(ctx), o.Currency)
+		}
 		switch {
 		case c.Hint:
 			first = append(first, c)
@@ -568,11 +592,21 @@ func (b *Books) settleExpense(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if e.Gross < 0 {
+	if e.Doc.Credit {
 		got = -got
 	}
 	if e.How == "cash" {
 		got = e.Gross
+	}
+	// A paper in another currency cost what left the account. It is paid with that, whatever the estimate was.
+	if e.Doc.Abroad() && e.ours() {
+		if e.Handed != "" {
+			if got != 0 {
+				got = e.Gross // the tax advisor has the sum already, a few cents of a difference are theirs
+			}
+		} else if err := b.judge(ctx, e, "", false); err != nil {
+			return err
+		}
 	}
 	return b.DB.Update(ctx, "expense", id, store.Set{"paid": got})
 }
@@ -770,6 +804,8 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 		why = text("Der Name passt, aber der Betrag ist ein anderer.", "The name fits, but the sum is different.")
 	case "several":
 		why = text("Zusammen ergeben sie genau diesen Betrag.", "Together they come to exactly this sum.")
+	case "currency":
+		why = text("Der Beleg ist in einer anderen Währung. Der Betrag kann passen, aber sicher bin ich nicht.", "The paper is in another currency. The sum can be right, but I am not certain.")
 	case "number":
 		why = text("Die Nummer passt, aber der Betrag ist ein anderer.", "The number fits, but the sum is different.")
 	}

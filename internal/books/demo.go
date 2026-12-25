@@ -463,6 +463,7 @@ func (d *demo) plan() {
 	d.receipt(8, expense.Doc{Supplier: sales.Party{Name: "Tankhof Ehrenfeld"}, Text: "Diesel", Gross: 7644, Splits: full(7644, "car")}, store.Set{"how": "cash"}, "TANKHOF EHRENFELD", "Venloer Str. 601, 50827 Köln", "", "Säule 1  Diesel", "46,92 l x 1,629", "SUMME EUR           76,44", "enth. MwSt 19 %     12,20", "BAR")
 	d.receipt(2, expense.Doc{Supplier: sales.Party{Name: "Bauhof Müngersdorf"}, Text: "Schrauben, Dübel, Schleifpapier", Gross: 4890, Splits: full(4890, "goods")}, store.Set{"how": "person", "person": int64(1)}, "BAUHOF MÜNGERSDORF", "Aachener Str. 700, 50933 Köln", "", "Schrauben 5x60     18,90", "Dübel SX 10        12,50", "Schleifpapier      17,50", "SUMME EUR           48,90", "enth. MwSt 19 %      7,81", "BAR")
 
+	d.trips()
 	d.on(0, func() {
 		d.statement()
 		d.rule(d.billContracts)

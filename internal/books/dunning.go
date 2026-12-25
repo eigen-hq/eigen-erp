@@ -157,27 +157,22 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 }
 
 func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
-	letters := func() (int, error) {
-		if len(in.Documents) == 0 {
-			return 0, nil
-		}
-		return store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=?`, in.Documents[0])
-	}
-	before, err := letters()
-	if err != nil {
-		return ReminderView{}, err
-	}
 	b.once.Lock()
 	defer b.once.Unlock()
-	if n, err := letters(); err != nil || n != before {
-		if err == nil {
-			err = notOpen() // somebody else pressed it at the same moment
-		}
-		return ReminderView{}, err
-	}
 	v, docs, err := b.reminder(ctx, in)
 	if err != nil {
 		return v, err
+	}
+	for _, d := range docs {
+		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=? AND day=?`, d.ID, v.Letter.Date.String())
+		if err != nil {
+			return v, err
+		}
+		if n > 0 {
+			return v, fault.New(409, "reminded-today",
+				fmt.Sprintf("%s ist heute schon erinnert worden. | Zwei Schreiben zur selben Rechnung an einem Tag sehen nach einem Versehen aus. | Ab morgen geht das nächste.", v.Letter.Buyer.Name),
+				fmt.Sprintf("%s was reminded today already. | Two letters about the same invoice on one day look like a mistake. | The next one can go from tomorrow on.", v.Letter.Buyer.Name))
+		}
 	}
 	if v.Mail.To == "" {
 		return v, noAddress(v.Letter.Buyer.Name)

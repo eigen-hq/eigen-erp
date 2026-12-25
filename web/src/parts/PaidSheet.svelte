@@ -5,9 +5,9 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import { api, today } from "../lib.ts";
   import Num from "./Num.svelte";
-  let { ref, open, out = false, onclose }: { /** document/12 or expense/7. */ ref: string; /** What is still open. */ open: number; /** Money we paid. */ out?: boolean; onclose: () => void } = $props();
+  let { ref, open, out = false, onclose }: { /** document/12 or expense/7. */ ref: string; /** What is still open; 0 when only the one who paid knows. */ open: number; /** Money we paid. */ out?: boolean; onclose: () => void } = $props();
   // svelte-ignore state_referenced_locally
-  let sum = $state<number | undefined>(open), day = $state(today()), how = $state("cash");
+  let sum = $state<number | undefined>(open || undefined), day = $state(today()), how = $state("cash");
   const doing = new Doing();
   const go = () =>
     doing.do(async () => {

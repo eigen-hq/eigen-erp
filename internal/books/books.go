@@ -21,6 +21,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/trip"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
@@ -84,6 +85,7 @@ func New(k *app.Kit) *Books {
 	b.documentOps()
 	b.contractOps()
 	b.expenseOps()
+	b.tripOps()
 	b.inboxOps()
 	b.bankOps()
 	b.payOps()
@@ -105,6 +107,7 @@ func (b *Books) shapes() {
 	shape[amount.Cents](b, number("euros, such as 1200.50"))
 	shape[amount.Qty](b, number("a quantity, such as 1.5"))
 	shape[amount.Rate](b, number("per cent, such as 19"))
+	shape[amount.Course](b, number("an exchange rate: how much of another currency one euro is, such as 1.0704"))
 	shape[sales.Day](b, &jsonschema.Schema{Type: "string", Description: "a day, such as 2026-03-31; empty: none"})
 	var units, vats, taxes, cats []any
 	for _, u := range sales.Units {
@@ -123,12 +126,14 @@ func (b *Books) shapes() {
 	shape[expense.Tax](b, &jsonschema.Schema{Type: "string", Enum: append(taxes, "")})
 	shape[Unit](b, &jsonschema.Schema{Type: "string", Enum: units})
 	shape[Category](b, &jsonschema.Schema{Type: "string", Enum: append(cats, "")})
+	shape[trip.Vehicle](b, &jsonschema.Schema{Type: "string", Enum: []any{string(trip.Car), string(trip.Motorcycle), string(trip.Other), ""}})
 	needs[sales.Line](b, "title")
 	needs[expense.Split](b, "net")
 	shapePatch[Company](b)
 	shapePatch[Draft](b)
 	shapePatch[PartnerInfo](b)
 	shapePatch[ExpenseInfo](b)
+	shapePatch[TripInfo](b)
 	shapePatch[ProjectInfo](b)
 	shapePatch[ContractInfo](b)
 }

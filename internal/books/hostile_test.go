@@ -318,9 +318,11 @@ func TestOtherCurrencyIsNotEuro(t *testing.T) {
 	if e.Doc.Currency != "HUF" {
 		t.Fatalf("%+v", e.Doc)
 	}
-	for _, p := range o.payablesNow() {
-		t.Errorf("a bill of %s forints (state %s) is to be paid as %s euros", e.Gross.Decimal(), e.State, p.Sum.Decimal())
+	l := o.payablesNow()
+	if len(l) != 1 || l[0].Printed == "" || l[0].Sum >= e.Doc.Foreign.Gross {
+		t.Fatalf("a bill of %s forints (state %s) is to be paid as %+v", e.Doc.Foreign.Gross.Decimal(), e.State, l)
 	}
+	o.refused("preparePayments", `{"refs":["`+l[0].Ref+`"]}`, "other-currency")
 }
 
 // A payment on its way is not proposed a second time before a statement says it did not leave.

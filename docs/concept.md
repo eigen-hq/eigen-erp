@@ -66,7 +66,9 @@ where that went by itself. New operations of this sort go into `internal/books/t
    three tones, knows what the law allows.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
-   out to someone else. Prepares the payments. Expenses of staff are paid back to them.
+   out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
+   car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
+   left the account; until then the sum is an estimate and says so.
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
    is there, otherwise here.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
@@ -100,6 +102,8 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
   content (SHA-256) for 8 years, books for 10.
 - E-invoices: every company must be able to receive them since 2025. Sending is a duty from 2027 above
   800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
+- A meal with customers counts only with its occasion and everyone who took part. The app asks for just that.
+- Kilometre money and meal allowances are fixed by law. The rates and the years they hold for are in `internal/trip`.
 - Expenses above 250 € give back tax only with number, tax number and our name on them.
 - Tax offices may ask for the data (§ 147 (6) AO): one ZIP for one or more years holds everything, readable
   without this app. Tables as CSV, an `index.xml` after the GDPdU standard for the auditor's program, every

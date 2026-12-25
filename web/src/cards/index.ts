@@ -4,6 +4,7 @@ import Account from "./Account.svelte";
 import Company from "./Company.svelte";
 import Doc from "./Doc.svelte";
 import Entry from "./Entry.svelte";
+import Euros from "./Euros.svelte";
 import Expense from "./Expense.svelte";
 import Month from "./Month.svelte";
 import Payments from "./Payments.svelte";
@@ -20,6 +21,7 @@ cards({
   expense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   acceptExpense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   unread: { card: Unread, yes: { de: "Eintragen", en: "Enter it" }, did: { de: "Eingetragen.", en: "Entered." } },
+  euros: { card: Euros, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Eingetragen.", en: "Entered." } },
   acceptAccount: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   changeAccount: { card: Account, yes: { de: "Ja, umstellen", en: "Yes, switch" }, did: { de: "Künftig geht das Geld dorthin.", en: "The money goes there from now on." } },
   preparePayments: { card: Payments, yes: { de: "Vorbereiten", en: "Prepare them" }, did: { de: "Bereit für die Bank.", en: "Ready for the bank." } },

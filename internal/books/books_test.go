@@ -350,7 +350,7 @@ func TestMonth(t *testing.T) {
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","early":{"rate":2,"days":10},"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
-	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card","occasion":"Neue Theke","guests":"Anna Lindgren, Mia Sommer"}`)
 	o.statement(sales.On(2026, 3, 31), 1000000,
 		bank.Entry{Day: sales.On(2026, 3, 6), Sum: 116620, Name: "Café Lindgren", Text: "2026-001"},
 		bank.Entry{Day: sales.On(2026, 3, 5), Sum: -11900, Name: "Trattoria", Text: "Kartenzahlung"},

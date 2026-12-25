@@ -3,6 +3,7 @@ package bank
 import (
 	"archive/zip"
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -45,6 +46,11 @@ func TestCAMT(t *testing.T) {
 	check(t, "camt", got[0])
 	if got[0].Balance != 210050 || got[0].BalanceDay != sales.On(2026, 12, 23) {
 		t.Errorf("balance %+v", got[0])
+	}
+	// What was charged in another currency goes into the text, and it stays the same movement.
+	abroad, err := Read([]byte(strings.Replace(camt, "<TxDtls><RltdPties><Cdtr><Nm>Telekom", `<TxDtls><AmtDtls><InstdAmt><Amt Ccy="USD">45.00</Amt></InstdAmt></AmtDtls><RltdPties><Cdtr><Nm>Telekom`, 1)))
+	if e, old := abroad[0].Entries[1], got[0].Entries[1]; err != nil || e.ID != old.ID || e.Text != old.Text+" USD 45.00" {
+		t.Errorf("%v: %+v", err, e)
 	}
 	var z bytes.Buffer
 	w := zip.NewWriter(&z)

@@ -35,6 +35,25 @@ const euros = (n: string) => (t("de", "en") === "de" ? n + " €" : n.replace(/^
 /** An account number in groups of four, as it stands on a card. */
 export const iban = (s: string) => s.replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
 export const exact = (n: number) => euros(two.format(n));
+/** A sum in the currency of its paper: "20,00 $". */
+export const inCoin = (n: number, currency = "EUR") => {
+  try {
+    return new Intl.NumberFormat(t("de-DE", "en-GB"), { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(n);
+  } catch {
+    return `${two.format(n)} ${currency}`; // three letters nobody knows
+  }
+};
+/** The currencies to pick from, those that come up most first. */
+export const coins = ["EUR", "USD", "CHF", "GBP", "PLN", "CZK", "DKK", "SEK", "NOK", "HUF", "RON", "TRY", "CAD", "AUD", "JPY", "CNY", "INR"];
+/** The countries to pick from by name, our own first. */
+const named = new Intl.DisplayNames(t("de-DE", "en-GB"), { type: "region" });
+export const countries: [string, string][] = [
+  ["DE", named.of("DE")!],
+  ..."AT BE BG CH CY CZ DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MT NL NO PL PT RO RS SE SI SK TR UA AE AU BR CA CN EG HK ID IL IN JP KR MA MX SG TH TN US VN ZA"
+    .split(" ")
+    .map((c): [string, string] => [c, named.of(c)!])
+    .sort((a, b) => a[1].localeCompare(b[1])),
+];
 /** Whole euros, where a glance is enough. */
 const whole = new Intl.NumberFormat(t("de-DE", "en-GB"), { maximumFractionDigits: 0 });
 export const about = (n: number) => euros(whole.format(Math.round(n)));

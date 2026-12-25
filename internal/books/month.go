@@ -51,7 +51,7 @@ type MonthView struct {
 
 // MonthGap is something the tax advisor would ask about.
 type MonthGap struct {
-	Kind string       `json:"kind" jsonschema:"paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; draft: an invoice that never went out; statement: the bank statement is missing"`
+	Kind string       `json:"kind" jsonschema:"paper: a payment without a paper; unclear: nobody knows what money that came in is for; look: a bill waits for someone to look at it; meal: a business meal without what it was about or who was there; abroad: a bill in another currency whose payment was not found; draft: an invoice that never went out; statement: the bank statement is missing"`
 	Ref  string       `json:"ref,omitempty"`
 	Name string       `json:"name,omitempty"`
 	Day  string       `json:"day,omitempty"`
@@ -252,6 +252,9 @@ func (b *Books) monthGaps(ctx context.Context, name string, from, to sales.Day) 
 		} else {
 			add("look", ref("expense", e.ID), e.Name, e.Day, -e.Gross, text("Diesen Beleg müsstest du dir kurz ansehen.", "You would have to take a quick look at this one."))
 		}
+	}
+	if err := b.billGaps(ctx, from, to, add); err != nil {
+		return out, err
 	}
 	drafts, err := b.documents(ctx, `d.kind<>'quote' AND d.state='draft' AND d.contract IS NOT NULL AND d.day BETWEEN ? AND ?`, from.String(), to.String())
 	for _, d := range drafts {
@@ -525,6 +528,9 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		return nil, err
 	}
 	for _, e := range bills {
+		if e.guessed() || e.asks(expense.NoOccasion) {
+			continue // it comes along once the account says what it cost, or someone what the meal was about
+		}
 		n, err := account(e.creditor(), false)
 		if err != nil {
 			return nil, err
@@ -534,7 +540,15 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 			return nil, err
 		}
 		day, _ := sales.ParseDay(e.Day)
-		what := strings.TrimSpace(b.billName(ctx, e) + " " + e.Doc.Text)
+		what := b.bookedAs(ctx, e)
+		beside, err := b.mealSlip(ctx, c, e)
+		if err != nil {
+			return nil, err
+		}
+		slip, err := paper(beside)
+		if err != nil {
+			return nil, err
+		}
 		for _, s := range e.Doc.Splits {
 			if c.Tax.Small { // no tax comes back, so it is a cost like the rest
 				s.Net, s.Vat = s.Gross(), 0
@@ -550,6 +564,10 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 					sum = s.Gross().Percent(p.Share)
 				}
 				rest -= sum
+				g := g
+				if i > 0 && slip != "" { // a booking carries one paper: the bill hangs on the first half, what it was about on the second
+					g = slip
+				}
 				add(datev.Booking{Sum: sum, Credit: e.Doc.Credit, Account: p.Account, Contra: n, Key: p.Key, Day: day, Paper: e.Number, Due: e.Doc.Due, Text: what, File: g})
 			}
 		}
