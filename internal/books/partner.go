@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -19,23 +20,26 @@ import (
 
 // Partner is someone we write to or buy from, or a colleague who paid something for the company.
 type Partner struct {
-	ID        int64       `json:"id"`
-	Name      string      `json:"name"`
-	Party     sales.Party `json:"party" db:"party,json"`
-	Private   bool        `json:"private,omitempty" jsonschema:"a person, not a company"`
-	Staff     bool        `json:"staff,omitempty" jsonschema:"a colleague who gets money back"`
-	Lang      string      `json:"lang"`
-	Customer  int         `json:"customer,omitempty" jsonschema:"their number as a customer"`
-	Supplier  int         `json:"supplier,omitempty" jsonschema:"their number as a supplier"`
-	Terms     Terms       `json:"terms" db:"terms,json" jsonschema:"what differs from the usual terms"`
-	TaxNumber string      `json:"taxNumber,omitempty" db:"tax_number"`
-	IBANs     []string    `json:"ibans" db:"ibans,json" jsonschema:"their accounts, the latest first"`
-	Category  Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
-	Tax       expense.Tax `json:"tax,omitempty"`
-	CRM       string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
-	Note      string      `json:"note,omitempty"`
-	Gone      bool        `json:"gone,omitempty"`
-	At        string      `json:"at"`
+	ID       int64       `json:"id"`
+	Name     string      `json:"name"`
+	Party    sales.Party `json:"party" db:"party,json"`
+	Private  bool        `json:"private,omitempty" jsonschema:"a person, not a company"`
+	Staff    bool        `json:"staff,omitempty" jsonschema:"a colleague who gets money back"`
+	Lang     string      `json:"lang"`
+	Customer int         `json:"customer,omitempty" jsonschema:"their number as a customer"`
+	Supplier int         `json:"supplier,omitempty" jsonschema:"their number as a supplier"`
+	// The numbers the program before knew them by.
+	CustomerWas string      `json:"customerWas,omitempty" db:"customer_was" jsonschema:"their number as a customer in the program used before"`
+	SupplierWas string      `json:"supplierWas,omitempty" db:"supplier_was" jsonschema:"their number as a supplier in the program used before"`
+	Terms       Terms       `json:"terms" db:"terms,json" jsonschema:"what differs from the usual terms"`
+	TaxNumber   string      `json:"taxNumber,omitempty" db:"tax_number"`
+	IBANs       []string    `json:"ibans" db:"ibans,json" jsonschema:"their accounts, the latest first"`
+	Category    Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
+	Tax         expense.Tax `json:"tax,omitempty"`
+	CRM         string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
+	Note        string      `json:"note,omitempty"`
+	Gone        bool        `json:"gone,omitempty"`
+	At          string      `json:"at"`
 }
 
 // PartnerInfo is what people say about someone.
@@ -56,7 +60,7 @@ func (p Partner) info() PartnerInfo {
 	return PartnerInfo{p.Party, p.Private, p.Staff, p.Lang, p.Terms, p.TaxNumber, p.IBANs, p.Category, p.CRM, p.Note}
 }
 
-const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, terms, tax_number, ibans, category, tax, crm, note, gone, at FROM partner `
+const partners = `SELECT id, name, party, private, staff, lang, customer, supplier, customer_was, supplier_was, terms, tax_number, ibans, category, tax, crm, note, gone, at FROM partner `
 
 func (b *Books) partner(ctx context.Context, id int64) (Partner, error) {
 	p, err := store.One[Partner](ctx, b.DB, partners+`WHERE id=?`, id)
@@ -134,7 +138,7 @@ func (b *Books) partnerOps() {
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
 		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
 		func(ctx context.Context, in struct {
-			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address"`
+			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address, or their number"`
 			Kind  string `json:"kind,omitempty" jsonschema:"customer, supplier or staff; left out: all"`
 			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
 			CRM   bool   `json:"crm,omitempty" jsonschema:"also look in the cell's CRM"`
@@ -144,9 +148,9 @@ func (b *Books) partnerOps() {
 			}
 			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(in.Text) + "%"
 			today := b.Today()
-			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3)
+			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3 OR customer=?6 OR supplier=?6 OR ?6<>'' AND (customer_was=?6 OR supplier_was=?6))
 				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
-				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit)
+				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit, strings.TrimSpace(in.Text))
 			out := list{Partners: l}
 			if err != nil || !in.CRM {
 				return out, err
@@ -269,7 +273,7 @@ func (b *Books) partnerOps() {
 				if err := b.DB.Update(ctx, "partner", gone.ID, store.Set{"gone": true, "crm": "", "customer": nil, "supplier": nil}); err != nil {
 					return err
 				}
-				s := store.Set{"ibans": union(keep.IBANs, gone.IBANs)}
+				s := store.Set{"ibans": union(keep.IBANs, gone.IBANs), "customer_was": cmp.Or(keep.CustomerWas, gone.CustomerWas), "supplier_was": cmp.Or(keep.SupplierWas, gone.SupplierWas)}
 				if keep.CRM == "" {
 					s["crm"] = gone.CRM
 				}

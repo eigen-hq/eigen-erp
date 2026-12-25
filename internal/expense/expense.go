@@ -390,6 +390,16 @@ func words(name string) []string {
 // finding the one that is meant among many.
 func Plain(name string) string { return strings.Join(words(name), "") }
 
+// Within says whether all the words of one name stand in the other, two of them at least: "Café Krume" in
+// "Café Krume Köln GmbH", "Müller Peter" in "Peter Müller", and never "Müller" in "Peter Müller".
+func Within(a, b string) bool {
+	x, y := words(a), words(b)
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	return len(x) > 1 && !slices.ContainsFunc(x, func(w string) bool { return !slices.Contains(y, w) })
+}
+
 // Same says whether two names mean the same company or person: "Baeckerei Mueller" on a bank
 // statement is the "Bäckerei Müller GmbH" of an invoice.
 func Same(a, b string) bool {

@@ -212,9 +212,10 @@ func (b *Books) asSeen(ctx context.Context, op string, refs []string, docs ...in
 }
 
 // settleBack works out again what is paid on the papers whose payments an undo moved: others may have
-// come since.
+// come since. And what an undo took away is asked about no more.
 func (b *Books) settleBack(c store.Changed) {
-	if !slices.Contains(c.Tables, "payment") {
+	pays := slices.Contains(c.Tables, "payment")
+	if !pays && !slices.ContainsFunc(c.Tables, func(t string) bool { return slices.Contains(matters, t) }) {
 		return
 	}
 	ctx := who.With(context.Background(), who.Person{Via: who.Rule})
@@ -223,10 +224,42 @@ func (b *Books) settleBack(c store.Changed) {
 		return
 	}
 	go func() { // whoever hears of a change does not write in it
+		if err := b.dropLost(ctx); err != nil {
+			slog.Error("cards after an undo", "act", c.Act, "error", err)
+		}
+		if !pays {
+			return
+		}
 		if err := b.settleAll(ctx, c.Act); err != nil {
 			slog.Error("settle after an undo", "act", c.Act, "error", err)
 		}
 	}()
+}
+
+// matters are what cards ask about.
+var matters = []string{"document", "expense", "entry", "contract", "project", "partner"}
+
+// dropLost takes the cards off the stack whose matter is gone, and letters that name an invoice that is.
+func (b *Books) dropLost(ctx context.Context) error {
+	for _, t := range matters {
+		l, err := store.All[string](ctx, b.DB, `SELECT DISTINCT ref FROM proposal WHERE state IN ('open','later','timed') AND ref LIKE ?1||'/%' AND CAST(substr(ref, length(?1)+2) AS INTEGER) NOT IN (SELECT id FROM `+t+`)`, t)
+		if err != nil {
+			return err
+		}
+		if t == "document" {
+			more, err := store.All[string](ctx, b.DB, `SELECT DISTINCT p.ref FROM proposal p, json_each(p.input,'$.documents') d WHERE p.kind='reminder' AND p.state IN ('open','later','timed') AND d.value NOT IN (SELECT id FROM document)`)
+			if err != nil {
+				return err
+			}
+			l = append(l, more...)
+		}
+		for _, ref := range l {
+			if err := b.drop(ctx, ref); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (b *Books) settleAll(ctx context.Context, act int64) error {

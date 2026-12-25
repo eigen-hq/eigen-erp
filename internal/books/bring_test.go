@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/bank"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
 )
@@ -43,7 +45,7 @@ func TestCustomersComeAlong(t *testing.T) {
 		"10007;Holz Lang KG;;;Ring 3;50668;Köln;lang@holz.example;\n" +
 		";Holz Lang KG;;;Ring 3;50668;Köln;;\n" +
 		";;Can;Öztürk;;;;can@oeztuerk.example;\n"
-	want := "customers 3+1=0-1: more Cafe Krume (In der Liste steht ein anderes Konto. Ich lasse das, das ihr hier habt.) (Kenne ich hier als Café Krume GmbH.) (Neu dazu: Ansprechpartner, E-Mail.); new Weber; new Holz Lang KG; out Holz Lang KG (Steht schon in Zeile 4.); new Can Öztürk"
+	want := "customers 3+1=0-1: more Cafe Krume (Hier steht ein anderes Konto als bei uns. Ich lasse unseres, bis du nachgefragt hast.) (Kenne ich hier als Café Krume GmbH.) (Neu dazu: Ansprechpartner, E-Mail.); new Weber; new Holz Lang KG; out Holz Lang KG (Steht schon in Zeile 4.); new Can Öztürk"
 	if got := do[Brought](o, "readList", list(rows)).String(); got != want {
 		t.Errorf("read\n got %s\nwant %s", got, want)
 	}
@@ -290,4 +292,115 @@ func TestLongList(t *testing.T) {
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %s", d)
 	}
+}
+
+// Two who sound alike are two until something that is only theirs says otherwise.
+func TestWhoIsWho(t *testing.T) {
+	o := newOffice(t)
+	for _, p := range []string{`"name":"Müller GmbH","zip":"50667","city":"Köln","email":"info@mueller.example"`, `"name":"Stadtwerke Köln","zip":"50667","city":"Köln"`, `"name":"Meier & Schmidt","zip":"50667"`,
+		`"name":"Markt Köln oHG","zip":"50667","vatId":"DE123456788"`, `"name":"Café Krume Köln GmbH","zip":"50667"`} {
+		do[any](o, "savePartner", `{"change":{"party":{`+p+`,"country":"DE"}}}`)
+	}
+	got := do[Brought](o, "bringList", list("Kundennummer;Firma;Vorname;Nachname;PLZ;Ort;E-Mail;USt-ID\n1001;;Peter;Müller;50667;Köln;peter@web.example;\n1002;;Peter;Müller;50667;Köln;p.m@post.example;\n1003;Stadt Köln;;;50667;Köln;;\n1004;Schmidt;;;50667;Köln;;\n"+
+		"1005;Müller Metallbau;;;50667;Köln;INFO@mueller.example;\n1006;Markt Bonn oHG;;;53111;Bonn;;DE123456788\n1007;Neu AG;;;50667;Köln;;DE123456788\n")).String()
+	if want := "customers 6+1=0-0: new Peter Müller (Klingt wie Müller GmbH am selben Ort. Ist es dieselbe Firma, führ die beiden danach zusammen.); new Peter Müller (Klingt wie Müller GmbH am selben Ort. Ist es dieselbe Firma, führ die beiden danach zusammen.); " +
+		"new Stadt Köln (Klingt wie Stadtwerke Köln am selben Ort. Ist es dieselbe Firma, führ die beiden danach zusammen.); new Schmidt (Klingt wie Meier & Schmidt am selben Ort. Ist es dieselbe Firma, führ die beiden danach zusammen.); " +
+		"more Müller Metallbau (Kenne ich hier als Müller GmbH.); new Markt Bonn oHG (Hat dieselbe USt-IdNr. wie Markt Köln oHG. Ist es dieselbe Firma, führ die beiden danach zusammen.); new Neu AG (Hat dieselbe USt-IdNr. wie Markt Köln oHG. Ist es dieselbe Firma, führ die beiden danach zusammen.)"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	// Their invoices find them by the number they had there, by the name, or by all the words of it.
+	r := do[Brought](o, "readList", list("Rechnung;Datum;Kundennummer;Kunde;Betrag\n1;01.03.2026;1002;;1\n2;01.03.2026;1003;Stadt Köln;1\n3;01.03.2026;;Krume Café;1\n4;01.03.2026;;Müller;1\n5;01.03.2026;;Köln;1\n6;01.03.2026;1099;;1\n7;01.03.2026;1005;Müller Metallbau;1\n"))
+	var who []string
+	for _, x := range r.Rows {
+		who = append(who, x.State+" "+x.About)
+	}
+	if s := strings.Join(who, "; "); s != "new Peter Müller; new Stadt Köln; new Café Krume Köln GmbH; new Müller GmbH; new Köln; out ; new Müller GmbH" || !strings.Contains(fmt.Sprint(r.Rows[5].Says), "Kundennummer 1099 kenne ich noch nicht, und ein Name steht nicht dabei. Bring zuerst eure Kunden mit, dann passt es.") {
+		t.Error(s, r.Rows[5].Says)
+	}
+	if l := do[struct{ Partners []PartnerLine }](o, "listPartners", `{"text":"1003"}`); len(l.Partners) != 1 || l.Partners[0].Name != "Stadt Köln" {
+		t.Errorf("by the number of before: %+v", l.Partners)
+	}
+	// Invoices first, customers after: the tax advisor knows them by the numbers of the list.
+	o = newOffice(t)
+	do[any](o, "bringList", list("Rechnung;Datum;Kundennummer;Name;Vorname;Betrag\n1;01.03.2026;10042;Vogt;Lena;1\n2;01.03.2026;;Neu AG;;1\n3;01.03.2026;10007;Holz KG;;1\n4;01.03.2026;10007;Lack KG;;1\n"))
+	if s := one[string](o, `SELECT group_concat(name||' '||customer||' '||customer_was||' '||private, '; ') FROM (SELECT * FROM partner ORDER BY id)`); s != "Lena Vogt 10042 10042 1; Neu AG 10043  0; Holz KG 10007 10007 0; Lack KG 10044 10007 0" {
+		t.Error(s)
+	}
+	if r := do[Brought](o, "bringList", list("Kundennummer;Firma;Vorname;Nachname;Ort\n10042;;Lena;Vogt;Ulm\n10050;Neu AG;;;Bonn\n")); r.More != 2 || one[string](o, `SELECT group_concat(customer||' '||customer_was, '; ') FROM partner WHERE id<3`) != "10042 10042; 10043 10050" {
+		t.Errorf("%s", r)
+	}
+	if r := do[Brought](o, "readList", list("Rechnung;Datum;Kundennummer;Kunde;Betrag\n9;01.03.2026;10051;Lena Vogt;1\n8;01.03.2026;10050;Neu AG;1\n")).String(); strings.Count(r, "Dieser Kunde") != 1 || !strings.Contains(r, "Dieser Kunde hat in der Liste die Nummer 10050 und hier die 10043.)") {
+		t.Error("another number is another Lena Vogt, and Neu AG has two:", r)
+	}
+}
+
+// What a list of open invoices cannot know is asked, and what it knows better than here counts.
+func TestInvoicesGoOn(t *testing.T) {
+	o := newOffice(t)
+	rows := "Rechnungsnummer;Kunde;Rechnungsdatum;Fällig;Betrag;Offen\nRE-2025-0311;Café Krume;12.12.2025;26.12.2025;119,00;119,00\nRE-2026-0011;Café Krume;12.01.2026;26.01.2026;1.190,00;690,00\n"
+	for last, want := range map[string]string{"": "RE-2026-0012", "RE-2026-0118": "RE-2026-0119", "RE-2025-0390": "RE-2026-0012", "2026-77": "2026-78", " 4711 ": "4712"} {
+		if r := do[Brought](o, "readList", list(rows, `,"last":"`+last+`"`)); r.Next != want || !r.Numbers {
+			t.Errorf("after %q comes %s, want %s", last, r.Next, want)
+		}
+	}
+	o.refused("readList", list(rows, `,"last":"ohne"`), "input")
+	// None of this year: nobody knows how many there were.
+	if r := do[Brought](o, "readList", list("Rechnungsnummer;Kunde;Rechnungsdatum;Betrag\nRE-2025-0311;Café Krume;12.12.2025;119,00\n")); r.Next != "" || !r.Numbers {
+		t.Errorf("made up %q", r.Next)
+	}
+	do[any](o, "bringList", list(rows, `,"last":"RE-2026-0118"`))
+	id := one[int64](o, `SELECT id FROM document WHERE number='RE-2026-0011'`)
+	// Its paper does not know that a part of it is paid.
+	pdf, err := o.Files.Put(o.ctx, "RE-11.pdf", strings.NewReader("%PDF-1.7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paper := fmt.Sprintf(`{"invoices":[{"number":"RE-2026-0011","customer":"Café Krume","day":"2026-01-12","due":"2026-01-26","gross":1190,"file":%d}]}`, pdf.ID)
+	do[any](o, "bringInvoices", paper)
+	if d := do[DocumentView](o, "getDocument", byID(id)); d.Gross != 69000 || d.PDF != pdf.ID || d.Whole != 119000 {
+		t.Errorf("open %s of %s with paper %d", d.Gross.Decimal(), d.Whole.Decimal(), d.PDF)
+	}
+	// Reminders wait for a yes at once, and go with what they are about.
+	o.job(o.chase)
+	o.card("reminder")
+	r := do[Brought](o, "bringList", list(strings.Replace(strings.Replace(rows, "690,00", "0,00", 1), "119,00;119,00", "119,00;100,00", 1)))
+	if s := r.String(); s != "invoices 0+2=0-0: more RE-2025-0311; more RE-2026-0011 (Hat sich dort erledigt: Schon bezahlt. Ich nehme sie hier wieder heraus.)" || r.Rows[0].Was != 11900 || r.Sum != 10000 {
+		t.Errorf("%s %+v", s, r)
+	}
+	if n := one[int](o, `SELECT count(*) FROM document`); n != 1 {
+		t.Error(n, "invoices are here")
+	}
+	do[any](o, "undo", fmt.Sprintf(`{"act":%d}`, one[int64](o, `SELECT max(id) FROM kit_act WHERE op='bringList'`)))
+	if n := one[int](o, `SELECT count(*) FROM document`); n != 2 {
+		t.Error(n, "invoices after the undo")
+	}
+	if i := o.invoice(cafe); i.Number != "RE-2026-0119" {
+		t.Error("ours is", i.Number)
+	}
+	// Taken back, nothing asks about them any more.
+	o = newOffice(t)
+	do[any](o, "bringList", list(rows))
+	o.job(o.chase)
+	o.card("reminder")
+	if err := o.undoLast("bringList"); err != nil {
+		t.Fatal(err)
+	}
+	o.soon("no reminder for what is gone", func() bool {
+		return !slices.ContainsFunc(o.cards(), func(p desk.Proposal) bool { return p.Kind == "reminder" })
+	})
+}
+
+// What a list lacks is asked for in one question, and what it is not is said.
+func TestListsWithAGap(t *testing.T) {
+	o := newOffice(t)
+	rows := "Wer;Rechnung;Geschrieben;Betrag\nWeber;77;01.03.2026;119,00\n"
+	r := do[Brought](o, "readList", list(rows))
+	if r.Asks == nil || r.Asks.Field != "day" || r.Asks.Question != "Mir fehlt noch das Datum der Rechnungen. In welcher Spalte steht es?" || strings.Join(r.Asks.Columns, "") != "Geschrieben" || r.As != "invoices" {
+		t.Fatalf("%+v %+v", r, r.Asks)
+	}
+	o.refused("bringList", list(rows), "list-gap")
+	if r = do[Brought](o, "bringList", list(rows, `,"as":"invoices","columns":{"day":"Geschrieben"}`)); r.New != 1 || r.Asks != nil {
+		t.Errorf("%+v", r)
+	}
+	o.refused("readList", list("Belegnummer;Lieferant;Belegdatum;Betrag\n1;Holz;01.02.2026;119,00\n"), "list-bills")
 }

@@ -64,6 +64,33 @@ func TestContacts(t *testing.T) {
 			}
 		}
 	}
+	// Each layout of the big programs: who is a person, whose number counts, who is which of the two.
+	for list, want := range map[string]string{
+		"Kunden-Nr.;Anrede;Firma;Name;Vorname\n10001;Firma;Weber GmbH;Weber;Anna\n1002;Herr;;Müller;Peter\n;;;Lang KG;\n":                                                   "customers: 10001 10001 Weber GmbH/Anna Weber, 1002 0 Peter Müller*, 0 Lang KG",
+		"Kunden-Nr.;Organisation;Kategorie;Debitoren-Nr.;Kreditoren-Nr.;PLZ;Land\n1001;Holz AG;Kunde;10001;;1067;Deutschland\n1002;Lack AG;Lieferant;;70001;8001;Schweiz\n": "customers: 1001 10001 Holz AG 01067, 70001 70001 Lack AG 8001 (suppliers)",
+		"Kundennummer;Lieferantennummer;Firmenname\n10001;;Holz AG\n;70001;Lack AG\n":                                                                                       "customers: 10001 10001 Holz AG, 70001 70001 Lack AG (suppliers)",
+		"Name;Straße;PLZ;Ort;Stundensatz\nWeber;Weg 1;50667;Köln;95,00\n":                                                                                                   "customers: 0 Weber 50667",
+		"Nummer;Firma;PLZ;Ort;E-Mail;Saldo\n10001;Weber;50667;Köln;a@b.example;0,00\n":                                                                                      "customers: 10001 10001 Weber 50667",
+	} {
+		l, ok := read(t, "", nil, list)
+		var got []string
+		for _, c := range l.Contacts {
+			s := strings.TrimSpace(fmt.Sprint(c.Said, " ", c.Number)) + " " + c.Party.Name
+			if c.Private {
+				s += "*"
+			}
+			if c.Party.Contact != "" {
+				s += "/" + c.Party.Contact
+			}
+			if s = strings.TrimSpace(s + " " + c.Party.Zip); c.Kind != l.Kind {
+				s += " (" + string(c.Kind) + ")"
+			}
+			got = append(got, s)
+		}
+		if s := string(l.Kind) + ": " + strings.Join(got, ", "); !ok || s != want {
+			t.Errorf("%s\n got %s\nwant %s", list, s, want)
+		}
+	}
 	if l, ok := read(t, Suppliers, nil, "Firma;Ort\nKrause;Köln"); !ok || l.Kind != Suppliers || l.Contacts[0].Kind != Suppliers {
 		t.Error("whoever gives the list knows what it is", l)
 	}
@@ -84,6 +111,14 @@ func TestPrices(t *testing.T) {
 	}
 	if l, ok = read(t, "", nil, "Leistung;Preis\nStunde Beratung;95\n"); !ok || l.Prices[0].Price != 9500 {
 		t.Errorf("%v %+v", ok, l)
+	}
+	l, _ = read(t, "", nil, "Bezeichnung;VK netto;USt;Währung\nKilometer;0,125;19;EUR\nSchraube;0,004;19;\nHeilbehandlung;50,00;steuerfrei;\nPorto;5,00;0;\nSkript;9,00;7;CHF\n")
+	want = []string{"Kilometer 0.13 19 false | Auf ganze Cent gerundet, in der Liste stehen 0,125.", "Schraube 0.00 19 false | OUT Der Preis ist kleiner als ein Cent. Schreib ihn für mehr auf einmal auf, etwa für 100 Stück.",
+		"Heilbehandlung 50.00  true", "Porto 5.00  true", "Skript 9.00 7 false | OUT Der Preis ist in Schweizer Franken. Ich kann hier nur Preise in Euro mitnehmen."}
+	for i, p := range l.Prices {
+		if got := fmt.Sprintf("%s %s %s %v", p.Title, p.Price.Decimal(), p.Vat, p.None) + p.String(); got != want[i] {
+			t.Errorf("got %q, want %q", got, want[i])
+		}
 	}
 }
 
@@ -131,12 +166,79 @@ func TestInvoices(t *testing.T) {
 	}
 }
 
+// What stays out says why, and what comes along is worth what the list says.
+func TestWhichInvoicesWait(t *testing.T) {
+	head := "Rechnungsnummer;Kunde;Datum;Fälligkeit;Betrag;"
+	for _, x := range []struct{ more, row, want string }{
+		{"Bezahlt", "119,00", "81.00"},
+		{"Zahlungseingang", "03.02.2026", "Schon bezahlt."}, {"Zahlungseingang", "03.02.26", "Schon bezahlt."}, {"Zahlungseingang", "", "200.00"}, {"Bezahlt", "am 03.02.2026", "Schon bezahlt."},
+		{"Status", "Bezahlt am 03.03.2026", "Schon bezahlt."}, {"Status", "Vollständig bezahlt", "Schon bezahlt."}, {"Status", "überwiesen", "Schon bezahlt."}, {"Status", "nicht bezahlt", "200.00"}, {"Status", "Überfällig", "200.00"},
+		{"Status", "Teilbezahlt", "Ein Teil"}, {"Status", "teilweise bezahlt", "Ein Teil"}, {"Status;Offen", "Teilbezahlt;50,00", "50.00"},
+		{"Status", "Uneinbringlich", "Das alte Programm hat sie schon aufgegeben."}, {"Status", "ausgebucht", "Das alte Programm hat sie schon aufgegeben."}, {"Status", "Inkasso", "Sie liegt schon beim Inkasso."},
+		{"Belegstatus;Zahlungsstatus", "Entwurf;offen", "Das ist noch ein Entwurf."}, {"Zahlungsstatus;Belegstatus", "offen;Entwurf", "Das ist noch ein Entwurf."},
+		{"Belegart", "Mahnung", "Das ist eine Mahnung"}, {"Belegart", "Proforma-Rechnung", "Das ist keine Rechnung von euch."},
+		{"Währung", "USD", "Sie ist in US-Dollar."}, {"Währung", "EUR", "200.00"}, {"Offen", "$50.00", "Sie ist in US-Dollar."}, {"Offen", "50,00 CHF", "Sie ist in Schweizer Franken."}, {"Offen (GBP)", "50,00", "Sie ist in britischen Pfund."},
+		{"Offen", "205,00", "200.00 mehr offen"},
+	} {
+		l, ok := read(t, "", nil, head+x.more+"\n1;A;01.02.2026;15.02.2026;200,00;"+x.row+"\n")
+		if !ok || len(l.Invoices) != 1 {
+			t.Errorf("%s %s: %+v", x.more, x.row, l)
+			continue
+		}
+		i := l.Invoices[0]
+		got := i.Out.De
+		if got == "" {
+			if got = i.Open.Decimal(); len(i.Says) > 0 {
+				got += i.String()
+			}
+		}
+		want, says, _ := strings.Cut(x.want, " mehr")
+		if !strings.HasPrefix(got, want) || says != "" && !strings.Contains(got, says) {
+			t.Errorf("%s %q: %s, want %s", x.more, x.row, got, x.want)
+		}
+	}
+	// The number of a day in a spreadsheet looks like 11900 too.
+	if l, _ := read(t, "", nil, head+"Bezahlt\n1;A;01.02.2026;15.02.2026;20000,00;11900,00\n"); l.Invoices[0].Open != 810000 {
+		t.Error("open is", l.Invoices[0].Open.Decimal())
+	}
+	// Whose it is: by the name, by the number where the row has only that, or as in the row above.
+	l, _ := read(t, "", nil, "Nr.;Datum;Kundennummer;Kunde;Zahlbar;Netto\n1;01.02.2026;1005;Weber;14 Tage netto;100\n2;01.02.2026;1006;;sofort;100\n3;01.02.2026;1005;;30;100\n4;01.02.2026;;;;100\n")
+	var got []string
+	for _, i := range l.Invoices {
+		got = append(got, fmt.Sprintf("%s %s/%s", i.Number, i.Said, i.Name))
+	}
+	if s := strings.Join(got, ", "); s != "1 1005/Weber, 2 1006/, 3 1005/Weber, 4 1005/Weber" || !strings.Contains(fmt.Sprint(l.Notes), "eure üblichen 19 % dazugerechnet") {
+		t.Error(s, l.Notes)
+	}
+	if l, _ = read(t, "", nil, "Rechnung;Datum;Name;Vorname;Zahlungsziel;Betrag\n1;01.02.2026;Müller;Peter;14 Tage netto;1\n2;01.02.2026;Weber KG;;sofort;1\n"); l.Invoices[0].Name != "Peter Müller" || !l.Invoices[0].Private || l.Invoices[1].Private ||
+		l.Invoices[0].Due.String() != "2026-02-15" || l.Invoices[1].Due.String() != "2026-02-01" {
+		t.Errorf("%+v", l.Invoices)
+	}
+	// What suppliers want is not what customers owe.
+	for _, s := range []string{"Belegnummer;Lieferant;Belegdatum;Betrag\n1;Holz;01.02.2026;119,00\n", "Belegnummer;Kreditor;Name;Belegdatum;Betrag\n1;70001;Holz;01.02.2026;119,00\n"} {
+		if l, ok := read(t, "", nil, s); !ok || l.Kind != Bills || len(l.Invoices) != 0 {
+			t.Errorf("%v %+v", ok, l)
+		}
+	}
+	if l, _ := read(t, Suppliers, nil, "Nummer;Name;Datum;Betrag\n1;Holz;01.02.2026;119,00\n"); l.Kind != Bills {
+		t.Error("given with the suppliers it is", l.Kind)
+	}
+}
+
 func TestNamedByHand(t *testing.T) {
-	s := "Auftraggeber;Beleg;Vom;Zu zahlen\nWeber;77;01.12.2026;119,00\n"
-	if l, ok := read(t, "", nil, s); ok || strings.Join(l.Strange, " ") != "Auftraggeber Beleg Vom Zu zahlen" {
+	s := "Für;Zettel;Geschrieben;Kommt noch\nWeber;77;01.12.2026;119,00\n"
+	if l, ok := read(t, "", nil, s); ok || strings.Join(l.Strange, " ") != "Für Zettel Geschrieben Kommt noch" {
 		t.Errorf("%v %+v", ok, l)
 	}
-	l, ok := read(t, Invoices, map[string]string{"name": "Auftraggeber", "number": "Beleg", "day": "vom", "open": "Zu zahlen", "nothing": "Vom"}, s)
+	// One gap in a table of one's own is asked about, and the answer is all it takes.
+	gap := "Wer;Rechnung;Geschrieben;Betrag;Rest\nWeber;77;01.12.2026;119,00;19,00\n"
+	if l, ok := read(t, "", nil, gap); !ok || l.Kind != Invoices || l.Missing != "day" || strings.Join(l.Strange, " ") != "Geschrieben" || len(l.Invoices) != 0 {
+		t.Errorf("%v %+v", ok, l)
+	}
+	if l, ok := read(t, Invoices, map[string]string{"day": "Geschrieben"}, gap); !ok || l.Missing != "" || len(l.Invoices) != 1 || l.Invoices[0].Open != 1900 || l.Invoices[0].Name != "Weber" {
+		t.Errorf("%v %+v", ok, l)
+	}
+	l, ok := read(t, Invoices, map[string]string{"name": "Für", "number": "Zettel", "day": "geschrieben", "open": "Kommt noch", "nothing": "Geschrieben"}, s)
 	if !ok || len(l.Invoices) != 1 || l.Invoices[0].Open != 11900 || l.Invoices[0].Name != "Weber" || l.Invoices[0].Day.String() != "2026-12-01" || l.Invoices[0].Out != (words.T{}) {
 		t.Errorf("%v %+v", ok, l)
 	}

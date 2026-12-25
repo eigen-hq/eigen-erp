@@ -65,10 +65,11 @@ type Document struct {
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
 	At        string       `json:"at"`
 	Brought   bool         `json:"brought,omitempty" jsonschema:"an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there"`
+	Whole     amount.Cents `json:"whole,omitempty" jsonschema:"of such an invoice: what it came to, where a part of it was paid before it came here"`
 	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, brought, ` + backOf + ` FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
 
 // DocumentLine is one of a list.
 type DocumentLine struct {

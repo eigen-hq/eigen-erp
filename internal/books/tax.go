@@ -43,7 +43,7 @@ type taxed struct {
 	Written string
 	// Number is the one on the paper, and What says why it counts when that is not the paper itself.
 	Number, What string
-	VatID   string
+	VatID        string
 	// Bare is a sale that went out without the tax it needs. It is on no line until it is written again.
 	Bare bool
 	vat.Amount

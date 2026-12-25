@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/dunning"
@@ -348,6 +349,13 @@ func (b *Books) chase(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// chaseSoon looks whom to remind once it is settled what is here now: someone may take it back at once.
+func (b *Books) chaseSoon(ctx context.Context) {
+	if err := b.Jobs.Add(ctx, "late", "all", struct{}{}, b.Now().Add(20*time.Second)); err != nil {
+		slog.Error("remind", "error", err)
+	}
 }
 
 // maybePaid are the papers a movement could belong to that nobody has decided on.

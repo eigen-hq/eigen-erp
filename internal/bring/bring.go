@@ -5,6 +5,8 @@ package bring
 
 import (
 	"cmp"
+	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,6 +27,8 @@ const (
 	Suppliers Kind = "suppliers"
 	Prices    Kind = "prices"
 	Invoices  Kind = "invoices"
+	// Bills are invoices of suppliers: seen, so nobody takes them for our own, and never read.
+	Bills Kind = "bills"
 )
 
 // List is one that was understood. Only one of the three is filled.
@@ -37,6 +41,9 @@ type List struct {
 	Columns map[string]string
 	Strange []string
 	Notes   []words.T
+	// Missing is the one field that keeps a list of invoices from being taken: number, name, day or gross.
+	// Nothing is read then; whoever knows says which column it is.
+	Missing string
 
 	Contacts []Contact
 	Prices   []Price
@@ -67,8 +74,10 @@ type Contact struct {
 	IBAN      string
 	Lang      string
 	Note      string
-	// Number is theirs in the books of the program before, 0 when it is none for a tax advisor.
+	// Number is theirs in the books of the program before, 0 when it is none for a tax advisor; Said is the
+	// number they went by there, as it stands in the list.
 	Number int
+	Said   string
 	// Days they have to pay.
 	Days int
 	// Supplier or customer, where the list says so for each.
@@ -82,24 +91,33 @@ type Price struct {
 	// Price without tax.
 	Price amount.Cents
 	Vat   vat.Key // empty: the list does not say
+	// None: the list says that there is no tax on it.
+	None bool
 }
 
 // Invoice is one that went out from the program before.
 type Invoice struct {
 	Row
 	Number string
-	// Name of the customer, Customer their number there, Partner the one here, for who knows it.
+	// Name of the customer, Said their number there, Customer the same where a tax advisor's books can go on
+	// with it, Partner the one here, for who knows it.
 	Name     string
+	Said     string
 	Customer int
 	Partner  int64
+	// Private: a person without a company.
+	Private bool
 	// File is its paper, where we have it.
 	File     int64
 	Email    string
 	Day, Due sales.Day
 	Title    string
 	Gross    amount.Cents
-	// Open is what is still to come of it.
-	Open amount.Cents
+	// Net is without tax, 0 where nobody said.
+	Net amount.Cents
+	// Open is what is still to come of it. Whole: nobody said, so it is all of it.
+	Open  amount.Cents
+	Whole bool
 	// Groups are the taxes in what is open.
 	Groups []sales.Group
 	// Settled ones only say how far the numbers have come.
@@ -113,6 +131,7 @@ func column(field string, kind table.Kind, join string, names ...string) table.C
 
 var contacts = table.Columns{
 	column("name", table.Words, "", "Firma", "Firmenname", "Name der Firma", "Unternehmen", "Organisation", "Kunde", "Kundenname", "Lieferant", "Lieferantenname", "Company", "Company name", "Organization", "Organization name", "Customer", "Customer name", "Supplier", "Supplier name", "Vendor", "Name"),
+	column("salutation", table.Words, "", "Anrede", "Salutation"),
 	column("first", table.Words, "", "Vorname", "First name", "Given name"),
 	column("last", table.Words, "", "Nachname", "Last name", "Surname", "Family name", "Familienname"),
 	column("contact", table.Words, "", "Ansprechpartner", "Kontaktperson", "Contact person", "Contact name", "Vor- und Nachname"),
@@ -127,7 +146,8 @@ var contacts = table.Columns{
 	column("vatId", table.Words, "", "USt-IdNr.", "USt-ID", "UStID", "USt-ID-Nr.", "Umsatzsteuer-ID", "Umsatzsteuer ID", "Umsatzsteuer-Identifikationsnummer", "Umsatzsteuer-IdNr.", "VAT ID", "VAT number", "VAT registration number"),
 	column("taxNumber", table.Words, "", "Steuernummer", "Tax number"),
 	column("iban", table.Words, "", "IBAN"),
-	column("number", table.Words, "", "Kundennummer", "Kd-Nr.", "Kundennr", "Lieferantennummer", "Lief-Nr.", "Debitorennummer", "Debitor", "Debitorenkonto", "Kreditorennummer", "Kreditor", "Kreditorenkonto", "Customer number", "Supplier number"),
+	column("number", table.Words, "", "Kundennummer", "Kd-Nr.", "Kundennr", "Debitorennummer", "Debitor", "Debitorenkonto", "Customer number", "Nummer", "Nr.", "Number"),
+	column("supplier", table.Words, "", "Lieferantennummer", "Lief-Nr.", "Kreditorennummer", "Kreditor", "Kreditorenkonto", "Supplier number"),
 	column("days", table.Number, "", "Zahlungsziel", "Zahlungsziel in Tagen", "Zahlungsziel (Tage)", "Zahlungsfrist", "Payment terms", "Days to pay"),
 	column("role", table.Words, "", "Rolle", "Kontaktart", "Kategorie", "Typ", "Role", "Type"),
 	column("lang", table.Words, "", "Sprache", "Language"),
@@ -141,25 +161,28 @@ var prices = table.Columns{
 	column("price", table.Money, "", "Nettopreis", "Preis netto", "Preis (netto)", "Verkaufspreis netto", "Verkaufspreis (netto)", "Netto-Verkaufspreis", "VK netto", "VK-Preis netto", "Einzelpreis netto", "Netto", "Verkaufspreis", "VK", "VK-Preis", "Einzelpreis", "Preis", "Stundensatz", "Net price", "Price net", "Unit price", "Sales price", "Price", "Rate"),
 	column("with", table.Money, "", "Bruttopreis", "Preis brutto", "Preis (brutto)", "Verkaufspreis brutto", "Verkaufspreis (brutto)", "Brutto-Verkaufspreis", "VK brutto", "VK-Preis brutto", "Einzelpreis brutto", "Brutto", "Gross price", "Price gross"),
 	column("vat", table.Words, "", "Steuersatz", "Steuer", "USt", "USt-Satz", "Umsatzsteuer", "Umsatzsteuersatz", "MwSt", "MwSt-Satz", "Mehrwertsteuer", "VAT", "VAT rate", "Tax", "Tax rate"),
+	column("currency", table.Words, "", "Währung", "Currency"),
 }
 
 var invoices = table.Columns{
-	column("number", table.Words, "", "Rechnungsnummer", "Rechnungs-Nr.", "Rechnungsnr", "RE-Nr.", "Rechnung", "Belegnummer", "Beleg-Nr.", "Belegnr", "Dokumentnummer", "Nummer", "Invoice number", "Invoice no.", "Invoice", "Document number", "Number"),
-	column("name", table.Words, "", "Kunde", "Kundenname", "Name des Kunden", "Debitor", "Debitorenname", "Rechnungsempfänger", "Empfänger", "Geschäftspartner", "Kontakt", "Firma", "Firmenname", "Name", "Customer", "Customer name", "Client", "Company", "Contact"),
+	column("number", table.Words, "", "Rechnungsnummer", "Rechnungs-Nr.", "Rechnungsnr", "RE-Nr.", "Rechnung", "Belegnummer", "Beleg-Nr.", "Belegnr", "Beleg", "Dokumentnummer", "RG-Nr.", "Nummer", "Nr.", "Invoice number", "Invoice no.", "Invoice", "Document number", "Number"),
+	column("name", table.Words, "", "Kunde", "Kundenname", "Name des Kunden", "Debitor", "Debitorenname", "Rechnungsempfänger", "Empfänger", "Auftraggeber", "Geschäftspartner", "Kontakt", "Kontaktname", "Firma", "Firmenname", "Wer", "An", "Name", "Customer", "Customer name", "Client", "Company", "Contact"),
 	column("first", table.Words, "", "Vorname", "First name"),
 	column("last", table.Words, "", "Nachname", "Last name"),
-	column("customer", table.Words, "", "Kundennummer", "Kd-Nr.", "Kundennr", "Debitorennummer", "Debitorenkonto", "Customer number"),
+	column("customer", table.Words, "", "Kundennummer", "Kd-Nr.", "Kundennr", "Debitorennummer", "Debitorenkonto", "Personenkonto", "Kontonummer", "Kto-Nr.", "Konto", "Customer number"),
+	column("seller", table.Words, "", "Lieferant", "Lieferantenname", "Lieferantennummer", "Lief-Nr.", "Kreditor", "Kreditorenname", "Kreditorennummer", "Kreditorenkonto", "Supplier", "Supplier name", "Supplier number", "Vendor", "Vendor name"),
 	column("mail", table.Mail, "", "E-Mail", "Rechnungs-E-Mail"),
-	column("day", table.Day, "", "Rechnungsdatum", "Belegdatum", "Datum", "Ausgestellt am", "Invoice date", "Issue date", "Date"),
-	column("due", table.Day, "", "Fälligkeitsdatum", "Fälligkeit", "Fällig am", "Fällig", "Zahlbar bis", "Zahlungsziel", "Due date", "Due", "Due on"),
+	column("day", table.Day, "", "Rechnungsdatum", "Belegdatum", "Datum", "Rechnung vom", "Rechnung am", "Vom", "Ausgestellt am", "Geschrieben am", "Invoice date", "Issue date", "Date"),
+	column("due", table.Day, "", "Fälligkeitsdatum", "Fälligkeit", "Fällig am", "Fällig", "Fällig bis", "Zahlbar bis", "Zahlungsziel", "Due date", "Due", "Due on"),
 	column("gross", table.Money, "", "Rechnungsbetrag", "Rechnungsbetrag brutto", "Bruttobetrag", "Betrag brutto", "Betrag (brutto)", "Gesamtbetrag", "Gesamtbetrag brutto", "Summe brutto", "Gesamt brutto", "Brutto", "Umsatz brutto", "Endbetrag", "Betrag", "Summe", "Gesamt", "Gross amount", "Gross", "Total", "Total amount", "Invoice total", "Amount"),
 	column("net", table.Money, "", "Nettobetrag", "Betrag netto", "Betrag (netto)", "Rechnungsbetrag netto", "Gesamtbetrag netto", "Summe netto", "Gesamt netto", "Netto", "Umsatz netto", "Net amount", "Net", "Subtotal"),
 	column("tax", table.Money, "", "Umsatzsteuer", "Umsatzsteuerbetrag", "USt", "USt-Betrag", "MwSt", "MwSt-Betrag", "Mehrwertsteuer", "Steuerbetrag", "Steuer", "VAT", "VAT amount", "Tax", "Tax amount"),
-	column("open", table.Money, "", "Offener Betrag", "Offen", "Betrag offen", "Noch offen", "Restbetrag", "Offener Restbetrag", "Offener Posten", "Saldo", "Open amount", "Outstanding", "Outstanding amount", "Amount due", "Balance", "Balance due"),
+	column("open", table.Money, "", "Offener Betrag", "Offen", "Betrag offen", "Noch offen", "Restbetrag", "Offener Restbetrag", "Offener Posten", "Zu zahlen", "Rest", "Saldo", "Open amount", "Outstanding", "Outstanding amount", "Amount due", "Balance", "Balance due"),
 	column("paid", table.Money, "", "Bezahlter Betrag", "Bezahlt (Betrag)", "Betrag bezahlt", "Bereits bezahlt", "Gezahlt", "Zahlungen", "Zahlbetrag", "Zahlungseingang", "Amount paid", "Paid amount", "Payments"),
 	column("settled", table.Words, "", "Bezahlt", "Beglichen", "Paid"),
-	column("paidOn", table.Day, "", "Bezahlt am", "Zahldatum", "Zahlungsdatum", "Bezahldatum", "Paid on", "Payment date"),
-	column("state", table.Words, "", "Status", "Zustand", "Zahlungsstatus", "State", "Payment status"),
+	column("paidOn", table.Day, "", "Bezahlt am", "Zahldatum", "Zahlungsdatum", "Bezahldatum", "Zahlungseingang am", "Eingegangen am", "Paid on", "Payment date"),
+	column("state", table.Words, "", "Status", "Zustand", "Zahlungsstatus", "Rechnungsstatus", "Belegstatus", "Dokumentstatus", "State", "Payment status", "Invoice status"),
+	column("currency", table.Words, "", "Währung", "Currency"),
 	column("kind", table.Words, "", "Belegart", "Belegtyp", "Dokumentart", "Dokumenttyp", "Art", "Typ", "Document type", "Type"),
 	column("title", table.Words, "", "Betreff", "Titel", "Leistung", "Projekt", "Bezeichnung", "Beschreibung", "Subject", "Title", "Description"),
 }
@@ -188,40 +211,76 @@ type Usual struct {
 // Read finds out what a table is a list of and reads it. as says whether contacts are customers or
 // suppliers where the list does not. of names columns by hand, a field with what the list calls it.
 // ok is false when it is none of these lists; List then holds only the columns it has.
-func Read(t table.Table, as Kind, of map[string]string, u Usual) (l List, ok bool) {
+func Read(t table.Table, as Kind, of map[string]string, u Usual) (List, bool) {
 	kinds := []Kind{Invoices, Prices, Customers}
-	if len(of) > 0 && as != "" { // whoever names the columns knows what it is
+	switch {
+	case len(of) > 0 && as != "": // whoever names the columns knows what it is
 		kinds = []Kind{as}
+	case as == Prices: // an invoice says more than a price: a number and a day
+		kinds = []Kind{Prices, Invoices, Customers}
 	}
+	// A list with addresses is one of people, whatever else it knows about them: what they owe, what an hour costs.
+	contact := t.Head(contacts)
+	n := 0
+	for _, f := range []string{"street", "zip", "city", "place", "phone"} {
+		n += min(1, len(contact.Of[f]))
+	}
+	people := n > 1 || len(contact.Of["mail"]) > 0
+
+	known, almost := map[string]string{}, List{}
 	for _, k := range kinds {
 		cols := Of(k)
 		x := t.Read(cols, u.Lang)
 		if len(of) > 0 {
 			x = named(t, x, cols, of, u.Lang)
 		}
+		x = surname(t, x, cols, u.Lang)
 		has := func(f string) bool { return len(x.Head.Of[f]) > 0 }
-		l = List{Kind: k, Sheet: x.Sheet, Others: x.Others, Columns: map[string]string{}, Strange: x.Strange, Notes: x.Notes}
+		l := List{Kind: k, Sheet: x.Sheet, Others: x.Others, Columns: map[string]string{}, Strange: x.Strange, Notes: x.Notes}
 		head := headOf(t, x)
 		for f, js := range x.Head.Of {
 			if head != nil && js[0] < len(head) {
 				l.Columns[f] = head[js[0]]
 			}
 		}
+		known = l.Columns
 		switch k {
 		case Invoices:
-			if !has("number") || !has("gross") && !has("open") && !has("net") || !has("name") && !has("last") && !has("customer") {
+			var gaps []string
+			for _, need := range [][]string{{"number"}, {"gross", "open", "net"}, {"name", "last", "customer", "seller"}, {"day"}} {
+				if !slices.ContainsFunc(need, has) {
+					gaps = append(gaps, need[0])
+				}
+			}
+			switch {
+			case len(gaps) > 1 || people && !has("day") && !has("due") && len(of) == 0:
+				continue
+			case has("seller") || as == Suppliers && !buys(l.Columns):
+				l.Kind = Bills
+				return l, true
+			case len(gaps) == 1:
+				if l.Missing = gaps[0]; len(l.Strange) == 0 {
+					l.Strange = columnsOf(t)
+				}
+				almost = l
 				continue
 			}
-			l.Invoices = readInvoices(x, u)
+			l.Invoices = readInvoices(x, head, u)
 			if !has("open") && !has("paid") && !has("paidOn") && !has("settled") && !has("state") {
 				l.Notes = append(l.Notes, words.T{De: "In der Liste steht nicht, welche Rechnungen schon bezahlt sind. Nimm die bezahlten heraus.", En: "The list does not say which invoices are paid already. Take the paid ones out."})
 			}
+			if r, _ := vat.Of(u.Vat); r.Rate > 0 && !has("gross") && !has("tax") && !has("open") {
+				l.Notes = append(l.Notes, words.T{De: "In der Liste steht nur der Betrag ohne Umsatzsteuer. Ich habe eure üblichen " + r.Short["de"] + " dazugerechnet.", En: "The list only has the sum without VAT. I added your usual " + r.Short["en"] + "."})
+			}
 		case Prices:
-			if !has("title") || !has("price") && !has("with") {
+			if !has("title") || !has("price") && !has("with") || people && as != Prices {
 				continue
 			}
-			l.Prices = readPrices(x, u)
+			l.Prices = readPrices(x, head, u)
 		default:
+			if almost.Missing != "" && as == "" { // rather invoices with a gap than the names on them
+				continue
+			}
 			if !has("name") && !has("last") && !has("contact") {
 				continue
 			}
@@ -232,7 +291,10 @@ func Read(t table.Table, as Kind, of map[string]string, u Usual) (l List, ok boo
 		}
 		return l, true
 	}
-	return List{Columns: l.Columns, Strange: columnsOf(t)}, false
+	if almost.Missing != "" {
+		return almost, true
+	}
+	return List{Columns: known, Strange: columnsOf(t)}, false
 }
 
 // headOf is the row with the names, nil when there is none.
@@ -317,14 +379,106 @@ func named(t table.Table, l table.List, cols table.Columns, of map[string]string
 	return out
 }
 
+// surname makes "Name" the family name where a first name stands beside it and nothing else is the family
+// name: "Firma; Name; Vorname" is a company and who to write to there.
+func surname(t table.Table, l table.List, cols table.Columns, lang string) table.List {
+	h, head := l.Head, headOf(t, l)
+	if head == nil || len(h.Of["first"]) == 0 || len(h.Of["last"]) > 0 {
+		return l
+	}
+	i := slices.IndexFunc(h.Of["name"], func(j int) bool { return j < len(head) && table.Fold(head[j]) == "name" })
+	if i < 0 {
+		return l
+	}
+	h.Of = maps.Clone(h.Of)
+	h.Of["last"] = []int{h.Of["name"][i]}
+	if h.Of["name"] = slices.Delete(slices.Clone(h.Of["name"]), i, i+1); len(h.Of["name"]) == 0 {
+		delete(h.Of, "name")
+	}
+	for _, s := range append([]table.Table{t}, t.More...) {
+		if s.Name == l.Sheet {
+			out := s.With(h, cols, lang)
+			out.Others = l.Others
+			return out
+		}
+	}
+	return l
+}
+
 func supplies(columns map[string]string) bool {
 	for _, c := range columns {
-		f := table.Fold(c)
-		if strings.HasPrefix(f, "lief") || strings.HasPrefix(f, "kreditor") || strings.HasPrefix(f, "supplier") || strings.HasPrefix(f, "vendor") {
+		if starts(table.Fold(c), "lief", "kreditor", "supplier", "vendor") {
+			return !buys(columns)
+		}
+	}
+	return false
+}
+
+// buys says whether a column speaks of customers.
+func buys(columns map[string]string) bool {
+	for _, c := range columns {
+		if starts(table.Fold(c), "kunde", "kdnr", "debitor", "rechnungsempf", "customer", "client") {
 			return true
 		}
 	}
 	return false
+}
+
+func starts(s string, any ...string) bool {
+	return slices.ContainsFunc(any, func(w string) bool { return strings.HasPrefix(s, w) })
+}
+
+// coins are currencies the lists of a company in Germany may have beside the euro: how they are written, and
+// their name after "in".
+var coins = []struct {
+	is *regexp.Regexp
+	words.T
+}{
+	{regexp.MustCompile(`(?i)\bCAD\b|\bCA?\$`), words.T{De: "kanadischen Dollar", En: "Canadian dollars"}},
+	{regexp.MustCompile(`(?i)\bAUD\b|\bAU?\$`), words.T{De: "australischen Dollar", En: "Australian dollars"}},
+	{regexp.MustCompile(`(?i)\bUSD\b|\$|\bUS-?Dollar`), words.T{De: "US-Dollar", En: "US dollars"}},
+	{regexp.MustCompile(`(?i)\bCHF\b|\bS?Fr\.|\bFranken\b`), words.T{De: "Schweizer Franken", En: "Swiss francs"}},
+	{regexp.MustCompile(`(?i)\bGBP\b|£|\bPfund\b`), words.T{De: "britischen Pfund", En: "British pounds"}},
+	{regexp.MustCompile(`(?i)\bPLN\b|zł`), words.T{De: "polnischen Zloty", En: "Polish zloty"}},
+	{regexp.MustCompile(`(?i)\bCZK\b|Kč`), words.T{De: "tschechischen Kronen", En: "Czech koruna"}},
+	{regexp.MustCompile(`(?i)\bDKK\b`), words.T{De: "dänischen Kronen", En: "Danish kroner"}},
+	{regexp.MustCompile(`(?i)\bSEK\b`), words.T{De: "schwedischen Kronen", En: "Swedish kronor"}},
+	{regexp.MustCompile(`(?i)\bNOK\b`), words.T{De: "norwegischen Kronen", En: "Norwegian kroner"}},
+	{regexp.MustCompile(`(?i)\bJPY\b|¥|\bYen\b`), words.T{De: "Yen", En: "yen"}},
+}
+
+// foreign is the currency of a row that is not in euros: from the column that says so, from a sign beside a
+// sum, or from the name of the column with the sums.
+func foreign(x table.Row, columns []string, sums ...string) (words.T, bool) {
+	said := x.Text("currency")
+	if f := table.Fold(said); f == "eur" || f == "euro" || said == "€" {
+		return words.T{}, false
+	}
+	look := append([]string{said}, columns...)
+	for _, f := range sums {
+		look = append(look, x.Text(f))
+	}
+	for _, s := range look {
+		for _, c := range coins {
+			if s != "" && c.is.MatchString(s) {
+				return c.T, true
+			}
+		}
+	}
+	return words.T{De: said, En: said}, said != ""
+}
+
+// namesOf are what the columns of some fields are called.
+func namesOf(l table.List, head []string, fields ...string) []string {
+	var out []string
+	for _, f := range fields {
+		for _, j := range l.Head.Of[f] {
+			if j < len(head) {
+				out = append(out, head[j])
+			}
+		}
+	}
+	return out
 }
 
 // unread says what could not be read in a row.
@@ -342,23 +496,24 @@ var (
 )
 
 func readContacts(l table.List, head []string, kind Kind) []Contact {
-	// "Name; Vorname" is a person's family name, "Firma; Vorname; Nachname" is not.
-	family := false
-	if js := l.Head.Of["name"]; len(js) > 0 && len(l.Head.Of["first"]) > 0 && len(l.Head.Of["last"]) == 0 && head != nil {
-		family = table.Fold(head[js[0]]) == "name"
-	}
+	// A column "Name" beside a first name may hold a company all the same, one called "Nachname" does not.
+	loose := slices.ContainsFunc(namesOf(l, head, "last"), func(n string) bool { return table.Fold(n) == "name" })
+	both := len(l.Head.Of["number"]) > 0 && len(l.Head.Of["supplier"]) > 0
 	var out []Contact
 	for _, x := range l.Rows {
 		c := Contact{Row: Row{Line: x.Line}, Kind: kind}
 		unread(&c.Row, x)
 		name, first, last := x.Text("name"), x.Text("first"), x.Text("last")
-		if family {
-			name, last = "", name
-		}
 		who := cmp.Or(strings.TrimSpace(first+" "+last), x.Text("contact"))
 		p := &c.Party
 		if p.Name = name; name == "" {
-			p.Name, c.Private = who, true
+			p.Name, c.Private = who, first != "" || !loose
+			switch f := table.Fold(x.Text("salutation")); {
+			case starts(f, "firma", "company"):
+				c.Private = false
+			case starts(f, "herr", "frau", "mr", "ms", "mrs"):
+				c.Private = true
+			}
 		} else if who != name {
 			p.Contact = who
 		}
@@ -367,9 +522,6 @@ func readContacts(l table.List, head []string, kind Kind) []Contact {
 			p.Zip, p.City = m[2], m[3]
 		} else if p.City == "" {
 			p.City = x.Text("place")
-		}
-		if n := len(p.Zip); n == 4 && strings.Trim(p.Zip, "0123456789") == "" && x.Text("country") == "" {
-			p.Zip = "0" + p.Zip // a spreadsheet takes 01067 for a number
 		}
 		p.Email, p.Phone = x.Text("mail"), x.Text("phone")
 		if said := x.Text("country"); said != "" {
@@ -380,6 +532,9 @@ func readContacts(l table.List, head []string, kind Kind) []Contact {
 			}
 		} else {
 			p.Country = "DE"
+		}
+		if len(p.Zip) == 4 && p.Country == "DE" && strings.Trim(p.Zip, "0123456789") == "" {
+			p.Zip = "0" + p.Zip // a spreadsheet takes 01067 for a number
 		}
 		if said := x.Text("vatId"); said != "" {
 			if id, ok := vat.Shape(said); ok {
@@ -402,13 +557,21 @@ func readContacts(l table.List, head []string, kind Kind) []Contact {
 		if f := table.Fold(x.Text("lang")); strings.HasPrefix(f, "en") {
 			c.Lang = "en"
 		}
+		numbers, theirs := x.All("number"), x.All("supplier")
 		switch f := table.Fold(x.Text("role")); {
-		case strings.HasPrefix(f, "kund") || strings.HasPrefix(f, "customer") || strings.HasPrefix(f, "debitor"):
+		case starts(f, "kund", "customer", "debitor"):
 			c.Kind = Customers
-		case strings.HasPrefix(f, "lief") || strings.HasPrefix(f, "supplier") || strings.HasPrefix(f, "vendor") || strings.HasPrefix(f, "kreditor"):
+		case starts(f, "lief", "supplier", "vendor", "kreditor"):
 			c.Kind = Suppliers
+		case both && len(numbers) == 0 && len(theirs) > 0:
+			c.Kind = Suppliers
+		case both && len(numbers) > 0 && len(theirs) == 0:
+			c.Kind = Customers
 		}
-		c.Number = account(x.Text("number"), c.Kind)
+		if c.Kind == Suppliers {
+			numbers = append(theirs, numbers...)
+		}
+		c.Said, c.Number = numbered(numbers, c.Kind)
 		if p.Name == "" {
 			c.out("Hier fehlt der Name.", "The name is missing here.")
 		}
@@ -426,6 +589,17 @@ func account(said string, k Kind) int {
 	return 0
 }
 
+// numbered is the number somebody goes by, and the one of several that a tax advisor's books can go on with.
+func numbered(numbers []string, k Kind) (said string, n int) {
+	for _, s := range numbers {
+		said = cmp.Or(said, s)
+		if n = account(s, k); n != 0 {
+			return said, n
+		}
+	}
+	return said, 0
+}
+
 func digits(s string) int {
 	n := 0
 	if s == "" || len(s) > 9 {
@@ -440,7 +614,8 @@ func digits(s string) int {
 	return n
 }
 
-func readPrices(l table.List, u Usual) []Price {
+func readPrices(l table.List, head []string, u Usual) []Price {
+	named := namesOf(l, head, "price", "with")
 	var out []Price
 	for _, x := range l.Rows {
 		p := Price{Row: Row{Line: x.Line}, Title: x.Text("title"), Text: x.Text("text"), Unit: "piece"}
@@ -454,11 +629,10 @@ func readPrices(l table.List, u Usual) []Price {
 		}
 		rate := u.Vat
 		if said := x.Text("vat"); said != "" {
-			if key, ok := rateOf(said); ok {
-				p.Vat = key
-				if key != "" {
-					rate = key
-				}
+			if key, ok := rateOf(said); ok && key != "" {
+				p.Vat, rate = key, key
+			} else if ok {
+				p.None, rate = true, vat.Exempt
 			} else {
 				p.say("Den Steuersatz „"+said+"“ kenne ich nicht, ich nehme den üblichen.", "I do not know the tax rate \""+said+"\", I take the usual one.")
 			}
@@ -468,6 +642,19 @@ func readPrices(l table.List, u Usual) []Price {
 		} else if n, ok := x.Cents("with"); ok {
 			p.Price = without(amount.Cents(n), rate)
 			p.say("Aus dem Preis mit Umsatzsteuer ausgerechnet.", "Worked out from the price with VAT.")
+		}
+		for _, f := range []string{"price", "with"} {
+			if n, ok := x.Number(f); ok {
+				if cents := n * 100; p.Price > 0 && math.Abs(cents-math.Round(cents)) > 1e-6 {
+					p.say("Auf ganze Cent gerundet, in der Liste stehen "+x.Text(f)+".", "Rounded to a whole cent, the list says "+x.Text(f)+".")
+				} else if p.Price == 0 && n > 0 {
+					p.out("Der Preis ist kleiner als ein Cent. Schreib ihn für mehr auf einmal auf, etwa für 100 Stück.", "The price is less than a cent. Write it down for more at once, such as for 100 pieces.")
+				}
+				break
+			}
+		}
+		if c, yes := foreign(x, named, "price", "with"); yes {
+			p.out("Der Preis ist in "+c.De+". Ich kann hier nur Preise in Euro mitnehmen.", "The price is in "+c.En+". I can only take prices in euros here.")
 		}
 		switch {
 		case p.Title == "":
@@ -480,12 +667,14 @@ func readPrices(l table.List, u Usual) []Price {
 	return out
 }
 
-// rateOf reads "19 %", "19,00", 0.19 or "Umsatzsteuerpflichtig 7%". Other rates are no answer; none is the
-// empty key, which leaves it to the sale.
+var figure = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
+
+// rateOf reads "19 %", "19,00", 0.19 or "Umsatzsteuerpflichtig 7%". Other rates are no answer; no tax is the
+// empty key.
 func rateOf(said string) (vat.Key, bool) {
-	m := regexp.MustCompile(`\d+(?:[.,]\d+)?`).FindString(said)
+	m := figure.FindString(said)
 	if m == "" {
-		return "", false
+		return "", starts(table.Fold(said), "steuerfrei", "ohne", "kein", "exempt", "none", "notax", "novat")
 	}
 	switch strings.TrimRight(strings.TrimRight(strings.Replace(m, ",", ".", 1), "0"), ".") {
 	case "19", "0.19":
@@ -511,36 +700,49 @@ func without(gross amount.Cents, k vat.Key) amount.Cents {
 	return net
 }
 
-func readInvoices(l table.List, u Usual) []Invoice {
+func readInvoices(l table.List, head []string, u Usual) []Invoice {
+	named := namesOf(l, head, "gross", "net", "open")
 	var out []Invoice
-	group := "" // some lists name the customer once, above or beside their first invoice
+	group := Invoice{}             // some lists name the customer once, above or beside their first invoice
+	called := map[string]Invoice{} // and some give the name with one invoice, and only the number with the next
 	for _, x := range l.Rows {
-		i := Invoice{Row: Row{Line: x.Line}, Number: allSpace.ReplaceAllString(x.Text("number"), " "), Email: x.Text("mail"), Title: x.Text("title"), Customer: account(x.Text("customer"), Customers)}
-		i.Name = cmp.Or(x.Text("name"), strings.TrimSpace(x.Text("first")+" "+x.Text("last")))
+		i := Invoice{Row: Row{Line: x.Line}, Number: allSpace.ReplaceAllString(x.Text("number"), " "), Email: x.Text("mail"), Title: x.Text("title"), Name: x.Text("name")}
+		i.Said, i.Customer = numbered(x.All("customer"), Customers)
+		if i.Name == "" {
+			i.Name, i.Private = strings.TrimSpace(x.Text("first")+" "+x.Text("last")), x.Text("first") != ""
+		}
 		if sum := table.Fold(cmp.Or(i.Number, i.Name)); strings.HasPrefix(sum, "summe") || strings.HasPrefix(sum, "gesamt") || strings.HasPrefix(sum, "total") || strings.HasPrefix(sum, "saldo") {
 			continue
 		}
 		if i.Number == "" {
 			if i.Name != "" {
-				group = i.Name
+				group = i
 			}
 			if _, some := x.Cents("gross"); !some {
 				continue // a heading
 			}
 			i.out("Hier fehlt die Rechnungsnummer.", "The invoice number is missing here.")
 		}
-		if i.Name == "" {
-			i.Name = group
-		} else {
-			group = i.Name
+		switch {
+		case i.Name != "":
+			if group = i; i.Said != "" {
+				called[i.Said] = i
+			}
+		case i.Said == "":
+			i.Name, i.Said, i.Customer, i.Private = group.Name, group.Said, group.Customer, group.Private
+		default: // another number is another customer: whose it is says another row, or we know it
+			i.Name, i.Private = called[i.Said].Name, called[i.Said].Private
 		}
-		unread(&i.Row, x, "due", "settled")
+		unread(&i.Row, x, "due", "settled", "paid", "paidOn")
+		if c, yes := foreign(x, named, "gross", "net", "open"); yes {
+			i.out("Sie ist in "+c.De+". Ich kann hier nur Rechnungen in Euro mitnehmen.", "It is in "+c.En+". I can only take invoices in euros here.")
+		}
 		if s, ok := x.Day("day"); ok {
 			i.Day, _ = sales.ParseDay(s)
 		}
 		if s, ok := x.Day("due"); ok {
 			i.Due, _ = sales.ParseDay(s)
-		} else if n := digits(strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(x.Text("due")), "tage"), "days"))); n > 0 && n <= 365 && !i.Day.IsZero() {
+		} else if n, ok := term(x.Text("due")); ok && !i.Day.IsZero() {
 			i.Due = i.Day.Plus(n)
 		} else if !i.Day.IsZero() {
 			i.Due = i.Day.Plus(u.Days)
@@ -551,6 +753,17 @@ func readInvoices(l table.List, u Usual) []Invoice {
 		out = append(out, i)
 	}
 	return out
+}
+
+var inDays = regexp.MustCompile(`^(\d{1,3})(?:\s*(?:tag|day)\D*)?$`)
+
+// term reads how long there is to pay: 14, "14 Tage netto" or "sofort".
+func term(said string) (days int, ok bool) {
+	said = strings.ToLower(strings.TrimSpace(said))
+	if m := inDays.FindStringSubmatch(said); m != nil {
+		return digits(m[1]), digits(m[1]) <= 365
+	}
+	return 0, starts(said, "sofort", "immediately", "due on receipt", "upon receipt")
 }
 
 // sums finds out what the invoice comes to, what of it is open, and the taxes in that.
@@ -566,6 +779,8 @@ func (i *Invoice) sums(x table.Row, u Usual) {
 		gross, hasGross = net+tax, true
 	case hasGross && hasTax && tax < gross:
 		net, hasNet = gross-tax, true
+	case hasNet && open >= net && hasOpen: // nothing came yet, so what is open is all of it
+		gross, hasGross = open, true
 	case hasNet:
 		gross, hasGross = net+net.Percent(rate(u.Vat)), true
 	case !hasGross && hasOpen:
@@ -573,12 +788,16 @@ func (i *Invoice) sums(x table.Row, u Usual) {
 	}
 	i.Gross = gross
 	if !hasOpen {
-		open = gross
-		if paid, ok := get("paid"); ok {
-			open -= paid
+		open, i.Whole = gross, true
+		if paid, ok := get("paid"); ok && !hasDay(x.Text("paid")) {
+			open, i.Whole = open-paid, false
 		} else if n, ok := money(x.Text("settled")); ok {
-			open -= n
+			open, i.Whole = open-n, false
 		}
+	}
+	if open > gross && gross > 0 {
+		i.say("In der Liste ist mehr offen, als die Rechnung ausmacht, vermutlich mit Mahngebühren. Ich nehme den Betrag der Rechnung.", "The list has more open than the invoice comes to, probably with reminder fees. I take the sum of the invoice.")
+		open = gross
 	}
 	i.Open = open
 	if !hasNet {
@@ -590,6 +809,7 @@ func (i *Invoice) sums(x table.Row, u Usual) {
 // Split finds the taxes in what is open: from what the whole came to without them, or by the usual rate where
 // that is not known.
 func (i *Invoice) Split(net amount.Cents, usual vat.Key) {
+	i.Net = net
 	groups, ok := taxes(net, i.Gross-net)
 	if !ok {
 		n := without(i.Gross, usual)
@@ -601,9 +821,15 @@ func (i *Invoice) Split(net amount.Cents, usual vat.Key) {
 	i.Groups = part(groups, i.Open, i.Gross)
 }
 
-// money reads a sum in a column that may as well say yes or no.
+// aDay finds a day somebody wrote, also behind words: "bezahlt am 3.3.2026". The number of a day that a
+// spreadsheet keeps is none here: in a column that may hold sums, 11900 is money.
+var aDay = regexp.MustCompile(`\b(?:\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))\b`)
+
+func hasDay(s string) bool { return aDay.MatchString(s) }
+
+// money reads a sum in a column that may as well say yes or no, or when.
 func money(s string) (amount.Cents, bool) {
-	if _, yes := table.YesOrNo(s); yes || s == "" {
+	if _, yes := table.YesOrNo(s); yes || s == "" || hasDay(s) {
 		return 0, false
 	}
 	n, ok := table.WritingOf([]string{s}, "de").Cents(s)
@@ -651,53 +877,72 @@ func part(groups []sales.Group, open, gross amount.Cents) []sales.Group {
 
 // stays decides whether the invoice comes along: only one that still waits for money does.
 func (i *Invoice) stays(x table.Row) {
-	kind, state := table.Fold(x.Text("kind")), table.Fold(x.Text("state"))
-	is := func(s string, any ...string) bool {
-		return slices.ContainsFunc(any, func(w string) bool { return strings.HasPrefix(s, w) })
+	kind := table.Fold(x.Text("kind"))
+	var states []string // some lists have one for the paper and one for its money
+	for _, s := range append(x.All("state"), x.Text("settled")) {
+		if f := table.Fold(s); f != "" {
+			states = append(states, f)
+		}
+	}
+	is := func(any ...string) bool {
+		return slices.ContainsFunc(states, func(s string) bool { return starts(s, any...) })
 	}
 	switch {
 	case i.Out != (words.T{}):
-	case is(state, "entwurf", "draft"):
+	case is("entwurf", "draft"):
 		i.out("Das ist noch ein Entwurf.", "This is still a draft.")
-	case is(state, "stornier", "storno", "cancel", "void", "geloescht", "deleted"):
+	case is("stornier", "storno", "cancel", "void", "geloescht", "deleted"):
 		i.Settled = true
 		i.out("Sie ist storniert.", "It is cancelled.")
-	case is(kind, "angebot", "auftrag", "lieferschein", "quote", "offer", "estimate", "order", "delivery", "eingang", "ausgabe", "expense"):
+	case is("uneinbringlich", "ausgebucht", "abgeschrieben", "aufgegeben", "writtenoff", "baddebt", "uncollectible"):
+		i.Settled = true
+		i.out("Das alte Programm hat sie schon aufgegeben.", "The program before has given it up already.")
+	case is("inkasso", "beiminkasso", "collection"):
+		i.out("Sie liegt schon beim Inkasso. Dort geht es weiter, nicht hier.", "It is with a debt collector already. It goes on there, not here.")
+	case starts(kind, "mahnung", "zahlungserinnerung", "reminder", "dunning"):
+		i.out("Das ist eine Mahnung und keine Rechnung.", "This is a reminder and no invoice.")
+	case starts(kind, "angebot", "auftrag", "lieferschein", "proforma", "quote", "offer", "estimate", "order", "delivery", "eingang", "ausgabe", "expense"):
 		i.out("Das ist keine Rechnung von euch.", "This is no invoice of yours.")
-	case is(kind, "gutschrift", "rechnungskorrektur", "storno", "credit") || i.Gross < 0 || i.Open < 0:
+	case starts(kind, "gutschrift", "rechnungskorrektur", "storno", "credit") || i.Gross < 0 || i.Open < 0:
 		i.Settled = true
 		i.out("Hier bekommt der Kunde Geld. Das nehme ich nicht mit.", "Here the customer gets money. I do not take that along.")
-	case i.paid(x, state):
+	case i.paid(x, states):
 		i.Settled = true
 		i.out("Schon bezahlt.", "Paid already.")
 	case i.Gross == 0:
 		i.out("Hier fehlt der Betrag.", "The sum is missing here.")
 	case i.Day.IsZero():
 		i.out("Hier fehlt das Datum.", "The date is missing here.")
-	case i.Name == "" && i.Customer == 0:
+	case i.Name == "" && i.Said == "":
 		i.out("Hier fehlt der Kunde.", "The customer is missing here.")
+	case i.Whole && slices.ContainsFunc(states, partly):
+		i.out("Ein Teil davon ist schon bezahlt, aber wie viel, steht nicht da. Ergänze in der Liste, was noch offen ist, oder gib mir die Rechnung einzeln.", "A part of it is paid already, but it does not say how much. Add to the list what is still open, or give me the invoice by itself.")
 	}
 }
 
-func (i *Invoice) paid(x table.Row, state string) bool {
+func partly(state string) bool {
+	return strings.Contains(state, "teil") || strings.Contains(state, "partial") || strings.Contains(state, "partly") || starts(state, "anbezahlt")
+}
+
+func (i *Invoice) paid(x table.Row, states []string) bool {
 	if _, ok := x.Cents("open"); ok { // the list says to the cent what is open
 		return i.Open == 0 && i.Gross != 0
 	}
 	if i.Gross > 0 && i.Open <= 0 {
 		return true
 	}
-	if slices.Contains([]string{"bezahlt", "vollbezahlt", "vollstaendigbezahlt", "beglichen", "ausgeglichen", "erledigt", "abgeschlossen", "paid", "paidinfull", "closed", "settled"}, state) {
+	waits := false
+	for _, s := range states {
+		if !partly(s) && starts(s, "bezahlt", "vollbezahlt", "vollstaendigbezahlt", "komplettbezahlt", "barbezahlt", "beglichen", "ausgeglichen", "ueberwiesen", "eingegangen", "verrechnet", "erledigt", "abgeschlossen", "paid", "fullypaid", "closed", "settled", "completed") {
+			return true
+		}
+		waits = waits || partly(s) || starts(s, "offen", "nicht", "unbezahlt", "faellig", "ueberfaellig", "open", "unpaid", "notpaid", "due", "overdue", "outstanding")
+	}
+	if _, on := x.Day("paidOn"); (on || hasDay(x.Text("paid")) || hasDay(x.Text("settled"))) && !waits {
 		return true
 	}
-	if _, on := x.Day("paidOn"); on && state == "" {
-		return true
-	}
-	said := x.Text("settled")
-	if yes, ok := table.YesOrNo(said); ok {
-		return yes
-	}
-	_, day := table.WritingOf([]string{said}, "de").Day(said)
-	return day
+	yes, _ := table.YesOrNo(x.Text("settled"))
+	return yes
 }
 
 // countries are the ones customers of a small company in Germany are in most, by the names lists use.

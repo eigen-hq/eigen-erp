@@ -43,8 +43,11 @@ type PriceInfo struct {
 	Text  string       `json:"text,omitempty" jsonschema:"the description under it"`
 	Unit  string       `json:"unit,omitempty" jsonschema:"piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person; piece when left out"`
 	Price amount.Cents `json:"price" jsonschema:"for one, without tax, in euros"`
-	Vat   vat.Key      `json:"vat,omitempty" jsonschema:"19 or 7, only when it is not what most sales have"`
+	Vat   vat.Key      `json:"vat,omitempty" jsonschema:"19, 7 or exempt, only when it is not what most sales have"`
 }
+
+// priceVats are the taxes that hang on what is sold; the others follow from who buys it.
+var priceVats = []vat.Key{vat.Full, vat.Reduced, vat.Exempt}
 
 // Raised is a price before and after.
 type Raised struct {
@@ -108,7 +111,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 		p := by[n]
 		if p == nil {
 			p = &Price{Title: l.Title, Text: l.Text, Unit: sales.UnitOf(l.Unit).Key, Price: l.Price}
-			if (l.Vat == vat.Full || l.Vat == vat.Reduced) && l.Vat != cmp.Or(c.Tax.Usual, vat.Full) {
+			if slices.Contains(priceVats, l.Vat) && l.Vat != cmp.Or(c.Tax.Usual, vat.Full) {
 				p.Vat = l.Vat
 			}
 			by[n] = p
@@ -189,7 +192,7 @@ func (b *Books) priced(ctx context.Context, in Draft, lines []sales.Line) error 
 
 func (b *Books) setPrice(ctx context.Context, p PriceInfo, off bool) error {
 	p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
-	if p.Unit = sales.UnitOf(p.Unit).Key; p.Vat != vat.Full && p.Vat != vat.Reduced {
+	if p.Unit = sales.UnitOf(p.Unit).Key; !slices.Contains(priceVats, p.Vat) {
 		p.Vat = ""
 	}
 	if p.Title == "" || p.Price <= 0 && !off {
