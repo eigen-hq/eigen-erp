@@ -284,6 +284,10 @@ func (b *Books) readCompany(ctx context.Context, in companyChange, l string) (st
 	if err != nil {
 		return "", err
 	}
+	next, err := b.numbered(ctx, old.Numbers, n.Numbers, l)
+	if err != nil {
+		return "", err
+	}
 	var out []string
 	add := func(when bool, head words.T, said string) {
 		if when && strings.TrimSpace(said) != "" {
@@ -291,6 +295,31 @@ func (b *Books) readCompany(ctx context.Context, in companyChange, l string) (st
 		}
 	}
 	add(n.Greeting != old.Greeting, text("Unter den Mails steht künftig:", "Mails end with this from now on:"), n.Greeting)
+	add(n.Numbers != old.Numbers, text("So geht es mit den Nummern weiter:", "This is how the numbers go on:"), next)
 	add(n.Online.Withdrawal != old.Online.Withdrawal, text("Zum Widerrufsrecht lesen Kunden künftig:", "About the right of withdrawal customers read from now on:"), n.Online.Withdrawal)
 	return strings.Join(out, "\n\n"), nil
+}
+
+// numbered says for each pattern that changes which number comes next, and which one came next so far.
+func (b *Books) numbered(ctx context.Context, old, n Numbers, l string) (string, error) {
+	var out []string
+	for _, k := range []struct {
+		kind string
+		what words.T
+	}{{"invoice", text("Rechnung", "Invoice")}, {"quote", text("Angebot", "Quote")}, {"project", text("Projekt", "Project")}} {
+		if old.of(k.kind) == n.of(k.kind) {
+			continue
+		}
+		var next [2]string
+		for i, p := range []string{n.of(k.kind), old.of(k.kind)} {
+			name, write := counterOf(p, k.kind, b.Today())
+			last, err := b.last(ctx, name)
+			if err != nil {
+				return "", err
+			}
+			next[i] = write(last + 1)
+		}
+		out = append(out, k.what.In(l)+": "+next[0]+text(", bisher wäre es ", ", so far it would be ").In(l)+next[1])
+	}
+	return strings.Join(out, "\n"), nil
 }

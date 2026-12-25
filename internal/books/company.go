@@ -234,7 +234,7 @@ func (b *Books) companyOps() {
 			return v, err
 		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Rare: true, Title: text("Angaben zur Firma geändert", "Changed the company's details"), Does: text("Angaben zur Firma ändern", "Change the company's details"),
-		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only."},
+		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking, how papers are numbered and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only."},
 		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
 		}) (CompanyView, error) {
