@@ -155,7 +155,15 @@ func (b *Books) collectFrom(ctx context.Context, address string) error {
 	if len(at) > 0 {
 		place = mail.Place{Valid: uint32(at[0].Valid), Next: uint32(at[0].UID)} //nolint:gosec // it came from there
 	}
-	heads, now, err := x.Since("INBOX", place, b.Now().AddDate(0, -1, 0))
+	folders, err := x.Folders()
+	if err != nil {
+		return err
+	}
+	inbox := mail.Role(folders, "inbox") // of the shared mailbox, not of the app's own
+	if inbox == "" {
+		return nil
+	}
+	heads, now, err := x.Since(inbox, place, b.Now().AddDate(0, -1, 0))
 	if err != nil {
 		return err
 	}
@@ -206,8 +214,9 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 			continue // logos and signatures are no bills
 		}
 		f, err := b.Files.Put(ctx, a.Name, bytes.NewReader(a.Data))
-		if err != nil {
-			return err
+		if err != nil { // empty or too big: the mails after it are read all the same
+			slog.Warn("mail", "file", a.Name, "error", err)
+			continue
 		}
 		if _, err := b.takeIn(ctx, f.ID, address, m.From.Address, nil); err != nil {
 			slog.Warn("mail", "file", a.Name, "error", err)

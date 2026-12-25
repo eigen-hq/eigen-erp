@@ -390,6 +390,8 @@ func (b *Books) booking(ctx context.Context, id int64) (Worked, error) {
 
 // billProject writes the draft for what is not billed yet.
 func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
+	b.once.Lock() // the same hours go into one invoice
+	defer b.once.Unlock()
 	p, err := b.project(ctx, in.Project)
 	if err != nil {
 		return 0, err

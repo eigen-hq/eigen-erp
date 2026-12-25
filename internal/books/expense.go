@@ -216,6 +216,12 @@ func (b *Books) expenseOps() {
 			if err != nil {
 				return ExpenseView{}, err
 			}
+			if e.Handed != "" && in.Change.beyond("note", "project") {
+				return ExpenseView{}, handedStays()
+			}
+			if byAI(ctx) && e.newAccount() != "" && in.Change.beyond("note", "project", "text", "category") {
+				return ExpenseView{}, needsYes("acceptAccount") // else the warning would go with the name
+			}
 			old := e.info()
 			if !in.Change.Has("splits") && (in.Change.Has("gross") || in.Change.Has("category") || in.Change.Has("tax")) {
 				// One thing changed: the split follows. With several parts a new sum needs new parts.
@@ -384,6 +390,11 @@ func (b *Books) takeIn(ctx context.Context, file int64, source, sender string, m
 		return out, err
 	}
 	if st, err := bank.Read(raw); err == nil {
+		if source != "upload" { // whoever knows our address could write our bank account
+			return out, fault.New(403, "mailed-statement",
+				"Kontoauszüge nehme ich nicht aus Mails. | Jeder könnte einen schicken. | Lade ihn bei der Bank und gib ihn mir hier.",
+				"I do not take bank statements out of mails. | Anybody could send one. | Get it from the bank and hand it to me here.")
+		}
 		out.Kind = "statement"
 		store.Note(ctx, "account", f.Name)
 		out.New, out.Seen, err = b.addStatements(ctx, st)
@@ -425,8 +436,16 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 	if err != nil {
 		return ExpenseView{}, err
 	}
+	if e.Handed != "" {
+		return ExpenseView{}, handedStays()
+	}
 	if !account && e.newAccount() != "" {
 		return ExpenseView{}, needsYes("acceptAccount")
+	}
+	if byAI(ctx) {
+		return ExpenseView{}, fault.New(403, "needs-yes",
+			"Das sieht sich ein Mensch an. | An dem Beleg stimmt etwas nicht. | Die Karte dazu liegt schon auf dem Stapel.",
+			"A person looks at this. | Something about this bill is off. | The card about it is on the stack already: show it.")
 	}
 	for i := range e.Findings {
 		e.Findings[i].Fine = true
@@ -504,9 +523,12 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	var p Partner
 	if d.Supplier.Name != "" && !d.Own(k) {
 		if e.Partner == 0 {
-			if p, err = b.meet(ctx, PartnerInfo{Party: d.Supplier, TaxNumber: d.TaxNumber}); err != nil {
+			s := d.Supplier
+			if old, fresh, err := b.sameOrNew(ctx, PartnerInfo{Party: s}); err == nil && !fresh && old.Party.Email == "" && b.sells(ctx, old.ID) {
+				s.Email = "" // our invoices go to them: a bill does not say where
+			}
+			if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 				// An odd VAT ID on a bill is a finding, no reason to stop.
-				s := d.Supplier
 				s.VatID = ""
 				if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 					return err
@@ -534,7 +556,12 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 		}
 	}
 	if p.ID != 0 {
-		k.IBANs = p.IBANs
+		if k.IBANs = p.IBANs; len(k.IBANs) == 0 {
+			// The name of somebody we know with another VAT ID: their account counts.
+			if k.IBANs, err = b.accountsOf(ctx, p); err != nil {
+				return err
+			}
+		}
 		if byHand && len(d.Splits) == 1 && d.Splits[0].Category != string(p.Category) {
 			if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"category": d.Splits[0].Category}); err != nil {
 				return err
@@ -572,7 +599,7 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	if d.Gross == 0 || d.Date.IsZero() {
 		e.State = look
 	}
-	if e.State == fine && d.IBAN != "" && p.ID != 0 && len(p.IBANs) == 0 && e.How == "transfer" {
+	if e.State == fine && d.IBAN != "" && p.ID != 0 && len(p.IBANs) == 0 && e.How == "transfer" && !b.sells(ctx, p.ID) {
 		if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": []string{d.IBAN}}); err != nil {
 			return err
 		}
@@ -609,6 +636,12 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	return b.askAbout(ctx, e)
 }
 
+// sells says whether they are a customer: papers of ours go to them, and refunds.
+func (b *Books) sells(ctx context.Context, partner int64) bool {
+	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE partner=?1)+(SELECT count(*) FROM contract WHERE partner=?1)`, partner)
+	return err != nil || n > 0
+}
+
 // askAbout lays a paper on the stack that a person has to look at, or takes it off again.
 func (b *Books) askAbout(ctx context.Context, e Expense) error {
 	if e.State != look {
@@ -633,7 +666,7 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 			break
 		}
 	}
-	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, isRight(b.billName(ctx, e)), why,
+	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, documentID{e.ID}, b.question(ctx, e), why,
 		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
 }
 
@@ -678,6 +711,12 @@ func findingWords(f expense.Finding) words.T {
 		return say(fmt.Sprintf("Darin stecken %s Steuer eines anderen Landes. Hier bekommen wir sie nicht zurück.", sde), fmt.Sprintf("%s of another country's tax is in it. We do not get that back here.", sen))
 	case expense.OtherCurrency:
 		return say("Der Betrag ist nicht in Euro. Was wirklich abging, sagt das Konto.", "The sum is not in euros. What really left us, the account says.")
+	case expense.OtherPage:
+		if f.Seen == "-" {
+			return say("In den Daten dieser Rechnung steht ein anderer Betrag als auf der Seite. Vergleich beide, bevor du zahlst.", "The data of this invoice names another sum than its page. Compare the two before you pay.")
+		}
+		return say("Auf der Seite steht das Konto "+spaced(f.Seen)+", in den Daten der Rechnung ein anderes. So arbeiten auch Betrüger. Ruf dort lieber kurz an, aber nicht unter der Nummer von dieser Rechnung.",
+			"The page names the account "+spaced(f.Seen)+", the data of the invoice another one. Fraudsters work like that too. Better call them, but not at the number on this bill.")
 	case expense.Overdue:
 		return say("Der Tag zum Bezahlen ist schon vorbei.", "The day to pay has passed.")
 	case expense.Future:

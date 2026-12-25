@@ -51,7 +51,8 @@ func GiroCode(name, iban, bic string, sum amount.Cents, text string) (string, er
 	if sum <= 0 || sum > 99999999999 || name == "" {
 		return "", errors.New("nothing to pay")
 	}
-	return strings.Join([]string{"BCD", "002", "1", "SCT", bic, cut(name, 70), iban, "EUR" + sum.Decimal(), "", "", cut(text, 140)}, "\n"), nil
+	one := func(s string) string { return strings.Join(strings.Fields(s), " ") } // a line each: a break would start the next field
+	return strings.Join([]string{"BCD", "002", "1", "SCT", one(bic), cut(one(name), 70), iban, "EUR" + sum.Decimal(), "", "", cut(one(text), 140)}, "\n"), nil
 }
 
 func cut(s string, n int) string {

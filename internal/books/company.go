@@ -191,12 +191,9 @@ func (b *Books) companyOps() {
 			return b.changeCompany(ctx, in.Change)
 		}))
 
-	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Write, Title: text("Nächste Nummer festgelegt", "Set the next number"),
+	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Reach, Title: text("Nächste Nummer festgelegt", "Set the next number"),
 		About: "Sets the count the next invoice, quote or project gets, for a company that wrote papers elsewhere before. It never goes back behind a number already given."},
-		func(ctx context.Context, in struct {
-			Kind string `json:"kind" jsonschema:"invoice, quote or project"`
-			Next int    `json:"next" jsonschema:"the count only, such as 118"`
-		}) (CompanyView, error) {
+		func(ctx context.Context, in nextNumber) (CompanyView, error) {
 			c, err := b.company(ctx)
 			if err != nil {
 				return CompanyView{}, err
@@ -217,7 +214,19 @@ func (b *Books) companyOps() {
 				return CompanyView{}, err
 			}
 			return b.companyView(ctx)
-		})
+		}, op.Card(func(ctx context.Context, in nextNumber) (string, string) {
+			c, err := b.company(ctx)
+			if err != nil {
+				return "", ""
+			}
+			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
+			return text("Mit der Nummer "+write(in.Next)+" weitermachen?", "Go on with the number "+write(in.Next)+"?").In(b.Lang()), "company"
+		}))
+}
+
+type nextNumber struct {
+	Kind string `json:"kind" jsonschema:"invoice, quote or project"`
+	Next int    `json:"next" jsonschema:"the count only, such as 118"`
 }
 
 // changeCompany keeps what is new about the company.
@@ -265,6 +274,9 @@ func (c *Company) check() error {
 		if !pattern.MatchString(p) {
 			return fault.Bad("Mit diesem Muster kann ich nicht zählen. | Es braucht eine Stelle, die hochzählt. | Schreib zum Beispiel {YYYY}-{000}, das wird 2026-001.", "I cannot count with this pattern. | It needs a place that counts up. | Write {YYYY}-{000}, for example, which becomes 2026-001.")
 		}
+	}
+	if digits := regexp.MustCompile(`\{0+\}`); digits.ReplaceAllString(c.Numbers.Invoice, "{}") == digits.ReplaceAllString(c.Numbers.Quote, "{}") {
+		return fault.Bad("Rechnungen und Angebote brauchen eigene Nummern. | Mit demselben Muster bekämen zwei Papiere dieselbe Nummer. | Setz bei Angeboten zum Beispiel A- davor.", "Invoices and quotes need numbers of their own. | With the same pattern two papers would get one number. | Put A- in front of quotes, for example.")
 	}
 	if c.Seller.IBAN != "" {
 		clean, err := pay.IBAN(c.Seller.IBAN)

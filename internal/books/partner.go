@@ -230,12 +230,13 @@ func (b *Books) partnerOps() {
 			return out, err
 		}))
 
-	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Write, Title: text("Kontakte zusammengelegt", "Merged contacts"),
+	type merge2 struct {
+		Keep int64 `json:"keep" jsonschema:"who stays: money goes to their account, papers to their address"`
+		Gone int64 `json:"gone"`
+	}
+	op.Add(b.R, op.Op{Name: "mergePartners", Kind: op.Reach, Title: text("Kontakte zusammengelegt", "Merged contacts"),
 		About: "Two entries are the same company or person: everything of the second goes to the first."},
-		func(ctx context.Context, in struct {
-			Keep int64 `json:"keep"`
-			Gone int64 `json:"gone"`
-		}) (Partner, error) {
+		func(ctx context.Context, in merge2) (Partner, error) {
 			keep, err := b.partner(ctx, in.Keep)
 			if err != nil {
 				return keep, err
@@ -276,7 +277,17 @@ func (b *Books) partnerOps() {
 				return keep, err
 			}
 			return b.partner(ctx, keep.ID)
-		})
+		}, op.Card(func(ctx context.Context, in merge2) (string, string) {
+			keep, err := b.partner(ctx, in.Keep)
+			if err != nil {
+				return "", ""
+			}
+			gone, err := b.partner(ctx, in.Gone)
+			if err != nil {
+				return "", ""
+			}
+			return text("Ist "+gone.Name+" dasselbe wie "+keep.Name+"?", "Is "+gone.Name+" the same as "+keep.Name+"?").In(b.Lang()), ref("partner", keep.ID)
+		}))
 	op.Add(b.R, op.Op{Name: "removePartner", Kind: op.Write, Title: text("Kontakt entfernt", "Removed a contact"),
 		About: "Takes a contact out of the lists. Papers about them stay."},
 		func(ctx context.Context, in struct {
@@ -379,6 +390,18 @@ func (b *Books) sameOrNew(ctx context.Context, in PartnerInfo) (Partner, bool, e
 }
 
 func clean(id string) string { s, _ := vat.Shape(id); return s }
+
+// accountsOf are the accounts of others with the same name.
+func (b *Books) accountsOf(ctx context.Context, p Partner) ([]string, error) {
+	all, err := store.All[Partner](ctx, b.DB, partners+`WHERE id<>? AND ibans<>'[]'`, p.ID)
+	var out []string
+	for _, o := range all {
+		if expense.Same(o.Name, p.Name) {
+			out = union(out, o.IBANs)
+		}
+	}
+	return out, err
+}
 
 func (b *Books) savePartner(ctx context.Context, id int64, in PartnerInfo) (Partner, error) {
 	in.Party.Name = strings.TrimSpace(in.Party.Name)

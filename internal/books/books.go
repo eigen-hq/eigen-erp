@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,6 +57,8 @@ type Books struct {
 	// edits lets one change of a part at a time read the whole, change it and write it back: a person
 	// who types fast sends the next field while the last is still being saved.
 	edits sync.Mutex
+	// once lets one paper at a time go out, be cancelled or be billed: whoever comes second sees it done.
+	once sync.Mutex
 }
 
 // edit wraps an operation that changes a part of something, so that two at once both count.
@@ -157,6 +160,16 @@ func Change[T any](v T) Patch[T] {
 
 // Has says whether the patch names a field.
 func (p Patch[T]) Has(name string) bool { _, ok := p.raw[name]; return ok }
+
+// beyond says whether it changes anything but these.
+func (p Patch[T]) beyond(names ...string) bool {
+	for name := range p.raw {
+		if !slices.Contains(names, name) {
+			return true
+		}
+	}
+	return false
+}
 
 // On answers v with the change in it.
 func (p Patch[T]) On(v T) (T, error) {

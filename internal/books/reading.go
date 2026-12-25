@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -103,6 +104,7 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 		printed, pictures, r.pages = p.Text, p.Pictures, p.Pictures
 		for _, in := range p.Files {
 			if d, _, err := einvoice.Read(in.Data); err == nil {
+				d.Printed = otherwise(d, printed)
 				r.doc = d
 				return r, nil
 			}
@@ -125,6 +127,23 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 	var err error
 	r.doc, r.guess, err = ask(ctx, printed, pictures)
 	return r, err
+}
+
+var printedIBAN = regexp.MustCompile(`DE\d{20}`)
+
+// otherwise is the account a page prints where the data in the file names another, or "-" when the page
+// does not name the sum of the data. A page that is only a picture says nothing here.
+func otherwise(d expense.Doc, printed string) string {
+	page := strings.ToUpper(strings.NewReplacer(" ", "", "\u00a0", "", "\n", "", "\t", "", ".", "", ",", "", "'", "").Replace(printed))
+	if d.IBAN != "" && !strings.Contains(page, strings.ToUpper(d.IBAN)) {
+		if l := printedIBAN.FindString(page); l != "" {
+			return l
+		}
+	}
+	if strings.ContainsAny(page, "0123456789") && !strings.Contains(page, strings.Replace(d.Gross.Abs().Decimal(), ".", "", 1)) {
+		return "-"
+	}
+	return ""
 }
 
 // unread says of an expense that nobody knows yet what the paper says.
@@ -302,7 +321,7 @@ func (f form) doc() expense.Doc {
 	default:
 		d.Paid = f.Kind == "receipt"
 	}
-	if r, err := amount.Parse(f.Discount); err == nil && f.Within > 0 {
+	if r, err := amount.Parse(f.Discount); err == nil && r > 0 && r < 5000 && f.Within > 0 {
 		d.Early = sales.Early{Rate: amount.Rate(r), Days: f.Within}
 	}
 	for _, i := range f.Items {

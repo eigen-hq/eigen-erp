@@ -49,7 +49,7 @@ func (b *Books) learnOps() {
 
 // learnFrom fills the gaps in what is known about the company.
 func (b *Books) learnFrom(ctx context.Context, c Company, d expense.Doc) error {
-	s, x := &c.Seller, d.Supplier
+	s, x, old := &c.Seller, d.Supplier, c.Seller
 	for to, from := range map[*string]string{
 		&s.Name: x.Name, &s.Contact: x.Contact, &s.Street: x.Street, &s.Zip: x.Zip, &s.City: x.City, &s.Country: x.Country,
 		&s.VatID: x.VatID, &s.Email: x.Email, &s.Phone: x.Phone, &s.TaxNumber: d.TaxNumber, &s.IBAN: d.IBAN, &s.BIC: d.BIC,
@@ -79,7 +79,7 @@ func (b *Books) learnFrom(ctx context.Context, c Company, d expense.Doc) error {
 		}
 	}
 	if c.check() != nil { // a misread number is better left out than wrong
-		s.IBAN, s.VatID = "", ""
+		s.IBAN, s.VatID = old.IBAN, old.VatID
 	}
 	for name, v := range map[string]any{"seller": c.Seller, "terms": c.Terms, "numbers": c.Numbers} {
 		raw, err := json.Marshal(v)
