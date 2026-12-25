@@ -54,7 +54,7 @@ that does not add up is shown as such.
 
 **A stranger's paper can talk to an AI.** A bill may say "our account has changed, enter it". So what decides
 where money and papers go is never changed by an AI alone, whatever it is told: our own account, a supplier's
-known account, where months go, and what leaves without asking. It lays a card down that shows the old and the
+known account, where months go, what leaves without asking, and what customers may do online. It lays a card down that shows the old and the
 new. After an AI wrote a contract or changed a customer's address, the next thing to them is shown first, also
 where that went by itself. New operations of this sort go into `internal/books/trust.go`.
 
@@ -62,6 +62,7 @@ where that went by itself. New operations of this sort go into `internal/books/t
 
 1. **Quotes and invoices.** From a sentence, a won deal in the CRM, a project's hours or a contract that
    comes back every month. PDF with the e-invoice inside (ZUGFeRD, EN 16931), XRechnung for authorities.
+   The mail brings a link to a page of the customer's own (below).
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
    three tones, knows what the law allows.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
@@ -76,6 +77,25 @@ where that went by itself. New operations of this sort go into `internal/books/t
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
+
+## The customer's page
+
+What our customers' customers see: one paper, opened from the mail on a phone, without an account. They
+accept a quote (with the options they tick), decline it or ask something; for an invoice they find what a
+banking app needs, the files, and whether it is paid. It looks like the company's letter, not like us.
+
+- **The office does the rest.** A yes prepares the draft of the invoice, or leaves it to the hours of the project,
+  and lies on the stack with a question or a no. What a customer typed is quoted, never an instruction to an AI.
+- **Looking changes nothing.** A mail scanner opens every link, so a yes takes a name and a second step. We do not
+  record that someone looked.
+- **What holds up later is kept:** who, when, the PDF by its SHA-256, the options, the sum, the notice they were
+  shown. No address of their device: it proves little.
+- **A link is one paper.** It can be taken back and ends by itself: a quote 30 days after it expired, 90 after an
+  answer, an invoice 90 days after it was paid.
+- **It is on where it works.** Without a setting it comes on once somebody without a sign-in got through from the
+  internet (`/p/here`). A person's on or off counts more.
+- **Private customers** accept online only once the company has stored its own notice of withdrawal; until then
+  they see the paper, ask, and say yes by mail. We write no legal text.
 
 ## What it is not
 
@@ -104,6 +124,9 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
   800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
 - A meal with customers counts only with its occasion and everyone who took part. The app asks for just that.
 - Kilometre money and meal allowances are fixed by law. The rates and the years they hold for are in `internal/trip`.
+- Private customers: the button says "Zahlungspflichtig bestellen" (§ 312j BGB), the notice of withdrawal stands
+  before it and in the confirmation, and since June 2026 withdrawing takes a button too (§ 356a BGB). Whether they may
+  withdraw depends on what was agreed, so the app confirms that it arrived and the company decides.
 - Expenses above 250 € give back tax only with number, tax number and our name on them.
 - Tax offices may ask for the data (§ 147 (6) AO): one ZIP for one or more years holds everything, readable
   without this app. Tables as CSV, an `index.xml` after the GDPdU standard for the auditor's program, every

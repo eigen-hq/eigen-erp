@@ -60,10 +60,10 @@ func changes(names bool) string {
 	return s
 }
 
-func yes(col string) string { return `CASE WHEN ` + col + ` THEN 'ja' ELSE 'nein' END` }
+func yesNo(col string) string { return `CASE WHEN ` + col + ` THEN 'ja' ELSE 'nein' END` }
 
-// saying puts German words for what a column holds; what has none stays as it is.
-func saying(col string, m map[string]string) string {
+// inGerman puts German words for what a column holds; what has none stays as it is.
+func inGerman(col string, m map[string]string) string {
 	s := `CASE ` + col
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		s += ` WHEN '` + k + `' THEN '` + m[k] + `'`
@@ -129,9 +129,9 @@ func (x *pack) sheets() []sheet {
 			txt("Register", ""), txt("Kleinunternehmer", "ja oder nein"), txt("Umsatzsteuer", "nach vereinbarten oder vereinnahmten Entgelten"), txt("Voranmeldung", ""), txt("Kontenrahmen", ""), txt("Steuerberatung", ""))},
 		{Table: table("kontakte", "Kunden, Lieferanten und Mitarbeitende, die etwas ausgelegt haben", key(""), txt("Name", ""), num("Kundennummer", ""), num("Lieferantennummer", ""), txt("Zusatz", ""), txt("Strasse", ""), txt("PLZ", ""), txt("Ort", ""), txt("Land", ""),
 			txt("USt_IdNr", ""), txt("Steuernummer", ""), txt("IBAN", "bekannte Konten, das neueste zuerst"), txt("Privatperson", "ja oder nein"), txt("Angelegt", stamp)),
-			sql: `SELECT id, name, customer, supplier, party->>'extra', party->>'street', party->>'zip', party->>'city', party->>'country', party->>'vatId', tax_number, (SELECT group_concat(value,', ') FROM json_each(ibans)), ` + yes("private") + `, at FROM partner WHERE id IN (` + people + `) ORDER BY id`},
+			sql: `SELECT id, name, customer, supplier, party->>'extra', party->>'street', party->>'zip', party->>'city', party->>'country', party->>'vatId', tax_number, (SELECT group_concat(value,', ') FROM json_each(ibans)), ` + yesNo("private") + `, at FROM partner WHERE id IN (` + people + `) ORDER BY id`},
 		{Table: table("vertraege", "Was regelmäßig berechnet wird", key(""), to("Kontakt", "Kontakte"), to("Projekt", "Projekte"), txt("Name", ""), eur("Netto", "je Rechnung, ohne Umsatzsteuer"), num("Monate", "alle wie viele Monate"), day("Naechste", "Beginn der Zeit, die als nächstes berechnet wird"), day("Bis", "letzter Tag"), txt("Stand", ""), txt("Angelegt", stamp)),
-			sql: `SELECT id, partner, project, name, lines, months, next, until, ` + saying("state", map[string]string{"on": "läuft", "paused": "ruht", "ended": "beendet"}) + `, at FROM contract WHERE id IN (` + contracts + `) ORDER BY id`,
+			sql: `SELECT id, partner, project, name, lines, months, next, until, ` + inGerman("state", map[string]string{"on": "läuft", "paused": "ruht", "ended": "beendet"}) + `, at FROM contract WHERE id IN (` + contracts + `) ORDER BY id`,
 			row: func(v []any, put func(...any) error) error {
 				var lines []sales.Line
 				if err := json.Unmarshal([]byte(str(v[4])), &lines); err != nil {
@@ -141,12 +141,12 @@ func (x *pack) sheets() []sheet {
 				return put(v...)
 			}},
 		{Table: table("projekte", "Aufträge, auf die gebucht und abgerechnet wird", key(""), txt("Projektnummer", ""), txt("Name", ""), to("Kontakt", "Kontakte"), txt("Abrechnung", ""), eur("Stundensatz", "ohne Umsatzsteuer"), eur("Festpreis", "ohne Umsatzsteuer"), num("Geplante_Minuten", ""), txt("Stand", ""), txt("Angelegt", stamp)),
-			sql: `SELECT id, number, name, partner, ` + saying("billing", map[string]string{"hours": "nach Stunden", "fixed": "Festpreis", "none": "wird nicht berechnet"}) + `, rate, price, minutes, ` + saying("state", map[string]string{"open": "offen", "done": "fertig"}) + `, at FROM project WHERE id IN (` + jobsDone + `) ORDER BY id`},
+			sql: `SELECT id, number, name, partner, ` + inGerman("billing", map[string]string{"hours": "nach Stunden", "fixed": "Festpreis", "none": "wird nicht berechnet"}) + `, rate, price, minutes, ` + inGerman("state", map[string]string{"open": "offen", "done": "fertig"}) + `, at FROM project WHERE id IN (` + jobsDone + `) ORDER BY id`},
 		{Table: table("ausgangsbelege", "Rechnungen, Stornos und Angebote, die verschickt wurden", key(""), txt("Art", "Rechnung, Storno oder Angebot"), txt("Belegnummer", ""), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", "bei Angeboten: gültig bis"), to("Kontakt", "Kontakte"), txt("Empfaenger", "Name auf dem Papier"), txt("Betreff", ""),
 			to("Projekt", "Projekte"), to("Vertrag", "Vertraege"), to("Storniert", "Ausgangsbelege"), txt("Aus_Angebot", "Nummer des Angebots"), eur("Netto", ""), eur("Steuer", ""), eur("Brutto", ""), eur("Bezahlt", "Zahlungen und gewährtes Skonto"), txt("Stand", "heute"),
 			txt("Ausgestellt", stamp), txt("Verschickt", stamp), txt("Verschickt_an", ""), txt("Uebergeben_mit", "Monat, mit dem die Steuerberatung es bekam"), txt("Datei", "das Papier in diesem Paket"), txt("Datei_XML", "die E-Rechnung als Daten"), txt("SHA256", "Prüfsumme der Datei")),
-			sql: `SELECT d.id, ` + saying("d.kind", map[string]string{"invoice": "Rechnung", "cancellation": "Storno", "quote": "Angebot"}) + `, d.number, d.day, d.doc->>'from', d.doc->>'to', d.due, d.partner, d.doc->'buyer'->>'name', d.title, d.project, d.contract, d.refers, (SELECT number FROM document q WHERE q.id=d.quote),
-				d.net, d.gross-d.net, d.gross, d.paid, ` + saying("d.state", map[string]string{"open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt"}) + `, d.issued_at, d.sent_at, d.sent_to, d.handed, p.name, p.size, p.sha256, q.name, q.size, q.sha256
+			sql: `SELECT d.id, ` + inGerman("d.kind", map[string]string{"invoice": "Rechnung", "cancellation": "Storno", "quote": "Angebot"}) + `, d.number, d.day, d.doc->>'from', d.doc->>'to', d.due, d.partner, d.doc->'buyer'->>'name', d.title, d.project, d.contract, d.refers, (SELECT number FROM document q WHERE q.id=d.quote),
+				d.net, d.gross-d.net, d.gross, d.paid, ` + inGerman("d.state", map[string]string{"open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt"}) + `, d.issued_at, d.sent_at, d.sent_to, d.handed, p.name, p.size, p.sha256, q.name, q.size, q.sha256
 				FROM document d LEFT JOIN kit_file p ON p.id=d.pdf LEFT JOIN kit_file q ON q.id=d.xml WHERE d.id IN (` + docs + `) ORDER BY d.id`,
 			row: func(v []any, put func(...any) error) error {
 				dir := "rechnungen"
@@ -187,15 +187,17 @@ func (x *pack) sheets() []sheet {
 				}
 				return nil
 			}},
-		{Table: table("eingangsbelege", "Rechnungen und Quittungen, die wir bekommen haben", key("fehlt eine Zahl, wurde der Beleg vor diesem Zeitraum oder danach erfasst"), txt("Lieferant", "Name auf dem Beleg"), to("Kontakt", "Kontakte"), txt("Belegnummer", "Nummer des Lieferanten"), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", ""), txt("Wofuer", ""),
-			txt("Gutschrift", "ja: das Geld kommt zurück"), eur("Netto", ""), eur("Steuer", ""), eur("Brutto", ""), eur("Bezahlt", ""), txt("Zahlweg", ""), to("Ausgelegt_von", "Kontakte"), to("Projekt", "Projekte"), txt("Stand", ""), txt("Gelesen", "wodurch die Angaben erfasst wurden"), txt("Eingang", "wie der Beleg kam"), txt("Absender", ""),
+		{Table: table("antworten", "Was Kunden auf der Seite zu einem Beleg geantwortet haben, so wie sie es schrieben", key(""), to("Beleg", "Ausgangsbelege"), txt("Art", "Zusage, Absage, Frage oder Widerruf"), txt("Name", "wie eingetippt"), txt("Text", ""), eur("Netto", "bei einer Zusage"), eur("Brutto", "bei einer Zusage"), txt("SHA256", "Prüfsumme des Papiers, zu dem es gesagt wurde"), txt("Zeit", stamp)),
+			sql: `SELECT id, document, ` + inGerman("kind", map[string]string{"accepted": "Zusage", "declined": "Absage", "question": "Frage", "withdrawn": "Widerruf"}) + `, name, text, net, gross, sha256, at FROM reply WHERE document IN (` + docs + `) ORDER BY id`},
+		{Table: table("eingangsbelege", "Rechnungen und Quittungen, die wir bekommen haben", key("fehlt eine Zahl, wurde der Beleg vor diesem Zeitraum oder danach erfasst"), txt("Lieferant", "Name auf dem Beleg"), to("Kontakt", "Kontakte"), txt("Belegnummer", "Nummer des Lieferanten"), day("Datum", ""), day("Leistung_von", ""), day("Leistung_bis", ""), day("Faellig", ""), txt("Wofuer", ""), txt("Anlass", "der Bewirtung"), txt("Teilnehmer", "der Bewirtung"),
+			txt("Gutschrift", "ja: das Geld kommt zurück"), eur("Netto", ""), eur("Steuer", ""), eur("Brutto", ""), txt("Waehrung", "leer: Euro"), eur("Betrag_Waehrung", "wie auf dem Beleg, wenn er nicht in Euro ist"), eur("Bezahlt", ""), txt("Zahlweg", ""), to("Ausgelegt_von", "Kontakte"), to("Projekt", "Projekte"), txt("Stand", ""), txt("Gelesen", "wodurch die Angaben erfasst wurden"), txt("Eingang", "wie der Beleg kam"), txt("Absender", ""),
 			txt("Erfasst", stamp), txt("Uebergeben_mit", "Monat, mit dem die Steuerberatung ihn bekam"), txt("Datei", "der Beleg in diesem Paket"), txt("SHA256", "Prüfsumme der Datei")),
-			sql: `SELECT e.id, e.doc, e.partner, e.number, e.day, e.due, e.gross, e.paid, ` + saying("e.how", map[string]string{"transfer": "Überweisung", "card": "Karte oder Lastschrift", "cash": "bar", "person": "ausgelegt"}) + `, e.person, e.project, ` + saying("e.state", map[string]string{"ok": "geprüft", "look": "wartet auf Durchsicht", "reading": "wird gelesen", "gone": "verworfen"}) + `,
-				` + saying("e.read_by", map[string]string{"data": "Daten der E-Rechnung", "model": "KI-Modell", "person": "von Hand"}) + `, ` + saying("e.source", map[string]string{"upload": "hochgeladen", "hand": "von Hand eingetragen"}) + `, e.sender, e.at, e.handed, f.name, f.size, f.sha256
+			sql: `SELECT e.id, e.doc, e.partner, e.number, e.day, e.due, e.gross, e.paid, ` + inGerman("e.how", map[string]string{"transfer": "Überweisung", "card": "Karte oder Lastschrift", "cash": "bar", "person": "ausgelegt"}) + `, e.person, e.project, ` + inGerman("e.state", map[string]string{"ok": "geprüft", "look": "wartet auf Durchsicht", "reading": "wird gelesen", "gone": "verworfen"}) + `,
+				` + inGerman("e.read_by", map[string]string{"data": "Daten der E-Rechnung", "model": "KI-Modell", "person": "von Hand"}) + `, ` + inGerman("e.source", map[string]string{"upload": "hochgeladen", "hand": "von Hand eingetragen"}) + `, e.sender, e.at, e.handed, f.name, f.size, f.sha256
 				FROM expense e LEFT JOIN kit_file f ON f.id=e.file WHERE e.id IN (` + bills + `) OR e.id IN (` + dropped + `) ORDER BY e.id`,
 			row: func(v []any, put func(...any) error) error {
 				if v[11] == "verworfen" { // only that there was one: it may have been anything
-					return put(v[0], nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, v[11], nil, v[13], nil, v[15], nil, nil, nil)
+					return put(v[0], nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, v[11], nil, v[13], nil, v[15], nil, nil, nil)
 				}
 				var d expense.Doc
 				if err := json.Unmarshal([]byte(str(v[1])), &d); err != nil {
@@ -205,8 +207,16 @@ func (x *pack) sheets() []sheet {
 				if d.Credit {
 					credit, sign = "ja", -1
 				}
+				meal := expense.Meal{}
+				if d.Meal != nil {
+					meal = *d.Meal
+				}
+				var coin, abroad any
+				if d.Abroad() {
+					coin, abroad = d.Currency, sign*int64(d.Printed().Gross)
+				}
 				file := x.paper("eingang", str(v[4])+" "+d.Supplier.Name+" "+itoa(int(num64(v[0]))), v[17], v[18], v[19])
-				return put(v[0], d.Supplier.Name, v[2], v[3], v[4], or(d.From.String()), or(d.To.String()), v[5], d.Text, credit, sign*int64(d.Net()), sign*int64(d.Vat()), v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], file, v[19])
+				return put(v[0], d.Supplier.Name, v[2], v[3], v[4], or(d.From.String()), or(d.To.String()), v[5], d.Text, or(meal.Occasion), or(meal.Guests), credit, sign*int64(d.Net()), sign*int64(d.Vat()), v[6], coin, abroad, v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], file, v[19])
 			}},
 		{Table: table("eingangspositionen", "Wofür ein Eingangsbeleg war, nach Art der Kosten und Steuer", audit.Column{Name: "Beleg", About: "Nr in der Tabelle Eingangsbelege", Kind: audit.Whole, Key: true, Of: "Eingangsbelege"}, audit.Column{Name: "Teil", Kind: audit.Whole, Key: true},
 			txt("Kostenart", ""), num("Konto", "im eingestellten Kontenrahmen, bei geteilter Buchung das erste"), txt("Text", ""), txt("Steuer", ""), eur("Netto", ""), eur("Steuerbetrag", ""), eur("Brutto", "")),
@@ -237,18 +247,18 @@ func (x *pack) sheets() []sheet {
 			}},
 		{Table: table("kontobewegungen", "Was auf den Bankkonten geschah, wie es auf den Auszügen steht", key(""), to("Konto", "Konten"), day("Datum", ""), eur("Betrag", "unter null: Geld ging ab"), txt("Name", "Gegenseite"), txt("IBAN", "Gegenseite"), txt("Verwendungszweck", ""), txt("Referenz", ""),
 			txt("Stand", ""), txt("Zweck", "wofür, wenn kein Beleg dazugehört"), txt("Ohne_Beleg", "Grund, warum es keinen gibt"), txt("Zuordnung", "wie der Beleg dazu gefunden wurde"), txt("Uebergeben_mit", "Monat"), txt("Eingelesen", stamp)),
-			sql: `SELECT e.id, e.account, e.day, e.sum, e.name, e.iban, e.text, e.ref, ` + saying("e.state", map[string]string{"open": "offen", "done": "erklärt"}) + `, ` + saying("e.purpose", purposes()) + `, CASE WHEN l.id IS NULL THEN '' WHEN l.reason='' THEN 'Beleg fehlt' ELSE l.reason END,
-				` + saying("e.why", map[string]string{"number": "Nummer im Text", "transfer": "eigene Überweisung", "person": "Person und Betrag", "several": "mehrere Belege zusammen", "part": "Teilzahlung", "sum": "Betrag", "words": "Text", "before": "wie beim letzten Mal", "hand": "von Hand"}) + `, e.handed, e.at
+			sql: `SELECT e.id, e.account, e.day, e.sum, e.name, e.iban, e.text, e.ref, ` + inGerman("e.state", map[string]string{"open": "offen", "done": "erklärt"}) + `, ` + inGerman("e.purpose", purposes()) + `, CASE WHEN l.id IS NULL THEN '' WHEN l.reason='' THEN 'Beleg fehlt' ELSE l.reason END,
+				` + inGerman("e.why", map[string]string{"number": "Nummer im Text", "transfer": "eigene Überweisung", "person": "Person und Betrag", "several": "mehrere Belege zusammen", "part": "Teilzahlung", "sum": "Betrag", "words": "Text", "before": "wie beim letzten Mal", "hand": "von Hand"}) + `, e.handed, e.at
 				FROM entry e LEFT JOIN lost_paper l ON l.entry=e.id WHERE e.id IN (` + moves + `) ORDER BY e.id`},
 		{Table: table("zahlungen", "Welche Zahlung welchen Beleg bezahlt hat", key(""), to("Bewegung", "Kontobewegungen"), to("Ausgangsbeleg", "Ausgangsbelege"), to("Eingangsbeleg", "Eingangsbelege"), day("Datum", ""), eur("Betrag", ""), eur("Skonto", ""), txt("Weg", ""), txt("Uebergeben_mit", "Monat"), txt("Erfasst", stamp)),
-			sql: `SELECT id, entry, document, expense, day, sum, early, ` + saying("how", map[string]string{"bank": "Bank", "cash": "bar", "word": "auf Zuruf"}) + `, handed, at FROM payment WHERE id IN (` + pays + `) ORDER BY id`},
+			sql: `SELECT id, entry, document, expense, day, sum, early, ` + inGerman("how", map[string]string{"bank": "Bank", "cash": "bar", "word": "auf Zuruf"}) + `, handed, at FROM payment WHERE id IN (` + pays + `) ORDER BY id`},
 		{Table: table("mahnungen", "Erinnerungen an unbezahlte Rechnungen", key(""), to("Beleg", "Ausgangsbelege"), num("Stufe", ""), day("Datum", ""), day("Frist", ""), eur("Zuschlag", "Zinsen, Pauschale und Gebühr"), txt("Datei", "der Brief in diesem Paket"), txt("Erfasst", stamp)),
 			sql: `SELECT r.id, r.document, r.level, r.day, r.until, r.extra, r.at, d.number, f.name, f.size, f.sha256 FROM reminder r JOIN document d ON d.id=r.document LEFT JOIN kit_file f ON f.id=r.file WHERE r.day` + within + ` OR r.document IN (` + yearDocs + `) ORDER BY r.id`,
 			row: func(v []any, put func(...any) error) error {
 				return put(append(v[:6:6], x.paper("mahnungen", fmt.Sprintf("%s Stufe %d", str(v[7]), num64(v[2])), v[8], v[9], v[10]), v[6])...)
 			}},
 		{Table: table("stunden", "Gebuchte Arbeitszeit auf Projekten", key(""), to("Projekt", "Projekte"), txt("Person", x.whose()), day("Datum", ""), num("Minuten", ""), txt("Taetigkeit", ""), txt("Notiz", x.noted()), txt("Berechenbar", "ja oder nein"), to("Ausgangsbeleg", "Ausgangsbelege"), txt("Quelle", "leer: hier gebucht"), txt("Erfasst", stamp)),
-			sql: `SELECT id, project, person, day, minutes, activity, note, ` + yes("billable") + `, CASE WHEN document IN (` + docs + `) THEN document END, source, at FROM worked WHERE id IN (` + timeSpent + `) ORDER BY id`,
+			sql: `SELECT id, project, person, day, minutes, activity, note, ` + yesNo("billable") + `, CASE WHEN document IN (` + docs + `) THEN document END, source, at FROM worked WHERE id IN (` + timeSpent + `) ORDER BY id`,
 			row: func(v []any, put func(...any) error) error {
 				if !x.names {
 					v[2], v[6] = x.pseudonym(str(v[2])), nil
@@ -279,7 +289,7 @@ func (x *pack) sheets() []sheet {
 				return put(v...)
 			}},
 		{Table: table("protokoll", "Wer wann was getan hat. Dieses Protokoll wächst nur, das Programm ändert darin nichts", key(""), txt("Zeit", stamp), txt("Vorgang", ""), txt("Worum", ""), txt("Bezug", "Tabelle und Nr"), txt("Person", "leer: das Programm"), txt("Weg", ""), num("Nimmt_zurueck", "Nr des Vorgangs, der damit rückgängig wurde")),
-			sql: `SELECT a.id, a.at, CASE WHEN a.title_de='' THEN 'Vom Programm' ELSE a.title_de END, CASE WHEN a.id IN (SELECT act FROM kit_change WHERE tbl='expense' AND rid IN (` + dropped + `)) THEN 'verworfener Beleg' ELSE a.note END, a.ref, CASE WHEN a.via='rule' THEN '' ELSE a.by_name END, ` + saying("a.via", map[string]string{"page": "selbst auf der Seite", "chat": "Assistent im Gespräch, im Auftrag", "assistant": "eigener Assistent der Person", "auto": "Assistent von sich aus", "rule": "feste Regel des Programms"}) + `, a.undo_of
+			sql: `SELECT a.id, a.at, CASE WHEN a.title_de='' THEN 'Vom Programm' ELSE a.title_de END, CASE WHEN a.id IN (SELECT act FROM kit_change WHERE tbl='expense' AND rid IN (` + dropped + `)) THEN 'verworfener Beleg' ELSE a.note END, a.ref, CASE WHEN a.via='rule' THEN '' ELSE a.by_name END, ` + inGerman("a.via", map[string]string{"page": "selbst auf der Seite", "chat": "Assistent im Gespräch, im Auftrag", "assistant": "eigener Assistent der Person", "auto": "Assistent von sich aus", "rule": "feste Regel des Programms"}) + `, a.undo_of
 				FROM kit_act a WHERE a.id IN (SELECT act FROM kit_change WHERE id IN (` + changes(x.names) + `)) ORDER BY a.id`,
 			row: func(v []any, put func(...any) error) error {
 				if kind, id, ok := strings.Cut(str(v[4]), "/"); ok && tableNames[kind] != "" {
@@ -294,7 +304,7 @@ func (x *pack) sheets() []sheet {
 }
 
 var tableNames = map[string]string{"document": "Ausgangsbelege", "expense": "Eingangsbelege", "entry": "Kontobewegungen", "payment": "Zahlungen", "contract": "Vertraege", "partner": "Kontakte", "account": "Konten", "month": "Uebergaben",
-	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege"}
+	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege", "reply": "Antworten"}
 
 var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Faellig", "net": "Netto", "gross": "Brutto", "paid": "Bezahlt", "number": "Belegnummer", "partner": "Kontakt", "project": "Projekt", "handed": "Uebergeben_mit", "purpose": "Zweck",
 	"sum": "Betrag", "early": "Skonto", "how": "Zahlweg", "name": "Name", "balance": "Kontostand", "balance_day": "Stand_vom", "sent_at": "Verschickt", "sent_to": "Verschickt_an", "issued_at": "Ausgestellt", "why": "Zuordnung", "person": "Person", "minutes": "Minuten", "note": "Notiz", "title": "Betreff",
@@ -303,8 +313,8 @@ var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Fae
 var stateNames = map[string]string{"draft": "Entwurf", "open": "offen", "paid": "bezahlt", "cancelled": "storniert", "lost": "aufgegeben", "sent": "verschickt", "accepted": "angenommen", "declined": "abgelehnt",
 	"ok": "geprüft", "look": "wartet auf Durchsicht", "reading": "wird gelesen", "gone": "verworfen", "done": "erledigt", "on": "läuft", "paused": "ruht", "ended": "beendet"}
 
-// quiet fields say nothing about the books, or something nobody asked for, such as a phone number.
-var quiet = map[string]bool{"pages": true, "file": true, "pdf": true, "xml": true, "hint": true, "crm": true, "unsure": true, "party.email": true, "party.phone": true, "party.contact": true, "wait_until": true}
+// unasked fields say nothing about the books, or something nobody asked for, such as a phone number.
+var unasked = map[string]bool{"pages": true, "file": true, "pdf": true, "xml": true, "hint": true, "crm": true, "unsure": true, "party.email": true, "party.phone": true, "party.contact": true, "wait_until": true}
 
 // changed writes a row for every field a change touched. Fields that hold a document are opened one step.
 func changed(v []any, put func(...any) error) error {
@@ -317,7 +327,7 @@ func changed(v []any, put func(...any) error) error {
 	maps.Copy(all, after)
 	for _, f := range slices.Sorted(maps.Keys(all)) {
 		switch {
-		case before[f] == after[f], quiet[f], table == "partner" && f == "note", table == "document" && strings.HasPrefix(f, "doc."):
+		case before[f] == after[f], unasked[f], table == "partner" && f == "note", table == "document" && strings.HasPrefix(f, "doc."):
 			continue
 		case num64(v[8]) == 1 && f != "state": // of what was thrown away only that it was
 			continue

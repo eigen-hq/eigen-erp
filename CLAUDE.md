@@ -27,9 +27,9 @@ it should feel, what the AI decides alone.
 
 `internal/amount` money without rounding surprises · `internal/vat` German VAT · `internal/sales` documents and their totals ·
 `internal/einvoice` EN 16931 both ways · `internal/paper` the letters · `internal/expense` papers that come in and what is wrong with them ·
-`internal/bank` statements · `internal/match` which payment pays what · `internal/dunning` reminders ·
-`internal/accounts` SKR03/04 · `internal/datev` the hand-over · `internal/outlook` the account in the next weeks · `internal/pay` IBAN, GiroCode, SEPA · `internal/books`
-the office itself: operations, work in the background, the example (`demo*.go`) · `web/src` the pages: `pages`, `cards` (what waits for a yes),
+`internal/trip` kilometres and days away · `internal/bank` statements · `internal/match` which payment pays what · `internal/dunning` reminders ·
+`internal/accounts` SKR03/04 · `internal/datev` the hand-over · `internal/audit` the data for the tax office · `internal/outlook` the account in the next weeks · `internal/pay` IBAN, GiroCode, SEPA · `internal/books`
+the office itself: operations, work in the background, what customers see without an account (`link*.go`), the example (`demo*.go`) · `web/src` the pages: `pages`, `cards` (what waits for a yes),
 `parts` · `kit/scan` PDFs
 
 ## Before you hand over

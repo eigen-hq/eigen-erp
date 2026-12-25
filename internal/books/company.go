@@ -31,6 +31,7 @@ type Company struct {
 	Advisor   Advisor `json:"advisor"`
 	Alone     Alone   `json:"alone"`
 	Greeting  string  `json:"greeting" jsonschema:"how the company ends its mails, such as Viele Grüße, Mia Sommer"`
+	Online    Online  `json:"online" jsonschema:"what customers may do on their own page for a paper"`
 }
 
 // Look is what the letters look like.
@@ -138,6 +139,8 @@ type CompanyView struct {
 	// Next are the numbers the next papers get.
 	Next Numbers `json:"next" jsonschema:"the numbers the next papers get"`
 	Mail bool    `json:"mail" jsonschema:"mail can be sent from here"`
+	// Links says whether customers can open their pages now, also where nobody set it.
+	Links bool `json:"links" jsonschema:"customers can open their own page for a paper"`
 	// Page is an example of a letter, when asked for.
 	Page *paper.Page `json:"page,omitempty"`
 }
@@ -184,7 +187,7 @@ func (b *Books) companyOps() {
 			return v, err
 		})
 	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
-		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months and what goes out without asking take a person's yes: use confirmCompany for those."},
+		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those."},
 		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
 		}) (CompanyView, error) {
@@ -328,7 +331,7 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 	if err != nil {
 		return CompanyView{}, err
 	}
-	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo}
+	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c)}
 	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
 	for _, g := range d.Gaps() {
 		if g.Where == "company" {

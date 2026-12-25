@@ -43,8 +43,8 @@ func main() {
 		Name: "erp", Title: about.Name, Version: version, Migrations: books.Migrations(), UI: ui,
 		Setup:      func(k *app.Kit) error { b = books.New(k); return nil },
 		Prompt:     func(context.Context, *app.Kit) string { return books.Prompt },
-		Public:     func(_ *app.Kit, mux *http.ServeMux) { b.Download(mux) },
 		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
+		Public:     func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux) },
 		Demo:       func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
 		DemoPeople: books.DemoPeople, DemoModel: books.DemoModel,
 	})

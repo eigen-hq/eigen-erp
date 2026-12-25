@@ -144,3 +144,25 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await page.goto(`/to/expense/${own.split("/").pop()}`);
   await expect(page).toHaveURL(new RegExp(`${own}$`));
 });
+
+test("a customer accepts a quote on their own page, and the office knows at once", async ({ page, browser }) => {
+  await page.goto("/income/18");
+  const link = (await page.getByRole("link", { name: /^Seite des Kunden/ }).getAttribute("href"))!;
+  // Someone else on a phone, who has nothing but the link.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "de-DE" });
+  const guest = await phone.newPage();
+  await guest.goto(link);
+  await guest.getByLabel("Das möchte ich auch").check();
+  await expect(guest.locator(".bar")).toContainText("10.248,28 €");
+  await guest.locator(".bar").getByRole("button", { name: "Angebot annehmen" }).click();
+  await guest.getByLabel("Ihr Vor- und Nachname").fill("Anna Lindgren");
+  await guest.getByRole("button", { name: "Angebot annehmen" }).click();
+  await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Angenommen. Vielen Dank.");
+  expect(await phone.cookies()).toEqual([]);
+  // The page that was open all along says so without being loaded again.
+  await expect(page.getByText(/^Vom Kunden angenommen.*durch Anna Lindgren, mit Beleuchtung unter der Platte$/)).toBeVisible();
+  await card(page, /^Café Lindgren nimmt an/);
+  await page.getByRole("link", { name: "Entwurf der Rechnung" }).click();
+  await expect(page.locator("aside").getByText("10.248,28 €")).toBeVisible();
+  await phone.close();
+});
