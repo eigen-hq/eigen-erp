@@ -604,6 +604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dropCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deleted the calendar address
+         * @description Ends the person's calendar subscription: the address stops at once, and their calendar gets nothing new from here.
+         */
+        post: operations["dropCalendarAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dropPrice": {
         parameters: {
             query?: never;
@@ -718,6 +738,26 @@ export interface paths {
          * @description What one act changed, row by row, before and after.
          */
         post: operations["getAct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calendar address
+         * @description Whether the person sees their dates from here in their own calendar (phone, Google, Outlook), and the page where they add it. Use it for: how do I get this into my calendar. The page adds it with one button; you never get to see the address.
+         */
+        post: operations["getCalendarAddress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1898,6 +1938,26 @@ export interface paths {
          * @description Takes a contact out of the lists. Papers about them stay.
          */
         post: operations["removePartner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/renewCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New calendar address
+         * @description Gives the person's calendar a new address, for when the old one got into the wrong hands. The old one stops at once, so they add the calendar anew on every device; the page has the new one.
+         */
+        post: operations["renewCalendarAddress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10751,6 +10811,48 @@ export interface operations {
             };
         };
     };
+    dropCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     dropPrice: {
         parameters: {
             query?: never;
@@ -11168,6 +11270,51 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true once the person wants it: makes an address if there is none yet */
+                    create?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
                     };
                 };
             };
@@ -17901,6 +18048,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    renewCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */

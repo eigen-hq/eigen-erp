@@ -56,6 +56,7 @@ func main() {
 		Short:     func(ctx context.Context, p desk.Proposal) app.Short { return b.Short(ctx, p) },
 		Waiting:   func(ctx context.Context, _ *app.Kit) ([]app.Waiting, error) { return b.Waiting(ctx) },
 		Answers:   func(ctx context.Context, _ *app.Kit) mail.Who { return b.Answers(ctx) },
+		Calendar:  func(ctx context.Context, _ *app.Kit) ([]app.Entry, error) { return b.Calendar(ctx) },
 		WorksWith: []string{"crm", "hr"},
 		Shortcuts: []app.Shortcut{
 			{Name: words.T{De: "Sagen, was ansteht", En: "Say what is up"}, URL: "/?say"},

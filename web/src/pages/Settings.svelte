@@ -1,8 +1,10 @@
 <script lang="ts">
   // How the office does things: the letterhead with the letter beside it,
   // what is usually agreed, and what goes out without asking.
+  import { tick } from "svelte";
   import { at, data, Doing, fileURL, go, t, upload, wrong } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
+  import Calendar from "@cell/app/Calendar.svelte";
   import Install from "@cell/app/Install.svelte";
   import Look from "@cell/app/Look.svelte";
   import Routines from "@cell/app/Routines.svelte";
@@ -56,9 +58,14 @@
     ["customers", t("Kunden", "Customers")],
     ["tax", t("Steuer", "Tax")],
     ["alone", t("Von selbst", "By itself")],
-    ["look", t("Aussehen", "Look")],
+    ["look", t("Für dich", "For you")],
   ];
-  const on = $derived(parts.find((p) => at.path === "/settings/" + p[0])?.[0] ?? "letter");
+  // The app's parts all have one address for these two; here they stand on tabs.
+  const called: Record<string, string> = { "#calendar": "look", "#routines": "alone" };
+  let hash = $state(location.hash);
+  const on = $derived(parts.find((p) => at.path === "/settings/" + p[0])?.[0] ?? (at.path === "/settings" ? called[hash] : undefined) ?? "letter");
+  const there = $derived(!!v);
+  $effect(() => void (there && called[hash] && tick().then(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }))));
   type Seller = NonNullable<Change["seller"]>;
   const fields: [keyof Seller, string, string?][] = [
     ["name", t("Name der Firma", "Name of the company"), "wide"],
@@ -109,6 +116,7 @@
   };
 </script>
 
+<svelte:window onhashchange={() => (hash = location.hash)} />
 {#snippet only()}<small class="only"><Icon name="lock" size={14} />{t(`Das ändert nur ${who}.`, `Only ${who} can change this.`)}</small>{/snippet}
 
 <div class="page">
@@ -255,6 +263,7 @@
       <Routines ideas={[t("Sag mir jeden Montag um 8, wer uns noch Geld schuldet und was diese Woche zu zahlen ist", "Tell me every Monday at 8 who still owes us money and what is to be paid this week"), t("Jeden Freitag um 15 Uhr: Welche Angebote sind noch ohne Antwort?", "Every Friday at 3 pm: which quotes have no answer yet?"), t("Am 1. jedes Monats: Was haben wir letzten Monat verdient, und wofür ging das Geld weg?", "On the 1st of every month: what did we earn last month, and where did the money go?")]} />
     </section>
   {:else}
+    <Calendar about={t("Was bis wann zu zahlen und zu melden ist, wann Geld kommen soll und bis wann Angebote gelten, mit Namen und Beträgen.", "What to pay and report until when, when money should come, and until when quotes hold, with names and sums.")} />
     <section class="card"><Look /></section>
     <Install />
   {/if}
