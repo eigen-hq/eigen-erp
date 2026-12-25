@@ -254,6 +254,18 @@ func TestNoReturnIsForgotten(t *testing.T) {
 	if got := o.asksVat(); got != "2026-04" {
 		t.Errorf("March is theirs: %q", got)
 	}
+	// So is what went along with a later month.
+	o = newOffice(t)
+	o.invoice(cafe)
+	o.day(2026, 4, 2)
+	o.invoice(cafe)
+	o.day(2026, 5, 5)
+	do[any](o, "handOverMonth", `{"month":"2026-04"}`)
+	o.own("")
+	o.day(2026, 5, 20)
+	if v := o.vat("2026-03", "81=1000", 19000); !v.Handed {
+		t.Errorf("went along: %+v", v)
+	}
 }
 
 // A correction reports what belongs into that time, and leaves the bills where they were reported.

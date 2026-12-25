@@ -661,10 +661,14 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	return v, err
 }
 
-// handedOver says whether all months of a stretch went to a tax advisor.
+// handedOver says whether all months of a stretch went to a tax advisor, also those that went along with a later one.
 func (b *Books) handedOver(ctx context.Context, p taxPeriod) (bool, error) {
-	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM month WHERE handed_at<>'' AND month BETWEEN ? AND ?`, p.From.Format("2006-01"), p.To.Format("2006-01"))
-	return n > 0 && n == int(p.To.Month())-int(p.From.Month())+1, err
+	for d := p.From; !d.After(p.To.Time); d = months(d, 1) {
+		if m, err := b.month(ctx, d.Format("2006-01")); err != nil || m.State != "handed" {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // buyers are the names behind what we owe the tax for because we bought it.
