@@ -2,7 +2,7 @@
   // The account as a curve: what was, where it stands, and where it is going
   // by everything known today. The pointer or the arrow keys walk along it.
   import { day, moves, shortDay, t } from "@cell/app";
-  import { about, eur, exact, signed, type Today } from "../lib.ts";
+  import { about, eur, exact, pageOf, signed, type Today } from "../lib.ts";
   let { past, outlook, balance }: { past: Today["past"]; outlook: Today["outlook"]; balance: number } = $props();
 
   let w = $state(900);
@@ -81,7 +81,7 @@
     <table>
       <tbody>
         {#each outlook.items as i, n (n)}
-          <tr><td>{shortDay(i.day)}</td><td>{#if i.id}<a class="lk" href={i.id.startsWith("document/") ? i.id.replace("document", "/income") : i.id.startsWith("expense/") ? i.id.replace("expense", "/expenses") : "/regular"}>{i.name}</a>{:else}{i.name}{/if}<small>{i.kind === "invoice" ? t("offene Rechnung", "open invoice") : i.kind === "bill" ? t("zu zahlen", "to pay") : i.kind === "contract" ? t("Vertrag", "contract") : t("kommt regelmäßig", "comes regularly")}</small></td><td class:in={i.sum > 0}>{signed(i.sum)}</td></tr>
+          <tr><td>{shortDay(i.day)}</td><td>{#if i.id}<a class="lk" href={pageOf(i.id)}>{i.name}</a>{:else}{i.name}{/if}<small>{i.kind === "invoice" ? t("offene Rechnung", "open invoice") : i.kind === "bill" ? t("zu zahlen", "to pay") : i.kind === "contract" ? t("Vertrag", "contract") : t("kommt regelmäßig", "comes regularly")}</small></td><td class:in={i.sum > 0}>{signed(i.sum)}</td></tr>
         {/each}
       </tbody>
     </table>
