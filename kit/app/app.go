@@ -224,7 +224,7 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 		k.Cell.Post = &mail.Box{SMTP: mail.Server{Host: h, Port: number("SMTP_PORT", 2525), TLS: env("SMTP_TLS", "none")}, User: env("SMTP_USER", ""), Password: env("SMTP_PASSWORD", ""), Address: env("MAIL_FROM", env("SMTP_USER", "")), Name: a.Title,
 			IMAP: mail.Server{Host: env("SHARED_IMAP_HOST", ""), Port: number("SHARED_IMAP_PORT", 993), TLS: "tls"}}
 	}
-	k.Agent = &agent.Agent{R: k.R, AI: k.AI, Hub: k.Hub, Files: k.Files, App: a.Title, Company: func() string { return k.Company(context.Background()) }, Zone: k.Jobs.Zone, Base: ctx,
+	k.Agent = &agent.Agent{R: k.R, AI: k.AI, Hub: k.Hub, Files: k.Files, App: a.Title, Company: func() string { return k.Company(context.Background()) }, Zone: k.Jobs.Zone, Base: ctx, Cell: k.Cell,
 		Prompt: func(ctx context.Context) string {
 			if a.Prompt == nil {
 				return ""

@@ -2,6 +2,7 @@
 // frame stays and only the page changes.
 import { tick } from "svelte";
 import { moves } from "./alive.ts";
+import { pathOf } from "./prose.ts";
 
 let path = $state(location.pathname);
 let query = $state.raw(new URLSearchParams(location.search));
@@ -52,5 +53,11 @@ export function links(node: HTMLElement) {
   history.scrollRestoration = "manual";
   node.addEventListener("click", click);
   addEventListener("popstate", pop);
+  // Another app leads to a thing here by its ref: /to/company/12.
+  if (path.startsWith("/to/")) {
+    history.replaceState(null, "", pathOf(decodeURIComponent(path.slice(4))) ?? "/");
+    path = location.pathname;
+    query = new URLSearchParams(location.search);
+  }
   return { destroy: () => (node.removeEventListener("click", click), removeEventListener("popstate", pop)) };
 }

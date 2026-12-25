@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/ai"
+	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/files"
@@ -38,11 +39,14 @@ type Agent struct {
 	Zone    func() *time.Location
 	// Prompt adds what the app's agent has to know: what the app is about and what is true today.
 	Prompt func(ctx context.Context) string
+	// Cell leads to the other apps' tools; nil: there are none.
+	Cell *cell.Cell
 	// Base is the context talks run under, so they outlive the request that started them.
 	Base context.Context
 
 	mu      sync.Mutex
 	running map[int64]*run
+	other   map[string]others // by person
 }
 
 type run struct{ stop context.CancelFunc }
@@ -130,10 +134,11 @@ func (a *Agent) Register(d *desk.Desk) {
 			if err != nil {
 				return talkOut{}, err
 			}
-			turns, err := a.turns(ctx, in.Talk)
 			a.mu.Lock()
-			defer a.mu.Unlock()
-			return talkOut{Talk: t, Turns: turns, Running: a.running[in.Talk] != nil}, err
+			running := a.running[in.Talk] != nil // before the turns: once it has ended, they are all there
+			a.mu.Unlock()
+			turns, err := a.turns(ctx, in.Talk)
+			return talkOut{Talk: t, Turns: turns, Running: running}, err
 		})
 	op.Add(a.R, op.Op{Name: "stopTalk", Kind: op.Read, Title: words.T{De: "Agenten anhalten", En: "Stop the agent"}, Closed: own,
 		About: "Stops the answer that is on its way."},
@@ -338,7 +343,14 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 		last := &msgs[len(msgs)-1]
 		last.Text += "\n\n[They are looking at " + ref + " while they write this.]"
 	}
-	return a.loop(ctx, "talk", msgs, a.tools(me, nil), rounds,
+	tools, o := a.tools(me, nil), a.others(ctx)
+	if o.tool != nil {
+		tools = append(tools, *o.tool)
+	}
+	if o.away {
+		msgs[0].Text += "\n\nThe company's other apps do not answer at the moment. If something would come from one of them, say that you cannot look there right now."
+	}
+	return a.loop(ctx, "talk", msgs, tools, o, rounds,
 		func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
 		func(b body) error {
 			if len(b.Steps) > 0 {
@@ -424,7 +436,7 @@ func (a *Agent) tools(me who.Person, only []string) []ai.Tool {
 const most = 24_000 // characters of a tool's answer the model reads
 
 // loop lets the model work until it answers without calling a tool.
-func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai.Tool, rounds int, on func(string), keep func(body) error) error {
+func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai.Tool, o others, rounds int, on func(string), keep func(body) error) error {
 	lang := who.From(ctx).Lang
 	for range rounds {
 		m, err := a.AI.Chat(ctx, ai.Req{What: what, Msgs: msgs, Tools: tools, On: on})
@@ -444,13 +456,20 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 			}
 			b := body{Msg: ai.Msg{Role: "tool", CallID: c.ID}}
 			// Each call is an act of its own in the log.
-			out, err := a.R.Run(ctx, c.Name, c.Args)
-			step := Step{Op: c.Name, Title: c.Name, OK: err == nil}
-			if o := a.R.Get(c.Name); o != nil {
-				step.Title = o.Title.In(lang)
+			var out any
+			var err error
+			step := Step{Op: c.Name, Title: c.Name}
+			if c.Name == useOther && o.tool != nil {
+				out, step.Title, err = a.use(ctx, o, c.Args)
+			} else {
+				if x := a.R.Get(c.Name); x != nil {
+					step.Title = x.Title.In(lang)
+				}
+				out, err = a.R.Run(ctx, c.Name, c.Args)
 			}
+			step.OK = err == nil
 			var text []byte
-			if err != nil {
+			if err != nil && out == nil {
 				f := fault.Of(err)
 				if f.Status >= 500 {
 					slog.Error("tool", "op", c.Name, "error", err)
@@ -483,7 +502,7 @@ func (a *Agent) loop(ctx context.Context, what string, msgs []ai.Msg, tools []ai
 func (a *Agent) Work(ctx context.Context, what, task string, tools []string, rounds int) (string, error) {
 	me := who.From(ctx)
 	last := ""
-	err := a.loop(ctx, what, []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}, a.tools(me, tools), rounds, nil, func(b body) error {
+	err := a.loop(ctx, what, []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}, a.tools(me, tools), others{}, rounds, nil, func(b body) error {
 		if b.Role == "assistant" && b.Text != "" {
 			last = b.Text
 		}

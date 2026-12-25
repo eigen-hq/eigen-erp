@@ -26,6 +26,8 @@ type None struct{}
 type Me struct {
 	Person  who.Person `json:"person"`
 	App     string     `json:"app"`
+	Title   string     `json:"title" jsonschema:"the app's name for people"`
+	URL     string     `json:"url" jsonschema:"where the app is; <url>/to/company/12 opens the thing with this ref"`
 	Version string     `json:"version"`
 	Company string     `json:"company" jsonschema:"the company's name; empty: nobody said it yet"`
 	Zone    string     `json:"zone"`
@@ -71,7 +73,7 @@ func (k *Kit) operations() {
 	op.Add(k.R, op.Op{Name: "getMe", Kind: op.Read, Title: words.T{De: "Wer ich bin", En: "Who I am"},
 		About: "Who is signed in, the company, and what works here (a model, speech, other apps)."},
 		func(ctx context.Context, _ None) (Me, error) {
-			m := Me{Person: who.From(ctx), App: k.App.Name, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != ""}
+			m := Me{Person: who.From(ctx), App: k.App.Name, Title: k.App.Title, URL: k.Config.URL, Version: k.App.Version, Company: k.Company(ctx), Zone: k.Config.Zone.String(), Demo: k.Demo, Model: k.AI.Ready(), Speech: k.AI.Ready() && k.AI.Speech != "", Tools: k.Cell.Tools != ""}
 			if f := k.AI.Still(); f != nil {
 				s := f.Say(m.Person.Lang)
 				m.Still = &s
