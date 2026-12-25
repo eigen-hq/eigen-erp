@@ -268,9 +268,9 @@ func (b *Books) mealsToTell(ctx context.Context) ([]app.Waiting, error) {
 	return out, nil
 }
 
-// lettersToFill is what is missing on our papers while a first one waits to go out.
+// lettersToFill is what is missing on our papers while a first one waits to go out, or someone is to be reminded.
 func (b *Books) lettersToFill(ctx context.Context) ([]app.Waiting, error) {
-	first, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(at),'') FROM document WHERE state='draft'`)
+	first, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(at),'') FROM document WHERE state='draft' OR kind='invoice' AND state='open' AND due<?`, b.Today().String())
 	if err != nil || first == "" {
 		return nil, err
 	}
@@ -282,5 +282,5 @@ func (b *Books) lettersToFill(ctx context.Context) ([]app.Waiting, error) {
 	for _, g := range c.Gaps {
 		says = append(says, g.Says)
 	}
-	return []app.Waiting{{Ref: "start", At: first, Title: text("Für gültige Rechnungen fehlt noch etwas", "Something is missing for valid invoices").In(b.lang(ctx)), Why: strings.Join(says, " ")}}, nil
+	return []app.Waiting{{Ref: "start", At: first, Title: text("Für Rechnungen und Erinnerungen fehlt noch etwas", "Something is missing for invoices and reminders").In(b.lang(ctx)), Why: strings.Join(says, " ")}}, nil
 }

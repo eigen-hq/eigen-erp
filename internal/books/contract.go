@@ -2,6 +2,8 @@ package books
 
 import (
 	"context"
+	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/eigen-hq/eigen-kit/words"
 )
 
@@ -221,9 +224,42 @@ func (b *Books) offer(ctx context.Context, id int64, why words.T, rank int) erro
 	if d, _, _, err = b.whole(ctx, d); err != nil {
 		return err
 	}
-	return b.propose(ctx, desk.Proposal{Op: "sendDocument", Kind: "document", Ref: ref("document", id), Rank: rank}, documentID{id},
-		text(b.nameIn(d, "de")+" über "+d.Gross.Text("de", "EUR"), b.nameIn(d, "en")+" over "+d.Gross.Text("en", "EUR")), why,
+	return b.propose(ctx, desk.Proposal{Op: "sendDocument", Kind: "document", Ref: ref("document", id), Rank: rank}, documentID{id}, b.offered(d), why,
 		text("Sie bleibt ein Entwurf, und wir bekommen dafür kein Geld.", "It stays a draft, and we get no money for it."))
+}
+
+func (b *Books) offered(d Document) words.T {
+	return text(b.nameIn(d, "de")+" über "+d.Gross.Text("de", "EUR"), b.nameIn(d, "en")+" over "+d.Gross.Text("en", "EUR"))
+}
+
+// retitle keeps the sum on a card true: the draft under it was changed, or the tax on it.
+func (b *Books) retitle(c store.Changed) {
+	if !slices.Contains(c.Tables, "document") && !slices.Contains(c.Tables, "setting") {
+		return
+	}
+	ctx := who.With(context.Background(), who.Person{Via: who.Rule})
+	cards, err := store.All[struct {
+		ID    int64  `json:"id"`
+		Title string `json:"title"`
+		Paper int64  `json:"paper"`
+	}](ctx, b.DB, `SELECT p.id, p.title, d.id AS paper FROM proposal p JOIN document d ON p.ref='document/'||d.id WHERE p.op='sendDocument' AND p.kind='document' AND p.state IN ('open','later') AND d.state='draft'`)
+	if err != nil || len(cards) == 0 {
+		return
+	}
+	go func() { // whoever hears of a change does not write in it
+		for _, x := range cards {
+			d, err := b.document(ctx, x.Paper)
+			if err == nil {
+				d, _, _, err = b.whole(ctx, d)
+			}
+			if title := b.offered(d).Both(); err == nil && title != x.Title {
+				_, _, err = b.DB.Exec(ctx, `UPDATE proposal SET title=? WHERE id=?`, title, x.ID)
+			}
+			if err != nil {
+				slog.Error("the title of a card", "proposal", x.ID, "error", err)
+			}
+		}
+	}()
 }
 
 // endOfMonth is the last day of a month.

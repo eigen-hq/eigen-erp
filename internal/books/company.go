@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -320,7 +321,16 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	if err != nil {
 		return CompanyView{}, err
 	}
+	if len(old.sender()) > 0 && len(c.sender()) == 0 {
+		b.chaseSoon(ctx) // now it can say who writes and where the money goes
+	}
 	return b.companyView(ctx)
+}
+
+// sender is what is missing about us on a letter that asks for money.
+func (c Company) sender() []sales.Gap {
+	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
+	return slices.DeleteFunc(d.Gaps(), func(g sales.Gap) bool { return g.Where != "company" || g.Name == "seller-tax" })
 }
 
 func (c *Company) check() error {

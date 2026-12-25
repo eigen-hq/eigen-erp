@@ -17,6 +17,7 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 type remindIn struct {
@@ -37,6 +38,9 @@ type ReminderView struct {
 	Total  amount.Cents   `json:"total"`
 	Mail   Mail           `json:"mail"`
 	Sent   bool           `json:"sent,omitempty"`
+	// Partner is who gets it, Gaps what is missing about us before it may go out.
+	Partner int64 `json:"partner,omitempty"`
+	Gaps    []Gap `json:"gaps,omitempty" jsonschema:"what is missing about the company before it may go out: enter it with updateCompany"`
 }
 
 func (b *Books) dunningOps() {
@@ -138,7 +142,10 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 	if step.Interest && !p.Private {
 		r.Lump = dunning.LumpSum
 	}
-	v = ReminderView{Letter: r, Page: b.page(c, r.Read), Name: r.Name(), Text: r.Text(), Total: r.Total()}
+	v = ReminderView{Letter: r, Page: b.page(c, r.Read), Name: r.Name(), Text: r.Text(), Total: r.Total(), Partner: p.ID}
+	for _, g := range c.sender() {
+		v.Gaps = append(v.Gaps, b.gap(ctx, g))
+	}
 	who := ""
 	if r.Buyer.Contact != "" {
 		who = " " + r.Buyer.Contact
@@ -187,14 +194,23 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 				fmt.Sprintf("%s was reminded today already. | Two letters about the same invoice on one day look like a mistake. | The next one can go from tomorrow on.", v.Letter.Buyer.Name))
 		}
 	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return v, err
+	}
+	if g := c.sender(); len(g) > 0 {
+		var de, en []string
+		for _, x := range g {
+			w := gapWords(x)
+			de, en = append(de, w.De), append(en, w.En)
+		}
+		return v, fault.New(409, "not-ready", "Auf der Erinnerung steht noch nicht alles über euch. | "+strings.Join(de, " ")+" | Trag es in den Einstellungen ein, dann kann sie raus.",
+			"The reminder does not say everything about you yet. | "+strings.Join(en, " ")+" | Enter it in the settings, then it can go out.").Then("updateCompany")
+	}
 	if v.Mail.To == "" {
 		return v, noAddress(v.Letter.Buyer.Name)
 	}
 	if err := b.canMail(); err != nil {
-		return v, err
-	}
-	c, err := b.company(ctx)
-	if err != nil {
 		return v, err
 	}
 	for _, d := range docs {
@@ -222,6 +238,11 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	store.Note(ctx, ref("document", docs[0].ID), v.Name+", "+v.Letter.Buyer.Name)
 	return v, b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if err := b.agreed(ctx, docs[0].Partner); err != nil {
+			return err
+		}
+		if p, err := b.partner(ctx, docs[0].Partner); err != nil {
+			return err
+		} else if err := b.firstAddress(ctx, p, v.Mail.To); err != nil {
 			return err
 		}
 		for _, d := range docs {
@@ -303,7 +324,7 @@ func (b *Books) chase(ctx context.Context) error {
 		}
 		g.docs, g.level = append(g.docs, d), max(g.level, n)
 	}
-	if len(groups) == 0 {
+	if len(groups) == 0 || len(c.sender()) > 0 { // the first page asks for what is missing about us
 		return nil
 	}
 	if stale, day, err := b.stale(ctx, 4); err != nil {
@@ -340,11 +361,15 @@ func (b *Books) chase(ctx context.Context) error {
 			}
 			return de, en
 		}
+		noMail := words.T{}
+		if v.Mail.To == "" {
+			noMail = text(" Wohin sie gehen soll, musst du mir sagen: Eine Mailadresse habe ich dort nicht.", " You have to tell me where it should go: I have no mail address there.")
+		}
 		wde, wen := one(fmt.Sprintf("Die Rechnung %s ist seit %d Tagen fällig.", g.docs[0].Number, late), fmt.Sprintf("Invoice %s is %d days overdue.", g.docs[0].Number, late),
 			fmt.Sprintf("%d Rechnungen sind fällig, die älteste seit %d Tagen.", len(g.docs), late), fmt.Sprintf("%d invoices are due, the oldest for %d days.", len(g.docs), late))
 		if err := b.propose(ctx, desk.Proposal{Op: "sendReminder", Kind: "reminder", Ref: ref("document", g.docs[0].ID), Rank: 50 + g.level}, in,
 			text(fmt.Sprintf("%s an %s über %s", v.Name, name, v.Total.Text("de", "EUR")), fmt.Sprintf("%s to %s over %s", v.Name, name, v.Total.Text("en", "EUR"))),
-			text(wde, wen), text("Das Geld fehlt weiter, und mit der Zeit wird es schwerer, es zu bekommen.", "The money stays away, and with time it gets harder to get.")); err != nil {
+			text(wde+noMail.De, wen+noMail.En), text("Das Geld fehlt weiter, und mit der Zeit wird es schwerer, es zu bekommen.", "The money stays away, and with time it gets harder to get.")); err != nil {
 			return err
 		}
 	}
@@ -395,10 +420,14 @@ func (b *Books) stale(ctx context.Context, days int) (bool, string, error) {
 
 func (b *Books) wantStatement(ctx context.Context, day string) error {
 	d, _ := sales.ParseDay(day)
+	last := text("Mein letzter ist vom "+d.Text("de")+". ", "My last one is of "+d.Text("en")+". ")
+	if d.IsZero() {
+		last = words.T{}
+	}
 	// A no is one for this month: without the account nobody would ever be reminded again.
 	return b.propose(ctx, desk.Proposal{Kind: "statement", Ref: "account", Rank: 70}, map[string]string{"month": b.Today().String()[:7]},
 		text("Gib mir bitte den neuen Kontoauszug", "Please hand me the new bank statement"),
-		text("Mein letzter ist vom "+d.Text("de")+". Einige Rechnungen sind fällig, vielleicht sind sie längst bezahlt. Ich möchte niemanden zu Unrecht erinnern.", "My last one is of "+d.Text("en")+". Some invoices are due, perhaps they are paid already. I do not want to remind anyone wrongly."),
+		text(last.De+"Einige Rechnungen sind fällig, vielleicht sind sie längst bezahlt. Ich möchte niemanden zu Unrecht erinnern.", last.En+"Some invoices are due, perhaps they are paid already. I do not want to remind anyone wrongly."),
 		text("Ich erinnere so lange niemanden.", "I remind nobody until then."))
 }
 

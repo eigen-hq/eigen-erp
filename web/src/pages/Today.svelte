@@ -50,7 +50,7 @@
     <Todo todo={d.todo.filter((x) => x.ref !== "start")} />
     {#if d.gaps.length}
       <section class="card need gaps">
-        <div><b>{t("Für gültige Rechnungen fehlt noch etwas", "Something is missing for valid invoices")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
+        <div><b>{t("Für Rechnungen und Erinnerungen fehlt noch etwas", "Something is missing for invoices and reminders")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
         <a class="b" href="/?hello">{t("Eintragen", "Enter it")}</a>
       </section>
     {/if}

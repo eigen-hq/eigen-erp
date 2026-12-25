@@ -13569,6 +13569,15 @@ export interface operations {
                             text: string;
                         };
                         sent?: boolean;
+                        partner?: number;
+                        /** @description what is missing about the company before it may go out: enter it with updateCompany */
+                        gaps?: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
                     };
                 };
             };
@@ -19897,6 +19906,15 @@ export interface operations {
                             text: string;
                         };
                         sent?: boolean;
+                        partner?: number;
+                        /** @description what is missing about the company before it may go out: enter it with updateCompany */
+                        gaps?: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
                     };
                 };
             };

@@ -405,3 +405,39 @@ func TestListsWithAGap(t *testing.T) {
 	}
 	o.refused("readList", list("Belegnummer;Lieferant;Belegdatum;Betrag\n1;Holz;01.02.2026;119,00\n"), "list-bills")
 }
+
+// Who only just came over may not have said yet who they are: nobody gets a letter that does not say who
+// writes and where the money goes, and a customer without an address is asked for.
+func TestReminderNeedsASender(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	iban := do[CompanyView](o, "getCompany", `{}`).Company.Seller.IBAN
+	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"iban":"","taxNumber":"","vatId":""}}}`)
+	do[Brought](o, "bringInvoices", `{"invoices":[{"number":"77","customer":"Neu & Co","day":"2026-01-05","due":"2026-01-20","gross":119}]}`)
+	id := one[int64](o, `SELECT id FROM document WHERE brought`)
+	cards := func() (l []desk.Proposal) {
+		o.job(o.chase)
+		for _, c := range o.cards() {
+			if c.Kind == "reminder" {
+				l = append(l, c)
+			}
+		}
+		return l
+	}
+	if l := cards(); len(l) != 0 {
+		t.Errorf("%+v", l)
+	}
+	if x := o.waiting()["start"]; !strings.Contains(x.Title, "Erinnerungen") || !strings.Contains(x.Description, "Bankkonto") {
+		t.Errorf("%+v", x)
+	}
+	o.refused("sendReminder", `{"documents":[`+num(id)+`],"to":"neu@co.example"}`, "not-ready")
+	do[CompanyView](o, "updateCompany", `{"change":{"seller":{"iban":"`+iban+`"}}}`) // the tax number is for invoices only
+	l := cards()
+	if len(l) != 1 || !strings.Contains(l[0].Why, "Mailadresse") {
+		t.Fatalf("%+v", l)
+	}
+	do[any](o, "acceptProposal", `{"id":`+num(l[0].ID)+`,"changes":{"to":"neu@co.example"}}`)
+	if at := one[string](o, `SELECT party->>'email' FROM partner WHERE name='Neu & Co'`); at != "neu@co.example" {
+		t.Errorf("the first address is theirs: %q", at)
+	}
+}

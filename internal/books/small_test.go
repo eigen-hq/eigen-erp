@@ -1,6 +1,7 @@
 package books
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -136,4 +137,21 @@ func TestASmallBusinessGrowsFast(t *testing.T) {
 	}
 	o.refused("leaveSmallBusiness", `{"from":"2019-01-01"}`, "input")
 	newOffice(t).refused("leaveSmallBusiness", `{"from":"2026-08-01"}`, "not-small")
+}
+
+// The sum on a card is that of the draft under it, also after the draft or the tax changed.
+func TestCardsKeepTheirSum(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	d := do[DocumentView](o, "createDocument", `{"kind":"invoice","customer":`+cafe+`,"lines":[{"title":"Regal","qty":1,"price":100}]}`)
+	o.job(func(ctx context.Context) error { return o.offer(ctx, d.ID, text("Fertig.", "Ready."), 30) })
+	says := func(sum string) {
+		t.Helper()
+		o.soon(sum, func() bool { return strings.Contains(noNBSP(o.card("document").Title), "über "+sum+" €") })
+	}
+	says("119,00")
+	do[DocumentView](o, "updateDocument", `{"id":`+num(d.ID)+`,"change":{"lines":[{"title":"Regal","qty":2,"price":100}]}}`)
+	says("238,00")
+	do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":true}}}`)
+	says("200,00")
 }

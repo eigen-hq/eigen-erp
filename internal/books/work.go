@@ -44,6 +44,7 @@ func (b *Books) work() {
 	r.Every("mailboxes", 5*time.Minute, b.collect)
 	b.Desk.Decided = b.decided
 	b.DB.OnChange(b.settleBack)
+	b.DB.OnChange(b.retitle)
 }
 
 func (b *Books) markBilled(ctx context.Context, in markJob) error {

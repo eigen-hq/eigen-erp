@@ -977,6 +977,17 @@ type sendIn struct {
 	Text    string `json:"text,omitempty" jsonschema:"the mail's text; … in it becomes the number, {link} the address of the customer's own page for it"`
 }
 
+// firstAddress keeps the first mail address someone gives for a customer: it is theirs.
+func (b *Books) firstAddress(ctx context.Context, p Partner, to string) error {
+	if p.ID == 0 || p.Party.Email != "" {
+		return nil
+	}
+	info := p.info()
+	info.Party.Email = to
+	_, err := b.savePartner(ctx, p.ID, info)
+	return err
+}
+
 func noAddress(name string) error {
 	return fault.New(409, "no-address",
 		"Wohin soll das gehen? | Bei "+name+" steht noch keine Mailadresse. | Schreib die Adresse dazu, dann geht es los.",
@@ -1041,12 +1052,8 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	}
 	if fresh {
 		err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-			if p.Party.Email == "" { // the first address someone gives is theirs
-				info := p.info()
-				info.Party.Email = to
-				if _, err := b.savePartner(ctx, p.ID, info); err != nil {
-					return err
-				}
+			if err := b.firstAddress(ctx, p, to); err != nil {
+				return err
 			}
 			return b.issue(ctx, d.ID)
 		})
