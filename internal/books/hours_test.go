@@ -11,6 +11,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/eigen-hq/eigen-kit/auth"
+	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -179,6 +183,37 @@ func TestHoursFromElsewhere(t *testing.T) {
 	do[Cancelled](o, "cancelInvoice", `{"id":`+num(d.Document.ID)+`}`)
 	tell()
 	if len(marks) != 2 || !marks[1].Release {
+		t.Fatalf("%+v", marks)
+	}
+
+	// Lea only ever comes with an assistant of their own, so no session of theirs is open here. What the
+	// token of the call opens stays open for what happens a moment later.
+	o.Cell.Token = func(context.Context, string) (string, error) { return "", auth.ErrAway }
+	id = do[ProjectView](o, "saveProject", `{"change":{"name":"Theke","customer":`+cafe+`,"rate":80}}`).Project.ID
+	lea := who.With(o.ctx, who.Person{Sub: "lea", Username: "lea", Admin: true, Lang: "en", Via: who.Assistant})
+	bill := json.RawMessage(`{"project":` + num(id) + `}`)
+	if _, err := o.R.Run(lea, "billProject", bill); fault.Of(err).Code != "hours-away" {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	kept = append(kept, project{Source: "erp", External: num(id)})
+	mu.Unlock()
+	lea = cell.WithBearer(lea, "leas")
+	v, err = o.R.Run(lea, "getProject", json.RawMessage(`{"id":`+num(id)+`}`))
+	if err != nil || v.(ProjectView).Sum.Open != 480 {
+		t.Fatalf("%v %+v", err, v)
+	}
+	v, err = o.R.Run(lea, "billProject", bill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Cell = &cell.Cell{Tools: o.Cell.Tools, TokenURL: o.Cell.TokenURL, ClientID: o.Cell.ClientID, Token: o.Cell.Token} // an hour later
+	clear(o.tools)
+	if _, err := o.R.Run(op.Granted(lea), "issueDocument", json.RawMessage(`{"id":`+num(v.(DocumentView).Document.ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	tell()
+	if len(marks) != 3 || marks[2].Release {
 		t.Fatalf("%+v", marks)
 	}
 }

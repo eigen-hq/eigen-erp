@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,6 +244,52 @@ func TestApp(t *testing.T) {
 	}
 	if hits != 2 {
 		t.Error("the limit let", hits)
+	}
+	// One connection has as many IPv6 addresses as it likes, and what a caller writes about itself counts nothing.
+	hits, lim = 0, k.Limit(2, func(http.ResponseWriter, *http.Request) { hits++ })
+	for i := range 5 {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("X-Forwarded-For", fmt.Sprintf("10.0.0.%d, 2001:db8:1:2::%d", i, i))
+		lim(httptest.NewRecorder(), r)
+	}
+	if hits != 2 {
+		t.Error("many addresses of one network:", hits)
+	}
+}
+
+// What is too large is said so, and a sign-in that failed says nothing of the inside.
+func TestRefusals(t *testing.T) {
+	sent := 0
+	k, err := New(t.Context(), notes(&sent), slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	s := httptest.NewServer(k.Handler())
+	defer s.Close()
+	for _, size := range []int{20<<20 + 1, 30 << 20} {
+		var b bytes.Buffer
+		form := multipart.NewWriter(&b)
+		f, _ := form.CreateFormFile("file", "film.mp4")
+		_, _ = f.Write(make([]byte, size))
+		_ = form.Close()
+		res, err := http.Post(s.URL+"/api/files", form.FormDataContentType(), &b)
+		if err != nil {
+			t.Fatal(size, err)
+		}
+		if raw, _ := io.ReadAll(res.Body); res.StatusCode != 413 || !strings.Contains(string(raw), "file-too-big") {
+			t.Error(size, res.StatusCode, string(raw))
+		}
+	}
+	for url, name := range map[string]string{"http://localhost:8080": "fault", "https://notes.firma.example": "__Host-fault"} {
+		k.Config.URL = url
+		w := httptest.NewRecorder()
+		k.failPage(w, httptest.NewRequest("GET", "/auth/callback", nil), errors.New("dial tcp 10.43.0.7: refused"))
+		c := w.Result().Cookies()[0]
+		raw, _ := base64.RawURLEncoding.DecodeString(c.Value)
+		if c.Name != name || c.Secure != (name != "fault") || !strings.Contains(string(raw), "ours") || strings.Contains(string(raw), "10.43") {
+			t.Errorf("%s: %+v %s", url, c, raw)
+		}
 	}
 }
 

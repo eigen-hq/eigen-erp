@@ -1,0 +1,65 @@
+package books
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/eigen-hq/eigen-kit/fault"
+)
+
+// TestWhoGetsThePaper gives customers by name and address and looks at whom the paper goes to: never to somebody
+// whose name is only alike.
+func TestWhoGetsThePaper(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	to := func(customer string) (int64, string) {
+		d := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+customer+`,"lines":[{"title":"Regal","qty":1,"unit":"piece","price":100}]}`)
+		return d.Partner, d.Doc.Buyer.Name + ", " + d.Doc.Buyer.City
+	}
+	nils, _ := to(`{"name":"E2E Kunde Nils","street":"Weg 1","zip":"50667","city":"Köln","email":"nils@kunde.example"}`)
+	koeln, _ := to(`{"name":"Hotel Adler Köln GmbH","street":"Domplatz 1","zip":"50667","city":"Köln"}`)
+	peter, _ := to(`{"name":"Peter Müller","street":"Ring 5","zip":"50667","city":"Köln"}`)
+	for _, c := range []struct {
+		customer string
+		id       int64 // 0: somebody new
+		buyer    string
+	}{
+		{`{"name":"E2E Kunde Falsch","street":"Allee 9","zip":"10115","city":"Berlin"}`, 0, "E2E Kunde Falsch, Berlin"},
+		{`{"name":"E2E Kunde Falsch"}`, -1, "E2E Kunde Falsch, Berlin"}, // the one from the line before
+		{`{"name":"E2E Kunde Nils"}`, nils, "E2E Kunde Nils, Köln"},
+		{`{"name":"E2E-Kunde Nils","email":"NILS@kunde.example"}`, nils, "E2E Kunde Nils, Köln"},
+		{`{"name":"Adler"}`, koeln, "Hotel Adler Köln GmbH, Köln"},
+		{`{"name":"Hotel Adler","street":"Domplatz 1","zip":"50667","city":"Köln"}`, koeln, "Hotel Adler Köln GmbH, Köln"},
+		{`{"name":"Hotel Adler Bonn GmbH","street":"Markt 2","zip":"53111","city":"Bonn"}`, 0, "Hotel Adler Bonn GmbH, Bonn"},
+		{`{"name":"peter mueller","street":"Ring 5","zip":"50667","city":"Köln"}`, peter, "Peter Müller, Köln"},
+		{`{"name":"Peter Müller","street":"Seestraße 3","zip":"80331","city":"München"}`, 0, "Peter Müller, München"},
+	} {
+		n := one[int64](o, `SELECT max(id) FROM partner`)
+		id, buyer := to(c.customer)
+		if fresh := id > n; buyer != c.buyer || fresh != (c.id == 0) || c.id > 0 && id != c.id {
+			t.Errorf("%s went to %d, %s", c.customer, id, buyer)
+		}
+	}
+	// A name that fits two is asked about, with what tells them apart.
+	for _, x := range [][2]string{
+		{"createDocument", `{"kind":"quote","customer":{"name":"Hotel Adler"},"lines":[]}`},
+		{"getPartner", `{"name":"Hotel Adler"}`},
+		{"createDocument", `{"kind":"quote","customer":{"name":"Peter Müller"},"lines":[]}`},
+	} {
+		_, err := o.R.Run(o.ctx, x[0], []byte(x[1]))
+		if f := fault.Of(err); f == nil || f.Code != "which-partner" || !strings.Contains(f.Says.De, " oder ") || !strings.Contains(f.Says.De, " in ") {
+			t.Errorf("%s %s: %v", x[0], x[1], err)
+		}
+	}
+	// A bill never waits for such a question: it comes from any branch, and from somebody new when unclear.
+	bill := func(supplier string) int64 {
+		return do[ExpenseView](o, "createExpense", `{"supplier":`+supplier+`,"date":"2026-03-01","gross":119,"category":"office","tax":"19","how":"card"}`).Partner
+	}
+	main := bill(`{"name":"Papier Union GmbH","zip":"22297","city":"Hamburg"}`)
+	if a, b := bill(`{"name":"Papier Union","zip":"50667","city":"Köln"}`), bill(`{"name":"Papier Union Service GmbH"}`); a != main || b != main {
+		t.Errorf("%d and %d, want %d", a, b, main)
+	}
+	if a := bill(`{"name":"Hotel Adler"}`); a <= main {
+		t.Errorf("a bill of one of two hotels went to %d", a)
+	}
+}

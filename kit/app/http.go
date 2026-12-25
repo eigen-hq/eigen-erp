@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
@@ -13,8 +14,10 @@ import (
 	"io"
 	"io/fs"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -27,9 +30,9 @@ import (
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/fault"
-
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/table"
 	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/eigen-hq/eigen-kit/words"
 )
@@ -52,7 +55,7 @@ func (k *Kit) Handler() http.Handler {
 		return answer(w, r, k.R.OpenAPI(k.App.Title, k.App.Version))
 	}))
 	mux.HandleFunc("GET /api/live", k.signed(func(w http.ResponseWriter, r *http.Request) error {
-		k.Hub.Serve(w, r, who.From(r.Context()).Sub)
+		k.Hub.Serve(w, r, who.From(r.Context()).Sub, func() bool { return k.Auth.There(r) })
 		return nil
 	}))
 	mux.HandleFunc("GET /api/log.csv", k.signed(k.exportLog))
@@ -83,6 +86,10 @@ func (k *Kit) Handler() http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", csp)
 		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin") // no other website shows or measures what is in here
+		if k.secure() {
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		}
 		guard.Handler(mux).ServeHTTP(w, r)
 	})
 }
@@ -105,16 +112,24 @@ func langOf(r *http.Request) string {
 	return words.Pick(r.Header.Get("Accept-Language"))
 }
 
-// Fail answers an error as what happened, why, and what helps.
+// secure says whether people reach the app through https, as in a cell.
+func (k *Kit) secure() bool { return strings.HasPrefix(k.Config.URL, "https://") }
+
+// Fail answers an error as what happened, why, and what helps. What is technical about it stays with the
+// people of the company: whoever is not signed in does not learn how it looks inside.
 func (k *Kit) Fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	f := fault.Of(err)
+	f, me := fault.Of(err), who.From(r.Context())
 	if f.Status >= 500 {
 		k.Log.Error("request", "path", r.URL.Path, "error", err)
 	}
-	raw, _ := json.Marshal(f.Say(langOf(r)))
+	said := f.Tell(langOf(r), me.Admin)
+	if me.Sub == "" {
+		said.Raw = ""
+	}
+	raw, _ := json.Marshal(said)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(f.Status)
@@ -125,8 +140,14 @@ func (k *Kit) Fail(w http.ResponseWriter, r *http.Request, err error) {
 func (k *Kit) failPage(w http.ResponseWriter, r *http.Request, err error) {
 	f := fault.Of(err)
 	k.Log.Error("sign-in", "error", err)
-	raw, _ := json.Marshal(f.Say(langOf(r)))
-	http.SetCookie(w, &http.Cookie{Name: "fault", Value: strings.ReplaceAll(url64(raw), "=", ""), Path: "/", MaxAge: 60})
+	said := f.Say(langOf(r))
+	said.Raw = ""
+	raw, _ := json.Marshal(said)
+	c := &http.Cookie{Name: "fault", Value: strings.ReplaceAll(url64(raw), "=", ""), Path: "/", MaxAge: 60, SameSite: http.SameSiteLaxMode}
+	if k.secure() { // under this name no other app of the company can put words on our page
+		c.Name, c.Secure = "__Host-fault", true
+	}
+	http.SetCookie(w, c)
 	http.Redirect(w, r, "/?fault=1", http.StatusFound)
 }
 
@@ -134,7 +155,8 @@ func (k *Kit) signed(f func(w http.ResponseWriter, r *http.Request) error) http.
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := k.Auth.Person(r)
 		if err == nil {
-			err = f(w, r.WithContext(who.With(r.Context(), p)))
+			r = r.WithContext(who.With(r.Context(), p))
+			err = f(w, r)
 		}
 		if err != nil {
 			k.Fail(w, r, err)
@@ -193,30 +215,53 @@ func (k *Kit) exportLog(w http.ResponseWriter, r *http.Request) error {
 			}
 			cs, _ := k.DB.Changes(ctx, e.ID)
 			raw, _ := json.Marshal(cs)
-			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, words.Read(e.Note, p.Lang), e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(words.ReadJSON(raw, p.Lang))})
+			row := []string{strconv.FormatInt(e.ID, 10), e.At, e.Op, e.Title, words.Read(e.Note, p.Lang), e.Ref, e.ByName, e.BySub, e.Via, strconv.FormatInt(e.UndoOf, 10), string(words.ReadJSON(raw, p.Lang))}
+			for i := range row { // a customer may be called what a spreadsheet takes for a formula
+				row[i] = table.Tame(row[i])
+			}
+			_ = c.Write(row)
 		}
 	}
 }
 
-func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
+// sent is the file somebody sends, read as it comes: whole in memory, ten at once would be 200 MB.
+func sent(w http.ResponseWriter, r *http.Request) (*multipart.Part, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
-	f, h, err := r.FormFile("file")
-	if big := (*http.MaxBytesError)(nil); err != nil && !errors.As(err, &big) {
-		return fault.New(400, "no-file", "Hier kam keine Datei an. | Die Anfrage enthält keine Datei im Feld file (multipart/form-data). | Wähle die Datei noch einmal aus.", "No file arrived. | The request holds no file in the field file (multipart/form-data). | Choose the file once more.").With(err)
+	m, err := r.MultipartReader()
+	for err == nil {
+		var p *multipart.Part
+		if p, err = m.NextPart(); err == nil && p.FormName() == "file" && p.FileName() != "" {
+			return p, nil
+		}
 	}
-	if err != nil {
+	if f := tooBig(err); f != nil {
+		return nil, f
+	}
+	return nil, fault.New(400, "no-file", "Hier kam keine Datei an. | Die Anfrage enthält keine Datei im Feld file (multipart/form-data). | Wähle die Datei noch einmal aus.", "No file arrived. | The request holds no file in the field file (multipart/form-data). | Choose the file once more.").With(err)
+}
+
+func tooBig(err error) error {
+	if big := (*http.MaxBytesError)(nil); errors.As(err, &big) {
 		return fault.New(413, "file-too-big", "Diese Datei ist zu groß. | Mehr als 20 MB nehme ich nicht an. | Verkleinere sie, oder schick mir nur den Teil, um den es geht.", "This file is too big. | I take up to 20 MB. | Make it smaller, or send me only the part that matters.").With(err)
 	}
-	defer f.Close()
-	out, err := k.Files.Put(r.Context(), h.Filename, f)
+	return nil
+}
+
+func (k *Kit) upload(w http.ResponseWriter, r *http.Request) error {
+	f, err := sent(w, r)
 	if err != nil {
 		return err
+	}
+	out, err := k.Files.Put(r.Context(), f.FileName(), f)
+	if err != nil {
+		_, _ = io.Copy(io.Discard, r.Body) // a browser reads the answer only once it has sent everything
+		return cmp.Or(tooBig(err), err)
 	}
 	return answer(w, r, out)
 }
 
 func (k *Kit) download(w http.ResponseWriter, r *http.Request) error {
-	f, err := k.mayFile(r)
+	f, err := k.asked(r)
 	if err != nil {
 		return err
 	}
@@ -228,15 +273,13 @@ func (k *Kit) hear(w http.ResponseWriter, r *http.Request) error {
 	if !k.AI.Ready() || k.AI.Speech == "" {
 		return ai.None()
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
-	f, h, err := r.FormFile("file")
+	f, err := sent(w, r)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	text, err := k.AI.Hear(r.Context(), h.Filename, f)
+	text, err := k.AI.Hear(r.Context(), f.FileName(), f)
 	if err != nil {
-		return err
+		return cmp.Or(tooBig(err), err)
 	}
 	return answer(w, r, map[string]string{"text": text})
 }
@@ -281,8 +324,9 @@ func (k *Kit) mcp() http.Handler {
 		m, _ := r.Context().Value(key{}).(mine)
 		s := mcp.NewServer(&mcp.Implementation{Name: k.App.Name, Title: k.App.Title, Version: k.App.Version}, &mcp.ServerOptions{Instructions: k.App.Title + " of " + k.Company(r.Context()) + ". A tool that says it waits for a yes prepares a card; the person decides on it here or in the app."})
 		for _, o := range k.R.Tools(m.p) {
-			yes := true
-			s.AddTool(&mcp.Tool{Name: o.Name, Title: o.Title.In(m.p.Lang), Description: o.ToolAbout(), InputSchema: o.ToolSchema(), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: o.Kind == op.Read, DestructiveHint: map[bool]*bool{true: &yes, false: new(bool)}[o.Kind == op.Final], OpenWorldHint: map[bool]*bool{true: &yes, false: new(bool)}[o.Kind == op.Reach]}},
+			// An assistant asks its person before what these hints call dangerous. That is the yes to a card, not the
+			// call that only lays one.
+			s.AddTool(&mcp.Tool{Name: o.Name, Title: o.Title.In(m.p.Lang), Description: o.ToolAbout(), InputSchema: o.ToolSchema(), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: o.Kind == op.Read, DestructiveHint: &o.Heavy, OpenWorldHint: &o.Heavy}},
 				func(ctx context.Context, c *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 					ctx = who.With(ctx, m.p)
 					if m.token != "" {
@@ -290,7 +334,10 @@ func (k *Kit) mcp() http.Handler {
 					}
 					out, err := k.R.Run(ctx, o.Name, c.Params.Arguments)
 					if err != nil {
-						raw, _ := json.Marshal(fault.Of(err).Say(m.p.Lang))
+						if fault.Of(err).Status >= 500 {
+							k.Log.Error("tool", "op", o.Name, "error", err)
+						}
+						raw, _ := json.Marshal(fault.Of(err).Tell(m.p.Lang, m.p.Admin))
 						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
 					}
 					raw, err := json.Marshal(out)
@@ -315,6 +362,7 @@ func (k *Kit) mcp() http.Handler {
 			if fault.Of(err).Status == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 			}
+			k.Log.Info("a call without a good token", "error", err) // the caller does not learn why
 			k.Fail(w, r, err)
 			return
 		}
@@ -402,14 +450,7 @@ func (k *Kit) Limit(perMinute int, f http.HandlerFunc) http.HandlerFunc {
 	var mu sync.Mutex
 	counts, minute := map[string]int{}, int64(0)
 	return func(w http.ResponseWriter, r *http.Request) {
-		from, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			from = r.RemoteAddr
-		}
-		// The cell's entry adds the caller as the last one; what stands before it anyone can write.
-		if x := r.Header.Get("X-Forwarded-For"); x != "" {
-			from = strings.TrimSpace(x[strings.LastIndex(x, ",")+1:])
-		}
+		from := sender(r)
 		mu.Lock()
 		if now := time.Now().Unix() / 60; now != minute {
 			counts, minute = map[string]int{}, now
@@ -424,6 +465,25 @@ func (k *Kit) Limit(perMinute int, f http.HandlerFunc) http.HandlerFunc {
 		}
 		f(w, r)
 	}
+}
+
+// sender is who counts as one: an address, and of IPv6 the network it is in, for one connection has as
+// many addresses there as it likes.
+func sender(r *http.Request) string {
+	from, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		from = r.RemoteAddr
+	}
+	// The cell's entry adds the caller as the last one; what stands before it anyone can write.
+	if x := r.Header.Get("X-Forwarded-For"); x != "" {
+		from = strings.TrimSpace(x[strings.LastIndex(x, ",")+1:])
+	}
+	if a, err := netip.ParseAddr(from); err == nil && a.Unmap().Is6() {
+		if net, err := a.WithZone("").Prefix(64); err == nil {
+			return net.String()
+		}
+	}
+	return from
 }
 
 func url64(raw []byte) string { return base64.URLEncoding.EncodeToString(raw) }

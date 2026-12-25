@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"os"
 	"testing"
 	"testing/fstest"
 
@@ -35,6 +36,96 @@ func open(t *testing.T) *DB {
 func act(ctx context.Context, op string) (context.Context, *Act) {
 	a := &Act{Op: op}
 	return Begin(who.With(ctx, who.Person{Sub: "m", Name: "Mara", Via: who.Page}), a), a
+}
+
+// What was said about the one before is never said about the next.
+func TestANumberIsGivenOnce(t *testing.T) {
+	dir := t.TempDir()
+	before := Part{Name: "test", FS: fstest.MapFS{"001_things.sql": {Data: []byte(`
+CREATE TABLE firm (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE person (
+  -- Its number.
+  id  integer primary key
+  , firm INTEGER NOT NULL REFERENCES firm(id) ON DELETE CASCADE);
+CREATE INDEX person_firm ON person(firm);
+CREATE TABLE tag (name TEXT PRIMARY KEY);
+CREATE TABLE odd (id INTEGER PRIMARY KEY ASC, name TEXT);`)}}}
+	start := func(parts ...Part) *DB {
+		d, err := Open(t.Context(), dir, parts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	add := func(d *DB, table string, s Set) int64 {
+		t.Helper()
+		id, err := d.Insert(t.Context(), table, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	d := start(before)
+	add(d, "firm", Set{"name": "a"})
+	// As a database was before: without a memory of the numbers.
+	if _, err := d.write.ExecContext(t.Context(), `PRAGMA writable_schema=ON; UPDATE sqlite_schema SET sql=replace(sql, ' AUTOINCREMENT', '') WHERE name IN ('firm','person','proposal'); DELETE FROM sqlite_sequence; PRAGMA writable_schema=RESET`); err != nil {
+		t.Fatal(err)
+	}
+	firm := add(d, "firm", Set{"name": "b"})
+	add(d, "person", Set{"firm": firm})
+	if err := d.Delete(t.Context(), "firm", firm); err != nil { // and the person with it
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		d = start(before)
+		n := add(d, "firm", Set{"name": "c"})
+		if want := firm + 1 + int64(i); n != want {
+			t.Fatalf("start %d: number %d, want %d", i, n, want)
+		}
+		if p := add(d, "person", Set{"firm": n}); p != int64(i)+2 {
+			t.Fatalf("start %d: person %d", i, p)
+		}
+		card := add(d, "proposal", Set{"title": "x", "at": Now()})
+		if card != int64(i)+1 {
+			t.Fatalf("start %d: card %d", i, card)
+		}
+		if err := d.Forget(t.Context(), map[string][]int64{"firm": {n}, "proposal": {card}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := whole(t.Context(), d.write); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.write.ExecContext(t.Context(), `UPDATE sqlite_schema SET sql='' WHERE name='firm'`); err == nil {
+			t.Fatal("the text of a table can still be written")
+		}
+		if err := d.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 { // a copy knows them too
+			if err := Backup(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(d.Path+atRest, d.Path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Another has the place by now: an undo says that it brought nothing back.
+	d = start(before)
+	defer d.Close()
+	id := add(d, "firm", Set{"name": "d"})
+	ctx, a := act(t.Context(), "remove")
+	if err := d.Delete(ctx, "firm", id); err != nil {
+		t.Fatal(err)
+	}
+	add(d, "firm", Set{"name": "d"})
+	ctx, _ = act(t.Context(), "undo")
+	if u, err := d.Undo(ctx, a.ID()); err != nil || u.Back != 0 || u.Kept != 1 {
+		t.Fatal(u, err)
+	}
 }
 
 func TestUndoTakesBackWhatNobodyChangedSince(t *testing.T) {

@@ -1,8 +1,9 @@
 // Package outlook shows how much money will be on the account in the next weeks. It only counts
-// what is known: open invoices, open bills and what comes back every month.
+// what is known: open invoices, open bills and what comes back again and again.
 package outlook
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 
@@ -64,66 +65,32 @@ func Look(today sales.Day, balance amount.Cents, days int, items []Item) Outlook
 	return o
 }
 
-// Regular finds what comes back every month in the movements of the account and says when it comes
-// next: rent, wages, insurance, a customer on a contract. Known names people we have papers of; a
-// paper says it better.
+// Regular finds what comes back in the movements of the account and says when it comes next: rent, wages,
+// insurance, a customer on a contract. Known names people we have papers of; a paper says it better.
 func Regular(entries []bank.Entry, today sales.Day, until sales.Day, known func(bank.Entry) bool) []Item {
-	type row struct{ list []bank.Entry }
-	by := map[string]*row{}
-	var keys []string
+	var l []Move
+	var names []string
 	for _, e := range entries {
-		if known != nil && known(e) || e.Name == "" && e.IBAN == "" {
+		if known != nil && known(e) {
 			continue
 		}
-		who := e.IBAN
-		if who == "" {
-			who = strings.ToLower(e.Name)
-		}
-		if e.Sum < 0 {
-			who += "-"
-		}
-		if by[who] == nil {
-			by[who] = &row{}
-			keys = append(keys, who)
-		}
-		by[who].list = append(by[who].list, e)
+		l, names = append(l, Move{cmp.Or(e.IBAN, strings.ToLower(e.Name)), e.Day, e.Sum}), append(names, e.Name)
 	}
 	var out []Item
-	for _, k := range keys {
-		l := by[k].list
-		sort.SliceStable(l, func(a, b int) bool { return l[a].Day.Before(l[b].Day.Time) })
-		if len(l) < 3 {
+	for _, s := range Again(l) {
+		if _, over := s.Next(l, today); over {
 			continue
 		}
-		l = l[max(0, len(l)-6):]
-		steady := true
-		for i := 1; i < len(l); i++ {
-			gap := l[i-1].Day.Until(l[i].Day)
-			change := (l[i].Sum - l[i-1].Sum).Abs()
-			if gap < 26 || gap > 35 || change*5 > l[i].Sum.Abs() {
-				steady = false
-			}
-		}
-		last := l[len(l)-1]
-		if !steady || last.Day.Until(today) > 40 {
-			continue
-		}
-		for n := 1; ; n++ {
-			d := month(last.Day, n)
+		last := s.At[len(s.At)-1]
+		for n := s.Months; ; n += s.Months {
+			d := Later(l[last].Day, n)
 			if d.After(until.Time) {
 				break
 			}
 			if d.After(today.Plus(-5).Time) {
-				out = append(out, Item{Day: d, Sum: last.Sum, Name: last.Name, Kind: "regular"})
+				out = append(out, Item{Day: d, Sum: s.Usual(l), Name: names[last], Kind: "regular"})
 			}
 		}
 	}
 	return out
-}
-
-// month is the same day some months later, the last one when the month is shorter.
-func month(d sales.Day, n int) sales.Day {
-	first := sales.On(d.Year(), d.Month(), 1).AddDate(0, n, 0)
-	last := first.AddDate(0, 1, -1).Day()
-	return sales.On(first.Year(), first.Month(), min(d.Time.Day(), last))
 }

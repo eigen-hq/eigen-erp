@@ -19,7 +19,7 @@ The name is a working title. In the code it is only `erp`.
 - **Knows who paid.** It reads the bank's statement, matches each payment and says for the odd one what
   it thinks and why. What is due gets paid with one yes: a file for the bank or a code for its app.
 - **Looks ahead.** What the account will hold over the next weeks, from what is open, what repeats and how late
-  each customer usually pays.
+  each customer usually pays. It finds what goes out again and again and says what became dearer.
 - **Knows the customers.** Type a name: whom the CRM knows comes with address and VAT ID.
 - **Bills the work.** Hours come from the app people book them in, per project, and turn into the
   invoice at the end of the month.

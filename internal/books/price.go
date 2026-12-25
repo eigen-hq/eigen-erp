@@ -183,8 +183,41 @@ func (b *Books) priced(ctx context.Context, in Draft, lines []sales.Line) error 
 	return nil
 }
 
+// units brings how lines are counted into our words for it: h, Std. and hours are the same.
+func units(lines []sales.Line) error {
+	for i := range lines {
+		u, err := unit(lines[i].Unit)
+		if err != nil {
+			return err
+		}
+		lines[i].Unit = u
+	}
+	return nil
+}
+
+func unit(said string) (string, error) {
+	if strings.TrimSpace(said) == "" {
+		return "", nil
+	}
+	u, ok := sales.FindUnit(said)
+	if ok {
+		return u.Key, nil
+	}
+	var de, en []string
+	for _, u := range sales.Units {
+		de, en = append(de, u.One["de"]), append(en, u.One["en"])
+	}
+	return "", fault.New(400, "unknown-unit",
+		"In „"+said+"“ kann ich nicht zählen. | Eine E-Rechnung kennt nur feste Einheiten: "+strings.Join(de, ", ")+". | Nimm eine davon. Passt keine, nimm Stück und schreib „"+said+"“ in den Text der Zeile.",
+		"I cannot count in \""+said+"\". | An e-invoice knows fixed units only: "+strings.Join(en, ", ")+". | Take one of them. If none fits, take piece and write \""+said+"\" into the text of the line.")
+}
+
 func (b *Books) setPrice(ctx context.Context, p PriceInfo, off bool) error {
 	p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
+	var err error
+	if p.Unit, err = unit(p.Unit); err != nil {
+		return err
+	}
 	if p.Unit = sales.UnitOf(p.Unit).Key; !slices.Contains(priceVats, p.Vat) {
 		p.Vat = ""
 	}

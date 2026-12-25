@@ -31,6 +31,13 @@ A yes said to an AI counts for what the card showed. If the AI changed it since,
 it lays down a new card; a changed step that stays inside runs as the AI's own
 call, not as the person's.
 
+In the talk a yes in words counts for a card the person has just seen, the one
+of the agent's last answer, and only where their words are a yes: a text the
+agent reads can ask for anything, it cannot agree for them. An older card shows
+again with `getProposal`. A person's assistant names the card (`title`) with
+`acceptProposal`, so that whoever lets it call reads what they agree to. Tests
+that accept a card over MCP need both.
+
 A card from a talk belongs to who asked. What the agent prepares by itself is
 everyone's, unless `Proposal.For` names someone.
 
@@ -73,8 +80,17 @@ holds, and says so if there is none.
 change with the operation, the person and the way it came in. Nobody has to
 think of it. `undo` takes back any act; an operation that must not be taken
 back says why (`Lasting`) or names the one that does it (`Counter`, such as
-`cancelInvoice`). The log is only added to. `Forget`
-deletes a person's data for good: the entry stays, its content goes.
+`cancelInvoice`). Who takes something back needs the same right as for doing
+it, and what a person decided an AI takes back only with their yes. The log is
+only added to.
+
+**What nobody needs any more goes.** `Erase` deletes a person's data for good,
+down to the disk: from the tables, the log (the entry stays, its content goes),
+the talks and the cards. Every night the kit deletes what has had its time:
+talks after half a year, decided cards after one, what the log says after three,
+sessions and files nothing holds any more, and of who left all but the name
+beside what they did. `App.Keep` sets other periods; an app that keeps books
+says `Keep: store.Keep{Log: -1}`.
 
 **It works without a network.** People clock in in a cellar and photograph a
 receipt in a car park. An operation marked `Later: true` waits on their device
@@ -112,9 +128,10 @@ the business.
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
 | `who` | the person and the way in the context: `who.From(ctx)` |
 | `fault` | an error a person understands: what happened, why, what helps |
-| `live` | news to open pages; the tabs of one browser share a connection |
+| `live` | news to open pages; the tabs of one browser share a connection. With `App.MayAct` only who did something hears what it was about, everyone else that a table changed |
 | `words` | a text in German and English, `Both` for one kept until somebody [reads it](#texts-nobody-knows-the-reader-of) |
 | `scan` | text, files and pictures out of a PDF. Every app answers `scan.Command` first in its `main`: the viewer on the page needs it, see [its README](scan/README.md) |
+| `attack` | for tests: the app as people, their assistants and strangers reach it, with a sign-in and a model that does what the attack says, see [Attacks](#attacks) |
 | `web` | the page's half: `@cell/app`, see [its README](web/README.md) |
 
 `app/app_test.go` is a whole small app and the shortest way to see how it fits.
@@ -122,7 +139,9 @@ the business.
 ## Addresses beside the operations
 
 All of them need a sign-in, except the last two and what the app opens itself
-([visitors](#visitors)). `App.MayFile` decides about a file each time.
+([visitors](#visitors)). `App.MayFile` decides about a file each time. An
+operation that takes a file's number asks it too: `k.File(ctx, id)`, never
+`k.Files.Get`, which is for numbers the app itself wrote down.
 
 | Address | What it answers |
 |---|---|
@@ -133,6 +152,23 @@ All of them need a sign-in, except the last two and what the app opens itself
 | `GET /api/live` | news as server-sent events |
 | `GET /calendar/<secret>.ics` | a person's calendar, see [below](#a-persons-calendar) |
 | `GET /visit/logo` | the company's own logo for visitors, or 204 (with `App.House`) |
+
+## Attacks
+
+Who may do what is the part of an app that breaks without anybody noticing. The
+package `attack` starts the whole app with a sign-in of its own and lets tests
+be the people:
+
+```go
+s := attack.New(t, app, ada, ben, eve)                 // eve has no right to it
+s.Page("eve").Call("getInvoice", map[string]any{"id": 1}) // as the page does
+s.Assistant("ben").RPC("tools/list", nil)               // over MCP, for ben
+s.Model.Script(attack.Answer{Tool: "sendInvoice", Args: …}) // the agent, talked into it
+s.Nobody().Do("GET", "/api/files/1", nil, nil)          // a stranger
+```
+
+`attack/attack_test.go` attacks the kit itself and shows how. An app adds what
+is its own: each operation, asked by who may not.
 
 ## Visitors
 
@@ -265,8 +301,9 @@ text that begins like a formula stays a text.
 ## Tables
 
 Migrations are `NNN_name.sql` in the app's own folder and only added to. Every
-table has `id INTEGER PRIMARY KEY`, with `AUTOINCREMENT` where people link to
-it, so a number is never given twice. Money is whole cents, times are UTC as
+table has `id INTEGER PRIMARY KEY`. The kit sees to it that a number is never
+given twice, also after a row was deleted: links, cards, the log and other apps
+hold on to it. Money is whole cents, times are UTC as
 `store.Now()` writes them, a day is `2026-03-31`. Names that begin with `kit_`
 belong to the kit. Tables that begin with `x_` are not logged: state that can
 be read again, such as how far a mailbox is read.

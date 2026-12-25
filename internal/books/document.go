@@ -317,6 +317,9 @@ func (b *Books) documentOps() {
 		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
 			in.Partner = b.introduce(ctx, in.Partner, in.Customer)
+			if err := units(in.Lines); err != nil {
+				return DocumentView{}, err
+			}
 			if err := b.priced(ctx, in, in.Lines); err != nil {
 				return DocumentView{}, err
 			}
@@ -463,7 +466,7 @@ func (b *Books) documentOps() {
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
 		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
 		b.send, asks(b.askSend), op.May(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, true) }))
-	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: text("Papier ausgestellt", "Issued a paper"),
+	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: issuedTitle,
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
 		func(ctx context.Context, in sendIn) (DocumentView, error) {
 			if err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error { return b.issue(ctx, in.ID) }); err != nil {
@@ -568,6 +571,15 @@ func (b *Books) meet(ctx context.Context, in PartnerInfo) (Partner, error) {
 	return b.addTo(ctx, p, in)
 }
 
+// meetSupplier is meet for who sent a bill.
+func (b *Books) meetSupplier(ctx context.Context, in PartnerInfo) (Partner, error) {
+	p, _, err := b.sameSupplier(ctx, in)
+	if err != nil {
+		return p, err
+	}
+	return b.addTo(ctx, p, in)
+}
+
 // addTo adds to a partner what was not known before.
 func (b *Books) addTo(ctx context.Context, p Partner, in PartnerInfo) (Partner, error) {
 	var err error
@@ -639,6 +651,9 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	}
 	if d.Lines == nil {
 		d.Lines = []sales.Line{}
+	}
+	if err := units(d.Lines); err != nil {
+		return err
 	}
 	for i := range d.Lines {
 		l := &d.Lines[i]
@@ -1060,8 +1075,8 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	if err := b.canGo(ctx, c, p, d, to); err != nil {
 		return DocumentView{}, err
 	}
-	if fresh {
-		err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+	if fresh { // an act of its own: what was not sent in the end must not stand in the log as sent
+		err := b.DB.Do(store.Begin(ctx, &store.Act{Op: "issueDocument", Title: issuedTitle, Counter: "cancelInvoice"}), func(ctx context.Context, _ *store.Tx) error {
 			if err := b.firstAddress(ctx, p, to); err != nil {
 				return err
 			}
@@ -1081,9 +1096,7 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	if in.Text != "" {
 		m.Text = strings.ReplaceAll(in.Text, "…", d.Number)
 	}
-	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
-		return DocumentView{}, err
-	}
+	m.Text = b.linked(c, d, m.Text)
 	files := []int64{d.PDF, d.XML}
 	for _, e := range d.Doc.With {
 		files = append(files, e.File)
@@ -1091,8 +1104,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	m.To = to
 	ctx = firm(ctx)
 	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, files...); err != nil {
-		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
+		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), to, err)
 	}
+	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
 		return DocumentView{}, err
 	}
@@ -1102,8 +1116,21 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	return b.view(ctx, d.ID)
 }
 
-func unsent(de, en string, err error) error {
+// issuedTitle is what the log says of a paper that got its number.
+var issuedTitle = text("Papier ausgestellt", "Issued a paper")
+
+// unsent says that something is ready and did not leave. Trying again helps when the mail server was busy,
+// and never when it does not take the address.
+func unsent(de, en, to string, err error) error {
 	f := fault.Of(err)
+	if undeliverable(err) && f.Code == "mail-refused" {
+		return fault.New(409, "address-refused",
+			de+" ist fertig, aber noch nicht verschickt. | Der Mailserver nimmt nichts für "+to+" an. Meist ist die Adresse falsch geschrieben, oder es gibt sie nicht mehr. | Prüf die Adresse und verschick es dann noch einmal.",
+			en+" is ready, but not sent yet. | The mail server takes nothing for "+to+". Mostly the address is misspelled, or it is gone. | Check the address, then send it again.").Then("savePartner").With(f)
+	}
+	if f.Code == "mail-too-big" {
+		return f
+	}
 	return fault.New(502, "not-sent",
 		de+" ist fertig, aber noch nicht verschickt. | Der Mailserver hat sie nicht angenommen. Nichts ist verloren. | Versuch es gleich noch einmal, oder lade das PDF herunter.",
 		en+" is ready, but not sent yet. | The mail server did not take it. Nothing is lost. | Try again in a moment, or download the PDF.").With(f)
@@ -1128,9 +1155,13 @@ func (b *Books) notReady(ctx context.Context, gaps []sales.Gap) error {
 		w := gapWords(g)
 		de, en = append(de, w.De), append(en, w.En)
 	}
+	next := map[string]string{"company": "updateCompany", "customer": "savePartner", "document": "updateDocument"}[gaps[0].Where]
+	if gaps[0].Name == "seller-iban" && byAI(ctx) {
+		next = "confirmCompany"
+	}
 	return fault.New(409, "not-ready",
 		"Das Papier ist noch nicht ganz fertig. | "+strings.Join(de, " ")+" | Ergänze das, dann kann es raus.",
-		"The paper is not quite ready yet. | "+strings.Join(en, " ")+" | Add that, then it can go out.").Then("updateDocument")
+		"The paper is not quite ready yet. | "+strings.Join(en, " ")+" | Add that, then it can go out.").Then(next)
 }
 
 // issue turns a draft into the paper that stays: number, day, PDF and e-invoice. It runs in a
@@ -1350,7 +1381,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		m.To = d.SentTo
 		ctx = firm(ctx)
 		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact}, m, x.PDF, x.XML); err != nil {
-			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), err)
+			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), m.To, err)
 		}
 		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {
 			return out, err

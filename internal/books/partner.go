@@ -50,7 +50,7 @@ type PartnerInfo struct {
 	Lang      string      `json:"lang,omitempty" jsonschema:"the language of papers for them: de or en"`
 	Terms     Terms       `json:"terms,omitzero" jsonschema:"only what differs from the company's usual terms"`
 	TaxNumber string      `json:"taxNumber,omitempty"`
-	IBANs     []string    `json:"ibans,omitempty" jsonschema:"their accounts, the one to pay to first"`
+	IBANs     []string    `json:"ibans,omitempty" jsonschema:"their accounts, the one to pay to first; the others are older or used beside it, which is fine"`
 	Category  Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
 	CRM       string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
 	Note      string      `json:"note,omitempty"`
@@ -215,7 +215,7 @@ func (b *Books) partnerOps() {
 		New     bool    `json:"new"`
 	}
 	op.Add(b.R, op.Op{Name: "savePartner", Kind: op.Write, Title: text("Kontakt gespeichert", "Saved a contact"),
-		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are."},
+		About: "Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same VAT ID, CRM reference or name is changed instead of added twice; the same name at another address is somebody else. For who has moved, name the id. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64              `json:"id,omitempty"`
 			Change Patch[PartnerInfo] `json:"change"`
@@ -380,41 +380,11 @@ func (b *Books) findPartner(ctx context.Context, id int64, crm, name string) (Pa
 		if err != nil {
 			return Partner{}, err
 		}
-		for _, p := range all {
-			if strings.EqualFold(p.Name, name) {
-				return p, nil
-			}
-		}
-		for _, p := range all {
-			if expense.Same(p.Name, name) {
-				return p, nil
-			}
+		if p, err := called(all, name); err != nil || p.ID != 0 {
+			return p, err
 		}
 	}
 	return Partner{}, fault.New(404, "no-partner", "Den Kontakt kenne ich hier noch nicht. | Es gibt keinen Eintrag, der dazu passt. | Leg ihn an, der Name genügt für den Anfang.", "I do not know this contact here yet. | There is no entry that fits. | Add them, a name is enough to begin with.").Then("savePartner")
-}
-
-// sameOrNew finds the partner this is about, by what cannot be a coincidence, or makes room for a new one.
-func (b *Books) sameOrNew(ctx context.Context, in PartnerInfo) (Partner, bool, error) {
-	if strings.TrimSpace(in.Party.Name) == "" && in.CRM == "" {
-		return Partner{}, false, fault.Bad("Wie heißt der Kontakt? | Ein Name fehlt noch. | Schreib den Namen der Firma oder des Menschen dazu.", "What is the contact called? | A name is still missing. | Add the name of the company or person.")
-	}
-	all, err := store.All[Partner](ctx, b.DB, partners+`WHERE gone=0`)
-	if err != nil {
-		return Partner{}, false, err
-	}
-	id := clean(in.Party.VatID)
-	for _, p := range all {
-		if in.CRM != "" && p.CRM == in.CRM || id != "" && clean(p.Party.VatID) == id {
-			return p, false, nil
-		}
-	}
-	for _, p := range all {
-		if p.Staff == in.Staff && expense.Same(p.Name, in.Party.Name) && (id == "" || p.Party.VatID == "") {
-			return p, false, nil
-		}
-	}
-	return Partner{Lang: b.Lang(), Party: sales.Party{Country: "DE"}}, true, nil
 }
 
 func clean(id string) string { s, _ := vat.Shape(id); return s }

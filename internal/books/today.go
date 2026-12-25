@@ -277,7 +277,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 		gross := b.fill(c, p, sales.Doc{Kind: sales.Invoice, Lines: x.Lines}).Totals().Gross
 		from, _ := sales.ParseDay(x.Next)
 		for i := 0; i < 6 && !from.IsZero() && !from.After(end.Time); i++ {
-			next := months(from, x.Months)
+			next := outlook.Later(from, x.Months)
 			made := from
 			if !x.Ahead {
 				made = next.Plus(-1)
@@ -288,7 +288,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 			from = next
 		}
 	}
-	entries, err := b.entries(ctx, `e.day>=?`, today.Plus(-130).String())
+	entries, err := b.entries(ctx, `e.day>=?`, today.Plus(-400).String())
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]
 	}
 	var periods []taxPeriod
 	soon := func(p taxPeriod) bool { due := c.taxDay(p); return due.After(today.Time) && !due.After(end.Time) }
-	for p := c.taxPeriod(months(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
+	for p := c.taxPeriod(outlook.Later(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
 		if soon(p) && !c.on(p.To).Tax.Small {
 			periods = append(periods, p)
 		}

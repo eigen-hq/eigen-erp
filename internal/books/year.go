@@ -9,6 +9,7 @@ import (
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
@@ -276,7 +277,7 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 	}
 	today := b.Today()
 	now := sales.On(today.Year(), today.Month(), 1)
-	from, to := months(now, -35).String(), endOfMonth(now.Year(), now.Month()).String()
+	from, to := outlook.Later(now, -35).String(), endOfMonth(now.Year(), now.Month()).String()
 	sums, err := b.monthSums(ctx, c, from, to)
 	if err != nil {
 		return out, err
@@ -306,7 +307,7 @@ func (b *Books) monthList(ctx context.Context) ([]Month, error) {
 		handed[r.Month] = r
 	}
 	for i := range 36 {
-		day := months(now, -i)
+		day := outlook.Later(now, -i)
 		end, name := endOfMonth(day.Year(), day.Month()), day.Format("2006-01")
 		if i > 0 && (first.IsZero() || end.Before(first.Time)) {
 			break

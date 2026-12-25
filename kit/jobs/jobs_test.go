@@ -61,3 +61,45 @@ func TestWaiting(t *testing.T) {
 		t.Errorf("fails by itself: %s after %d tries", s, n)
 	}
 }
+
+// A job that ends the program is not done again for ever, and one that was only stopped is not to blame.
+func TestCutOff(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	db, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i, tries := range []int{1, 2, 3} {
+		if _, _, err := db.Exec(ctx, `INSERT INTO kit_job (kind,key,run_at,tries,state,at) VALUES ('read',?,?,?,'running',?)`, i, store.Now(), tries, store.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, began := New(db), make(chan struct{})
+	Handle(r, "read", 1, 2, func(ctx context.Context, _ json.RawMessage) error { close(began); <-ctx.Done(); return ctx.Err() })
+	done := make(chan error)
+	go func() { done <- r.Run(ctx) }()
+	<-began
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	type job struct {
+		State string `json:"state"`
+		Tries int    `json:"tries"`
+		RunAt string `json:"run_at"`
+	}
+	all, err := store.All[job](t.Context(), db, `SELECT state, tries, run_at FROM kit_job ORDER BY id`)
+	if err != nil || len(all) != 3 {
+		t.Fatal(all, err)
+	}
+	if j := all[0]; j.State != "waiting" || j.Tries != 1 {
+		t.Errorf("done again at once, then stopped on purpose: %+v", j)
+	}
+	if j := all[1]; j.State != "waiting" || time.Until(store.Parse(j.RunAt)) < 30*time.Second {
+		t.Errorf("cut off twice, it waits a little: %+v", j)
+	}
+	if j := all[2]; j.State != "failed" {
+		t.Errorf("cut off three times: %+v", j)
+	}
+}

@@ -216,6 +216,30 @@ func TestPickAndPrepare(t *testing.T) {
 	o.refused("chooseAccount", `{"bills":[`+num(id)+`],"iban":""}`, "no-account")
 }
 
+// Who says "they have a new account, pay the open bill there too" is asked once.
+func TestNewAccountAndItsBills(t *testing.T) {
+	t.Parallel()
+	o, id, partner := steel(t)
+	two := o.owe("S-78", was).ID
+	v, err := o.ai("changeAccount", `{"id":`+num(partner)+`,"iban":"`+now+`","bills":[`+num(id)+`]}`)
+	if title, _ := v["title"].(string); err != nil || v["waits"] != true || !strings.Contains(noNBSP(title), "auch die offenen 1.190,00 €? NL91 ABNA 0417 1643 00") {
+		t.Fatalf("%v %v", v, err)
+	}
+	o.yes("changeAccount", `{"id":`+num(partner)+`,"iban":"`+now+`","bills":[`+num(id)+`]}`)
+	if p, q := o.toPay(id), o.toPay(two); p.IBAN != now || p.Accounts != nil || q.IBAN != "" || q.Accounts == nil {
+		t.Errorf("%+v %+v", p, q)
+	}
+	if c := o.card("chooseAccount"); !strings.Contains(c.Why, "S-78") || strings.Contains(c.Why, "S-77") {
+		t.Error(c.Why)
+	}
+	// One of somebody else's changes nothing at all.
+	other := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Lack Meier"},"number":"7","date":"2026-03-01","gross":50,"category":"goods","how":"transfer","iban":"`+third+`"}`).ID
+	o.refused("changeAccount", `{"id":`+num(partner)+`,"iban":"`+was+`","bills":[`+num(other)+`]}`, "another-account")
+	if l := do[PartnerView](o, "getPartner", `{"id":`+num(partner)+`}`).Partner.IBANs; l[0] != now {
+		t.Errorf("%v", l)
+	}
+}
+
 // No AI decides it: not by picking, not by changing what the bill says, not by taking a person's answer back.
 func TestNoAIPicksTheAccount(t *testing.T) {
 	t.Parallel()

@@ -5,7 +5,7 @@ import { open, reach, type Hear } from "./live.ts";
 import { onBack } from "./net.svelte.ts";
 import { look } from "./release.svelte.ts";
 
-type Changed = { act: number; tables: string[]; ref?: string };
+type Changed = { act?: number; tables: string[]; ref?: string };
 export type TalkEvent = { talk: number; kind: "text" | "step" | "fault" | "done"; text?: string; steps?: { op: string; title: string; ok: boolean }[]; cards?: number[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string } };
 
 const changed = new Set<(c: Changed) => void>();
@@ -26,7 +26,7 @@ export function onTalk(f: (e: TalkEvent) => void, again?: () => void) {
     return () => (talked.delete(f), void (again && back.delete(again)));
   });
 }
-/** Hears any change to these tables while a component is there, with what it was about; also after a gap. */
+/** Hears any change to these tables while a component is there, also after a gap. ref is what it was about, as far as this person may know. */
 export function onChange(tables: string[], f: (ref?: string) => void) {
   $effect(() => {
     open(hear);

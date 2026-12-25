@@ -295,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Changed a contact's account
-         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account.
+         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. The accounts so far stay noted, so that old payments are recognised: several are no mistake. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts. Did the person say that they go to the new one too, name them in bills, then this one yes is enough; otherwise each asks afterwards (chooseAccount), and you never say that they go to the new account.
          */
         post: operations["changeAccount"];
         delete?: never;
@@ -604,6 +604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dropCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deleted the calendar address
+         * @description Ends the person's calendar subscription: the address stops at once, and their calendar gets nothing new from here.
+         */
+        post: operations["dropCalendarAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dropPrice": {
         parameters: {
             query?: never;
@@ -718,6 +738,26 @@ export interface paths {
          * @description What one act changed, row by row, before and after.
          */
         post: operations["getAct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calendar address
+         * @description Whether the person sees their dates from here in their own calendar (phone, Google, Outlook), and the page where they add it. Use it for: how do I get this into my calendar. The page adds it with one button; you never get to see the address.
+         */
+        post: operations["getCalendarAddress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1524,6 +1564,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listRunningCosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See the running costs
+         * @description What the company pays again and again, every month, quarter or year: rent, insurance, software, power, subscriptions. Found by itself in the bills and on the account, with what each comes to in a year, when it comes next, and what became dearer. For questions such as which subscriptions there are, what the fixed costs are, or where money could be saved. Wages and taxes are not in it, and neither is material.
+         */
+        post: operations["listRunningCosts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listSpending": {
         parameters: {
             query?: never;
@@ -1904,6 +1964,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/renewCalendarAddress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New calendar address
+         * @description Gives the person's calendar a new address, for when the old one got into the wrong hands. The old one stops at once, so they add the calendar anew on every device; the page has the new one.
+         */
+        post: operations["renewCalendarAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runRoutine": {
         parameters: {
             query?: never;
@@ -1975,7 +2055,7 @@ export interface paths {
         put?: never;
         /**
          * Saved a contact
-         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are.
+         * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same VAT ID, CRM reference or name is changed instead of added twice; the same name at another address is somebody else. For who has moved, name the id. Another account for somebody we already have one of takes a person's yes: changeAccount. Open bills that name the old one do not follow by themselves. Drafts for them follow; issued papers stay as they are.
          */
         post: operations["savePartner"];
         delete?: never;
@@ -3263,6 +3343,8 @@ export interface operations {
                 "application/json": {
                     /** @description the proposal's number */
                     id: number;
+                    /** @description its title word for word; an assistant gives it, so that the person sees what they agree to */
+                    title?: string;
                     /** @description when to do it, if not now: a time in UTC (RFC 3339) */
                     at?: string;
                     /** @description fields of its input the person changed on the page, by name */
@@ -6851,6 +6933,8 @@ export interface operations {
                     id: number;
                     /** @description their new account */
                     iban: string;
+                    /** @description open bills that name the old account and are to be paid to the new one as well, by number: only when the person said so */
+                    bills?: number[];
                 };
             };
         };
@@ -10751,6 +10835,48 @@ export interface operations {
             };
         };
     };
+    dropCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     dropPrice: {
         parameters: {
             query?: never;
@@ -11168,6 +11294,51 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                         }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    getCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true once the person wants it: makes an address if there is none yet */
+                    create?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
                     };
                 };
             };
@@ -16156,6 +16327,116 @@ export interface operations {
             };
         };
     };
+    listRunningCosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what it comes to and what became dearer, in one or two sentences */
+                        says: string;
+                        /** @description what it comes to in a month, with tax; what comes once a year with its twelfth */
+                        month: number;
+                        /** @description euros, such as 1200.50 */
+                        year: number;
+                        /** @description the largest first */
+                        costs: {
+                            /** @description who gets the money */
+                            name: string;
+                            partner?: number;
+                            /** @description what the last bill or the bank says it is for */
+                            what?: string;
+                            /** @description the kind of cost */
+                            category?: string;
+                            /** @description the kind of cost, in words */
+                            kind?: string;
+                            /** @description how many months from one to the next: 1, 3, 6 or 12 */
+                            months: number;
+                            /** @description what one costs, with tax */
+                            sum: number;
+                            /** @description each costs something else, such as power: sum is the middle of the last ones */
+                            varies?: boolean;
+                            /** @description what that is in a month */
+                            month: number;
+                            /** @description euros, such as 1200.50 */
+                            year: number;
+                            /** @description the first one we know of */
+                            first: string;
+                            last: string;
+                            /** @description when the next one comes */
+                            next: string;
+                            /** @description the last one: a bill such as expense/12, or a movement on the account such as entry/7 when there is no bill */
+                            ref: string;
+                            /** @description what one cost before it changed within the last twelve months */
+                            before?: number;
+                            /** @description when it changed */
+                            since?: string;
+                            /** @description what the change comes to in a year; below zero: it became cheaper */
+                            more?: number;
+                        }[];
+                        /** @description what should have come again by now and did not: cancelled, or a bill nobody handed in */
+                        over: {
+                            /** @description who gets the money */
+                            name: string;
+                            partner?: number;
+                            /** @description what the last bill or the bank says it is for */
+                            what?: string;
+                            /** @description the kind of cost */
+                            category?: string;
+                            /** @description the kind of cost, in words */
+                            kind?: string;
+                            /** @description how many months from one to the next: 1, 3, 6 or 12 */
+                            months: number;
+                            /** @description what one costs, with tax */
+                            sum: number;
+                            /** @description each costs something else, such as power: sum is the middle of the last ones */
+                            varies?: boolean;
+                            /** @description what that is in a month */
+                            month: number;
+                            /** @description euros, such as 1200.50 */
+                            year: number;
+                            /** @description the first one we know of */
+                            first: string;
+                            last: string;
+                            /** @description when the next one comes */
+                            next: string;
+                            /** @description the last one: a bill such as expense/12, or a movement on the account such as entry/7 when there is no bill */
+                            ref: string;
+                            /** @description what one cost before it changed within the last twelve months */
+                            before?: number;
+                            /** @description when it changed */
+                            since?: string;
+                            /** @description what the change comes to in a year; below zero: it became cheaper */
+                            more?: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     listSpending: {
         parameters: {
             query?: never;
@@ -17914,6 +18195,48 @@ export interface operations {
             };
         };
     };
+    renewCalendarAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the person has an address, so their calendar can read along */
+                        there: boolean;
+                        /** @description since when it holds */
+                        since?: string;
+                        /** @description where in the app the person finds the address and adds it to their calendar */
+                        page: string;
+                        /** @description the address itself. It opens the calendar like a password, so only the page gets it. Never ask the person for it: send them to page */
+                        address?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     runRoutine: {
         parameters: {
             query?: never;
@@ -18214,7 +18537,7 @@ export interface operations {
                             format?: string;
                         };
                         taxNumber?: string;
-                        /** @description their accounts, the one to pay to first */
+                        /** @description their accounts, the one to pay to first; the others are older or used beside it, which is fine */
                         ibans?: string[];
                         /**
                          * @description what their bills are usually for

@@ -67,6 +67,8 @@ type App struct {
 	MayFile func(ctx context.Context, f files.File) error
 	// MayAct says whether the person in ctx may see this act of the log and take it back; nil: whoever may open the app.
 	MayAct func(ctx context.Context, e store.Entry) bool
+	// Keep says how long the kit keeps talks, cards and what the log says; without it half a year, one and three.
+	Keep store.Keep
 	// Waiting adds what waits for the person in ctx and is no card. It is asked often: quick, and without a model.
 	Waiting func(ctx context.Context, k *Kit) ([]Waiting, error)
 	// Short says how a card looks away from the app, where people see what waits for them everywhere; nil: they open the app.
@@ -256,6 +258,7 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 			}
 			return a.Prompt(ctx, k)
 		}}
+	k.Agent.File = k.File
 	k.Agent.Register(k.Desk)
 	k.Desk.Person = k.Auth.Active
 	k.operations()
@@ -271,9 +274,23 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 	}
 	k.tellLater()
 	k.built = sync.OnceValues(k.build)
-	db.OnChange(func(c store.Changed) { k.Hub.Send(live.Event{Name: "changed", Data: c}) })
+	db.OnChange(k.news)
 	k.Jobs.Every("wake", time.Minute, k.Desk.Wake)
+	k.Jobs.Daily("age", 3, -1, func(ctx context.Context) error { return errors.Join(db.Age(ctx, a.Keep), k.Files.Age(ctx)) })
 	return k, nil
+}
+
+// news tells the open pages what changed, so that they read it again. Where not everybody sees every act,
+// only who did it learns which one it was and what it was about.
+func (k *Kit) news(c store.Changed) {
+	if k.App.MayAct == nil {
+		k.Hub.Send(live.Event{Name: "changed", Data: c})
+		return
+	}
+	if c.By != "" {
+		k.Hub.Send(live.Event{Name: "changed", To: c.By, Data: c})
+	}
+	k.Hub.Send(live.Event{Name: "changed", Not: c.By, Data: store.Changed{Tables: c.Tables}})
 }
 
 // secret is what tokens and passwords are locked with: from the cell, or made once beside the data.
@@ -316,6 +333,7 @@ func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port st
 		}
 	}
 	s := &http.Server{Addr: ":" + port, Handler: k.Web(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
+	s.RegisterOnShutdown(k.Hub.Close)
 	done := make(chan error, 2)
 	go func() { done <- s.ListenAndServe() }()
 	go func() { done <- k.Jobs.Run(ctx) }()

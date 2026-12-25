@@ -158,14 +158,30 @@ func (b *Books) openLink(ctx context.Context, document int64) error {
 	})
 }
 
-// linked opens the link a mail speaks of. In words of one's own {link} stands for it.
-func (b *Books) linked(ctx context.Context, c Company, d Document, s string) (string, error) {
-	at := b.linkAt(c, d)
-	s = strings.ReplaceAll(s, "{link}", at)
-	if at == "" || !strings.Contains(s, at) {
-		return s, nil
+// linked puts the address of the customer's page where words of one's own say {link}. The page opens
+// with the mail that names it.
+func (b *Books) linked(c Company, d Document, s string) string {
+	return strings.ReplaceAll(s, "{link}", b.linkAt(c, d))
+}
+
+// openLinked opens the pages a mail that is on its way speaks of.
+func (b *Books) openLinked(ctx context.Context, c Company, about Sent, said string) error {
+	for _, r := range append([]string{about.Ref}, about.Also...) {
+		id, ok := refID(r, "document")
+		if !ok {
+			continue
+		}
+		d, err := b.document(ctx, id)
+		if err != nil {
+			return err
+		}
+		if at := b.linkAt(c, d); at != "" && strings.Contains(said, at) {
+			if err := b.openLink(ctx, id); err != nil {
+				return err
+			}
+		}
 	}
-	return s, b.openLink(ctx, d.ID)
+	return nil
 }
 
 // invite puts the link into the mail a paper goes out with, in place of asking for an answer by mail.
@@ -701,7 +717,7 @@ func (b *Books) linkOps() {
 			}
 			ctx = firm(ctx)
 			if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
-				return DocumentView{}, unsent("Die Antwort", "The answer", err)
+				return DocumentView{}, unsent("Die Antwort", "The answer", m.To, err)
 			}
 			store.Note(ctx, ref("document", d.ID), b.noted(d))
 			if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"answered_at": b.stamp()}); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/elster"
 	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/outlook"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/desk"
@@ -72,9 +73,9 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 	// What a small business wrote ahead for work after its end counts with the work, not with the paper.
 	ahead, paidAhead := "", ""
 	for _, s := range c.Tax.smallSpans() {
-		if end, _ := sales.ParseDay(s[1]); s[1] != "" && s[1] < to && months(end, 24).String() >= from {
-			ahead += fmt.Sprintf(` OR day BETWEEN '%s' AND '%s' AND `+workedOn+`>'%[2]s' AND `+workedOn+` BETWEEN ?1 AND ?2`, months(end, -24), end)
-			paidAhead += fmt.Sprintf(` OR y.day BETWEEN '%s' AND '%s' AND d.worked>'%[2]s' AND d.worked BETWEEN ?2 AND ?3`, months(end, -24), end)
+		if end, _ := sales.ParseDay(s[1]); s[1] != "" && s[1] < to && outlook.Later(end, 24).String() >= from {
+			ahead += fmt.Sprintf(` OR day BETWEEN '%s' AND '%s' AND `+workedOn+`>'%[2]s' AND `+workedOn+` BETWEEN ?1 AND ?2`, outlook.Later(end, -24), end)
+			paidAhead += fmt.Sprintf(` OR y.day BETWEEN '%s' AND '%s' AND d.worked>'%[2]s' AND d.worked BETWEEN ?2 AND ?3`, outlook.Later(end, -24), end)
 		}
 	}
 	docs, err := store.All[struct {
@@ -390,7 +391,7 @@ func monthOf(day sales.Day) taxPeriod {
 func quarterOf(day sales.Day) taxPeriod {
 	q := (int(day.Month()) - 1) / 3
 	from := sales.On(day.Year(), time.Month(q*3+1), 1)
-	return taxPeriod{Key: fmt.Sprintf("%d-Q%d", day.Year(), q+1), From: from, To: months(from, 3).Plus(-1)}
+	return taxPeriod{Key: fmt.Sprintf("%d-Q%d", day.Year(), q+1), From: from, To: outlook.Later(from, 3).Plus(-1)}
 }
 
 var quarter = regexp.MustCompile(`^(\d{4})-Q([1-4])$`)
@@ -437,7 +438,7 @@ func (c Company) taxDay(p taxPeriod) sales.Day {
 	}
 	due := p.To.Plus(10)
 	if c.Tax.Later && !c.on(p.To).Tax.Small {
-		due = months(due, 1)
+		due = outlook.Later(due, 1)
 	}
 	return workday(due)
 }
@@ -671,7 +672,7 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 
 // handedOver says whether all months of a stretch went to a tax advisor, also those that went along with a later one.
 func (b *Books) handedOver(ctx context.Context, p taxPeriod) (bool, error) {
-	for d := p.From; !d.After(p.To.Time); d = months(d, 1) {
+	for d := p.From; !d.After(p.To.Time); d = outlook.Later(d, 1) {
 		if m, err := b.month(ctx, d.Format("2006-01")); err != nil || m.State != "handed" {
 			return false, err
 		}
@@ -752,7 +753,7 @@ func nothingToReport(v VatView) error {
 
 func (b *Books) missingIn(ctx context.Context, p taxPeriod) (int, error) {
 	n := 0
-	for m := p.From; !m.After(p.To.Time); m = months(m, 1) {
+	for m := p.From; !m.After(p.To.Time); m = outlook.Later(m, 1) {
 		gaps, err := b.monthGaps(ctx, m.Format("2006-01"), m, endOfMonth(m.Year(), m.Month()))
 		if err != nil {
 			return 0, err
@@ -779,7 +780,7 @@ func (b *Books) soldToEU(ctx context.Context, c Company, p taxPeriod) ([]EURepor
 	if err != nil || !slices.ContainsFunc(all, func(t taxed) bool { return t.Box == vat.SoldEUGoods || t.Box == vat.SoldEUService }) {
 		return nil, err
 	}
-	earlier, err := b.taxedSales(ctx, c, months(q.From, -12).String(), q.From.Plus(-1).String())
+	earlier, err := b.taxedSales(ctx, c, outlook.Later(q.From, -12).String(), q.From.Plus(-1).String())
 	if err != nil {
 		return nil, err
 	}
@@ -825,7 +826,7 @@ func (b *Books) soldToEU(ctx context.Context, c Company, p taxPeriod) ([]EURepor
 	}
 	monthly := false
 	for i := 1; i <= 4; i++ {
-		before := quarterOf(months(q.From, -3*i))
+		before := quarterOf(outlook.Later(q.From, -3*i))
 		monthly = monthly || goods(before.From, before.To) > euMonthly
 	}
 	for m := monthOf(p.From); !m.From.After(p.To.Time); m = monthOf(m.To.Plus(1)) {
@@ -1024,7 +1025,7 @@ func (b *Books) taxTurns(ctx context.Context, c Company) ([]taxPeriod, error) {
 	today := b.Today()
 	now := c.taxPeriod(c.taxPeriod(today).From.Plus(-1))
 	turns := []taxPeriod{now}
-	done, err := store.All[reported](ctx, b.DB, `SELECT id, period, first, last, asked, days, settled FROM vat_return WHERE first>=?`, months(now.From, -12).String())
+	done, err := store.All[reported](ctx, b.DB, `SELECT id, period, first, last, asked, days, settled FROM vat_return WHERE first>=?`, outlook.Later(now.From, -12).String())
 	if err != nil {
 		return nil, err
 	}
@@ -1040,7 +1041,7 @@ func (b *Books) taxTurns(ctx context.Context, c Company) ([]taxPeriod, error) {
 	if began != "" {
 		// Whoever starts here has reported the time before that elsewhere, all but the stretch that had just ended.
 		first := c.taxPeriod(c.taxPeriod(b.dayOf(began)).From.Plus(-1))
-		for p, open := c.taxPeriod(now.From.Plus(-1)), 0; open < 2 && !p.From.Before(first.From.Time) && !p.From.Before(months(today, -12).Time); p = c.taxPeriod(p.From.Plus(-1)) {
+		for p, open := c.taxPeriod(now.From.Plus(-1)), 0; open < 2 && !p.From.Before(first.From.Time) && !p.From.Before(outlook.Later(today, -12).Time); p = c.taxPeriod(p.From.Plus(-1)) {
 			if slices.ContainsFunc(turns, func(x taxPeriod) bool { return x.Key == p.Key }) || c.on(p.To).taxStep() == 0 {
 				continue
 			}

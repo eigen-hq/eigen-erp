@@ -13,7 +13,8 @@
   // A sign-in that failed leaves its reason in a cookie: there was no page yet that could say it.
   const left = untrack(() => {
     if (!new URLSearchParams(location.search).has("fault")) return;
-    const c = /(?:^|; )fault=([^;]+)/.exec(document.cookie)?.[1];
+    // With https only this address can set the first name: another app of the company puts no words here.
+    const c = document.cookie.split("; ").find((x) => x.startsWith(location.protocol === "https:" ? "__Host-fault=" : "fault="))?.split("=")[1];
     try {
       const raw = Uint8Array.from(atob((c ?? "").replaceAll("-", "+").replaceAll("_", "/")), (x) => x.charCodeAt(0));
       return new Wrong(JSON.parse(new TextDecoder().decode(raw)));

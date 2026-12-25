@@ -349,7 +349,7 @@ func CSV(w io.Writer, s Sheet, lang string) error {
 	}
 	row := make([]string, len(s.Head))
 	for j, h := range s.Head {
-		row[j] = tameText(h)
+		row[j] = Tame(h)
 	}
 	if err := c.Write(row); err != nil {
 		return err
@@ -366,7 +366,7 @@ func CSV(w io.Writer, s Sheet, lang string) error {
 			t := ""
 			switch x := flat(v).(type) {
 			case string:
-				t = tameText(x)
+				t = Tame(x)
 			case bool:
 				t = map[bool]string{true: "yes", false: "no"}[x]
 				if de {
@@ -381,7 +381,7 @@ func CSV(w io.Writer, s Sheet, lang string) error {
 			case Amount:
 				t = comma(x.String())
 			case Date:
-				t = tameText(string(x))
+				t = Tame(string(x))
 				if d, err := time.Parse(time.DateOnly, t); de && err == nil {
 					t = d.Format("02.01.2006")
 				}
@@ -402,9 +402,9 @@ func CSV(w io.Writer, s Sheet, lang string) error {
 
 var harmless = regexp.MustCompile(`^[+-][\d\s()/.,-]*$`)
 
-// tameText puts an apostrophe before what a spreadsheet would run as a formula: the text may come
+// Tame puts an apostrophe before what a spreadsheet would run as a formula: the text may come
 // from anybody. A phone number or a negative number runs nothing and stays as it is.
-func tameText(s string) string {
+func Tame(s string) string {
 	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) && !harmless.MatchString(s) {
 		return "'" + s
 	}

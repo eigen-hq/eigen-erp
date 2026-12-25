@@ -114,6 +114,7 @@ func New(k *app.Kit) *Books {
 	b.taxOps()
 	b.taxPayOps()
 	b.yearOps()
+	b.runningOps()
 	b.smallOps()
 	b.tableOps()
 	b.exportOps()

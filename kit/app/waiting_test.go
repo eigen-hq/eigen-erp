@@ -84,7 +84,7 @@ func TestWaiting(t *testing.T) {
 		}
 	}
 	must(run(ida, "listWaiting", M{}, &l))
-	if len(l.Tasks) != 3 || l.Tasks[0].Title != "Jan anrufen" || l.Tasks[0].Priority != 1 || len(l.Tasks[0].Actions) != 2 || l.Tasks[0].Actions[0].Tool != "acceptProposal" {
+	if len(l.Tasks) != 3 || l.Tasks[0].Title != "Jan anrufen" || l.Tasks[0].Priority != 1 || len(l.Tasks[0].Actions) != 2 || l.Tasks[0].Actions[0].Tool != "acceptProposal" || l.Tasks[0].Actions[0].Arguments["title"] != "Jan anrufen" {
 		t.Fatalf("%+v", l.Tasks)
 	}
 	if c := l.Tasks[1]; c.UID != fmt.Sprint("proposal/", first.ID) || c.Links["open"].Href != fmt.Sprint(k.Config.URL, "/to/proposal/", second.ID) || len(c.Actions) != 0 {

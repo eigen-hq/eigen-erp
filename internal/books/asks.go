@@ -132,6 +132,17 @@ func (b *Books) askAccount(ctx context.Context, in accountChange) (words.T, stri
 	if err != nil {
 		return words.T{}, "", err
 	}
+	var sum amount.Cents
+	for _, id := range in.Bills {
+		e, err := b.expense(ctx, id)
+		if err != nil {
+			return words.T{}, "", err
+		}
+		sum += e.Gross - e.Paid
+	}
+	if sum != 0 {
+		return text("Geld für "+p.Name+" künftig auf ein anderes Konto, auch die offenen "+sum.Text("de", "EUR")+"? "+spelled(in.IBAN), "Money for "+p.Name+" to another account from now on, the open "+sum.Text("en", "EUR")+" too? "+spelled(in.IBAN)), ref("partner", p.ID), nil
+	}
 	return toAccount(p.Name, in.IBAN), ref("partner", p.ID), nil
 }
 

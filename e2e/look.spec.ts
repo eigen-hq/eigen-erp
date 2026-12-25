@@ -3,7 +3,7 @@
 import { audit } from "@cell/ui/a11y";
 import { expect, test, type Page } from "@playwright/test";
 
-const pages = ["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/before", "/months/2027-advance", "/years/now", "/bring",
+const pages = ["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18", "/running", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/before", "/months/2027-advance", "/years/now", "/bring",
   "/settings", "/settings/terms", "/settings/prices", "/settings/reminders", "/settings/customers", "/settings/tax", "/settings/alone", "/settings/look"];
 // A customer's pages have no account, and a policy that refuses even the style the audit adds.
 const theirs = ["/p/18", "/p/18?do=yes", "/p/14"];

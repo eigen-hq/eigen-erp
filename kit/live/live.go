@@ -9,27 +9,31 @@ import (
 	"time"
 )
 
-// Event is one piece of news. Name says what sort, To whose it is; empty: everyone's.
+// Event is one piece of news. Name says what sort, To whose it is; empty: everyone's, but for Not.
 type Event struct {
-	Name string
-	To   string
-	Data any
+	Name    string
+	To, Not string
+	Data    any
 }
 
 // Hub hands events to the open pages.
 type Hub struct {
-	mu   sync.Mutex
-	subs map[chan Event]string
+	mu     sync.Mutex
+	subs   map[chan Event]string
+	closed bool
 }
 
 func New() *Hub { return &Hub{subs: map[chan Event]string{}} }
+
+// Beat is how often a connection shows that it lives, and looks whether its person is still signed in.
+var Beat = 20 * time.Second
 
 // Send never waits: a page that does not keep up is cut off and comes back fresh.
 func (h *Hub) Send(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c, sub := range h.subs {
-		if e.To != "" && e.To != sub {
+		if e.To != "" && e.To != sub || e.Not != "" && e.Not == sub {
 			continue
 		}
 		select {
@@ -53,10 +57,26 @@ func (h *Hub) Here(sub string) bool {
 	return false
 }
 
-// Serve streams to one page until it closes.
-func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string) {
+// Close ends every connection: the program stops, and waits for nobody who only listens.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for c := range h.subs {
+		delete(h.subs, c)
+		close(c)
+	}
+}
+
+// Serve streams to one page until it closes, or until there says that they are no longer signed in.
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string, there func() bool) {
 	c := make(chan Event, 256)
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable) // the page tries again, and finds the next one
+		return
+	}
 	h.subs[c] = sub
 	h.mu.Unlock()
 	defer func() {
@@ -75,13 +95,16 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, sub string) {
 	who, _ := json.Marshal(map[string]string{"who": sub})
 	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: %s\n\n", who)
 	_ = out.Flush()
-	beat := time.NewTicker(20 * time.Second)
+	beat := time.NewTicker(Beat)
 	defer beat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-beat.C:
+			if !there() {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": \n\n"); err != nil {
 				return
 			}

@@ -89,7 +89,7 @@ class Talk {
     if (e.talk !== this.id) return;
     const l = this.live ?? { text: "", steps: [], cards: [] };
     if (e.kind === "text") this.live = { ...l, text: l.text + (e.text ?? "") };
-    else if (e.kind === "step") this.live = { text: l.text && !l.text.endsWith("\n\n") ? l.text + "\n\n" : l.text, steps: [...l.steps, ...(e.steps ?? [])], cards: [...l.cards, ...(e.cards ?? [])] };
+    else if (e.kind === "step") this.live = { text: l.text && !l.text.endsWith("\n\n") ? l.text + "\n\n" : l.text, steps: [...l.steps, ...(e.steps ?? [])], cards: [...new Set([...l.cards, ...(e.cards ?? [])])] };
     else void this.load(this.id);
   }
 

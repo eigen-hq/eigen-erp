@@ -118,12 +118,10 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	if err != nil {
 		return DocumentView{}, err
 	}
-	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
-		return DocumentView{}, err
-	}
+	m.Text = b.linked(c, d, m.Text)
 	ctx = firm(ctx)
 	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
-		return DocumentView{}, unsent("Die Nachfrage", "The question", err)
+		return DocumentView{}, unsent("Die Nachfrage", "The question", m.To, err)
 	}
 	store.Note(ctx, ref("document", d.ID), b.noted(d))
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"asked_at": b.stamp()}); err != nil {

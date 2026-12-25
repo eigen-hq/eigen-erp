@@ -12,6 +12,7 @@ import (
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-kit/auth"
 	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/who"
 )
@@ -207,6 +208,9 @@ func (b *Books) tool(ctx context.Context, name string) (string, error) {
 		l = toolList{at: time.Now(), until: time.Now().Add(3 * time.Minute)}
 		if err != nil && !errors.Is(err, cell.ErrOff) {
 			l.err, l.until = fmt.Errorf("%w: %w", errAway, err), time.Now().Add(lookAgain)
+			if errors.Is(err, auth.ErrAway) { // that is known at once, and the next call may bring its own token
+				l.until = time.Time{}
+			}
 			slog.Warn("other apps", "error", err)
 		}
 		for _, t := range all {

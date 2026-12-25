@@ -640,7 +640,7 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 	} else if d.Supplier.Name != "" && !d.Own(k) {
 		if e.Partner == 0 {
 			s := d.Supplier
-			if old, fresh, err := b.sameOrNew(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
+			if old, fresh, err := b.sameSupplier(ctx, PartnerInfo{Party: s}); err == nil && !fresh {
 				if old.Party.Email == "" && b.sells(ctx, old.ID) {
 					s.Email = "" // our invoices go to them: a bill does not say where
 				}
@@ -648,10 +648,10 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 					s.Phone, s.Email, s.Contact = "", "", "" // whoever changes the account does not say whom to call about it
 				}
 			}
-			if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
+			if p, err = b.meetSupplier(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 				// An odd VAT ID on a bill is a finding, no reason to stop.
 				s.VatID = ""
-				if p, err = b.meet(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
+				if p, err = b.meetSupplier(ctx, PartnerInfo{Party: s, TaxNumber: d.TaxNumber}); err != nil {
 					return err
 				}
 			}
@@ -696,6 +696,9 @@ func (b *Books) judge(ctx context.Context, e Expense, guess string, byHand bool)
 		usual, err := store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(CAST(avg(gross) AS INTEGER),0) FROM (SELECT gross FROM expense WHERE partner=? AND state='ok' AND id<>? ORDER BY day DESC LIMIT 6) HAVING count(*)>=3`, p.ID, e.ID)
 		if err == nil {
 			k.Usual = usual
+		}
+		if k.Steady, err = b.steady(ctx, e, p.ID); err != nil {
+			return err
 		}
 		twin, err := store.All[int64](ctx, b.DB, `SELECT id FROM expense WHERE partner=?1 AND id<>?2 AND state<>'gone' AND (?3<>'' AND number=?3 OR ?3='' AND day=?4 AND CAST(round(coalesce(doc->>'$.foreign.gross'*100, abs(gross))) AS INTEGER)=?5) ORDER BY id LIMIT 1`, p.ID, e.ID, d.Number, d.Date.String(), d.Printed().Gross)
 		if err != nil {
@@ -881,6 +884,8 @@ func findingWords(f expense.Finding) words.T {
 		return say("Die Steuernummer des Lieferanten sieht falsch aus.", "The supplier's VAT ID looks wrong.")
 	case expense.Unusual:
 		return say(fmt.Sprintf("Das ist viel mehr als sonst, meist sind es etwa %s.", ede), fmt.Sprintf("This is much more than usual, mostly it is about %s.", een))
+	case expense.Dearer:
+		return say(fmt.Sprintf("Das ist teurer geworden: %s statt bisher %s.", sde, ede), fmt.Sprintf("This became dearer: %s instead of %s until now.", sen, een))
 	case expense.ForeignTax:
 		return say(fmt.Sprintf("Darin stecken %s Steuer eines anderen Landes. Hier bekommen wir sie nicht zurück.", sde), fmt.Sprintf("%s of another country's tax is in it. We do not get that back here.", sen))
 	case expense.OtherCurrency:

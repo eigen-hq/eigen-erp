@@ -205,6 +205,8 @@ type Known struct {
 	Twin string
 	// Usual is what this supplier usually costs, zero when there is no usual.
 	Usual amount.Cents
+	// Steady is what each bill of this supplier cost until now, zero when they differ or do not come regularly.
+	Steady amount.Cents
 	// Trip is another trip of the same person at the same time.
 	Trip string
 	// Before says that the invoices a final one takes off are in the books.
@@ -236,6 +238,7 @@ const (
 	NoSupplier    = "no-supplier"    // it does not say who it is from
 	BadVatID      = "bad-vat-id"     // the VAT ID has a typing error
 	Unusual       = "unusual"        // much more than usual
+	Dearer        = "dearer"         // it comes regularly and costs more from now on
 	ForeignTax    = "foreign-tax"    // foreign tax, not to be claimed here
 	OtherCurrency = "other-currency" // not in euros, and what it cost is not certain
 	OtherPage     = "other-page"     // the data in the file says something else than its page
@@ -352,6 +355,8 @@ func Check(d Doc, k Known) []Finding {
 	}
 	if k.Usual > 0 && d.Gross > 2*k.Usual && d.Gross-k.Usual > 10000 {
 		add(Unusual, false, d.Gross.Decimal(), k.Usual.Decimal())
+	} else if k.Steady > 0 && d.Gross > k.Steady {
+		add(Dearer, false, d.Gross.Decimal(), k.Steady.Decimal())
 	}
 	if !d.Due.IsZero() && !k.Today.IsZero() && !d.Paid && !d.Debit && d.Due.Until(k.Today) > 0 {
 		add(Overdue, false, d.Due.String(), "")
@@ -400,8 +405,9 @@ func Within(a, b string) bool {
 	return len(x) > 1 && !slices.ContainsFunc(x, func(w string) bool { return !slices.Contains(y, w) })
 }
 
-// Same says whether two names mean the same company or person: "Baeckerei Mueller" on a bank
-// statement is the "Bäckerei Müller GmbH" of an invoice.
+// Same says whether two names can mean the same company or person: "Baeckerei Mueller" on a bank
+// statement is the "Bäckerei Müller GmbH" of an invoice, and "Müller" too. All words of the shorter one
+// have to stand in the other, or "Hotel Adler Bonn" would be "Hotel Adler Köln".
 func Same(a, b string) bool {
 	x, y := words(a), words(b)
 	if len(x) == 0 || len(y) == 0 {
@@ -410,22 +416,17 @@ func Same(a, b string) bool {
 	if len(x) > len(y) {
 		x, y = y, x
 	}
-	joined := strings.Join(y, "")
-	hit := 0
-	for _, w := range x {
-		for _, v := range y {
-			if w == v || len(w) > 4 && strings.HasPrefix(v, w) || len(v) > 4 && strings.HasPrefix(w, v) {
-				hit++
-				break
-			}
-		}
-	}
-	if len(x) > 0 && strings.Join(x, "") == joined {
+	if strings.Join(x, "") == strings.Join(y, "") {
 		return true
 	}
 	long := false
 	for _, w := range x {
 		long = long || len(w) > 3
+		if !slices.ContainsFunc(y, func(v string) bool {
+			return w == v || len(w) > 4 && strings.HasPrefix(v, w) || len(v) > 4 && strings.HasPrefix(w, v)
+		}) {
+			return false
+		}
 	}
-	return long && hit*3 >= len(x)*2
+	return long
 }

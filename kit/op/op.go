@@ -266,14 +266,14 @@ func (r *Registry) May(ctx context.Context, name string, raw json.RawMessage) er
 		return fault.New(404, "no-such-operation", "Das kann diese App nicht. | | ", "This app cannot do that. | | ").With(fmt.Errorf("no operation %q; there are: %s", name, r.names()))
 	}
 	p := who.From(ctx)
-	if err := o.role(p); err != nil || o.may == nil || p.Sub == "" && p.Via != who.Visitor { // the app itself
+	if err := o.For(p); err != nil || o.may == nil || p.Sub == "" && p.Via != who.Visitor { // the app itself
 		return err
 	}
 	return o.may(ctx, raw)
 }
 
-// role refuses who may not do this whatever it is about.
-func (o *Op) role(p who.Person) error {
+// For says whether an operation is for this person, and for the way they come, whatever it is about: nil, or why not.
+func (o *Op) For(p who.Person) error {
 	if o.Admin && !p.Admin {
 		return fault.New(403, "admins-only",
 			"Das kann nur jemand aus der Verwaltung. | Dein Konto darf es hier nicht. | Bitte jemanden, der die Zelle verwaltet.",
@@ -302,7 +302,7 @@ func (r *Registry) do(ctx context.Context, name string, raw json.RawMessage) (an
 	if o == nil {
 		return nil, r.May(ctx, name, raw)
 	}
-	if err := o.role(p); err != nil { // before its input says what is wrong with it
+	if err := o.For(p); err != nil { // before its input says what is wrong with it
 		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "null" {
@@ -383,12 +383,12 @@ func Call[O any](ctx context.Context, r *Registry, name string, in any) (O, erro
 
 const whyField = "why"
 
-// mayWait says whether there are calls of it that wait for a yes.
-func (o *Op) mayWait() bool { return o.Kind == Reach || o.Kind == Final || o.asks != nil }
+// MayWait says whether there are calls of it that wait for a yes.
+func (o *Op) MayWait() bool { return o.Kind == Reach || o.Kind == Final || o.asks != nil }
 
 // takeWhy splits off what an AI says about a call that waits for a yes.
 func takeWhy(o *Op, raw json.RawMessage) (json.RawMessage, string) {
-	if !o.mayWait() || o.In.Properties[whyField] != nil {
+	if !o.MayWait() || o.In.Properties[whyField] != nil {
 		return raw, ""
 	}
 	var m map[string]json.RawMessage
@@ -404,7 +404,7 @@ func takeWhy(o *Op, raw json.RawMessage) (json.RawMessage, string) {
 
 // ToolSchema is an operation's input as an AI sees it: one that waits for a yes also takes the reason.
 func (o *Op) ToolSchema() *jsonschema.Schema {
-	if !o.mayWait() || o.In.Properties[whyField] != nil {
+	if !o.MayWait() || o.In.Properties[whyField] != nil {
 		return o.In
 	}
 	s := *o.In
