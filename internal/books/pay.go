@@ -475,9 +475,9 @@ func (b *Books) payDue(ctx context.Context) error {
 		return err
 	}
 	soon := b.Today().Plus(4).String()
-	var refs, names, to, fresh, missed []string
+	var refs, names, fresh, missed []string
 	var sum, saves amount.Cents
-	taxes := 0
+	to, taxes := "", 0
 	for _, p := range l {
 		if p.Ready != "" || p.IBAN == "" || p.Printed != "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
 			continue
@@ -485,16 +485,14 @@ func (b *Books) payDue(ctx context.Context) error {
 		if refs = append(refs, p.Ref); !slices.Contains(names, p.Name) {
 			names = append(names, p.Name)
 		}
-		if x := p.Name + " (" + spaced(p.IBAN) + ")"; !slices.Contains(to, x) {
-			to = append(to, x)
-		}
+		to = p.IBAN
 		if sum, saves = sum+p.Sum, saves+p.Saves; p.Missed != "" && !slices.Contains(missed, p.Name) {
 			missed = append(missed, p.Name)
 		}
 		if tax := strings.HasPrefix(p.Ref, "vat/"); tax {
 			taxes++
 		} else if p.Fresh {
-			fresh = union(fresh, []string{p.Name})
+			fresh = union(fresh, []string{p.Name + " (" + spaced(p.IBAN) + ")"})
 		}
 	}
 	if len(refs) == 0 {
@@ -508,9 +506,15 @@ func (b *Books) payDue(ctx context.Context) error {
 	if len(refs) == 1 {
 		de, en = fmt.Sprintf("%s bezahlen: %s", list, sum.Text("de", "EUR")), fmt.Sprintf("Pay %s: %s", list, sum.Text("en", "EUR"))
 	}
-	// An assistant asks with these words, so every account stands here and not only on the card.
-	why := text("In den nächsten Tagen fällig: "+strings.Join(to, ", ")+".", "Due in the next days: "+strings.Join(to, ", ")+".")
-	if len(fresh) > 0 {
+	why := text("In den nächsten Tagen fällig: "+list+".", "Due in the next days: "+list+".")
+	if len(refs) == 1 { // an assistant asks with these words and shows no card
+		why = text("In den nächsten Tagen fällig. Das Geld geht auf "+spaced(to)+".", "Due in the next days. The money goes to "+spaced(to)+".")
+	}
+	switch {
+	case len(fresh) == 1 && len(refs) == 1:
+		why.De += " Dorthin ging noch nie etwas. Hast du das bestellt?"
+		why.En += " Nothing ever went there before. Did you order that?"
+	case len(fresh) > 0:
 		why.De += " Zum ersten Mal auf dieses Konto: " + strings.Join(fresh, ", ") + ". Hast du das bestellt?"
 		why.En += " For the first time to this account: " + strings.Join(fresh, ", ") + ". Did you order that?"
 	}

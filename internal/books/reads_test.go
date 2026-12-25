@@ -72,12 +72,10 @@ func TestBelowTheQuestion(t *testing.T) {
 		t.Errorf("%d transfers after the yes", n)
 	}
 
-	// The account is there before every transfer, also one that money went to before.
-	for _, name := range []string{"Glas Kern", "Lack Meier"} {
-		do[ExpenseView](o, "createExpense", `{"supplier":{"name":"`+name+`"},"date":"2026-03-01","due":"2026-03-04","gross":100,"category":"goods","how":"transfer","iban":"`+third+`"}`)
-	}
+	// Where one bill is to be paid, the account stands in the words an assistant asks with.
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Glas Kern"},"date":"2026-03-01","due":"2026-03-04","gross":100,"category":"goods","how":"transfer","iban":"`+third+`"}`)
 	o.job(o.payDue)
-	if c := o.card("payments"); !strings.Contains(c.Why, "Glas Kern ("+spaced(third)+"), Lack Meier ("+spaced(third)+").") {
+	if c := o.card("payments"); !strings.Contains(c.Why, "Das Geld geht auf "+spaced(third)+". Dorthin ging noch nie etwas.") {
 		t.Error(c.Why)
 	}
 
