@@ -313,9 +313,15 @@
     font-variant-numeric: tabular-nums;
   }
   td select {
-    border: 0;
-    background: none;
-    max-width: 180px;
+    width: 100%;
+    max-width: 220px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--field);
+    color: inherit;
+    font: inherit;
   }
   .with {
     padding: 8px;
