@@ -105,7 +105,9 @@ who book their hours and hand in receipts without seeing everybody's money.
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
    out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
    car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
-   left the account; until then the sum is an estimate and says so.
+   left the account; until then the sum is an estimate and says so. What goes out every month, quarter or year is found
+   in the bills and on the account, nobody keeps a list: what it comes to in a year, when it is due again, what became
+   dearer and what stopped coming (`internal/outlook/again.go`).
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
    is there, otherwise here; confirmed there, they are here as soon as somebody looks, and every morning. What was bought for the customer goes on the invoice too, once and with or without
    something on top, and a list of the hours goes along. How it was done the last time holds for the next.
@@ -127,6 +129,9 @@ who book their hours and hand in receipts without seeing everybody's money.
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
+
+What has a day, such as what to pay, the VAT return and until when a quote holds, is also in a person's own calendar when
+they add its address there (`internal/books/calendar.go`).
 
 ## Coming over from another program
 
@@ -187,6 +192,7 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Today | Is everything all right, and what needs me? | The account as a curve through today, and the stack |
 | Money in | Who owes us, and will they pay? | Papers on a time line: offered, under way, overdue, paid |
 | Money out | What do we spend, and what do we have to pay? | Where the money goes, and the next payments |
+| Recurring | What goes out by itself, and what became dearer? | What each costs a month, the largest first |
 | Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
 | Account | What happened on the bank account? | Each movement next to its paper |
 | Months | Is the tax advisor served, or the tax office? | A folder per month |
