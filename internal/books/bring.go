@@ -68,9 +68,15 @@ type Brought struct {
 
 // BroughtGap is a column nobody could find, and which it may be.
 type BroughtGap struct {
-	Field    string   `json:"field" jsonschema:"what is missing; pass it on in columns, with the column that has it"`
-	Question string   `json:"question"`
-	Columns  []string `json:"columns" jsonschema:"the ones that may be it, as the list calls them"`
+	Field    string          `json:"field" jsonschema:"what is missing; pass it on in columns, with the column that has it"`
+	Question string          `json:"question"`
+	Columns  []BroughtColumn `json:"columns" jsonschema:"the ones that may be it"`
+}
+
+// BroughtColumn is a column of a list by the name the list gives it.
+type BroughtColumn struct {
+	Name string `json:"name"`
+	Such string `json:"such,omitempty" jsonschema:"what stands in it, such as: Weber, Lindgren"`
 }
 
 // BroughtPart is something a list knows about its people.
@@ -350,7 +356,11 @@ func (b *Books) bring(ctx context.Context, in bringIn, take bool) (Brought, erro
 		if take {
 			return Brought{}, fault.New(422, "list-gap", q.De+" | Ohne sie kann ich die Rechnungen nicht übernehmen. | Sag mir den Namen der Spalte, oder ergänze sie in der Liste.", q.En+" | Without it I cannot take the invoices over. | Tell me the name of the column, or add it to the list.").Then("readList")
 		}
-		return Brought{As: l.Kind, Rows: []BroughtRow{}, Others: l.Others, Asks: &BroughtGap{Field: l.Missing, Question: q.In(b.lang(ctx)), Columns: l.Strange}}, nil
+		asks := BroughtGap{Field: l.Missing, Question: q.In(b.lang(ctx)), Columns: []BroughtColumn{}}
+		for _, n := range l.Strange {
+			asks.Columns = append(asks.Columns, BroughtColumn{n, l.Such[n]})
+		}
+		return Brought{As: l.Kind, Rows: []BroughtRow{}, Others: l.Others, Asks: &asks}, nil
 	}
 	out, err := b.take(ctx, c, l, in, take)
 	out.Columns = named
@@ -610,7 +620,7 @@ func partsOf(l []bring.Contact, lang string) []BroughtPart {
 	} {
 		n := 0
 		for _, x := range l {
-			if p.has(x) {
+			if x.Out == (words.T{}) && p.has(x) {
 				n++
 			}
 		}

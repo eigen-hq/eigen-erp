@@ -161,6 +161,7 @@ func TestOpenInvoicesComeAlong(t *testing.T) {
 		t.Error("our first one is", own.Number)
 	}
 	o.refused("removeBrought", byID(own.ID), "issued")
+	o.refused("updateDocument", `{"id":`+num(other)+`,"change":{"title":"x"}}`, "brought-along")
 	do[any](o, "removeBrought", byID(other))
 	if n := one[int](o, `SELECT count(*) FROM document WHERE id=?`, other); n != 0 {
 		t.Error("it is still there")
@@ -395,7 +396,7 @@ func TestListsWithAGap(t *testing.T) {
 	o := newOffice(t)
 	rows := "Wer;Rechnung;Geschrieben;Betrag\nWeber;77;01.03.2026;119,00\n"
 	r := do[Brought](o, "readList", list(rows))
-	if r.Asks == nil || r.Asks.Field != "day" || r.Asks.Question != "Mir fehlt noch das Datum der Rechnungen. In welcher Spalte steht es?" || strings.Join(r.Asks.Columns, "") != "Geschrieben" || r.As != "invoices" {
+	if r.Asks == nil || r.Asks.Field != "day" || r.Asks.Question != "Mir fehlt noch das Datum der Rechnungen. In welcher Spalte steht es?" || len(r.Asks.Columns) != 1 || r.Asks.Columns[0] != (BroughtColumn{"Geschrieben", "01.03.2026"}) || r.As != "invoices" {
 		t.Fatalf("%+v %+v", r, r.Asks)
 	}
 	o.refused("bringList", list(rows), "list-gap")

@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { finds } from "../web/src/find.ts";
 
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
@@ -9,6 +11,16 @@ const card = async (page: Page, title: RegExp) => {
   await page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: title }).click();
   await expect(page.getByRole("region", { name: "Braucht dein Ja" }).getByRole("heading", { name: title })).toBeVisible();
 };
+
+test("the pages search as the server does: any order, any case, with or without accents, and by the sum", async ({ page }) => {
+  for (const x of JSON.parse(readFileSync("internal/books/testdata/finds.json", "utf8"))) expect(finds(x.search, x.sum ?? 0, ...x.texts), JSON.stringify(x)).toBe(x.found);
+  await page.goto("/account");
+  for (const [search, name] of [["388,18 BESCHLAEGE", "Beschläge Nord GmbH"], ["1.450", "Rheinauer Grundstücks GbR"]]) {
+    await page.getByRole("searchbox").fill(search!);
+    await expect(page.locator("details .mv").filter({ hasNotText: name! })).toHaveCount(0);
+    await expect(page.locator("details .mv").first()).toContainText(name!);
+  }
+});
 
 test("a bill that asks for money on another account waits, and a yes can be taken back", async ({ page }) => {
   await card(page, /^Neues Konto für Holzhandel Krüger/);

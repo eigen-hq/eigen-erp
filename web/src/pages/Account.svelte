@@ -6,6 +6,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { api, exact, pageOf, plural, signed, type Entry } from "../lib.ts";
   import Drop from "../parts/Drop.svelte";
   import Excel from "../parts/Excel.svelte";
@@ -22,9 +23,10 @@
     ["in", t("Eingang", "In")],
     ["out", t("Ausgang", "Out")],
   ];
+  // A long list has the newest; a search looks at all of them.
+  const older = data(async () => (read.value?.more && q.trim() ? api.listEntries({ text: q.trim() }) : undefined));
   const shown = $derived.by(() => {
-    const w = q.trim().toLowerCase();
-    return all.filter((e) => (!account || e.account === account) && (pick === "all" || e.sum > 0 === (pick === "in")) && (!w || [e.name, e.text, e.says, ...e.papers.map((p) => p.name)].some((x) => x?.toLowerCase().includes(w))));
+    return (older.value?.entries ?? all).filter((e) => (!account || e.account === account) && (pick === "all" || e.sum > 0 === (pick === "in")) && finds(q, e.sum, e.name, e.text, e.says, ...e.papers.map((p) => p.name)));
   });
   const groups = $derived([...Map.groupBy(shown, (e) => e.day.slice(0, 7))]);
   const sum = (es: Entry[], sign: number) => es.filter((e) => e.sum * sign > 0).reduce((s, e) => s + e.sum, 0);
@@ -74,7 +76,7 @@
       <section class="card">
         <div class="bar">
           <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>
-          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Nummer", "Name, purpose or number")} aria-label={t("Suchen", "Search")} />
+          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Betrag", "Name, purpose or sum")} aria-label={t("Suchen", "Search")} />
         </div>
         {#each groups as [m, es], i (m)}
           <details open={i < 2 || !!q}>
@@ -96,7 +98,7 @@
             </div>
           </details>
         {:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/each}
-        <Excel count={plural(shown.length, ["Bewegung", "Bewegungen"], ["movement", "movements"])} none={!shown.length} ask={{ list: "account", account, text: q.trim(), way: pick === "all" ? "" : pick }} />
+        <Excel count={plural(shown.length, ["Bewegung", "Bewegungen"], ["movement", "movements"])} none={!shown.length} more={read.value.more && !q.trim()} ask={{ list: "account", account, text: q.trim(), way: pick === "all" ? "" : pick }} />
       </section>
     {:else}<section class="card"><Empty mood="think" title={t("Mit einem Auszug fängt es an.", "It starts with one statement.")} text={t("Danach sehe ich, wer bezahlt hat, ordne die Belege zu und kann ausrechnen, ob das Geld reicht.", "Then I see who has paid, match the bills and can work out whether the money lasts.")} /></section>{/if}
   {/if}

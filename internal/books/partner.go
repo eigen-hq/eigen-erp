@@ -129,9 +129,20 @@ const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city
   coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent
   FROM partner p `
 
+// findPartners lists all of a kind that fit, those with something open first.
+func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
+	today := b.Today()
+	worth := map[string]string{"customer": "sold", "supplier": "spent"}[kind]
+	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
+		AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
+		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+spent")+` DESC, name COLLATE NOCASE`, today.String(), today.Plus(-365).String(), words, kind, sort)
+}
+
 func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
+		Total    int           `json:"total" jsonschema:"how many there are, with those left out here"`
+		Late     int           `json:"late" jsonschema:"how many of all of them owe us something overdue"`
 		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
 		CRM      string        `json:"crm,omitempty" jsonschema:"whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody"`
 	}
@@ -141,17 +152,19 @@ func (b *Books) partnerOps() {
 			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address, or their number"`
 			Kind  string `json:"kind,omitempty" jsonschema:"customer, supplier or staff; left out: all"`
 			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
+			Sort  string `json:"sort,omitempty" jsonschema:"size: who brought or cost most in the last twelve months first; left out: who has something open first"`
 			CRM   bool   `json:"crm,omitempty" jsonschema:"also look in the cell's CRM"`
 		}) (list, error) {
 			if in.Limit <= 0 {
 				in.Limit = 100
 			}
-			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(in.Text) + "%"
-			today := b.Today()
-			l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (name LIKE ?3 OR party->>'city' LIKE ?3 OR party->>'email' LIKE ?3 OR party->>'contact' LIKE ?3 OR customer=?6 OR supplier=?6 OR ?6<>'' AND (customer_was=?6 OR supplier_was=?6))
-				AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
-				ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, today.String(), today.Plus(-365).String(), like, in.Kind, in.Limit, strings.TrimSpace(in.Text))
-			out := list{Partners: l}
+			l, err := b.findPartners(ctx, in.Kind, in.Text, in.Sort)
+			out := list{Partners: l[:min(in.Limit, len(l))], Total: len(l)}
+			for _, p := range l {
+				if p.Late > 0 {
+					out.Late++
+				}
+			}
 			if err != nil || !in.CRM {
 				return out, err
 			}

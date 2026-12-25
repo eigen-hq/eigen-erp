@@ -71,6 +71,14 @@ type Document struct {
 
 const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
 
+// first are the drafts: they wait for us.
+func (d DocumentLine) first() int {
+	if d.State == draft {
+		return 1
+	}
+	return 0
+}
+
 // DocumentLine is one of a list.
 type DocumentLine struct {
 	ID       int64        `json:"id"`
@@ -104,28 +112,35 @@ const documentLines = `SELECT d.id, d.kind, d.step, d.number, d.state, d.partner
 
 // documents lists papers, drafts first, then the newest.
 func (b *Books) documents(ctx context.Context, where string, args ...any) ([]DocumentLine, error) {
-	return b.documentsUpTo(ctx, onePage, where, args...)
+	l, _, err := b.documentsUpTo(ctx, onePage, where, args...)
+	return l, err
 }
 
 // onePage is how many papers a page or an answer holds, wholeList how many a table to download does.
 const onePage, wholeList = 1000, 20000
 
-func (b *Books) documentsUpTo(ctx context.Context, most int, where string, args ...any) ([]DocumentLine, error) {
-	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.issued_at='' DESC, d.day DESC, d.id DESC LIMIT `+itoa(most), args...)
+// documentsUpTo says as well whether there are more. What is still open is never among those left out.
+func (b *Books) documentsUpTo(ctx context.Context, most int, where string, args ...any) ([]DocumentLine, bool, error) {
+	l, err := store.All[DocumentLine](ctx, b.DB, documentLines+`WHERE `+where+` ORDER BY d.state IN ('draft','open','sent') DESC, d.day DESC, d.id DESC LIMIT `+itoa(most+1), args...)
 	if err != nil {
-		return l, err
+		return l, false, err
 	}
+	more := len(l) > most
+	l = l[:min(most, len(l))]
+	slices.SortFunc(l, func(a, b DocumentLine) int {
+		return cmp.Or(cmp.Compare(b.first(), a.first()), cmp.Compare(b.Day, a.Day), cmp.Compare(b.ID, a.ID))
+	})
 	today := b.Today()
 	choice, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='quote' AND state='accepted' AND doc LIKE '%"optional":true%'`)
 	if err != nil {
-		return l, err
+		return l, more, err
 	}
 	for i := range l {
 		if n := slices.IndexFunc(choice, func(d Document) bool { return d.ID == l[i].ID }); n >= 0 {
 			d := choice[n]
 			a, err := b.agreedOn(ctx, d)
 			if err != nil {
-				return l, err
+				return l, more, err
 			}
 			if a.Gross != d.Gross {
 				l[i].Agreed = a.Gross
@@ -137,7 +152,7 @@ func (b *Books) documentsUpTo(ctx context.Context, most int, where string, args 
 			}
 		}
 	}
-	return l, err
+	return l, more, err
 }
 
 // Gap is something missing on a paper, with what to say about it.
@@ -244,16 +259,16 @@ type documentQuery struct {
 	Project int64  `json:"project,omitempty"`
 	From    string `json:"from,omitempty" jsonschema:"dated on or after this day"`
 	To      string `json:"to,omitempty" jsonschema:"dated on or before this day"`
-	Text    string `json:"text,omitempty" jsonschema:"in the number, the customer's name, the title or a line"`
+	Text    string `json:"text,omitempty" jsonschema:"words that all stand in the number, the customer's name, the title or the lines, or the beginning of the sum"`
 }
 
-func (b *Books) findDocuments(ctx context.Context, most int, in documentQuery) ([]DocumentLine, error) {
+func (b *Books) findDocuments(ctx context.Context, most int, in documentQuery) ([]DocumentLine, bool, error) {
 	state, late := in.State, ""
 	if state == "overdue" {
 		state, late = open, b.Today().String()
 	}
 	return b.documentsUpTo(ctx, most, `(?1='' OR d.kind=?1) AND (?2='' OR d.state=?2) AND (?3=0 OR d.partner=?3) AND (?4=0 OR d.project=?4) AND d.day>=?5 AND (?6='' OR d.day<=?6)
-		AND (?7='' OR d.kind='invoice' AND d.due<?7) AND (?8='' OR d.number LIKE '%'||?8||'%' OR p.name LIKE '%'||?8||'%' OR d.doc LIKE '%'||?8||'%')`,
+		AND (?7='' OR d.kind='invoice' AND d.due<?7) AND finds(?8, d.gross, d.number, d.title, coalesce(p.name, d.doc->>'$.buyer.name'), (SELECT group_concat(coalesce(x.value->>'$.title','')||' '||coalesce(x.value->>'$.text',''), ' ') FROM json_each(d.doc,'$.lines') x))`,
 		in.Kind, state, in.Partner, in.Project, in.From, in.To, late, in.Text)
 }
 
@@ -264,12 +279,13 @@ type documentID struct {
 func (b *Books) documentOps() {
 	type list struct {
 		Papers []DocumentLine `json:"papers"`
+		More   bool           `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 	}
 	op.Add(b.R, op.Op{Name: "listDocuments", Kind: op.Read, Title: text("Angebote und Rechnungen ansehen", "See quotes and invoices"),
 		About: "Quotes, invoices and cancellations, drafts first, then the newest: who, what for, how much, what is paid, how late. Narrow it by kind, state, customer, project, days or words."},
 		func(ctx context.Context, in documentQuery) (list, error) {
-			l, err := b.findDocuments(ctx, onePage, in)
-			return list{l}, err
+			l, more, err := b.findDocuments(ctx, onePage, in)
+			return list{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getDocument", Kind: op.Read, Title: text("Papier ansehen", "See a paper"),
 		About: "One quote, invoice or cancellation with its lines, sums, what is missing before it may go out, the mail it goes with, payments, reminders and related papers. By id or by number."},
@@ -511,6 +527,9 @@ func notOpen() error {
 }
 
 func issuedStays(d Document) error {
+	if d.Brought {
+		return d.notOurs()
+	}
 	if d.Kind == sales.Quote {
 		return fault.New(409, "issued", "Dieses Angebot liegt schon beim Kunden. | Was dort ankam, soll auch hier so bleiben. | Mach eine Kopie und ändere die.", "The customer already has this quote. | What they got should stay the same here. | Make a copy and change that.").Then("copyDocument")
 	}

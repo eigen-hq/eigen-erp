@@ -21,16 +21,29 @@ test("coming over from another program: who owes what comes from a list", async 
     await page.getByRole("button", { name: "Diese Zeilen lesen" }).click();
   };
   await page.goto("/bring");
-  await paste("Kundennummer;Firma;Ort;E-Mail", "10021;Hotel Lange GmbH;Köln;post@lange.example", "10022;Café Krume;Bonn;lena@krume.example");
-  await expect(h1).toHaveText("Ich habe 2 Kunden gefunden.");
-  await page.getByRole("button", { name: "2 Kunden übernehmen" }).click();
-  await expect(h1).toHaveText("2 Kunden sind jetzt hier.");
+  const customers = async () => {
+    await paste("Kundennummer;Firma;Ort;E-Mail", "10021;Hotel Lange GmbH;Köln;post@lange.example", "10022;Café Krume;Bonn;lena@krume.example");
+    await expect(h1).toHaveText("Ich habe 2 Kunden gefunden.");
+    await page.getByRole("button", { name: "2 Kunden übernehmen" }).click();
+    await expect(h1).toHaveText("2 Kunden sind jetzt hier.");
+  };
+  await customers();
+  await page.locator("[aria-live=polite]").getByRole("button", { name: "Rückgängig" }).click();
+  await expect(h1).toHaveText("Zurückgenommen, es ist nichts übernommen.");
+  await customers();
 
-  await paste("Rechnungsnummer;Kunde;Datum;Betrag;Offen", `RE-${year}-0017;Hotel Lange;02.01.${year};4.760,00;2.380,00`, `RE-${year}-0018;Café Krume;03.01.${year};1.190,00;1.190,00`, `RE-${year}-0019;Café Krume;04.01.${year};50,00;0,00`);
+  await paste("Rechnungsnummer;Auftrag von;Datum;Betrag;Offen", `RE-${year}-0017;Hotel Lange;02.01.${year};4.760,00;2.380,00`, `RE-${year}-0018;Café Krume;03.01.${year};1.190,00;1.190,00`, `RE-${year}-0019;Café Krume;04.01.${year};50,00;0,00`);
+  await expect(h1).toHaveText("Eine Spalte erkenne ich nicht.");
+  await page.getByRole("button", { name: "Auftrag von" }).click();
   await expect(h1).toHaveText("Ich habe 2 offene Rechnungen gefunden.");
-  await expect(page.getByText(`Eure nächste Rechnung bekommt dann die Nummer RE-${year}-0020.`)).toBeVisible();
+  await expect(h1).toBeFocused();
+  const next = page.getByRole("heading", { name: /^Eure nächste Rechnung bekommt die Nummer/ });
+  await expect(next).toHaveText(`Eure nächste Rechnung bekommt die Nummer RE-${year}-0020`);
   await page.getByLabel(`RE-${year}-0018 übernehmen`).uncheck();
-  await page.getByRole("button", { name: "1 offene Rechnung übernehmen" }).click();
+  await page.getByLabel("Nummer der letzten Rechnung im alten Programm").fill(`RE-${year}-0031`);
+  await page.keyboard.press("Tab");
+  await expect(next).toHaveText(`Eure nächste Rechnung bekommt die Nummer RE-${year}-0032`);
+  await page.getByRole("button", { name: "Eine offene Rechnung übernehmen" }).click();
   await expect(h1).toHaveText("1 offene Rechnung ist jetzt hier.");
   await page.getByRole("link", { name: "Zu den Rechnungen" }).click();
   await page.getByRole("link", { name: /Hotel Lange GmbH/ }).last().click();

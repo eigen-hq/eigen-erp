@@ -3540,6 +3540,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -4117,6 +4119,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -4615,6 +4619,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -5209,6 +5215,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -5706,6 +5714,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -6108,6 +6118,8 @@ export interface operations {
                         /** @description its paper, uploaded: it can be opened here and goes along with a reminder */
                         file?: number;
                     }[];
+                    /** @description where numbers is true: the number of the very last invoice the company wrote in the other program. The next one here goes on from it */
+                    last?: string;
                 };
             };
         };
@@ -6131,7 +6143,7 @@ export interface operations {
                             about?: string;
                             /** @description a price without tax, or what is open on an invoice */
                             sum?: number;
-                            /** @description the price until now */
+                            /** @description the price until now, or what was open on the invoice */
                             was?: number;
                             /** @description what a partly paid invoice came to */
                             whole?: number;
@@ -6158,8 +6170,22 @@ export interface operations {
                             what: string;
                             count: number;
                         }[];
-                        /** @description the number the next invoice gets, because it goes on from this list */
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
                         next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
                         /** @description what a person should know about how it was read */
                         notes?: string[];
                         /** @description columns that are not taken along */
@@ -6208,6 +6234,8 @@ export interface operations {
                     };
                     /** @description rows to leave out, by their line */
                     without?: number[];
+                    /** @description with invoices, where numbers is true: the number of the very last invoice the company wrote in the other program, as it stands there. Ask the person for it. The next one here goes on from it */
+                    last?: string;
                 };
             };
         };
@@ -6231,7 +6259,7 @@ export interface operations {
                             about?: string;
                             /** @description a price without tax, or what is open on an invoice */
                             sum?: number;
-                            /** @description the price until now */
+                            /** @description the price until now, or what was open on the invoice */
                             was?: number;
                             /** @description what a partly paid invoice came to */
                             whole?: number;
@@ -6258,8 +6286,22 @@ export interface operations {
                             what: string;
                             count: number;
                         }[];
-                        /** @description the number the next invoice gets, because it goes on from this list */
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
                         next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
                         /** @description what a person should know about how it was read */
                         notes?: string[];
                         /** @description columns that are not taken along */
@@ -6493,6 +6535,8 @@ export interface operations {
                             at: string;
                             /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                             brought?: boolean;
+                            /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                            whole?: number;
                             /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                             back?: string;
                             totals: {
@@ -6848,6 +6892,10 @@ export interface operations {
                         customer?: number;
                         /** @description their number as a supplier */
                         supplier?: number;
+                        /** @description their number as a customer in the program used before */
+                        customerWas?: string;
+                        /** @description their number as a supplier in the program used before */
+                        supplierWas?: string;
                         /** @description what differs from the usual terms */
                         terms: {
                             /** @description days to pay */
@@ -7313,6 +7361,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -8232,6 +8282,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -8727,6 +8779,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -9299,6 +9353,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -11601,6 +11657,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -12892,6 +12950,10 @@ export interface operations {
                             customer?: number;
                             /** @description their number as a supplier */
                             supplier?: number;
+                            /** @description their number as a customer in the program used before */
+                            customerWas?: string;
+                            /** @description their number as a supplier in the program used before */
+                            supplierWas?: string;
                             /** @description what differs from the usual terms */
                             terms: {
                                 /** @description days to pay */
@@ -12988,6 +13050,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -13273,6 +13337,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -14396,6 +14462,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -15200,7 +15268,7 @@ export interface operations {
                     from?: string;
                     /** @description dated on or before this day */
                     to?: string;
-                    /** @description in the number, the customer's name, the title or a line */
+                    /** @description words that all stand in the number, the customer's name, the title or the lines, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -15244,6 +15312,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -15273,6 +15343,7 @@ export interface operations {
                     state?: string;
                     from?: string;
                     to?: string;
+                    /** @description words that all stand in the name, the text or the papers it paid, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -15340,6 +15411,8 @@ export interface operations {
                             /** @description what it is for, in words */
                             says?: string;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -15372,6 +15445,7 @@ export interface operations {
                     category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
                     from?: string;
                     to?: string;
+                    /** @description words that all stand in the supplier's name, the number, what it is for or the note, or the beginning of the sum */
                     text?: string;
                 };
             };
@@ -15394,6 +15468,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -15417,6 +15493,8 @@ export interface operations {
                             /** @description gross is an estimate until the payment is found on the account */
                             guess?: boolean;
                         }[];
+                        /** @description there are older ones: narrow it to see them */
+                        more?: boolean;
                     };
                 };
             };
@@ -15566,12 +15644,14 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description part of a name, a place or a mail address */
+                    /** @description part of a name, a place or a mail address, or their number */
                     text?: string;
                     /** @description customer, supplier or staff; left out: all */
                     kind?: string;
                     /** @description how many, 100 when left out */
                     limit?: number;
+                    /** @description size: who brought or cost most in the last twelve months first; left out: who has something open first */
+                    sort?: string;
                     /** @description also look in the cell's CRM */
                     crm?: boolean;
                 };
@@ -15603,6 +15683,10 @@ export interface operations {
                             staff?: boolean;
                             crm?: string;
                         }[];
+                        /** @description how many there are, with those left out here */
+                        total: number;
+                        /** @description how many of all of them owe us something overdue */
+                        late: number;
                         /** @description companies only the CRM knows: write a paper for one by its name, and its address comes along */
                         others?: {
                             name: string;
@@ -16287,6 +16371,10 @@ export interface operations {
                         customer?: number;
                         /** @description their number as a supplier */
                         supplier?: number;
+                        /** @description their number as a customer in the program used before */
+                        customerWas?: string;
+                        /** @description their number as a supplier in the program used before */
+                        supplierWas?: string;
                         /** @description what differs from the usual terms */
                         terms: {
                             /** @description days to pay */
@@ -16719,6 +16807,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -17379,7 +17469,7 @@ export interface operations {
                             about?: string;
                             /** @description a price without tax, or what is open on an invoice */
                             sum?: number;
-                            /** @description the price until now */
+                            /** @description the price until now, or what was open on the invoice */
                             was?: number;
                             /** @description what a partly paid invoice came to */
                             whole?: number;
@@ -17406,8 +17496,22 @@ export interface operations {
                             what: string;
                             count: number;
                         }[];
-                        /** @description the number the next invoice gets, because it goes on from this list */
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
                         next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
                         /** @description what a person should know about how it was read */
                         notes?: string[];
                         /** @description columns that are not taken along */
@@ -17480,6 +17584,8 @@ export interface operations {
                     };
                     /** @description rows to leave out, by their line */
                     without?: number[];
+                    /** @description with invoices, where numbers is true: the number of the very last invoice the company wrote in the other program, as it stands there. Ask the person for it. The next one here goes on from it */
+                    last?: string;
                 };
             };
         };
@@ -17503,7 +17609,7 @@ export interface operations {
                             about?: string;
                             /** @description a price without tax, or what is open on an invoice */
                             sum?: number;
-                            /** @description the price until now */
+                            /** @description the price until now, or what was open on the invoice */
                             was?: number;
                             /** @description what a partly paid invoice came to */
                             whole?: number;
@@ -17530,8 +17636,22 @@ export interface operations {
                             what: string;
                             count: number;
                         }[];
-                        /** @description the number the next invoice gets, because it goes on from this list */
+                        /** @description the number the next invoice here gets then. It goes on from last, or from the highest number of this year in the list */
                         next?: string;
+                        /** @description the numbers of the invoices here can still go on from the program before: ask for the number of the last invoice written there, also of one that is paid, and pass it on as last */
+                        numbers?: boolean;
+                        /** @description one column is missing, and nothing is read yet */
+                        asks?: {
+                            /** @description what is missing; pass it on in columns, with the column that has it */
+                            field: string;
+                            question: string;
+                            /** @description the ones that may be it */
+                            columns: {
+                                name: string;
+                                /** @description what stands in it, such as: Weber, Lindgren */
+                                such?: string;
+                            }[];
+                        };
                         /** @description what a person should know about how it was read */
                         notes?: string[];
                         /** @description columns that are not taken along */
@@ -18110,6 +18230,10 @@ export interface operations {
                             customer?: number;
                             /** @description their number as a supplier */
                             supplier?: number;
+                            /** @description their number as a customer in the program used before */
+                            customerWas?: string;
+                            /** @description their number as a supplier in the program used before */
+                            supplierWas?: string;
                             /** @description what differs from the usual terms */
                             terms: {
                                 /** @description days to pay */
@@ -18175,7 +18299,7 @@ export interface operations {
                         /** @description for one, without tax, in euros */
                         price: number;
                         /**
-                         * @description 19 or 7, only when it is not what most sales have
+                         * @description 19, 7 or exempt, only when it is not what most sales have
                          * @enum {string}
                          */
                         vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
@@ -18427,6 +18551,8 @@ export interface operations {
                             text?: string;
                             /** @enum {string} */
                             category?: "goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "";
+                            /** @description all of its kinds of cost, where there are several parts */
+                            kinds?: ("goods" | "services" | "software" | "equipment" | "office" | "phone" | "internet" | "postage" | "books" | "rent" | "energy" | "cleaning" | "repair" | "travel" | "hotel" | "meals" | "mileage" | "car" | "car-repair" | "car-insurance" | "leasing" | "entertainment" | "gifts" | "training" | "ads" | "insurance" | "fees" | "legal" | "bookkeeping" | "bank" | "interest" | "other" | "")[];
                             day?: string;
                             due?: string;
                             /** @description euros, such as 1200.50 */
@@ -18867,6 +18993,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -19365,6 +19493,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -21254,6 +21384,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -22683,6 +22815,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -23186,6 +23320,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {
@@ -23739,6 +23875,8 @@ export interface operations {
                         at: string;
                         /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
                         brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
                         /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
                         back?: string;
                         totals: {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,13 +79,22 @@ func (e Entry) bank() bank.Entry {
 }
 
 func (b *Books) entries(ctx context.Context, where string, args ...any) ([]Entry, error) {
-	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.day DESC, e.id DESC`, args...)
+	l, _, err := b.entriesUpTo(ctx, math.MaxInt32, where, args...)
+	return l, err
+}
+
+// entriesUpTo says as well whether there are more. What nobody has explained yet is never among those left out.
+func (b *Books) entriesUpTo(ctx context.Context, most int, where string, args ...any) ([]Entry, bool, error) {
+	l, err := store.All[Entry](ctx, b.DB, entryCols+`WHERE `+where+` ORDER BY e.state='open' AND l.id IS NULL DESC, e.day DESC, e.id DESC LIMIT `+itoa(most+1), args...)
+	more := len(l) > most
+	l = l[:min(most, len(l))]
+	slices.SortFunc(l, func(a, b Entry) int { return cmp.Or(cmp.Compare(b.Day, a.Day), cmp.Compare(b.ID, a.ID)) })
 	for part := range slices.Chunk(l, 500) {
 		if err := b.paid(ctx, part); err != nil {
-			return l, err
+			return l, more, err
 		}
 	}
-	return l, err
+	return l, more, err
 }
 
 // paid adds to movements what they pay.
@@ -152,18 +162,33 @@ type entryQuery struct {
 	State   string `json:"state,omitempty" jsonschema:"open, done or missing"`
 	From    string `json:"from,omitempty"`
 	To      string `json:"to,omitempty"`
-	Text    string `json:"text,omitempty"`
+	Text    string `json:"text,omitempty" jsonschema:"words that all stand in the name, the text or the papers it paid, or the beginning of the sum"`
 }
 
-func (b *Books) findEntries(ctx context.Context, in entryQuery) ([]Entry, error) {
-	return b.entries(ctx, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4) AND (?5='' OR e.name LIKE '%'||?5||'%' OR e.text LIKE '%'||?5||'%')`,
-		in.Account, in.State, in.From, in.To, in.Text)
+func (b *Books) findEntries(ctx context.Context, most int, in entryQuery) ([]Entry, bool, error) {
+	some := most
+	if in.Text != "" {
+		some = math.MaxInt32 // what a movement is for in words is known only once it is read
+	}
+	l, more, err := b.entriesUpTo(ctx, some, `(?1=0 OR e.account=?1) AND (?2='' OR ?2='missing' AND `+missing+` OR e.state=?2) AND e.day>=?3 AND (?4='' OR e.day<=?4)`, in.Account, in.State, in.From, in.To)
+	if in.Text != "" {
+		l = slices.DeleteFunc(l, func(e Entry) bool {
+			texts := []string{e.Name, e.Text, e.Says}
+			for _, p := range e.Papers {
+				texts = append(texts, p.Name)
+			}
+			return !finds(in.Text, e.Sum, texts...)
+		})
+		l, more = l[:min(most, len(l))], len(l) > most
+	}
+	return l, more, err
 }
 
 func (b *Books) bankOps() {
 	type list struct {
 		Accounts []Account `json:"accounts"`
 		Entries  []Entry   `json:"entries"`
+		More     bool      `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 	}
 	op.Add(b.R, op.Op{Name: "listEntries", Kind: op.Read, Title: text("Konto ansehen", "See the account"),
 		About: "The company's bank accounts with their balance, and the movements on them, newest first: who, how much, and which paper or purpose it belongs to. state open are those nobody has explained yet; missing are payments we have no paper for."},
@@ -173,7 +198,7 @@ func (b *Books) bankOps() {
 			if out.Accounts, err = b.accounts(ctx); err != nil {
 				return out, err
 			}
-			out.Entries, err = b.findEntries(ctx, in)
+			out.Entries, out.More, err = b.findEntries(ctx, onePage, in)
 			return out, err
 		})
 	type entryOut struct {

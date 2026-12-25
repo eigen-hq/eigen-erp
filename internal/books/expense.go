@@ -74,6 +74,7 @@ type ExpenseLine struct {
 	Number   string       `json:"number,omitempty"`
 	Text     string       `json:"text,omitempty"`
 	Category Category     `json:"category,omitempty"`
+	Kinds    []Category   `json:"kinds,omitempty" db:"kinds,json" jsonschema:"all of its kinds of cost, where there are several parts"`
 	Day      string       `json:"day,omitempty"`
 	Due      string       `json:"due,omitempty"`
 	Gross    amount.Cents `json:"gross"`
@@ -91,18 +92,20 @@ type ExpenseLine struct {
 }
 
 const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
-  coalesce(e.doc->>'$.splits[0].category','') AS category, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
+  coalesce(e.doc->>'$.splits[0].category','') AS category, (SELECT json_group_array(DISTINCT s.value->>'$.category') FROM json_each(e.doc,'$.splits') s) AS kinds, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
   (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
   CASE WHEN e.doc->'$.foreign' IS NOT NULL THEN e.doc->>'$.currency' ELSE '' END AS currency, CAST(round(coalesce(e.doc->>'$.foreign.gross',0)*100) AS INTEGER) AS printed,
   e.doc->'$.foreign' IS NOT NULL AND e.how IN ('card','transfer') AND coalesce(e.doc->>'$.foreign.by','') NOT IN ('bank','said') AS guess
   FROM expense e LEFT JOIN partner p ON p.id=e.partner LEFT JOIN partner w ON w.id=e.person LEFT JOIN kit_file f ON f.id=e.file `
 
 func (b *Books) expenses(ctx context.Context, where string, args ...any) ([]ExpenseLine, error) {
-	return b.expensesUpTo(ctx, onePage, where, args...)
+	l, _, err := b.expensesUpTo(ctx, onePage, where, args...)
+	return l, err
 }
 
-func (b *Books) expensesUpTo(ctx context.Context, most int, where string, args ...any) ([]ExpenseLine, error) {
-	return store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT `+itoa(most), args...)
+func (b *Books) expensesUpTo(ctx context.Context, most int, where string, args ...any) ([]ExpenseLine, bool, error) {
+	l, err := store.All[ExpenseLine](ctx, b.DB, expenseLines+`WHERE `+where+` ORDER BY CASE e.state WHEN 'reading' THEN 0 WHEN 'look' THEN 1 ELSE 2 END, e.day DESC, e.id DESC LIMIT `+itoa(most+1), args...)
+	return l[:min(most, len(l))], len(l) > most, err
 }
 
 // expenseQuery narrows a list of bills.
@@ -113,13 +116,13 @@ type expenseQuery struct {
 	Category Category `json:"category,omitempty"`
 	From     string   `json:"from,omitempty"`
 	To       string   `json:"to,omitempty"`
-	Text     string   `json:"text,omitempty"`
+	Text     string   `json:"text,omitempty" jsonschema:"words that all stand in the supplier's name, the number, what it is for or the note, or the beginning of the sum"`
 }
 
-func (b *Books) findExpenses(ctx context.Context, most int, in expenseQuery) ([]ExpenseLine, error) {
+func (b *Books) findExpenses(ctx context.Context, most int, in expenseQuery) ([]ExpenseLine, bool, error) {
 	return b.expensesUpTo(ctx, most, `(?1='' AND e.state<>'gone' OR e.state=?1 OR ?1='unpaid' AND e.state='ok' AND e.gross<>e.paid AND e.how<>'cash') AND (?2=0 OR e.partner=?2) AND (?3=0 OR e.project=?3)
 		AND (?4='' OR EXISTS (SELECT 1 FROM json_each(e.doc,'$.splits') s WHERE s.value->>'$.category'=?4)) AND e.day>=?5 AND (?6='' OR e.day<=?6)
-		AND (?7='' OR p.name LIKE '%'||?7||'%' OR e.number LIKE '%'||?7||'%' OR e.doc LIKE '%'||?7||'%')`,
+		AND finds(?7, e.gross, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name), e.number, e.doc->>'$.text', e.note)`,
 		in.State, in.Partner, in.Project, string(in.Category), in.From, in.To, in.Text)
 }
 
@@ -211,12 +214,13 @@ func (b *Books) expenseOps() {
 		})
 	type list struct {
 		Expenses []ExpenseLine `json:"expenses"`
+		More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 	}
 	op.Add(b.R, op.Op{Name: "listExpenses", Kind: op.Read, Title: text("Ausgaben ansehen", "See expenses"),
 		About: "Bills and receipts, those to look at first, then the newest: from whom, what for, how much, whether it is paid. Narrow it by state, supplier, project, category, days or words."},
 		func(ctx context.Context, in expenseQuery) (list, error) {
-			l, err := b.findExpenses(ctx, onePage, in)
-			return list{l}, err
+			l, more, err := b.findExpenses(ctx, onePage, in)
+			return list{l, more}, err
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),
 		About: "One bill or receipt: what it says, what we noticed about it, how it was or will be paid."},

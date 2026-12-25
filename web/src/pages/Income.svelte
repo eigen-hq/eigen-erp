@@ -5,6 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { about, api, days, plural, type Row } from "../lib.ts";
   import Excel from "../parts/Excel.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
@@ -45,9 +46,11 @@
     ["paid", t("Bezahlt", "Paid"), (p) => p.state === "paid"],
   ];
   let pick = $state("all"), q = $state("");
+  // A long list has the newest; a search looks at all of them.
+  const older = data(async () => (read.value?.more && q.trim() ? api.listDocuments({ text: q.trim() }) : undefined));
   const shown = $derived.by(() => {
-    const f = filters.find((x) => x[0] === pick)![2], w = q.trim().toLowerCase();
-    return all.filter((p) => f(p) && (!w || [p.name, p.title, p.number].some((x) => x?.toLowerCase().includes(w))));
+    const f = filters.find((x) => x[0] === pick)![2];
+    return (older.value?.papers ?? all).filter((p) => f(p) && finds(q, p.gross, p.name, p.title, p.number));
   });
   const doing = new Doing();
   const write = (kind: "invoice" | "quote") => doing.do(async () => go("/income/" + (await api.createDocument({ kind, lines: [] })).id));
@@ -77,10 +80,10 @@
     <section class="card">
       <div class="bar">
         <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>
-        <input class="in" type="search" bind:value={q} placeholder={t("Name, Titel oder Nummer", "Name, title or number")} aria-label={t("Suchen", "Search")} />
+        <input class="in" type="search" bind:value={q} placeholder={t("Name, Titel oder Betrag", "Name, title or sum")} aria-label={t("Suchen", "Search")} />
       </div>
       {#if shown.length}<Papers papers={shown} />{:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-      <Excel count={plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])} none={!shown.length} ask={{ list: "sales", text: q.trim(), ...(pick === "quotes" ? { kind: "quote" } : pick === "all" ? {} : { state: pick === "drafts" ? "draft" : pick }) }} />
+      <Excel count={plural(shown.length, ["Papier", "Papiere"], ["paper", "papers"])} none={!shown.length} more={read.value.more && !q.trim()} ask={{ list: "sales", text: q.trim(), ...(pick === "quotes" ? { kind: "quote" } : pick === "all" ? {} : { state: pick === "drafts" ? "draft" : pick }) }} />
     </section>
   {/if}
 </div>

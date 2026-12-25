@@ -238,7 +238,7 @@ func (b *Books) lateStatement(ctx context.Context) ([]app.Waiting, error) {
 	if err != nil || today.Day() < 2 || known.IsZero() || !known.Before(end.Time) {
 		return nil, err
 	}
-	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM proposal WHERE kind='statement' AND state IN ('open','later','no'))+(SELECT count(*) FROM month WHERE month=?)`, end.Format("2006-01"))
+	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM proposal WHERE kind='statement' AND (state IN ('open','later') OR state='no' AND at>=?))+(SELECT count(*) FROM month WHERE month=?)`, end.Plus(1).String(), end.Format("2006-01"))
 	if err != nil || n > 0 {
 		return nil, err
 	}

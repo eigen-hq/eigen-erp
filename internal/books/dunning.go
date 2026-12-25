@@ -395,7 +395,8 @@ func (b *Books) stale(ctx context.Context, days int) (bool, string, error) {
 
 func (b *Books) wantStatement(ctx context.Context, day string) error {
 	d, _ := sales.ParseDay(day)
-	return b.propose(ctx, desk.Proposal{Kind: "statement", Ref: "account", Rank: 70}, struct{}{},
+	// A no is one for this month: without the account nobody would ever be reminded again.
+	return b.propose(ctx, desk.Proposal{Kind: "statement", Ref: "account", Rank: 70}, map[string]string{"month": b.Today().String()[:7]},
 		text("Gib mir bitte den neuen Kontoauszug", "Please hand me the new bank statement"),
 		text("Mein letzter ist vom "+d.Text("de")+". Einige Rechnungen sind fällig, vielleicht sind sie längst bezahlt. Ich möchte niemanden zu Unrecht erinnern.", "My last one is of "+d.Text("en")+". Some invoices are due, perhaps they are paid already. I do not want to remind anyone wrongly."),
 		text("Ich erinnere so lange niemanden.", "I remind nobody until then."))

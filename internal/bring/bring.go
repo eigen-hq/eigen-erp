@@ -44,6 +44,8 @@ type List struct {
 	// Missing is the one field that keeps a list of invoices from being taken: number, name, day or gross.
 	// Nothing is read then; whoever knows says which column it is.
 	Missing string
+	// Such are values from the strange columns then, so a person sees which one it is.
+	Such map[string]string
 
 	Contacts []Contact
 	Prices   []Price
@@ -262,6 +264,7 @@ func Read(t table.Table, as Kind, of map[string]string, u Usual) (List, bool) {
 				if l.Missing = gaps[0]; len(l.Strange) == 0 {
 					l.Strange = columnsOf(t)
 				}
+				l.Such = such(t, l.Sheet, l.Strange)
 				almost = l
 				continue
 			}
@@ -295,6 +298,38 @@ func Read(t table.Table, as Kind, of map[string]string, u Usual) (List, bool) {
 		return almost, true
 	}
 	return List{Columns: known, Strange: columnsOf(t)}, false
+}
+
+// such are the first two values in each of these columns.
+func such(t table.Table, sheet string, names []string) map[string]string {
+	out := map[string]string{}
+	if i := slices.IndexFunc(t.More, func(s table.Table) bool { return s.Name == sheet }); i >= 0 && t.Name != sheet {
+		t = t.More[i]
+	}
+	for i, r := range t.Rows {
+		if !slices.ContainsFunc(names, func(n string) bool { return slices.Contains(r, n) }) {
+			continue
+		}
+		for _, n := range names {
+			j := slices.Index(r, n)
+			var some []string
+			for _, x := range t.Rows[i+1:] {
+				if j < 0 || len(some) == 2 {
+					break
+				}
+				if j < len(x) && strings.TrimSpace(x[j]) != "" && !slices.Contains(some, x[j]) {
+					some = append(some, strings.TrimSpace(x[j]))
+				}
+			}
+			if s := []rune(strings.Join(some, ", ")); len(s) > 60 {
+				out[n] = strings.TrimSpace(string(s[:58])) + " …"
+			} else {
+				out[n] = string(s)
+			}
+		}
+		break
+	}
+	return out
 }
 
 // headOf is the row with the names, nil when there is none.

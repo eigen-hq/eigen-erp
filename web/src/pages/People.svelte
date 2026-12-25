@@ -6,18 +6,23 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { about, api, eur, plural, type Partner } from "../lib.ts";
   import Excel from "../parts/Excel.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   const kind = $derived(at.path === "/suppliers" ? "supplier" : "customer");
-  const read = data(() => api.listPartners({ kind, limit: 500 }), ["partner", "document", "expense", "payment"]);
-  const mine = $derived(kind === "customer");
-  const worth = (p: Partner) => (mine ? p.sold : p.spent);
-  const all = $derived([...(read.value?.partners ?? [])].sort((a, b) => worth(b) - worth(a) || a.name.localeCompare(b.name)));
+  const MANY = 300;
   let q = $state(""), make = $state(false), name = $state(""), mail = $state("");
-  const shown = $derived(all.filter((p) => !q.trim() || [p.name, p.city, p.email].some((x) => x?.toLowerCase().includes(q.trim().toLowerCase()))));
+  const read = data(() => api.listPartners({ kind, limit: MANY, sort: "size" }), ["partner", "document", "expense", "payment"]);
+  const total = $derived(read.value?.total ?? 0), late = $derived(read.value?.late ?? 0);
+  // Of many, those who count most are here; a search looks at all of them.
+  const rest = data(async () => (total > MANY && q.trim() ? api.listPartners({ kind, limit: MANY, sort: "size", text: q.trim() }) : undefined));
+  const mine = $derived(kind === "customer");
+  const counted = (n: number) => (mine ? plural(n, ["Kunde", "Kunden"], ["customer", "customers"]) : plural(n, ["Lieferant", "Lieferanten"], ["supplier", "suppliers"]));
+  const worth = (p: Partner) => (mine ? p.sold : p.spent);
+  const all = $derived(read.value?.partners ?? []);
+  const shown = $derived(rest.value?.partners ?? all.filter((p) => finds(q, 0, p.name, p.city, p.email)));
   const most = $derived(Math.max(1, ...all.map(worth)));
-  const late = $derived(all.filter((p) => p.late > 0));
   const doing = new Doing();
   const save = () => doing.do(async () => go("/people/" + (await api.savePartner({ change: { party: { name: name.trim(), email: mail.trim() || undefined } } })).partner.id), true);
 </script>
@@ -27,12 +32,12 @@
     <h1 class="headline">
       {#if !read.value}&nbsp;
       {:else if !all.length}{mine ? t("Hier stehen eure Kunden.", "This is where your customers are.") : t("Hier steht, bei wem ihr kauft.", "This is who you buy from.")}
-      {:else if mine}{plural(all.length, ["Kunde", "Kunden"], ["customer", "customers"])}{late.length ? t(`, ${late.length} davon ${late.length === 1 ? "ist" : "sind"} im Verzug.`, `, ${late.length} of them late.`) : "."}
-      {:else}{t(`Ihr kauft bei ${plural(all.length, ["Lieferant", "Lieferanten"], ["", ""])}.`, `You buy from ${plural(all.length, ["", ""], ["supplier", "suppliers"])}.`)}{/if}
+      {:else if mine}{counted(total)}{late ? t(`, ${late} davon ${late === 1 ? "zahlt" : "zahlen"} gerade zu spät.`, `, ${late} of them ${late === 1 ? "is" : "are"} late.`) : "."}
+      {:else}{t("Ihr kauft bei", "You buy from")} {counted(total)}.{/if}
     </h1>
     <div class="acts top">
       {#if mine}<button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Kunde", "Customer")}</button>{/if}
-      {#if read.value}<a class="b l" href={mine ? "/bring" : "/bring?as=suppliers"}>{t("Liste übernehmen", "Take over a list")}</a>{/if}
+      {#if read.value}<a class="b l" href={mine ? "/bring" : "/bring?as=suppliers"}>{t("Liste übernehmen", "Import a list")}</a>{/if}
     </div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
@@ -53,7 +58,8 @@
             </a>
           {:else}<p class="mute">{t("Dazu gibt es niemanden.", "There is nobody like that.")}</p>{/each}
         </div>
-        <Excel count={mine ? plural(shown.length, ["Kunde", "Kunden"], ["customer", "customers"]) : plural(shown.length, ["Lieferant", "Lieferanten"], ["supplier", "suppliers"])} none={!shown.length} ask={{ list: mine ? "customers" : "suppliers", text: q.trim() }} />
+        {#if !q.trim() && total > all.length}<p class="mute small">{mine ? t(`Das sind die ${all.length} mit dem meisten Umsatz. Die übrigen findest du über die Suche.`, `These are the ${all.length} who buy most. The search finds the others.`) : t(`Das sind die ${all.length}, bei denen ihr am meisten kauft. Die übrigen findest du über die Suche.`, `These are the ${all.length} you buy most from. The search finds the others.`)}</p>{/if}
+        <Excel count={counted(q.trim() ? (rest.value?.total ?? shown.length) : total)} none={!shown.length} ask={{ list: mine ? "customers" : "suppliers", text: q.trim() }} />
       {/if}
     </section>
   {/if}

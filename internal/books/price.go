@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -145,13 +144,7 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 
 // has says whether every word of a search is in it.
 func (p Price) has(text string) bool {
-	in := strings.ToLower(p.Title + " " + p.Text)
-	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsSpace(r) || r == ',' }) {
-		if !strings.Contains(in, w) {
-			return false
-		}
-	}
-	return true
+	return finds(text, p.Price, p.Title, p.Text)
 }
 
 // priced gives lines without a price the one the company takes, and what else is known of it.

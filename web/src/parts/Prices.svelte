@@ -4,6 +4,7 @@
   import { data, Doing, shortDay, t, tell, wrong } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { api, plural, one, units, type Price } from "../lib.ts";
   import Excel from "./Excel.svelte";
   import Num from "./Num.svelte";
@@ -11,8 +12,7 @@
   const read = data(() => api.listPrices({}), ["price", "document"]);
   const all = $derived((read.value?.prices ?? []).toSorted((a, b) => a.title.localeCompare(b.title)));
   let find = $state(""), sheet = $state(false), fresh = $state<{ title: string; unit: string; price?: number }>();
-  const fits = (p: Price) => find.toLowerCase().split(/\s+/).every((w) => `${p.title} ${p.text ?? ""}`.toLowerCase().includes(w));
-  const shown = $derived(all.filter(fits)), house = $derived(shown.filter((p) => p.set || (p.times ?? 0) > 1)), once = $derived(shown.filter((p) => !p.set && (p.times ?? 0) < 2));
+  const shown = $derived(all.filter((p) => finds(find, p.price, p.title, p.text))), house = $derived(shown.filter((p) => p.set || (p.times ?? 0) > 1)), once = $derived(shown.filter((p) => !p.set && (p.times ?? 0) < 2));
   const doing = new Doing();
   const same = (p: Price) => ({ title: p.title, text: p.text, unit: p.unit, price: p.price, vat: p.vat });
   async function save(p: Price, c: Partial<Price>) {

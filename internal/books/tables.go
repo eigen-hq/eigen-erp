@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -84,8 +86,11 @@ func (b *Books) salesTable(ctx context.Context, in exportListIn) (table.Sheet, e
 	lang := b.lang(ctx)
 	s := columns(lang, "Angebote und Rechnungen", "Quotes and invoices", "Nummer", "Number", "Art", "Kind", "Datum", "Date", "Kunde", "Customer", "Titel", "Title", "Netto", "Net", "Umsatzsteuer", "VAT", "Brutto", "Gross",
 		"Bezahlt", "Paid", "Offen", "Open", "Fällig", "Due", "Bezahlt am", "Paid on", "Stand", "State")
-	l, err := b.findDocuments(ctx, wholeList, documentQuery{Kind: in.Kind, State: in.State, Partner: in.Partner, Project: in.Project, From: in.From, To: in.To, Text: in.Text})
+	l, _, err := b.findDocuments(ctx, wholeList, documentQuery{Kind: in.Kind, State: in.State, Partner: in.Partner, Project: in.Project, From: in.From, To: in.To})
 	for _, d := range l {
+		if !finds(in.Text, d.Gross, d.Name, d.Title, d.Number) { // in what the table shows, unlike the search for a line
+			continue
+		}
 		var got, rest, paidOn any
 		if d.Kind != sales.Quote && d.State != draft {
 			got = money(d.Paid)
@@ -108,7 +113,11 @@ func (b *Books) expensesTable(ctx context.Context, in exportListIn) (table.Sheet
 	lang := b.lang(ctx)
 	s := columns(lang, "Ausgaben", "Expenses", "Datum", "Date", "Von", "From", "Nummer", "Number", "Wofür", "What for", "Art", "Kind", "Netto", "Net", "Umsatzsteuer", "VAT", "Brutto", "Gross", "Bezahlt", "Paid", "Offen", "Open",
 		"Fällig", "Due", "Ausgelegt von", "Paid by", "Stand", "State")
-	l, err := b.findExpenses(ctx, wholeList, expenseQuery{State: in.State, Partner: in.Partner, Project: in.Project, Category: in.Category, From: in.From, To: in.To, Text: in.Text})
+	state := in.State
+	if state == "look" {
+		state = "" // what is still being read is about to be looked at
+	}
+	l, _, err := b.findExpenses(ctx, wholeList, expenseQuery{State: state, Partner: in.Partner, Project: in.Project, Category: in.Category, From: in.From, To: in.To})
 	if err != nil {
 		return s, err
 	}
@@ -125,6 +134,9 @@ func (b *Books) expensesTable(ctx context.Context, in exportListIn) (table.Sheet
 		at[t.ID] = i
 	}
 	for _, e := range l {
+		if in.State == "look" && e.State == fine || !finds(in.Text, e.Gross, e.Name, e.Text, e.Number) {
+			continue
+		}
 		var tax amount.Cents
 		var kinds []string
 		if i, ok := at[e.ID]; ok {
@@ -149,7 +161,7 @@ func (b *Books) expensesTable(ctx context.Context, in exportListIn) (table.Sheet
 func (b *Books) accountTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
 	s := columns(lang, "Kontobewegungen", "Movements on the account", "Datum", "Date", "Name", "Name", "Verwendungszweck", "Text", "Betrag", "Sum", "Gehört zu", "Belongs to", "Konto", "Account")
-	l, err := b.findEntries(ctx, entryQuery{Account: in.Account, State: in.State, From: in.From, To: in.To, Text: in.Text})
+	l, _, err := b.findEntries(ctx, wholeList, entryQuery{Account: in.Account, State: in.State, From: in.From, To: in.To, Text: in.Text})
 	if err != nil {
 		return s, err
 	}
@@ -158,7 +170,7 @@ func (b *Books) accountTable(ctx context.Context, in exportListIn) (table.Sheet,
 		return s, err
 	}
 	for _, e := range l {
-		if in.Way == "in" && e.Sum < 0 || in.Way == "out" && e.Sum > 0 || len(s.Rows) == wholeList {
+		if in.Way == "in" && e.Sum < 0 || in.Way == "out" && e.Sum > 0 {
 			continue
 		}
 		var to []string
@@ -186,32 +198,48 @@ func (b *Books) partnersTable(ctx context.Context, in exportListIn) (table.Sheet
 		number = "supplier"
 		s = columns(lang, "Lieferanten", "Suppliers", "Lieferantennummer", "Supplier number", "Name", "Name", "Ansprechpartner", "Contact", "Straße", "Street", "PLZ", "Postcode", "Ort", "City", "Land", "Country", "E-Mail", "E-mail", "Telefon", "Phone", "USt-IdNr.", "VAT ID", "Ausgaben in 12 Monaten", "Spent in 12 months", "Offen", "Open")
 	}
-	like := "%" + strings.NewReplacer("%", "", "_", "").Replace(in.Text) + "%"
-	today := b.Today()
-	l, err := store.All[struct {
-		PartnerLine
+	l, err := b.findPartners(ctx, number, in.Text, "")
+	if err != nil {
+		return s, err
+	}
+	parties, err := store.All[struct {
+		ID     int64       `json:"id"`
 		Number *int        `json:"number"`
 		Party  sales.Party `json:"party" db:"party,json"`
-	}](ctx, b.DB, `SELECT l.*, x.`+number+` AS number, x.party FROM (`+partnerLines+`WHERE gone=0 AND staff=0) l JOIN partner x ON x.id=l.id
-		WHERE (x.name LIKE ?3 OR l.city LIKE ?3 OR l.email LIKE ?3) AND (x.`+number+` IS NOT NULL OR EXISTS (SELECT 1 FROM `+map[string]string{"customer": "document", "supplier": "expense"}[number]+` WHERE partner=x.id))
-		ORDER BY x.name COLLATE NOCASE LIMIT ?4`, today.String(), today.Plus(-365).String(), like, wholeList)
-	for _, p := range l {
-		sum, rest := p.Sold, p.Owes
+	}](ctx, b.DB, `SELECT id, `+number+` AS number, party FROM partner WHERE gone=0`)
+	at := map[int64]int{}
+	for i, p := range parties {
+		at[p.ID] = i
+	}
+	slices.SortFunc(l, func(a, b PartnerLine) int { return cmp.Compare(table.Fold(a.Name), table.Fold(b.Name)) })
+	for _, line := range l {
+		p := parties[at[line.ID]]
+		sum, rest := line.Sold, line.Owes
 		if in.List == "suppliers" {
-			sum, rest = p.Spent, p.Owed
+			sum, rest = line.Spent, line.Owed
 		}
-		s.Rows = append(s.Rows, []any{p.Number, p.Name, p.Party.Contact, p.Party.Street, p.Party.Zip, p.Party.City, p.Party.Country, p.Party.Email, p.Party.Phone, p.Party.VatID, money(sum), money(rest)})
+		s.Rows = append(s.Rows, []any{p.Number, line.Name, p.Party.Contact, p.Party.Street, p.Party.Zip, p.Party.City, p.Party.Country, p.Party.Email, p.Party.Phone, p.Party.VatID, money(sum), money(rest)})
 	}
 	return s, err
 }
 
 func (b *Books) pricesTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
-	s := columns(lang, "Preise", "Prices", "Bezeichnung", "Name", "Beschreibung", "Description", "Einheit", "Unit", "Preis netto", "Net price", "Zuletzt berechnet", "Last billed")
+	s := columns(lang, "Preise", "Prices", "Bezeichnung", "Name", "Beschreibung", "Description", "Einheit", "Unit", "Preis netto", "Net price", "USt-Satz", "VAT rate", "Zuletzt berechnet", "Last billed")
+	c, err := b.company(ctx)
+	if err != nil {
+		return s, err
+	}
 	l, err := b.prices(ctx, in.Partner)
 	for _, p := range l {
 		if p.has(in.Text) {
-			s.Rows = append(s.Rows, []any{p.Title, p.Text, sales.UnitOf(p.Unit).One[lang], money(p.Price), dayCell(p.Last)})
+			tax := ""
+			if k := cmp.Or(p.Vat, c.Tax.Usual, vat.Full); k == vat.Exempt {
+				tax = text("steuerfrei", "exempt").In(lang)
+			} else if t, ok := vat.Of(k); ok && !c.Tax.Small {
+				tax = t.Short[lang]
+			}
+			s.Rows = append(s.Rows, []any{p.Title, p.Text, sales.UnitOf(p.Unit).One[lang], money(p.Price), tax, dayCell(p.Last)})
 		}
 	}
 	return s, err

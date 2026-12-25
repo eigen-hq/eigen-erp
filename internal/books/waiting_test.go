@@ -225,3 +225,39 @@ func TestYesForLater(t *testing.T) {
 		t.Errorf("%s, %d mails", d.State, len(o.mails)-mails)
 	}
 }
+
+// Who does not hand in a statement now says so for this month, not for good.
+func TestNoStatementNow(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	o.invoice(cafe)
+	o.statement(sales.On(2026, 3, 2), 1000000)
+	asks := func() (n int) {
+		o.job(o.chase)
+		for _, c := range o.cards() {
+			if c.Kind == "statement" {
+				n++
+			}
+		}
+		return n
+	}
+	o.day(2026, 4, 1)
+	if asks() != 1 || asks() != 1 {
+		t.Fatal("asks once")
+	}
+	do[any](o, "declineProposal", `{"id":`+num(o.card("statement").ID)+`}`)
+	if _, _, err := o.DB.Exec(o.ctx, `UPDATE proposal SET at='2026-04-01T09:00:00Z' WHERE kind='statement'`); err != nil {
+		t.Fatal(err)
+	}
+	o.day(2026, 4, 20)
+	if _, still := o.waiting()["account/statement"]; still || asks() != 0 {
+		t.Error("a no holds this month")
+	}
+	o.day(2026, 5, 4)
+	if _, again := o.waiting()["account/statement"]; !again {
+		t.Error("nobody asks for April's statement")
+	}
+	if asks() != 1 {
+		t.Error("nobody would ever be reminded again")
+	}
+}

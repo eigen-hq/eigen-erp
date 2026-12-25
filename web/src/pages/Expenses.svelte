@@ -5,6 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
+  import { finds } from "../find.ts";
   import { about, api, exact, pageOf, plural, type In, type Payable } from "../lib.ts";
   import Bank from "../parts/Bank.svelte";
   import Bills from "../parts/Bills.svelte";
@@ -53,14 +54,16 @@
     ["unpaid", t("Unbezahlt", "Unpaid")],
     ["look", t("Anzusehen", "To look at")],
   ];
+  const within = () => (month ? { from: `${month}-01`, to: `${month}-31` } : {});
+  // A long list has the newest; a search or a kind of cost looks at all of them.
+  const older = data(async () => (read.value?.more && (q.trim() || kind || month) ? api.listExpenses({ text: q.trim(), category: kind as In<"listExpenses">["category"], ...within() }) : undefined));
   const shown = $derived.by(() => {
-    const w = q.trim().toLowerCase();
-    return all.filter(
+    return (older.value?.expenses ?? all).filter(
       (b) =>
-        (pick === "all" || (pick === "look" ? b.state === "look" || b.state === "reading" : b.state === "ok" && b.paid < b.gross && b.how !== "cash")) &&
-        (!kind || b.category === kind) &&
+        (pick === "all" || (pick === "look" ? b.state === "look" || b.state === "reading" : b.state === "ok" && b.paid !== b.gross && b.how !== "cash")) &&
+        (!kind || b.category === kind || (b.kinds as string[] | undefined)?.includes(kind)) &&
         (!month || (b.day ?? "").startsWith(month)) &&
-        (!w || [b.name, b.text, b.number].some((x) => x?.toLowerCase().includes(w))),
+        finds(q, b.gross, b.name, b.text, b.number),
     );
   });
   let list = $state<HTMLElement>();
@@ -98,10 +101,10 @@
         <div class="bar">
           <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>
           {#if kind}<button class="tag" onclick={() => ((kind = ""), (month = ""))}>{names[kind]}<Icon name="x" size={10} /></button>{/if}
-          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Nummer", "Name, purpose or number")} aria-label={t("Suchen", "Search")} />
+          <input class="in" type="search" bind:value={q} placeholder={t("Name, Zweck oder Betrag", "Name, purpose or sum")} aria-label={t("Suchen", "Search")} />
         </div>
         {#if shown.length}<Bills bills={shown} {names} />{:else if read.value}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/if}
-        <Excel count={plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])} none={!shown.length} ask={{ list: "expenses", text: q.trim(), category: kind as In<"exportList">["category"], state: pick === "all" ? "" : pick, ...(month ? { from: `${month}-01`, to: `${month}-31` } : {}) }} />
+        <Excel count={plural(shown.length, ["Beleg", "Belege"], ["bill", "bills"])} none={!shown.length} more={read.value?.more && !older.value} ask={{ list: "expenses", text: q.trim(), category: kind as In<"exportList">["category"], state: pick === "all" ? "" : pick, ...within() }} />
       {/if}
     </section>
   {/if}
