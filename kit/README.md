@@ -28,7 +28,8 @@ A person who presses a button on the page has said yes by pressing it.
 set it so.
 
 A yes said to an AI counts for what the card showed. If the AI changed it since,
-it lays down a new card.
+it lays down a new card; a changed step that stays inside runs as the AI's own
+call, not as the person's.
 
 A card from a talk belongs to who asked. What the agent prepares by itself is
 everyone's, unless `Proposal.For` names someone.

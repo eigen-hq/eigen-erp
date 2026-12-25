@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const pages = ["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/2026-11", "/settings", "/settings/terms", "/settings/reminders", "/settings/tax", "/settings/alone", "/settings/look"];
+// In parts, so that each stays far from the time a test has, also on a slow machine.
+const parts = [["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18"], ["/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/2026-11", "/settings", "/settings/terms", "/settings/reminders", "/settings/tax", "/settings/alone", "/settings/look"]];
 
 for (const tone of ["dark", "light"] as const)
-  for (const width of [1440, 390])
-    test(`every page holds together, ${tone}, ${width} px`, async ({ browser, baseURL }) => {
+  for (const width of [1440, 390]) for (const pages of parts)
+    test(`every page from ${pages[0]} on holds together, ${tone}, ${width} px`, async ({ browser, baseURL }) => {
       const context = await browser.newContext({ baseURL, viewport: { width, height: 844 }, colorScheme: tone, locale: tone === "dark" ? "de-DE" : "en-GB", reducedMotion: "reduce" });
       const page = await context.newPage();
       const wrong: string[] = [];
