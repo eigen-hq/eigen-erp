@@ -116,6 +116,9 @@
     gap: 8px;
     min-height: 32px;
   }
+  .file .b {
+    color: var(--mute);
+  }
   .b.sm:not(.round) {
     justify-self: start;
   }

@@ -19,6 +19,7 @@ export type Entry = Out<"listEntries">["entries"][number];
 export type Project = Out<"listProjects">["projects"][number];
 export type Payable = Out<"listPayables">["payables"][number];
 export type Partner = Out<"listPartners">["partners"][number];
+export type Price = Out<"listPrices">["prices"][number];
 export type Month = Out<"listMonths">["months"][number];
 export type Year = Out<"getYear">;
 export type Today = Out<"getToday">;
@@ -152,6 +153,13 @@ export const iconOf: Record<string, IconName> = { document: "files", expense: "c
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);
+
+/** A unit as it stands with a price: 68 € per hour. */
+export const one = (k: string) => {
+  const u = units.find((x) => x[0] === k) ?? units[0]!;
+  const [de, en] = { piece: ["Stück", "piece"], hour: ["Stunde", "hour"], day: ["Tag", "day"], month: ["Monat", "month"], year: ["Jahr", "year"], l: ["Liter", "litre"], person: ["Person", "person"] }[k] ?? [u[1], u[2]];
+  return t(de!, en!);
+};
 
 /** Units people can choose, as they stand on a German and an English paper. */
 export const units: [string, string, string][] = [

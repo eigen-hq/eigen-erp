@@ -12,9 +12,10 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { tick, untrack } from "svelte";
-  import { exact, units, type Line, type Sheet } from "../lib.ts";
+  import { api, exact, units, type Line, type Price, type Sheet } from "../lib.ts";
   import Num from "./Num.svelte";
   import Qr from "./Qr.svelte";
+  import What from "./What.svelte";
   import Who from "./Who.svelte";
   import Words from "./Words.svelte";
 
@@ -66,18 +67,31 @@
     const last = lines[after];
     lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit || "piece", price: last?.unit === "hour" ? last.price : undefined });
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what > textarea.name")[after + 1]?.focus();
+    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[after + 1]?.focus();
   }
   async function drop(i: number) {
     lines.splice(i, 1);
     send();
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what > textarea.name")[Math.max(0, i - 1)]?.focus();
+    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[Math.max(0, i - 1)]?.focus();
   }
   function move(i: number, by: number) {
     const [l] = lines.splice(i, 1);
     lines.splice(Math.max(0, Math.min(lines.length, i + by)), 0, l!);
     send();
+  }
+  // What was billed before and for how much, ready before someone types.
+  let prices = $state.raw<Price[]>([]);
+  $effect(() => {
+    if (edit) void api.listPrices({ partner }).then((r) => (prices = r.prices), () => {}); // typing goes on without them
+  });
+  // A known thing brings its price, its unit and its words. How many is what is left to say.
+  async function priced(i: number, p: Price) {
+    const l = lines[i]!;
+    set(i, { title: p.title, text: l.text || p.text, unit: p.unit, price: p.theirs || p.price, qty: l.qty || 1, ...(p.vat ? { vat: p.vat } : {}) });
+    await tick();
+    const qty = rows?.children[i]?.querySelector<HTMLInputElement>(".qty input");
+    (qty?.focus(), qty?.select());
   }
   const net = (l: Line) => Math.round((l.qty ?? 0) * (l.price ?? 0) * (100 - (l.discount ?? 0))) / 100;
   const paper = $derived(doc?.lang ?? "de");
@@ -172,7 +186,7 @@
               <tr class:opt={l.optional}>
                 <td class="no">{i + 1}</td>
                 <td class="what">
-                  <textarea class="e name" rows="1" placeholder={t("Was wurde gemacht?", "What was done?")} aria-label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} value={l.title} oninput={(e) => set(i, { title: e.currentTarget.value })} onkeydown={row(i)}></textarea>
+                  <What value={l.title} {prices} label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} type={(title) => set(i, { title })} take={(p) => void priced(i, p)} keys={row(i)} />
                   {#if l.text || l.more}<textarea class="e more" rows="1" placeholder={t("Beschreibung", "Description")} aria-label={t(`Zeile ${i + 1}: Beschreibung`, `Line ${i + 1}: details`)} value={l.text ?? ""} oninput={(e) => set(i, { text: e.currentTarget.value })}></textarea>{/if}
                   {#if l.discount != null && l.discount !== 0}<span class="more less">{t("abzüglich", "less")} <Num class="e pct" value={l.discount} change={(v) => set(i, { discount: v ?? 0 })} label={t("Rabatt in Prozent", "Discount in percent")} /> {t("% Rabatt", "% discount")}</span>{/if}
                   {#if l.optional}<span class="more">{t("Auf Wunsch, zählt nicht zur Summe", "Optional, not part of the total")}</span>{/if}
@@ -561,9 +575,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0 6px;
-  }
-  .name {
-    font-weight: 600 !important;
   }
   .edits .qty {
     width: calc(var(--m) * 34);

@@ -256,9 +256,12 @@ func (b *Books) documentOps() {
 			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"),
-		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing."},
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
 			in.Partner = b.introduce(ctx, in.Partner, in.Customer)
+			if err := b.priced(ctx, in, in.Lines); err != nil {
+				return DocumentView{}, err
+			}
 			id, err := b.create(ctx, in, nil)
 			if err != nil {
 				return DocumentView{}, err

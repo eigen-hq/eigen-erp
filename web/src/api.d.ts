@@ -335,7 +335,7 @@ export interface paths {
         put?: never;
         /**
          * Wrote a draft
-         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves. Look at the answer's gaps: they say what is still missing.
+         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -478,6 +478,26 @@ export interface paths {
          * @description The paper is not ours, came twice or is no bill: it leaves the books. The file stays.
          */
         post: operations["discardExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dropPrice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Took off the price list
+         * @description Takes something off the price list, so it is not suggested any more. Setting its price brings it back.
+         */
+        post: operations["dropPrice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1144,6 +1164,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/listPrices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See prices
+         * @description What the company sells and what it takes for it. The list writes itself from the quotes and invoices that went out; a price someone set counts more. Look here before you write a line, and never make a price up. Name the customer to see what they got something for the last time.
+         */
+        post: operations["listPrices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listProjects": {
         parameters: {
             query?: never;
@@ -1384,6 +1424,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/raisePrices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adjusted the prices
+         * @description Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out.
+         */
+        post: operations["raisePrices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordPayment": {
         parameters: {
             query?: never;
@@ -1498,6 +1558,26 @@ export interface paths {
          * @description Changes a customer, supplier or colleague, or adds one when no id is given. Only what you name changes. Without an id, someone with the same name, VAT ID or CRM reference is changed instead of added twice. Another account for somebody we already have one of takes a person's yes: changeAccount. Drafts for them follow; issued papers stay as they are.
          */
         post: operations["savePartner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/savePrices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changed prices
+         * @description Sets what the company takes for something from now on: one price or a whole price list at once. The same name and unit replaces the price there is. Papers that are out and contracts stay as they are.
+         */
+        post: operations["savePrices"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8217,6 +8297,70 @@ export interface operations {
             };
         };
     };
+    dropPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                    unit: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the most used first */
+                        prices: {
+                            title: string;
+                            /** @description the description under it */
+                            text?: string;
+                            /** @description as in the lines of a paper */
+                            unit: string;
+                            /** @description for one, without tax, in euros */
+                            price: number;
+                            /**
+                             * @description only when it is not what most sales have
+                             * @enum {string}
+                             */
+                            vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                            /** @description someone set it; otherwise it is what stood on the last paper */
+                            set?: boolean;
+                            /** @description on how many papers it stood in the last three years */
+                            times?: number;
+                            /** @description the day of the last one */
+                            last?: string;
+                            /** @description and who got it */
+                            for?: string;
+                            /** @description what the customer asked about got it for the last time, when that is another price */
+                            theirs?: number;
+                            /** @description and when */
+                            theirsOn?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     fetchTime: {
         parameters: {
             query?: never;
@@ -12190,6 +12334,72 @@ export interface operations {
             };
         };
     };
+    listPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description words in the name or the description */
+                    text?: string;
+                    /** @description the customer, by number */
+                    partner?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the most used first */
+                        prices: {
+                            title: string;
+                            /** @description the description under it */
+                            text?: string;
+                            /** @description as in the lines of a paper */
+                            unit: string;
+                            /** @description for one, without tax, in euros */
+                            price: number;
+                            /**
+                             * @description only when it is not what most sales have
+                             * @enum {string}
+                             */
+                            vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                            /** @description someone set it; otherwise it is what stood on the last paper */
+                            set?: boolean;
+                            /** @description on how many papers it stood in the last three years */
+                            times?: number;
+                            /** @description the day of the last one */
+                            last?: string;
+                            /** @description and who got it */
+                            for?: string;
+                            /** @description what the customer asked about got it for the last time, when that is another price */
+                            theirs?: number;
+                            /** @description and when */
+                            theirsOn?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     listProjects: {
         parameters: {
             query?: never;
@@ -13398,6 +13608,58 @@ export interface operations {
             };
         };
     };
+    raisePrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 3 is three per cent more, -5 five per cent less */
+                    percent: number;
+                    /** @description round to full steps of this, such as 0.5, 1 or 5 euros; left out: to the cent */
+                    to?: number;
+                    /** @description only those with these words */
+                    text?: string;
+                    /** @description only show what would come out, change nothing */
+                    look?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description each before and after */
+                        prices: {
+                            title: string;
+                            unit: string;
+                            /** @description euros, such as 1200.50 */
+                            was: number;
+                            /** @description euros, such as 1200.50 */
+                            price: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     recordPayment: {
         parameters: {
             query?: never;
@@ -13878,6 +14140,82 @@ export interface operations {
                             at: string;
                         };
                         new: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    savePrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    prices: {
+                        title: string;
+                        /** @description the description under it */
+                        text?: string;
+                        /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person; piece when left out */
+                        unit?: string;
+                        /** @description for one, without tax, in euros */
+                        price: number;
+                        /**
+                         * @description 19 or 7, only when it is not what most sales have
+                         * @enum {string}
+                         */
+                        vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the most used first */
+                        prices: {
+                            title: string;
+                            /** @description the description under it */
+                            text?: string;
+                            /** @description as in the lines of a paper */
+                            unit: string;
+                            /** @description for one, without tax, in euros */
+                            price: number;
+                            /**
+                             * @description only when it is not what most sales have
+                             * @enum {string}
+                             */
+                            vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                            /** @description someone set it; otherwise it is what stood on the last paper */
+                            set?: boolean;
+                            /** @description on how many papers it stood in the last three years */
+                            times?: number;
+                            /** @description the day of the last one */
+                            last?: string;
+                            /** @description and who got it */
+                            for?: string;
+                            /** @description what the customer asked about got it for the last time, when that is another price */
+                            theirs?: number;
+                            /** @description and when */
+                            theirsOn?: string;
+                        }[];
                     };
                 };
             };

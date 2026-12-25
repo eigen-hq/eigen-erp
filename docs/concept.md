@@ -70,7 +70,9 @@ who book their hours and hand in receipts without seeing everybody's money.
    comes back every month. PDF with the e-invoice inside (ZUGFeRD, EN 16931), XRechnung for authorities.
    The mail brings a link to a page of the customer's own (below). A bigger job is billed in steps: a part before the
    work is done, as often as it takes, and a final invoice that takes off what was paid. When the quote names a share to
-   pay with the order, its draft is ready with the customer's yes.
+   pay with the order, its draft is ready with the customer's yes. What things cost is on a price list that writes
+   itself from the papers that went out; it is offered while one writes, and a line an AI leaves without a price
+   takes it from there.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
    three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by

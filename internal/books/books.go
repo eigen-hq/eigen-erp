@@ -93,6 +93,7 @@ func New(k *app.Kit) *Books {
 	b.payOps()
 	b.dunningOps()
 	b.projectOps()
+	b.priceOps()
 	b.monthOps()
 	b.yearOps()
 	b.exportOps()

@@ -82,8 +82,8 @@
         {#each fields as f (f[0])}<label class="field {f[0]}"><span>{f[1]}</span><input type={f[2] ?? "text"} value={p.party[f[0]] ?? ""} onchange={(e) => save({ party: { [f[0]]: e.currentTarget.value.trim() } })} /></label>{/each}
         {#if !supplier}
           <p class="ct gap">{t("Abgemacht ist", "Agreed is")}</p>
-          <div class="field half"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={p.terms.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { days: n ?? 0 } })} /></div>
-          <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
+          <div class="field half"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num late digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={p.terms.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { days: n ?? 0 } })} /></div>
+          <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num late money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
           <div class="field"><span>{t("Briefe schreibe ich auf", "I write the letters in")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache der Briefe", "Language of the letters")}>{#each [["de", "Deutsch"], ["en", "English"]] as l (l[0])}<button role="radio" aria-checked={p.lang === l[0]} onclick={() => save({ lang: l[0] })}>{l[1]}</button>{/each}</div></div>
         {:else}
           <Facts rows={[p.ibans[0] && ["IBAN", p.ibans[0].replace(/(.{4})(?=.)/g, "$1 ")], p.category && [t("Meist", "Usually"), names[p.category] ?? ""]]} />

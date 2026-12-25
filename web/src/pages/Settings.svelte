@@ -9,6 +9,7 @@
   import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
   import Paper from "../parts/Paper.svelte";
+  import Prices from "../parts/Prices.svelte";
   import Switch from "../parts/Switch.svelte";
   const read = data(() => api.getCompany({ page: true }), ["setting", "counter"]);
   const v = $derived(read.value), c = $derived(v?.company);
@@ -24,6 +25,7 @@
   const parts: [string, string][] = [
     ["letter", t("Briefkopf", "Letterhead")],
     ["terms", t("Abmachungen", "Terms")],
+    ["prices", t("Preise", "Prices")],
     ["reminders", t("Erinnerungen", "Reminders")],
     ["customers", t("Kunden", "Customers")],
     ["tax", t("Steuer", "Tax")],
@@ -106,11 +108,11 @@
   {:else if on === "terms"}
     <section class="card form three">
       <p class="ct">{t("Was gilt, wenn nichts anderes abgemacht ist", "What holds when nothing else is agreed")}</p>
-      <div class="field"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={c.terms.days} change={(n) => save({ terms: { days: n ?? 14 } })} /></div>
-      <div class="field"><span>{t("Eine Stunde kostet", "An hour costs")}</span><Num money label={t("Eine Stunde kostet", "An hour costs")} value={c.terms.rate || undefined} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
-      <div class="field"><span>{t("Angebote gelten (Tage)", "Quotes are good for (days)")}</span><Num digits={0} label={t("Angebote gelten (Tage)", "Quotes are good for (days)")} value={c.quoteDays} change={(n) => save({ quoteDays: n ?? 30 })} /></div>
-      <div class="field"><span>{t("Skonto in Prozent", "Early discount in per cent")}</span><Num label={t("Skonto in Prozent", "Early discount in per cent")} value={c.terms.early?.rate || undefined} placeholder={t("keins", "none")} change={(n) => save({ terms: { early: n ? { rate: n, days: c.terms.early?.days || 7 } : { rate: 0, days: 0 } } })} /></div>
-      {#if c.terms.early?.rate}<div class="field"><span>{t("bei Zahlung in (Tagen)", "when paid within (days)")}</span><Num digits={0} label={t("bei Zahlung in (Tagen)", "when paid within (days)")} value={c.terms.early.days} change={(n) => save({ terms: { early: { rate: c.terms.early!.rate, days: n ?? 7 } } })} /></div>{/if}
+      <div class="field"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num late digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={c.terms.days} change={(n) => save({ terms: { days: n ?? 14 } })} /></div>
+      <div class="field"><span>{t("Eine Stunde kostet", "An hour costs")}</span><Num late money label={t("Eine Stunde kostet", "An hour costs")} value={c.terms.rate || undefined} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
+      <div class="field"><span>{t("Angebote gelten (Tage)", "Quotes are good for (days)")}</span><Num late digits={0} label={t("Angebote gelten (Tage)", "Quotes are good for (days)")} value={c.quoteDays} change={(n) => save({ quoteDays: n ?? 30 })} /></div>
+      <div class="field"><span>{t("Skonto in Prozent", "Early discount in per cent")}</span><Num late label={t("Skonto in Prozent", "Early discount in per cent")} value={c.terms.early?.rate || undefined} placeholder={t("keins", "none")} change={(n) => save({ terms: { early: n ? { rate: n, days: c.terms.early?.days || 7 } : { rate: 0, days: 0 } } })} /></div>
+      {#if c.terms.early?.rate}<div class="field"><span>{t("bei Zahlung in (Tagen)", "when paid within (days)")}</span><Num late digits={0} label={t("bei Zahlung in (Tagen)", "when paid within (days)")} value={c.terms.early.days} change={(n) => save({ terms: { early: { rate: c.terms.early!.rate, days: n ?? 7 } } })} /></div>{/if}
     </section>
     <section class="card form three">
       <p class="ct">{t("Die nächsten Nummern", "The next numbers")}</p>
@@ -119,6 +121,7 @@
       {#if locked}<div class="wide">{@render only()}</div>{/if}
     </section>
     <section class="card"><label class="field"><span>{t("So enden eure Mails", "How your mails end")}</span><textarea rows="3" value={c.greeting} onchange={(e) => save({ greeting: e.currentTarget.value })}></textarea></label></section>
+  {:else if on === "prices"}<Prices />
   {:else if on === "reminders"}
     <section class="card">
       <p class="ct">{t("Wenn eine Rechnung nicht bezahlt wird", "When an invoice is not paid")}</p>
@@ -128,9 +131,9 @@
           <li style:--i={i}><i class="dot n">{i + 1}</i>
             <div class="step"><b>{names[Math.min(i, 2)]}</b>
               <div class="form three">
-                <div class="field"><span>{t("Nach (Tagen)", "After (days)")}</span><Num digits={0} label={t("Nach (Tagen)", "After (days)")} value={r.after} change={(n) => step(i, { after: n ?? 7 })} /></div>
-                <div class="field"><span>{t("Neue Frist (Tage)", "New deadline (days)")}</span><Num digits={0} label={t("Neue Frist (Tage)", "New deadline (days)")} value={r.days} change={(n) => step(i, { days: n ?? 7 })} /></div>
-                <div class="field"><span>{t("Gebühr", "Fee")}</span><Num money label={t("Gebühr", "Fee")} value={r.fee || undefined} placeholder={t("keine", "none")} change={(n) => step(i, { fee: n ?? 0 })} /></div>
+                <div class="field"><span>{t("Nach (Tagen)", "After (days)")}</span><Num late digits={0} label={t("Nach (Tagen)", "After (days)")} value={r.after} change={(n) => step(i, { after: n ?? 7 })} /></div>
+                <div class="field"><span>{t("Neue Frist (Tage)", "New deadline (days)")}</span><Num late digits={0} label={t("Neue Frist (Tage)", "New deadline (days)")} value={r.days} change={(n) => step(i, { days: n ?? 7 })} /></div>
+                <div class="field"><span>{t("Gebühr", "Fee")}</span><Num late money label={t("Gebühr", "Fee")} value={r.fee || undefined} placeholder={t("keine", "none")} change={(n) => step(i, { fee: n ?? 0 })} /></div>
               </div>
               <Switch on={!!r.interest} change={(x) => step(i, { interest: x })} label={t("Verzugszinsen verlangen", "Ask for interest")} hint={t("So viel, wie das Gesetz erlaubt. Bei Firmen dazu einmal 40 €.", "As much as the law allows. For companies plus 40 € once.")} />
             </div>
@@ -160,8 +163,8 @@
       {#if locked}<div class="wide">{@render only()}</div>{/if}
       <details class="wide"><summary>{t("Für DATEV, die Kanzlei nennt euch die Angaben", "For DATEV, your advisor tells you these")}</summary>
         <div class="form">
-          <div class="field"><span>{t("Beraternummer", "Advisor number")}</span><Num digits={0} label={t("Beraternummer", "Advisor number")} value={c.advisor.office || undefined} change={(n) => save({ advisor: { office: n ?? 0 } })} /></div>
-          <div class="field"><span>{t("Mandantennummer", "Client number")}</span><Num digits={0} label={t("Mandantennummer", "Client number")} value={c.advisor.client || undefined} change={(n) => save({ advisor: { client: n ?? 0 } })} /></div>
+          <div class="field"><span>{t("Beraternummer", "Advisor number")}</span><Num late digits={0} label={t("Beraternummer", "Advisor number")} value={c.advisor.office || undefined} change={(n) => save({ advisor: { office: n ?? 0 } })} /></div>
+          <div class="field"><span>{t("Mandantennummer", "Client number")}</span><Num late digits={0} label={t("Mandantennummer", "Client number")} value={c.advisor.client || undefined} change={(n) => save({ advisor: { client: n ?? 0 } })} /></div>
           <div class="field"><span>{t("Kontenrahmen", "Chart of accounts")}</span><div class="seg" role="radiogroup" aria-label={t("Kontenrahmen", "Chart of accounts")}>{#each ["03", "04"] as k (k)}<button role="radio" aria-checked={(c.advisor.chart || "03") === k} onclick={() => save({ advisor: { chart: k as "03" } })}>SKR {k}</button>{/each}</div></div>
         </div>
       </details>
