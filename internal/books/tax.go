@@ -224,7 +224,7 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		First string `json:"first"`
 		Last  string `json:"last"`
 		At    string `json:"at"`
-	}](ctx, b.DB, `SELECT first, last, at FROM vat_return`)
+	}](ctx, b.DB, `SELECT first, last, at FROM vat_return WHERE period NOT LIKE '%-advance'`)
 	if err != nil {
 		return nil, err
 	}
@@ -311,18 +311,19 @@ func (c Company) taxStep() int {
 
 // taxPeriod is the stretch one return covers.
 type taxPeriod struct {
-	Key      string // 2026-11, or 2026-Q4
+	Key      string // 2026-11, 2026-Q4, or 2027-advance
 	From, To sales.Day
+	Ahead    bool // it is the special advance for a year
 }
 
 func (c Company) taxPeriod(day sales.Day) taxPeriod {
 	c = c.on(day)
 	if c.taxStep() != 3 {
-		return taxPeriod{day.Format("2006-01"), sales.On(day.Year(), day.Month(), 1), endOfMonth(day.Year(), day.Month())}
+		return taxPeriod{Key: day.Format("2006-01"), From: sales.On(day.Year(), day.Month(), 1), To: endOfMonth(day.Year(), day.Month())}
 	}
 	q := (int(day.Month()) - 1) / 3
 	from := sales.On(day.Year(), time.Month(q*3+1), 1)
-	return taxPeriod{fmt.Sprintf("%d-Q%d", day.Year(), q+1), from, months(from, 3).Plus(-1)}
+	return taxPeriod{Key: fmt.Sprintf("%d-Q%d", day.Year(), q+1), From: from, To: months(from, 3).Plus(-1)}
 }
 
 var quarter = regexp.MustCompile(`^(\d{4})-Q([1-4])$`)
@@ -337,12 +338,19 @@ func (b *Books) taxPeriod(c Company, name string) (taxPeriod, error) {
 		q, _ := strconv.Atoi(m[2])
 		return c.taxPeriod(sales.On(y, time.Month(q*3-2), 1)), nil
 	}
+	if m := aheadKey.FindStringSubmatch(strings.ToLower(name)); m != nil {
+		y, _ := strconv.Atoi(m[1])
+		return aheadOf(y), nil
+	}
 	from, _, err := parseMonth(name)
 	return c.taxPeriod(from), err
 }
 
 // name says it in words.
 func (p taxPeriod) name(lang string) string {
+	if p.Ahead {
+		return text("Sondervorauszahlung ", "Special advance ").In(lang) + p.From.Format("2006")
+	}
 	first, last := monthName(p.From.Format("2006-01"), lang), monthName(p.To.Format("2006-01"), lang)
 	if first == last {
 		return first
@@ -357,6 +365,9 @@ func (p taxPeriod) name(lang string) string {
 // taxDay is the last day for the return and for the money: the tenth of the month after, a month later with
 // a standing extension, and the next working day after a weekend (§ 18 UStG, § 46 UStDV, § 108 AO).
 func (c Company) taxDay(p taxPeriod) sales.Day {
+	if p.Ahead {
+		return workday(sales.On(p.From.Year(), time.February, 10)) // when the first return would be due (§ 48 UStDV)
+	}
 	due := p.To.Plus(10)
 	if c.Tax.Later && !c.on(p.To).Tax.Small {
 		due = months(due, 1)
@@ -392,6 +403,9 @@ type VatView struct {
 	Site string    `json:"site,omitempty" jsonschema:"the page of the tax office where it is typed in or uploaded"`
 	File *VatFile  `json:"file,omitempty" jsonschema:"what writeVatFile needs to know"`
 	EU   *EUReport `json:"eu,omitempty" jsonschema:"the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any"`
+	Pay  *VatPay   `json:"pay,omitempty" jsonschema:"how the money gets to the tax office, and whether it did"`
+	// Ahead is there for the special advance only.
+	Ahead *VatAhead `json:"ahead,omitempty" jsonschema:"this is the special advance (Sondervorauszahlung), not a return: how it is worked out"`
 }
 
 // VatFile says what the file for ELSTER is made with, so a person can put it right.
@@ -434,14 +448,15 @@ type EUSold struct {
 }
 
 type filedRow struct {
-	ID    int64        `json:"id"`
-	Lines []vat.Line   `json:"lines" db:"lines,json"`
-	Due   amount.Cents `json:"due" db:"sum"`
-	At    string       `json:"at"`
+	ID    int64          `json:"id"`
+	Lines []vat.Line     `json:"lines" db:"lines,json"`
+	Due   amount.Cents   `json:"due" db:"sum"`
+	At    string         `json:"at"`
+	Asked []amount.Cents `json:"asked" db:"asked,json"`
 }
 
 func (b *Books) filed(ctx context.Context, period string) (*filedRow, error) {
-	l, err := store.All[filedRow](ctx, b.DB, `SELECT id, lines, sum, at FROM vat_return WHERE period=?`, period)
+	l, err := store.All[filedRow](ctx, b.DB, `SELECT id, lines, sum, at, asked FROM vat_return WHERE period=?`, period)
 	if err != nil || len(l) == 0 {
 		return nil, err
 	}
@@ -450,6 +465,9 @@ func (b *Books) filed(ctx context.Context, period string) (*filedRow, error) {
 
 // vatView writes the return for a stretch.
 func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box) (VatView, error) {
+	if p.Ahead {
+		return b.aheadView(ctx, c, p, nil)
+	}
 	lang := b.lang(ctx)
 	c = c.on(p.To)
 	v := VatView{Period: p.Key, Name: p.name(lang), Until: c.taxDay(p).String(), Lines: []vat.Line{}, Notes: []string{}, Self: c.Advisor.Email == ""}
@@ -457,14 +475,11 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 		v.State, v.Until = "yearly", ""
 		return v, nil
 	}
-	list, err := b.taxedBetween(ctx, c, p.From.String(), p.To.String())
+	list, err := b.inReturn(ctx, c, p)
 	if err != nil {
 		return v, err
 	}
-	var amounts []vat.Amount
-	for _, t := range list {
-		amounts = append(amounts, t.Amount)
-	}
+	amounts := amountsOf(list)
 	v.Lines, v.Due = vat.Fill(amounts, lang)
 	note := func(t words.T) { v.Notes = append(v.Notes, t.In(lang)) }
 
@@ -492,7 +507,7 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 		note(text("Diese Steuer schuldet ihr auch als Kleinunternehmer: Wer Leistungen oder Waren von Firmen im Ausland kauft, zahlt die Umsatzsteuer dafür selbst. Zurück bekommt ihr sie nicht.",
 			"You owe this tax as a small business too: whoever buys services or goods from companies abroad pays the VAT on them. You do not get it back."))
 	}
-	if c.Tax.Later && c.taxStep() == 1 && p.To.Month() == time.December {
+	if c.Tax.Later && c.taxStep() == 1 && p.To.Month() == time.December && !slices.ContainsFunc(v.Lines, func(l vat.Line) bool { return l.Box == vat.Ahead }) {
 		note(text("Zieht die Sondervorauszahlung ab, die ihr für dieses Jahr gezahlt habt. Sie kommt in Kennzahl 39.", "Take off the special advance you paid for this year. It goes into field 39."))
 	}
 	names := func(is func(taxed) bool) string {
@@ -526,6 +541,9 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	}
 	if v.State == "open" || v.State == "filed" || v.State == "changed" {
 		v.Site, v.File = elster.Form, vatFile(c)
+	}
+	if v.Pay, err = b.vatPay(ctx, c, v); err != nil {
+		return v, err
 	}
 	v.EU, err = b.soldToEU(ctx, c, p.To)
 	return v, err
@@ -624,7 +642,7 @@ func (b *Books) soldToEU(ctx context.Context, c Company, to sales.Day) (*EURepor
 		return nil, err
 	}
 	if goods > euMonthly {
-		p = taxPeriod{to.Format("2006-01"), sales.On(to.Year(), to.Month(), 1), endOfMonth(to.Year(), to.Month())}
+		p = taxPeriod{Key: to.Format("2006-01"), From: sales.On(to.Year(), to.Month(), 1), To: endOfMonth(to.Year(), to.Month())}
 		if rows, _, err = of(p.From, p.To); err != nil || len(rows) == 0 {
 			return nil, err
 		}
@@ -635,8 +653,14 @@ func (b *Books) soldToEU(ctx context.Context, c Company, to sales.Day) (*EURepor
 }
 
 type vatIn struct {
-	Period string  `json:"period,omitempty" jsonschema:"a month such as 2026-11 or a quarter such as 2026-Q4; empty: the one whose turn it is"`
+	Period string  `json:"period,omitempty" jsonschema:"a month such as 2026-11, a quarter such as 2026-Q4, or 2027-advance for the special advance of a year; empty: the month or quarter whose turn it is"`
 	Box    vat.Box `json:"box,omitempty" jsonschema:"the number of a field, to see the papers behind it"`
+	before
+}
+
+// before is only for the special advance.
+type before struct {
+	Before *amount.Cents `json:"before,omitempty" jsonschema:"only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one"`
 }
 
 type periodIn struct {
@@ -644,13 +668,22 @@ type periodIn struct {
 }
 
 type fileIn struct {
-	Period string        `json:"period" jsonschema:"such as 2026-11 or 2026-Q4"`
+	Period string        `json:"period" jsonschema:"such as 2026-11, 2026-Q4 or 2027-advance"`
 	Due    *amount.Cents `json:"due,omitempty" jsonschema:"what was to be paid when they looked, so that nothing else is noted when it has changed since"`
+	before
+}
+
+// viewOf is vatView with what a person said about the year before.
+func (b *Books) viewOf(ctx context.Context, c Company, p taxPeriod, box vat.Box, said before) (VatView, error) {
+	if p.Ahead {
+		return b.aheadView(ctx, c, p, said.Before)
+	}
+	return b.vatView(ctx, c, p, box)
 }
 
 func (b *Books) taxOps() {
 	op.Add(b.R, op.Op{Name: "getVat", Kind: op.Read, Title: text("Umsatzsteuer ansehen", "See the VAT return"),
-		About: "The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). The app does not send it: a person does, or the tax advisor."},
+		About: "The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). Also whether it is paid and how, and with period 2027-advance the special advance (Sondervorauszahlung) for the month more time. The app does not send it: a person does, or the tax advisor. Once it is reported and pay has a ref, preparePayments makes the transfer."},
 		func(ctx context.Context, in vatIn) (VatView, error) {
 			c, err := b.company(ctx)
 			if err != nil {
@@ -660,7 +693,7 @@ func (b *Books) taxOps() {
 			if err != nil {
 				return VatView{}, err
 			}
-			return b.vatView(ctx, c, p, in.Box)
+			return b.viewOf(ctx, c, p, in.Box, in.before)
 		})
 	op.Add(b.R, op.Op{Name: "writeVatFile", Kind: op.Write, Title: text("Datei für ELSTER erstellt", "Made the file for ELSTER"),
 		About: "Makes the file that fills in the advance VAT return at ELSTER: a person signs in there, opens the form, uploads it, checks the numbers and sends it. The upload alone reports nothing. With the tax number of the company, which each Land writes another way."},
@@ -687,17 +720,24 @@ func (b *Books) taxOps() {
 			if err != nil {
 				return VatView{}, err
 			}
-			v, err := b.vatView(ctx, c, p, "")
+			v, err := b.viewOf(ctx, c, p, "", in.before)
 			if err != nil {
 				return v, err
 			}
 			switch {
+			case v.Ahead != nil && !v.Ahead.Known:
+				return v, fault.New(409, "year-before-unknown", fmt.Sprintf("Wie viel Umsatzsteuer habt ihr %d vorausgezahlt? | Davon ist ein Elftel fällig, und meine Bücher reichen nicht so weit zurück. | Trag die Summe ein. Sie steht im Umsatzsteuerbescheid oder bei ELSTER in euren Meldungen.", v.Ahead.Year-1), fmt.Sprintf("How much VAT did you pay in advance in %d? | An eleventh of it is due, and my books do not go back that far. | Enter the sum. It stands in the VAT assessment, or at ELSTER with your returns.", v.Ahead.Year-1)).Then("getVat")
 			case v.State == "yearly" || v.State == "nothing" || v.State == "running":
 				return v, nothingToReport(v)
 			case in.Due != nil && *in.Due != v.Due:
 				return v, fault.New(409, "numbers-changed", "Die Zahlen haben sich gerade geändert. | Inzwischen kam etwas dazu, jetzt sind es "+v.Due.Text("de", "EUR")+". | Schau sie dir noch einmal an und vergleich sie mit dem, was du gemeldet hast.", "The numbers have just changed. | Something came in meanwhile, now it is "+v.Due.Text("en", "EUR")+". | Look at them once more and compare them with what you reported.").Then("getVat")
 			}
-			if err := b.fileVat(ctx, c, p); err != nil {
+			if v.Ahead != nil {
+				err = b.keepReturn(ctx, p, v.Lines, v.Due)
+			} else {
+				err = b.fileVat(ctx, c, p)
+			}
+			if err != nil {
 				return v, err
 			}
 			return b.vatView(ctx, c, p, "")
@@ -705,22 +745,24 @@ func (b *Books) taxOps() {
 }
 
 func (b *Books) fileVat(ctx context.Context, c Company, p taxPeriod) error {
-	list, err := b.taxedBetween(ctx, c, p.From.String(), p.To.String())
+	list, err := b.inReturn(ctx, c.on(p.To), p)
 	if err != nil {
 		return err
 	}
-	var amounts []vat.Amount
-	for _, t := range list {
-		amounts = append(amounts, t.Amount)
-	}
-	lines, due := vat.Fill(amounts, "de")
+	lines, due := vat.Fill(amountsOf(list), "de")
+	return b.keepReturn(ctx, p, lines, due)
+}
+
+// keepReturn notes what was reported, and what is to be paid for it now.
+func (b *Books) keepReturn(ctx context.Context, p taxPeriod, lines []vat.Line, due amount.Cents) error {
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-		s := store.Set{"first": p.From.String(), "last": p.To.String(), "lines": lines, "sum": due, "at": b.stamp()}
+		s := store.Set{"first": p.From.String(), "last": p.To.String(), "lines": lines, "sum": due, "at": b.stamp(), "asked": []amount.Cents{due}}
 		row, err := b.filed(ctx, p.Key)
 		if err != nil {
 			return err
 		}
 		if row != nil {
+			s["asked"] = append(row.Asked, due-row.Due)
 			err = b.DB.Update(ctx, "vat_return", row.ID, s)
 		} else {
 			s["period"] = p.Key
@@ -730,7 +772,10 @@ func (b *Books) fileVat(ctx context.Context, c Company, p taxPeriod) error {
 			return err
 		}
 		store.Note(ctx, "vat/"+p.Key, p.name(b.Lang()))
-		return b.drop(ctx, "vat/"+p.Key)
+		if err := b.drop(ctx, "vat/"+p.Key); err != nil {
+			return err
+		}
+		return b.payDue(ctx) // the money is due the same day
 	})
 }
 
@@ -746,7 +791,7 @@ func (b *Books) remindVat(ctx context.Context) error {
 	}
 	now, _ := b.taxPeriod(c, "")
 	turns := []taxPeriod{now}
-	done, err := store.All[string](ctx, b.DB, `SELECT first FROM vat_return WHERE period<>? AND first>=?`, now.Key, months(now.From, -12).String())
+	done, err := store.All[string](ctx, b.DB, `SELECT first FROM vat_return WHERE period<>? AND first>=? AND period NOT LIKE '%-advance'`, now.Key, months(now.From, -12).String())
 	if err != nil {
 		return err
 	}
@@ -754,6 +799,9 @@ func (b *Books) remindVat(ctx context.Context) error {
 		if day, err := sales.ParseDay(first); err == nil {
 			turns = append(turns, c.taxPeriod(day))
 		}
+	}
+	if y := b.Today().Year(); c.paysAhead(y) && b.Today().Before(sales.On(y, time.April, 1).Time) {
+		turns = append(turns, aheadOf(y))
 	}
 	for _, p := range turns {
 		if err := b.remindOf(ctx, c, p); err != nil {
@@ -793,7 +841,7 @@ func (b *Books) dropAll(ctx context.Context, kind string) error {
 }
 
 func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
-	about := "vat/" + p.Key
+	about, until := "vat/"+p.Key, c.taxDay(p)
 	v, err := b.vatView(ctx, c, p, "")
 	if err != nil {
 		return err
@@ -802,16 +850,23 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 		return b.drop(ctx, about)
 	}
 	if v.State == "open" {
-		if first, err := b.firstDay(ctx); err != nil || first.IsZero() || first.After(p.To.Time) {
+		last := p.To
+		if p.Ahead {
+			last = until
+		}
+		if first, err := b.firstDay(ctx); err != nil || first.IsZero() || first.After(last.Time) {
 			return err // the books start later
 		}
-		// Money that moved between us and the tax office says it was reported.
-		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM entry WHERE purpose IN ('vat','tax-back') AND sum=? AND sum<>0 AND day>?`, -v.Due, p.To.String())
+		// Money that moved between us and the tax office, and pays nothing else, says it was reported.
+		_, moved, err := b.taxReported(ctx)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if slices.ContainsFunc(moved, func(m taxMove) bool { return m.Sum == v.Due && m.Sum != 0 && m.Day > p.To.String() }) {
 			ctx := store.Begin(ctx, &store.Act{Op: "fileVat", Title: text("Umsatzsteuer als gemeldet notiert, weil das Geld geflossen ist", "Noted the VAT as reported, because the money has moved")})
+			if p.Ahead {
+				return b.keepReturn(ctx, p, v.Lines, v.Due)
+			}
 			return b.fileVat(ctx, c, p)
 		}
 	}
@@ -819,10 +874,20 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 	if err != nil || no > 0 {
 		return err
 	}
-	until := c.taxDay(p)
 	left := b.Today().Until(until)
 	if v.State == "open" && v.Missing > 0 && left > 4 {
 		return b.drop(ctx, about)
+	}
+	if v.Ahead != nil {
+		title, why, without := b.aheadWords(v, until)
+		in, rank := map[string]any{"period": p.Key}, 40
+		if v.Ahead.Known {
+			in["due"] = v.Due
+		}
+		if left <= 3 {
+			rank = 70
+		}
+		return b.propose(ctx, desk.Proposal{Op: "fileVat", Kind: "vat", Ref: about, Rank: rank}, in, title, why, without)
 	}
 	money := func(lang string) string { return v.Due.Abs().Text(lang, "EUR") }
 	title := text("Umsatzsteuer für "+p.name("de")+" melden: "+money("de"), "Report the VAT for "+p.name("en")+": "+money("en"))

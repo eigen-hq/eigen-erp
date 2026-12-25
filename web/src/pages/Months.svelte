@@ -21,6 +21,10 @@
   const tax = data(() => api.getVat({}), ["vat_return", "document", "expense", "payment", "setting", "loss"]);
   const self = $derived(!!tax.value?.self);
   const vat = $derived(tax.value?.self && (tax.value.state === "open" || tax.value.state === "changed") && all.some((m) => m.month === lastMonth(tax.value!.period)) ? tax.value : undefined);
+  // Early in the year also what is paid ahead for the month more time.
+  const now0 = new Date();
+  const ahead = data(async () => (now0.getMonth() < 3 ? api.getVat({ period: `${now0.getFullYear()}-advance` }) : undefined), ["vat_return", "setting"]);
+  const extra = $derived(ahead.value?.self && ahead.value.state === "open" ? ahead.value : undefined);
   const by = $derived(vat?.until ? day(vat.until).replace(/,? \d{4}$/, "") : "");
   const name = (m: Month) => named(m.month + "-15");
   const years = $derived([...Map.groupBy(all, (m) => m.month.slice(0, 4))]);
@@ -45,6 +49,12 @@
     {#if vat}
       <a class="card year vat" href="/months/{lastMonth(vat.period)}">
         <span class="says"><b class="t-title">{vat.due < 0 ? t(`${exact(-vat.due)} kommen vom Finanzamt zurück`, `${exact(-vat.due)} come back from the tax office`) : t(`${exact(vat.due)} ans Finanzamt`, `${exact(vat.due)} to the tax office`)}</b><span class="t2 small">{vat.state === "changed" ? t("Seit eurer Meldung kam etwas dazu, das die Zahlen ändert.", "Something has come in since you reported it that changes the numbers.") : daysTo(vat.until!) < 0 ? t(`War bis zum ${by} fällig. Die Datei für ELSTER liegt bereit.`, `Was due by ${by}. The file for ELSTER is ready.`) : t(`Bis zum ${by}. Die Datei für ELSTER liegt bereit.`, `By ${by}. The file for ELSTER is ready.`)}</span></span>
+        <Icon name="arrow" size={16} />
+      </a>
+    {/if}
+    {#if extra}
+      <a class="card year vat" href="/months/{extra.period}">
+        <span class="says"><b class="t-title">{extra.ahead?.known ? t(`${exact(extra.due)} Sondervorauszahlung`, `${exact(extra.due)} special advance`) : t(`Sondervorauszahlung für ${extra.ahead?.year}`, `Special advance for ${extra.ahead?.year}`)}</b><span class="t2 small">{t(`Bis zum ${day(extra.until!).replace(/,? \d{4}$/, "")} ans Finanzamt, damit ihr weiter einen Monat länger Zeit habt.`, `To the tax office by ${day(extra.until!).replace(/,? \d{4}$/, "")}, so that you keep the month more time.`)}</span></span>
         <Icon name="arrow" size={16} />
       </a>
     {/if}

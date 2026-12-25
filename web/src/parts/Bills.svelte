@@ -95,7 +95,7 @@
     font-size: var(--t-sm);
   }
   .st {
-    flex: 0 0 210px;
+    flex: 0 0 228px;
   }
   .sum {
     min-width: 104px;

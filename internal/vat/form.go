@@ -29,6 +29,10 @@ const (
 	BackReverse   Box = "67"
 	// GivenUp repeats what is taken off above because it will never be paid.
 	GivenUp Box = "50"
+	// Ahead takes off what was paid in advance for the whole year; it has a form of its own, with the field
+	// AheadSum (USt 1 H).
+	Ahead    Box = "39"
+	AheadSum Box = "38"
 	// Due is what is left to pay, below zero what comes back.
 	Due Box = "83"
 )
@@ -69,6 +73,7 @@ var fields = []field{
 	{BackEUGoods, taxOnly, 0, "", both("Vorsteuer aus Waren aus der EU", "Input tax on goods from the EU")},
 	{BackReverse, taxOnly, 0, "", both("Vorsteuer aus Leistungen, für die ihr die Steuer schuldet", "Input tax on services that you owe the tax for")},
 	{GivenUp, base, 0, "", both("Davon weniger, weil Rechnungen nie bezahlt werden", "Of that, less because invoices will never be paid")},
+	{Ahead, taxOnly, 0, "", both("Sondervorauszahlung, die ihr schon gezahlt habt", "Special advance that you have paid already")},
 }
 
 // An Amount is something that counts for a return: a sale, a purchase, or what was taken off one later.

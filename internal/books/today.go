@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -294,7 +295,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 		e := entries[i]
 		list = append(list, e.bank())
 		// What customers pay comes with their invoices, what we owe with its bill, tax is worked out below.
-		if len(e.Papers) > 0 && (e.Sum > 0 || paying[e.IBAN]) || e.Purpose == "vat" && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
+		if len(e.Papers) > 0 && (e.Sum > 0 || paying[e.IBAN]) || (e.Purpose == "vat" || e.Purpose == "vat-ahead") && c.Tax.Every != "never" || strings.HasPrefix(e.Purpose, "transfer") {
 			known[e.Key] = true
 		}
 	}
@@ -327,34 +328,57 @@ func (b *Books) arriving(ctx context.Context) (map[string]amount.Cents, error) {
 	return out, err
 }
 
-// taxDue is the VAT that will go to the tax office, on the day of each return.
+// taxDue is the VAT that will move, on the day of each return, and the special advance. What is reported and
+// has to be transferred stands among what we have to pay already.
 func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]outlook.Item, error) {
 	if c.taxStep() == 0 {
 		return nil, nil
 	}
 	var periods []taxPeriod
+	soon := func(p taxPeriod) bool { due := c.taxDay(p); return due.After(today.Time) && !due.After(end.Time) }
 	for p := c.taxPeriod(months(today, -5)); !p.From.After(today.Time); p = c.taxPeriod(p.To.Plus(1)) {
-		if due := c.taxDay(p); due.After(today.Time) && !due.After(end.Time) && !c.on(p.To).Tax.Small {
+		if soon(p) && !c.on(p.To).Tax.Small {
+			periods = append(periods, p)
+		}
+	}
+	for _, y := range []int{today.Year(), end.Year()} {
+		if p := aheadOf(y); c.paysAhead(y) && soon(p) && (len(periods) == 0 || periods[len(periods)-1].Key != p.Key) {
 			periods = append(periods, p)
 		}
 	}
 	if len(periods) == 0 {
 		return nil, nil
 	}
-	list, err := b.taxedBetween(ctx, c, periods[0].From.String(), periods[len(periods)-1].To.String())
+	sent, _, err := b.taxReported(ctx)
+	if err != nil {
+		return nil, err
+	}
+	office, err := b.taxOffice(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	var out []outlook.Item
 	for _, p := range periods {
-		var amounts []vat.Amount
-		for _, t := range list {
-			if t.Day >= p.From.String() && t.Day <= p.To.String() {
-				amounts = append(amounts, t.Amount)
+		var sum amount.Cents
+		if i := slices.IndexFunc(sent, func(r reported) bool { return r.Period == p.Key }); i >= 0 {
+			if sum = sent[i].rest(); sum > 0 && !office.Debit {
+				continue
 			}
+		} else if p.Ahead {
+			v, err := b.aheadView(ctx, c, p, nil)
+			if err != nil {
+				return nil, err
+			}
+			sum = v.Due
+		} else {
+			list, err := b.inReturn(ctx, c.on(p.To), p)
+			if err != nil {
+				return nil, err
+			}
+			_, sum = vat.Fill(amountsOf(list), "de")
 		}
-		if _, sum := vat.Fill(amounts, "de"); sum != 0 {
-			out = append(out, outlook.Item{Day: c.taxDay(p), Sum: -sum, Name: text("Umsatzsteuer", "VAT").In(b.lang(ctx)), Kind: "tax"})
+		if sum != 0 {
+			out = append(out, outlook.Item{Day: c.taxDay(p), Sum: -sum, Name: p.about(b.lang(ctx)), Kind: "tax"})
 		}
 	}
 	return out, nil

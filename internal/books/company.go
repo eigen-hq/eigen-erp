@@ -56,6 +56,15 @@ type Tax struct {
 	Later bool `json:"later,omitempty" jsonschema:"one month more time for it (Dauerfristverlängerung)"`
 	// Land says how to read the tax number, where the address does not say it already.
 	Land string `json:"land,omitempty" jsonschema:"the Land the tax office is in, such as BE or NW; only when it is another one than that of the address"`
+	// Office is where the tax is paid to.
+	Office TaxOffice `json:"office,omitzero" jsonschema:"how the VAT gets paid. Left empty it follows the last payment on the account"`
+}
+
+// TaxOffice is where the tax is paid to, and who moves the money.
+type TaxOffice struct {
+	Name  string `json:"name,omitempty" jsonschema:"who the money goes to, as their letters say, such as Finanzamt Mitte"`
+	IBAN  string `json:"iban,omitempty" jsonschema:"the account of the tax office, from one of its letters"`
+	Debit bool   `json:"debit,omitempty" jsonschema:"the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred"`
 }
 
 // Terms is what is agreed about paying.
@@ -149,6 +158,8 @@ type CompanyView struct {
 	Mail bool    `json:"mail" jsonschema:"mail can be sent from here"`
 	// Links says whether customers can open their pages now, also where nobody set it.
 	Links bool `json:"links" jsonschema:"customers can open their own page for a paper"`
+	// Office is how the VAT gets paid as things stand, also where nobody said so.
+	Office TaxOffice `json:"office" jsonschema:"how the VAT gets paid as things stand, also when it only follows the last payment on the account"`
 	// Admins is empty for those who may change everything here.
 	Admins []string `json:"admins,omitempty" jsonschema:"only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may"`
 	// Page is an example of a letter, when asked for.
@@ -254,6 +265,8 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	}
 	if tax, _ := change.raw["tax"].(map[string]any); tax["until"] == nil && tax["small"] != nil {
 		c.Tax.Until = "" // said for now and from now on
+	} else if to, _ := tax["office"].(map[string]any); to["iban"] != nil && to["debit"] == nil && c.Tax.Office.IBAN != "" {
+		c.Tax.Office.Debit = false // whoever names an account transfers to it
 	}
 	if err := c.check(); err != nil {
 		return CompanyView{}, err
@@ -306,6 +319,13 @@ func (c *Company) check() error {
 			return badIBAN(err)
 		}
 		c.Seller.IBAN = clean
+	}
+	if c.Tax.Office.IBAN != "" {
+		clean, err := pay.IBAN(c.Tax.Office.IBAN)
+		if err != nil {
+			return badIBAN(err)
+		}
+		c.Tax.Office.IBAN = clean
 	}
 	if c.Seller.VatID != "" {
 		clean, ok := vat.Shape(c.Seller.VatID)
@@ -361,6 +381,9 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 		if v.Admins = b.admins(ctx); len(v.Admins) == 0 {
 			v.Admins = []string{text("Verwaltung", "admins").In(b.Lang())}
 		}
+	}
+	if v.Office, err = b.taxOffice(ctx, c); err != nil {
+		return v, err
 	}
 	d := sales.Doc{Kind: sales.Invoice, Seller: c.Seller, Lines: []sales.Line{{Title: "x", Qty: amount.One, Price: 1, Vat: vat.Full}}}
 	for _, g := range d.Gaps() {

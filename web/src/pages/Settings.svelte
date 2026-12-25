@@ -5,7 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Look from "@cell/app/Look.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, fullDay, type In } from "../lib.ts";
+  import { api, fullDay, iban, type In } from "../lib.ts";
   import Answers from "../parts/Answers.svelte";
   import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
@@ -15,6 +15,8 @@
   const read = data(() => api.getCompany({ page: true }), ["setting", "counter"]);
   const v = $derived(read.value), c = $derived(v?.company);
   type Change = In<"updateCompany">["change"];
+  const monthly = $derived((c?.tax.every || "month") === "month");
+  let byHand = $state(false);
   async function save(change: Change) {
     try {
       await api.updateCompany({ change });
@@ -185,7 +187,15 @@
         <div class="line"><span>{t("Meistens gilt", "Usually it is")}</span><div class="seg" role="radiogroup" aria-label={t("Meistens gilt", "Usually it is")}>{#each ["19", "7"] as k (k)}<button role="radio" aria-checked={(c.tax.usual || "19") === k} onclick={() => save({ tax: { usual: k as "19" } })}>{k} %</button>{/each}</div></div>
         <div class="line"><span>{t("Ans Finanzamt melden wir", "We report to the tax office")}</span><div class="seg" role="radiogroup" aria-label={t("Ans Finanzamt melden wir", "We report to the tax office")}>{#each [["month", t("jeden Monat", "every month")], ["quarter", t("jedes Vierteljahr", "every quarter")], ["never", t("einmal im Jahr", "once a year")]] as k (k[0])}<button role="radio" aria-checked={(c.tax.every || "month") === k[0]} onclick={() => save({ tax: { every: k[0] } })}>{k[1]}</button>{/each}</div></div>
         <Switch on={!!c.tax.paid} change={(x) => save({ tax: { paid: x } })} label={t("Erst zahlen, wenn der Kunde gezahlt hat", "Owed once the customer has paid")} hint={t("Das Finanzamt nennt es Ist-Versteuerung und muss es genehmigt haben.", "The tax office calls it Ist-Versteuerung and has to have approved it.")} />
-        <Switch on={!!c.tax.later} change={(x) => save({ tax: { later: x } })} label={t("Einen Monat länger Zeit", "One month more time")} hint={t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
+        <Switch on={!!c.tax.later} change={(x) => save({ tax: { later: x } })} label={t("Einen Monat länger Zeit", "One month more time")} hint={monthly && c.tax.later ? t("Mit einer Dauerfristverlängerung. Dafür geht jedes Jahr bis zum 10. Februar ein Elftel der Umsatzsteuer vom Vorjahr voraus ans Finanzamt.", "With a standing extension (Dauerfristverlängerung). For it an eleventh of last year's VAT goes to the tax office ahead of time, by 10 February each year.") : t("Mit einer Dauerfristverlängerung.", "With a standing extension (Dauerfristverlängerung).")} />
+        {#if monthly && c.tax.later && !c.advisor.email}<p class="small"><a class="lk" href="/months/{new Date().getFullYear() + (new Date().getMonth() > 9 ? 1 : 0)}-advance">{t("Zum Antrag und zur Sondervorauszahlung", "To the request and the special advance")}</a></p>{/if}
+        {#if !c.advisor.email}
+          <div class="line"><span>{t("Bezahlt wird", "It is paid")}</span><div class="seg" role="radiogroup" aria-label={t("Bezahlt wird", "It is paid")}><button role="radio" aria-checked={byHand || (!v.office.debit && !!v.office.iban)} onclick={() => (byHand = true)}>{t("per Überweisung", "by transfer")}</button><button role="radio" aria-checked={!byHand && !!v.office.debit} onclick={() => ((byHand = false), save({ tax: { office: { debit: true } } }))}>{t("das Finanzamt bucht ab", "the tax office takes it")}</button></div></div>
+          {#if byHand || (!v.office.debit && v.office.iban)}<div class="form office">
+            <label class="field"><span>{t("IBAN des Finanzamts", "IBAN of the tax office")}</span><input value={iban(v.office.iban ?? "")} autocomplete="off" onchange={(e) => save({ tax: { office: { iban: e.currentTarget.value.trim() } } })} /></label>
+            <label class="field"><span>{t("Name des Finanzamts", "Name of the tax office")}</span><input value={v.office.name} onchange={(e) => save({ tax: { office: { name: e.currentTarget.value.trim() } } })} /></label>
+          </div>{/if}
+        {/if}
       {/if}
     </section>
     <Howto />

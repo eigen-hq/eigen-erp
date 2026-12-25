@@ -22,8 +22,12 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
-// Form is where the advance return is filled in and the file is uploaded.
-const Form = "https://www.elster.de/eportal/formulare-leistungen/alleformulare/ustvaeru"
+// Form is where the advance return is filled in and the file is uploaded; Ahead is the form for the special
+// advance of those who report every month and have a month longer for it. It takes no file.
+const (
+	Form  = "https://www.elster.de/eportal/formulare-leistungen/alleformulare/ustvaeru"
+	Ahead = "https://www.elster.de/eportal/formulare-leistungen/alleformulare/ustsveru"
+)
 
 // A Land has its own way to write tax numbers.
 type Land struct {

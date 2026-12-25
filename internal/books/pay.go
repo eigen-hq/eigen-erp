@@ -1,6 +1,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -25,6 +26,7 @@ type Transfer struct {
 	File     int64        `json:"-" db:"file"`
 	Expense  int64        `json:"expense,omitempty"`
 	Document int64        `json:"document,omitempty"`
+	Vat      string       `json:"vat,omitempty" jsonschema:"the month, quarter or advance whose VAT it pays"`
 	Ref      string       `json:"ref" jsonschema:"comes back on the statement, so we recognize it"`
 	Name     string       `json:"name"`
 	IBAN     string       `json:"iban"`
@@ -40,11 +42,11 @@ type Transfer struct {
 	Stale bool `json:"stale,omitempty" db:"-" jsonschema:"the account has changed since: this transfer no longer counts and must not be sent any more. When it was sent before, sentPayments says so"`
 }
 
-const transferCols = `SELECT id, batch, coalesce(file, 0) AS file, expense, document, ref, name, iban, bic, text, sum, day, state, at FROM transfer `
+const transferCols = `SELECT id, batch, coalesce(file, 0) AS file, expense, document, vat, ref, name, iban, bic, text, sum, day, state, at FROM transfer `
 
 // Payable is something we still have to pay.
 type Payable struct {
-	Ref   string       `json:"ref" jsonschema:"such as expense/3, or document/12 for money that goes back to a customer"`
+	Ref   string       `json:"ref" jsonschema:"such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported"`
 	Name  string       `json:"name" jsonschema:"who gets it"`
 	What  string       `json:"what,omitempty" jsonschema:"what for"`
 	Sum   amount.Cents `json:"sum" jsonschema:"what to transfer today; less than the bill when a discount still counts"`
@@ -70,29 +72,31 @@ type Payable struct {
 	Printed string `json:"printed,omitempty" jsonschema:"the sum of a bill in another currency: it cannot be prepared here, a person pays it at the bank as a transfer abroad, and sum is an estimate"`
 }
 
+// openRow is what is known about something to pay before it is decided where the money goes.
+type openRow struct {
+	Ref     string       `json:"ref"`
+	Name    string       `json:"name"`
+	What    string       `json:"what"`
+	Number  string       `json:"number"`
+	Rest    amount.Cents `json:"rest"`
+	Gross   amount.Cents `json:"gross"`
+	Day     string       `json:"day"`
+	Due     string       `json:"due"`
+	IBAN    string       `json:"iban"`
+	IBANs   []string     `json:"ibans" db:"ibans,json"`
+	Page    int64        `json:"page"`
+	Partner int64        `json:"partner"`
+	Ready   string       `json:"ready"`
+	Sent    bool         `json:"sent"`
+	To      string       `json:"to"`
+	Said    payTo        `json:"said" db:"said,json"`
+	Early   sales.Early  `json:"early" db:"early,json"`
+	Doc     expense.Doc  `json:"doc" db:"doc,json"`
+}
+
 // payables lists what we have to pay, the most urgent first; only one expense when given.
 func (b *Books) payables(ctx context.Context, only int64) ([]Payable, error) {
-	type row struct {
-		Ref     string       `json:"ref"`
-		Name    string       `json:"name"`
-		What    string       `json:"what"`
-		Number  string       `json:"number"`
-		Rest    amount.Cents `json:"rest"`
-		Gross   amount.Cents `json:"gross"`
-		Day     string       `json:"day"`
-		Due     string       `json:"due"`
-		IBAN    string       `json:"iban"`
-		IBANs   []string     `json:"ibans" db:"ibans,json"`
-		Page    int64        `json:"page"`
-		Partner int64        `json:"partner"`
-		Ready   string       `json:"ready"`
-		Sent    bool         `json:"sent"`
-		To      string       `json:"to"`
-		Said    payTo        `json:"said" db:"said,json"`
-		Early   sales.Early  `json:"early" db:"early,json"`
-		Doc     expense.Doc  `json:"doc" db:"doc,json"`
-	}
-	l, err := store.All[row](ctx, b.DB, `SELECT * FROM (
+	l, err := store.All[openRow](ctx, b.DB, `SELECT * FROM (
 		SELECT 'expense/'||e.id AS ref, coalesce(w.name, p.name, e.doc->>'$.supplier.name', '') AS name, coalesce(e.doc->>'$.text','') AS what, e.number, e.gross-e.paid AS rest, e.gross, e.day, e.due,
 			CASE WHEN e.how='person' THEN '' ELSE coalesce(e.doc->>'$.iban','') END AS iban, coalesce(w.ibans, p.ibans) AS ibans, coalesce(e.pages->>'$[0]',0) AS page, coalesce(e.person, e.partner) AS partner,
 			(SELECT max(day) FROM transfer t WHERE t.expense=e.id AND t.state IN ('ready','sent')) AS ready, EXISTS(SELECT 1 FROM transfer t WHERE t.expense=e.id AND t.state='sent') AS sent, e.doc->'$.early' AS early, CASE WHEN e.how='transfer' THEN e.doc ELSE '{}' END AS doc,
@@ -104,6 +108,16 @@ func (b *Books) payables(ctx context.Context, only int64) ([]Payable, error) {
 		FROM document d LEFT JOIN partner p ON p.id=d.partner WHERE d.kind='cancellation' AND d.state='open' AND d.paid>d.gross AND ?1=0) ORDER BY due, rest DESC`, only)
 	if err != nil {
 		return nil, err
+	}
+	if only == 0 {
+		tax, err := b.taxToPay(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(tax) > 0 {
+			l = append(l, tax...)
+			slices.SortStableFunc(l, func(x, y openRow) int { return cmp.Compare(x.Due, y.Due) })
+		}
 	}
 	today := b.Today()
 	known, err := b.shownUntil(ctx)
@@ -162,7 +176,7 @@ func (b *Books) payOps() {
 		Sum      amount.Cents `json:"sum"`
 	}
 	op.Add(b.R, op.Op{Name: "listPayables", Kind: op.Read, Title: text("Offene Zahlungen ansehen", "See what we have to pay"),
-		About: "What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did."},
+		About: "What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers, VAT once it is reported. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did."},
 		func(ctx context.Context, _ app.None) (list, error) {
 			l, err := b.payables(ctx, 0)
 			out := list{Payables: l}
@@ -176,7 +190,7 @@ func (b *Books) payOps() {
 	op.Add(b.R, op.Op{Name: "preparePayments", Kind: op.Write, Title: text("Überweisungen vorbereitet", "Prepared transfers"),
 		About: "Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes."},
 		func(ctx context.Context, in struct {
-			Refs []string  `json:"refs" jsonschema:"what to pay, such as expense/3"`
+			Refs []string  `json:"refs" jsonschema:"what to pay, such as expense/3 or vat/2026-11"`
 			Day  sales.Day `json:"day,omitzero" jsonschema:"when the bank should carry it out; left out: at once"`
 		}) (Batch, error) {
 			return b.prepare(ctx, in.Refs, in.Day)
@@ -262,6 +276,9 @@ func (b *Books) waitingBatches(ctx context.Context) ([]Batch, error) {
 
 // about is what a transfer pays.
 func (t Transfer) about() string {
+	if t.Vat != "" {
+		return "vat/" + t.Vat
+	}
 	if t.Document != 0 {
 		return ref("document", t.Document)
 	}
@@ -270,6 +287,9 @@ func (t Transfer) about() string {
 
 // paidByWord settles what a transfer paid because a person said it is out, with the discount it took.
 func (b *Books) paidByWord(ctx context.Context, t Transfer) error {
+	if t.Vat != "" {
+		return b.DB.Update(ctx, "transfer", t.ID, store.Set{"state": "seen"})
+	}
 	o, err := b.openPaper(ctx, t.about())
 	if err != nil {
 		return err
@@ -360,6 +380,9 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 					fmt.Sprintf("Auf welches Konto soll das Geld für %s? | Auf der Rechnung %s steht %s, beim Kontakt %s. | Wähl das richtige, dann geht es weiter.", p.Name, p.Text, spaced(a.Bill), spaced(a.Contact)),
 					fmt.Sprintf("Which account should the money for %s go to? | The bill %s names %s, the contact has %s. | Pick the right one, then it goes on.", p.Name, p.Text, spaced(a.Bill), spaced(a.Contact))).Then("chooseAccount")
 			}
+			if p.IBAN == "" && strings.HasPrefix(p.Ref, "vat/") {
+				return fault.New(409, "no-iban", "Wohin soll das Geld für das Finanzamt? | Das Konto kenne ich noch nicht. | Trag es ein, es steht auf jedem Brief vom Finanzamt. Bucht das Finanzamt selbst ab, sag mir das.", "Where should the money for the tax office go? | I do not know its account yet. | Enter it, it stands on every letter from the tax office. If the tax office takes the money by itself, tell me so.").Then("confirmCompany")
+			}
 			if p.IBAN == "" {
 				return fault.New(409, "no-iban",
 					fmt.Sprintf("Wohin soll das Geld für %s? | Die Kontonummer kenne ich noch nicht. | Trag sie beim Kontakt ein.", p.Name),
@@ -368,14 +391,18 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 			t := Transfer{Batch: out.Batch, Ref: code(), Name: p.Name, IBAN: p.IBAN, Text: p.Text, Sum: p.Sum, Day: day.String(), State: "ready", At: b.stamp()}
 			t.Expense, _ = refID(r, "expense")
 			t.Document, _ = refID(r, "document")
+			t.Vat, _ = strings.CutPrefix(r, "vat/")
+			if t.Vat == r {
+				t.Vat = ""
+			}
 			// Prepared before: that file would pay it a second time, so it goes.
-			if _, err := tx.ExecContext(ctx, `UPDATE transfer SET file=NULL WHERE batch IN (SELECT batch FROM transfer WHERE state='ready' AND (expense=? OR document=?))`, null(t.Expense), null(t.Document)); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE transfer SET file=NULL WHERE batch IN (SELECT batch FROM transfer WHERE state='ready' AND (expense=? OR document=? OR vat<>'' AND vat=?))`, null(t.Expense), null(t.Document), t.Vat); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM transfer WHERE state IN ('ready','sent') AND (expense=? OR document=?)`, null(t.Expense), null(t.Document)); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM transfer WHERE state IN ('ready','sent') AND (expense=? OR document=? OR vat<>'' AND vat=?)`, null(t.Expense), null(t.Document), t.Vat); err != nil {
 				return err
 			}
-			if t.ID, err = b.DB.Insert(ctx, "transfer", store.Set{"batch": t.Batch, "expense": null(t.Expense), "document": null(t.Document), "ref": t.Ref, "name": t.Name, "iban": t.IBAN, "text": t.Text, "sum": t.Sum, "day": t.Day, "at": t.At}); err != nil {
+			if t.ID, err = b.DB.Insert(ctx, "transfer", store.Set{"batch": t.Batch, "expense": null(t.Expense), "document": null(t.Document), "vat": t.Vat, "ref": t.Ref, "name": t.Name, "iban": t.IBAN, "text": t.Text, "sum": t.Sum, "day": t.Day, "at": t.At}); err != nil {
 				return err
 			}
 			if t.Code, err = pay.GiroCode(t.Name, t.IBAN, t.BIC, t.Sum, t.Text); err != nil {
@@ -437,6 +464,7 @@ func (b *Books) payDue(ctx context.Context) error {
 	soon := b.Today().Plus(4).String()
 	var refs, names, fresh, missed []string
 	var sum, saves amount.Cents
+	taxes := 0
 	for _, p := range l {
 		if p.Ready != "" || p.IBAN == "" || p.Printed != "" || p.Due > soon && (p.Early == "" || p.Early > soon) {
 			continue
@@ -447,7 +475,9 @@ func (b *Books) payDue(ctx context.Context) error {
 		if sum, saves = sum+p.Sum, saves+p.Saves; p.Missed != "" && !slices.Contains(missed, p.Name) {
 			missed = append(missed, p.Name)
 		}
-		if p.Fresh {
+		if tax := strings.HasPrefix(p.Ref, "vat/"); tax {
+			taxes++
+		} else if p.Fresh {
 			fresh = append(fresh, p.Name+" ("+spaced(p.IBAN)+")")
 		}
 	}
@@ -456,6 +486,9 @@ func (b *Books) payDue(ctx context.Context) error {
 	}
 	list := strings.Join(names, ", ")
 	de, en := fmt.Sprintf("%d Rechnungen bezahlen, zusammen %s", len(refs), sum.Text("de", "EUR")), fmt.Sprintf("Pay %d bills, %s together", len(refs), sum.Text("en", "EUR"))
+	if taxes > 0 {
+		de, en = fmt.Sprintf("%d Zahlungen erledigen, zusammen %s", len(refs), sum.Text("de", "EUR")), fmt.Sprintf("Make %d payments, %s together", len(refs), sum.Text("en", "EUR"))
+	}
 	if len(refs) == 1 {
 		de, en = fmt.Sprintf("%s bezahlen: %s", list, sum.Text("de", "EUR")), fmt.Sprintf("Pay %s: %s", list, sum.Text("en", "EUR"))
 	}

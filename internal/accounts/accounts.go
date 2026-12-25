@@ -233,6 +233,7 @@ var Purposes = []Purpose{
 	{"wages", both("Löhne und Gehälter", "Wages"), Pair{1740, 3720}, false, "lohn gehalt salary"},
 	{"social", both("Krankenkassen und Sozialversicherung", "Social security"), Pair{1742, 3740}, false, "aok barmer dak techniker krankenkasse bkk ikk knappschaft minijob sozialversicherung"},
 	{"wage-tax", both("Lohnsteuer", "Wage tax"), Pair{1741, 3730}, false, "lohnsteuer lohnst"},
+	{"vat-ahead", both("Sondervorauszahlung zur Umsatzsteuer", "Special advance on the VAT"), Pair{1781, 3830}, false, "sondervorauszahlung ust-sondervorauszahlung"},
 	{"vat", both("Umsatzsteuer ans Finanzamt", "VAT to the tax office"), Pair{1780, 3820}, false, "umsatzsteuer umsatzst ust-va ust"},
 	{"trade-tax", both("Gewerbesteuer", "Trade tax"), Pair{4320, 7610}, false, "gewerbesteuer"},
 	{"income-tax", both("Körperschaftsteuer", "Corporation tax"), Pair{2200, 7600}, false, "körperschaftsteuer koerperschaftst"},

@@ -1,13 +1,16 @@
 <script lang="ts">
-  // How the VAT gets to the tax office: get the file, upload it there. Reporting
-  // it stays with the person, who is signed in at ELSTER.
-  import { Doing, fileURL, t } from "@cell/app";
+  // How the VAT gets to the tax office: get the file, upload it there. The special
+  // advance is one number that is typed in. Reporting it stays with the person,
+  // who is signed in at ELSTER.
+  import { Doing, fileURL, t, tell } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import type { Snippet } from "svelte";
   import { api, type Out } from "../lib.ts";
-  let { v, last }: { v: Out<"getVat">; /** The third step, where the yes stands beside it. */ last?: Snippet } = $props();
+  import Num from "./Num.svelte";
+  let { v, last, before, ask }: { v: Out<"getVat">; /** The third step, where the yes stands beside it. */ last?: Snippet; /** What somebody said they paid in the year before. */ before?: number; ask?: (n: number | undefined) => void } = $props();
   const f = $derived(v.file!);
+  const copy = async () => (await navigator.clipboard.writeText(String(v.due)), tell(t(`${v.due} kopiert.`, `Copied ${v.due}.`)));
   const doing = new Doing();
   const get = () =>
     doing.do(async () => {
@@ -19,6 +22,22 @@
 </script>
 
 <ol class="steps">
+  {#if v.ahead}
+  {#if ask && (before !== undefined || !v.ahead.known)}<li class="wide">
+    <div>
+      <b>{t(`Was habt ihr ${v.ahead.year - 1} vorausgezahlt?`, `What did you pay in advance in ${v.ahead.year - 1}?`)}</b>
+      <p>{t("Alle Voranmeldungen zusammen. Die Summe steht im Umsatzsteuerbescheid oder bei ELSTER in euren Meldungen. Habt ihr gerade erst angefangen, zählt, was ihr dieses Jahr erwartet.", "All advance returns together. The sum stands in the VAT assessment, or at ELSTER with your returns. If you have only just started, what you expect for this year counts.")}</p>
+    </div>
+    <Num class="in sum" money label={t("Vorausgezahlt in Euro", "Paid in advance, in euros")} value={before} change={ask} placeholder="0,00" />
+  </li>{/if}
+  <li class:off={!v.ahead.known}>
+    <div>
+      <b>{t("Bei ELSTER eintragen", "Enter it at ELSTER")}</b>
+      <p>{t(`Anmelden, das Jahr ${v.ahead.year} wählen und bei Kennzahl 38 eintragen:`, `Sign in, pick the year ${v.ahead.year} and enter in field 38:`)} {#if v.ahead.known}<button class="copy" onclick={copy} aria-label={t(`${v.due} kopieren`, `Copy ${v.due}`)}>{v.due}<Icon name="copy" size={12} /></button>{:else}…{/if} {t("Mehr braucht es dort nicht.", "Nothing else is needed there.")}</p>
+    </div>
+    <a class="b p" href={v.site} target="_blank" rel="noopener noreferrer"><Icon name="go" size={14} />{t("ELSTER öffnen", "Open ELSTER")}</a>
+  </li>
+  {:else}
   <li>
     <div>
       <b>{t("Datei laden", "Get the file")}</b>
@@ -37,6 +56,7 @@
     </div>
     <a class="b" href={v.site} target="_blank" rel="noopener noreferrer"><Icon name="go" size={14} />{t("ELSTER öffnen", "Open ELSTER")}</a>
   </li>
+  {/if}
   {#if last}<li>{@render last()}</li>{/if}
 </ol>
 {#if doing.fault}<Fault fault={doing.fault} small />{/if}
@@ -83,6 +103,26 @@
     font-size: var(--t-sm);
     line-height: 1.5;
   }
+  .off {
+    opacity: 0.5;
+  }
+  .steps :global(.sum) {
+    width: 150px;
+  }
+  .copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: var(--field);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
   .land {
     display: flex;
     flex-wrap: wrap;
@@ -111,7 +151,8 @@
       grid-template-columns: 26px minmax(0, 1fr);
       align-items: start;
     }
-    li > :global(.b) {
+    li > :global(.b),
+    li > :global(.sum) {
       grid-column: 2;
       justify-self: start;
     }

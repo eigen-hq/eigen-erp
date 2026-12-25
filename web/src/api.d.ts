@@ -1075,7 +1075,7 @@ export interface paths {
         put?: never;
         /**
          * See the VAT return
-         * @description The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). The app does not send it: a person does, or the tax advisor.
+         * @description The advance VAT return (Umsatzsteuer-Voranmeldung) of a month or a quarter, field by field as it is typed in at ELSTER, with what is to be paid and until when, and the report on sales to companies in the EU (Zusammenfassende Meldung). Also whether it is paid and how, and with period 2027-advance the special advance (Sondervorauszahlung) for the month more time. The app does not send it: a person does, or the tax advisor. Once it is reported and pay has a ref, preparePayments makes the transfer.
          */
         post: operations["getVat"];
         delete?: never;
@@ -1375,7 +1375,7 @@ export interface paths {
         put?: never;
         /**
          * See what we have to pay
-         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did.
+         * @description What we still have to pay, the most urgent first: bills, money colleagues laid out, money that goes back to customers, VAT once it is reported. With the discount for paying soon where one still counts. Where a bill names another account than the contact has, accounts holds both and only the person picks one (chooseAccount): never say where that money goes before they did.
          */
         post: operations["listPayables"];
         delete?: never;
@@ -2104,6 +2104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settleVat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Noted the VAT as paid
+         * @description Notes that the VAT of a month, a quarter or the special advance is paid, for when it did not go through an account the app sees. Only when the person said so. Usually it is not needed: the app sees it on the statement.
+         */
+        post: operations["settleVat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/startExport": {
         parameters: {
             query?: never;
@@ -2627,7 +2647,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -2990,7 +3010,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -6692,7 +6712,7 @@ export interface operations {
                     "application/json": {
                         /** @description the bills, as they are to be paid now */
                         payables: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -6748,6 +6768,8 @@ export interface operations {
                                 batch: number;
                                 expense?: number;
                                 document?: number;
+                                /** @description the month, quarter or advance whose VAT it pays */
+                                vat?: string;
                                 /** @description comes back on the statement, so we recognize it */
                                 ref: string;
                                 name: string;
@@ -7438,6 +7460,15 @@ export interface operations {
                             later?: boolean;
                             /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                             land?: string;
+                            /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                            office?: {
+                                /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                name?: string;
+                                /** @description the account of the tax office, from one of its letters */
+                                iban?: string;
+                                /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                debit?: boolean;
+                            };
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -7570,6 +7601,15 @@ export interface operations {
                                 later?: boolean;
                                 /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                                 land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -7657,6 +7697,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -9618,7 +9667,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -10024,7 +10073,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -10561,10 +10610,12 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description such as 2026-11 or 2026-Q4 */
+                    /** @description such as 2026-11, 2026-Q4 or 2027-advance */
                     period: string;
                     /** @description what was to be paid when they looked, so that nothing else is noted when it has changed since */
                     due?: null | number;
+                    /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
+                    before?: null | number;
                 };
             };
         };
@@ -10649,6 +10700,34 @@ export interface operations {
                                 /** @description in whole euros */
                                 sum: number;
                             }[];
+                        };
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
                         };
                     };
                 };
@@ -10789,6 +10868,15 @@ export interface operations {
                                 later?: boolean;
                                 /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                                 land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -10876,6 +10964,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -11790,7 +11887,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -12648,6 +12745,8 @@ export interface operations {
                                 batch: number;
                                 expense?: number;
                                 document?: number;
+                                /** @description the month, quarter or advance whose VAT it pays */
+                                vat?: string;
                                 /** @description comes back on the statement, so we recognize it */
                                 ref: string;
                                 name: string;
@@ -13345,10 +13444,12 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description a month such as 2026-11 or a quarter such as 2026-Q4; empty: the one whose turn it is */
+                    /** @description a month such as 2026-11, a quarter such as 2026-Q4, or 2027-advance for the special advance of a year; empty: the month or quarter whose turn it is */
                     period?: string;
                     /** @description the number of a field, to see the papers behind it */
                     box?: string;
+                    /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
+                    before?: null | number;
                 };
             };
         };
@@ -13433,6 +13534,34 @@ export interface operations {
                                 /** @description in whole euros */
                                 sum: number;
                             }[];
+                        };
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
                         };
                     };
                 };
@@ -14279,6 +14408,15 @@ export interface operations {
                                 later?: boolean;
                                 /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                                 land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -14366,6 +14504,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -14837,7 +14984,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description reading, look, ok, unpaid or gone; left out: all but gone */
+                    /** @description reading, look (somebody has to look at it first), ok, unpaid (of those that are ok) or gone; left out: all but gone */
                     state?: string;
                     partner?: number;
                     project?: number;
@@ -15116,7 +15263,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         payables: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -16499,7 +16646,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description what to pay, such as expense/3 */
+                    /** @description what to pay, such as expense/3 or vat/2026-11 */
                     refs: string[];
                     /** @description when the bank should carry it out; left out: at once */
                     day?: string;
@@ -16522,6 +16669,8 @@ export interface operations {
                             batch: number;
                             expense?: number;
                             document?: number;
+                            /** @description the month, quarter or advance whose VAT it pays */
+                            vat?: string;
                             /** @description comes back on the statement, so we recognize it */
                             ref: string;
                             name: string;
@@ -19177,6 +19326,15 @@ export interface operations {
                                 later?: boolean;
                                 /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                                 land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -19264,6 +19422,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -19409,6 +19576,145 @@ export interface operations {
                         }[];
                         /** @description what it is for, in words */
                         says?: string;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    settleVat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description such as 2026-11, 2026-Q4 or 2027-advance */
+                    period: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
+                        period: string;
+                        name: string;
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        state: string;
+                        /** @description the last day for the return and the money */
+                        until?: string;
+                        /** @description the fields of the form in its order; what is not here stays empty */
+                        lines: {
+                            /** @description the number of the field on the form (Kennzahl) */
+                            box: string;
+                            name: string;
+                            /** @description what goes into the field, in whole euros without tax; missing for fields that take tax */
+                            base?: number;
+                            /** @description the tax: what goes into the field itself where there is no base, into taxBox where there is one, and else what the form works out by itself */
+                            tax?: number;
+                            /** @description the number of the field the tax goes into, where it has one of its own */
+                            taxBox?: string;
+                        }[];
+                        /** @description what is to be paid (field 83); below zero: it comes back */
+                        due: number;
+                        /** @description nobody else reports it: the company has named no tax advisor */
+                        self: boolean;
+                        /** @description what is still open in these months and may change the numbers */
+                        missing: number;
+                        /** @description what to know about these numbers */
+                        notes: string[];
+                        /** @description what was reported */
+                        filed?: {
+                            at: string;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description the papers behind one field, when box was named */
+                        behind?: {
+                            ref: string;
+                            name: string;
+                            /** @description when it counts */
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description euros, such as 1200.50 */
+                            tax?: number;
+                        }[];
+                        /** @description the page of the tax office where it is typed in or uploaded */
+                        site?: string;
+                        /** @description what writeVatFile needs to know */
+                        file?: {
+                            /** @description the Land the tax office is in, as the address says or a person chose */
+                            land: string;
+                            /** @description the tax number the long way ELSTER wants it; missing when it does not fit the Land */
+                            number?: string;
+                            /** @description the company has no tax number yet */
+                            missing?: boolean;
+                            /** @description what there is to choose from */
+                            lands: {
+                                key: string;
+                                name: string;
+                            }[];
+                        };
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        eu?: {
+                            period: string;
+                            name: string;
+                            until: string;
+                            rows: {
+                                vatId: string;
+                                name: string;
+                                /** @description L: goods; S: services, as the form calls them */
+                                kind: string;
+                                /** @description in whole euros */
+                                sum: number;
+                            }[];
+                        };
+                        /** @description how the money gets to the tax office, and whether it did */
+                        pay?: {
+                            /** @description what is still to be paid; 0 once it is */
+                            sum: number;
+                            /** @description who it goes to */
+                            name: string;
+                            /** @description their account; missing, and debit too: nobody knows yet how it gets paid. Ask, and note it with confirmCompany (tax.office) */
+                            iban?: string;
+                            /** @description the tax office takes it from the account by itself, nothing is to be done */
+                            debit?: boolean;
+                            /** @description what preparePayments takes; missing until it is reported */
+                            ref?: string;
+                            /** @description the day a transfer was prepared for */
+                            ready?: string;
+                            /** @description somebody said that the bank has it */
+                            sent?: boolean;
+                            /** @description the day it left the account */
+                            paid?: string;
+                        };
+                        /** @description this is the special advance (Sondervorauszahlung), not a return: how it is worked out */
+                        ahead?: {
+                            /** @description the year it is for */
+                            year: number;
+                            /** @description all advance payments of the year before together; the advance is an eleventh of it */
+                            before?: number;
+                            /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
+                            known: boolean;
+                        };
                     };
                 };
             };
@@ -19690,6 +19996,15 @@ export interface operations {
                             later?: boolean;
                             /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                             land?: string;
+                            /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                            office?: {
+                                /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                name?: string;
+                                /** @description the account of the tax office, from one of its letters */
+                                iban?: string;
+                                /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                debit?: boolean;
+                            };
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -19822,6 +20137,15 @@ export interface operations {
                                 later?: boolean;
                                 /** @description the Land the tax office is in, such as BE or NW; only when it is another one than that of the address */
                                 land?: string;
+                                /** @description how the VAT gets paid. Left empty it follows the last payment on the account */
+                                office?: {
+                                    /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                                    name?: string;
+                                    /** @description the account of the tax office, from one of its letters */
+                                    iban?: string;
+                                    /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                                    debit?: boolean;
+                                };
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -19909,6 +20233,15 @@ export interface operations {
                         mail: boolean;
                         /** @description customers can open their own page for a paper */
                         links: boolean;
+                        /** @description how the VAT gets paid as things stand, also when it only follows the last payment on the account */
+                        office: {
+                            /** @description who the money goes to, as their letters say, such as Finanzamt Mitte */
+                            name?: string;
+                            /** @description the account of the tax office, from one of its letters */
+                            iban?: string;
+                            /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
+                            debit?: boolean;
+                        };
                         /** @description only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may */
                         admins?: string[];
                         page?: {
@@ -20883,7 +21216,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;
@@ -21293,7 +21626,7 @@ export interface operations {
                             at: string;
                         }[];
                         pay?: {
-                            /** @description such as expense/3, or document/12 for money that goes back to a customer */
+                            /** @description such as expense/3, document/12 for money that goes back to a customer, or vat/2026-11 for VAT that was reported */
                             ref: string;
                             /** @description who gets it */
                             name: string;

@@ -112,7 +112,10 @@ who book their hours and hand in receipts without seeing everybody's money.
    and papers in DATEV's format. The advisor can look for themselves as a guest of the cell. Without one the
    advance VAT return is here: the sum, until when, and a file that fills in the form at ELSTER. A person signs in
    there and sends it. What comes in later and changes a month that was reported is said at once; a bill that is
-   only late counts with the month it is here, so nothing has to be corrected.
+   only late counts with the month it is here, so nothing has to be corrected. Once it is reported the money stands
+   among what we have to pay and goes to the bank like a bill, unless the tax office takes it itself; the account of
+   the tax office and the way are learned from the last time (`internal/books/taxpay.go`). Whoever has a month longer
+   pays an eleventh of last year ahead (§ 47 UStDV): it is worked out, asked for in time, and taken off in December.
    A small business without VAT (§ 19 UStG) is told in time when it is none any more: from January after a year with
    more than 25,000 euros, at once with 100,000. One yes settles the day, also ahead of time. From then on it is the
    day the work was done that decides about the tax on a paper, and an invoice that went out without it is written

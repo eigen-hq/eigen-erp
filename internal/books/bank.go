@@ -883,6 +883,12 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	for i := len(list) - 1; i >= 0; i-- { // the oldest first
 		e := list[i]
 		act := store.Begin(ctx, &store.Act{Op: "matchPayment", Title: text("Zahlung zugeordnet", "Matched a payment")})
+		if tax, err := b.taxLeft(act, e); err != nil {
+			return found, err
+		} else if tax {
+			found++
+			continue
+		}
 		hit, ok := match.Find(e.bank(), papers)
 		switch {
 		case ok && hit.Sure:

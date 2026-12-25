@@ -45,7 +45,7 @@
           {:else}{papers}.{/if}
         </p>
         <div class="acts">
-          {#if m.state !== "running" && (m.state !== "handed" || m.fresh > 0)}<button class={["b l", !m.gaps.length && !first && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
+          {#if m.state !== "running" && (m.state !== "handed" || m.fresh > 0)}<button class={["b l", !m.gaps.length && !vat?.self && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
           {#if m.state !== "handed" && m.state !== "running"}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Nur die Dateien erstellen", "Only make the files"), hint: t("Wenn du sie selbst übergeben willst.", "If you want to hand them over yourself."), press: () => void self() }]}><Icon name="dots" size={16} /></Menu>{/if}
         </div>
       </div>
@@ -147,6 +147,7 @@
   .left .t-num {
     color: var(--ink);
     font-size: 26px;
+    white-space: nowrap;
   }
   .left.small {
     margin-top: 10px;

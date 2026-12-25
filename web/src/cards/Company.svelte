@@ -49,6 +49,9 @@
     "tax.every": t("Umsatzsteuer-Meldung", "VAT return"),
     "tax.paid": t("Steuer erst, wenn Kunden bezahlt haben", "Tax only once customers have paid"),
     "tax.later": t("Ein Monat mehr Zeit für die Meldung", "One more month for the return"),
+    "tax.office.iban": t("Konto des Finanzamts", "Account of the tax office"),
+    "tax.office.name": t("Finanzamt", "Tax office"),
+    "tax.office.debit": t("Das Finanzamt bucht selbst ab", "The tax office takes it itself"),
     "advisor.name": t("Steuerberatung", "Tax advisor"),
     "advisor.office": t("Beraternummer", "Advisor number"),
     "advisor.client": t("Mandantennummer", "Client number"),
@@ -62,7 +65,7 @@
   function said(key: string, v: any): string {
     if (v === undefined || v === null || v === "" || v === 0) return "";
     if (typeof v === "boolean") return v ? t("ja", "yes") : t("nein", "no");
-    if (key === "seller.iban") return iban(v);
+    if (key.endsWith(".iban")) return iban(v);
     if (key === "terms.rate") return exact(v);
     if (key === "terms.early") return v.rate ? t(`${num(v.rate)} % bis zum ${v.days}. Tag`, `${num(v.rate)}% within ${v.days} days`) : "";
     if (key === "reminders") return (v as Any[]).map((s, i) => `${i + 1}. ${t(`nach ${s.after} Tagen`, `after ${s.after} days`)}${s.fee ? ", " + exact(s.fee) : ""}${s.interest ? t(", mit Zinsen", ", with interest") : ""}`).join("\n");

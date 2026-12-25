@@ -163,6 +163,9 @@ func (b *Books) payByHand(ctx context.Context) ([]app.Waiting, error) {
 		day, _ := sales.ParseDay(p.by())
 		title := text(p.Name+" bezahlen: "+p.Sum.Text("de", "EUR"), "Pay "+p.Name+": "+p.Sum.Text("en", "EUR"))
 		why := text("Fällig am "+day.Text("de")+". Das Konto von "+p.Name+" kenne ich nicht. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+". I do not know the account of "+p.Name+". Enter it, and I prepare the transfer.")
+		if strings.HasPrefix(p.Ref, "vat/") {
+			why = text("Fällig am "+day.Text("de")+", "+p.What+". Das Konto des Finanzamts kenne ich noch nicht. Es steht auf jedem Brief von dort. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+", "+p.What+". I do not know the account of the tax office yet. It stands on every letter from there. Enter it, and I prepare the transfer.")
+		}
 		if p.Printed != "" {
 			title = text(p.Name+" bezahlen: "+p.Printed, "Pay "+p.Name+": "+p.Printed)
 			why = text("Fällig am "+day.Text("de")+". Der Betrag ist nicht in Euro, deshalb überweist du ihn selbst bei deiner Bank. Die Zahlung erkenne ich dann.", "Due on "+day.Text("en")+". The sum is not in euros, so you transfer it yourself at your bank. I recognize the payment then.")

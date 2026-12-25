@@ -110,6 +110,7 @@ func New(k *app.Kit) *Books {
 	b.priceOps()
 	b.monthOps()
 	b.taxOps()
+	b.taxPayOps()
 	b.yearOps()
 	b.smallOps()
 	b.tableOps()

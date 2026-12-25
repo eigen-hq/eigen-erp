@@ -5,7 +5,7 @@
   import { Doing, fileURL, t, tell } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, iban, plural, type Out } from "../lib.ts";
+  import { api, exact, iban, pageOf, plural, type Out } from "../lib.ts";
   import Qr from "./Qr.svelte";
   let { batch }: { batch: Out<"getPayments">["batches"][number] } = $props();
   const ready = $derived(batch.transfers.filter((x) => !x.stale)), old = $derived(batch.transfers.filter((x) => x.stale));
@@ -52,7 +52,7 @@
       <div class="old">
         <p>{t(`Die Überweisung an ${o.name} über ${exact(o.sum)} gilt nicht mehr.`, `The transfer to ${o.name} of ${exact(o.sum)} no longer counts.`)}</p>
         <p class="t2">{t(`Sie ging an ${iban(o.iban)}, und das Konto hat sich danach geändert. Schick sie nicht mehr ab.`, `It was made out to ${iban(o.iban)}, and the account has changed since. Do not send it any more.`)}</p>
-        <div class="acts"><button class="b" disabled={doing.now} onclick={() => sent(o.id)}>{t("War schon abgeschickt", "It was sent already")}</button><a class="lk" href={o.expense ? `/expenses/${o.expense}` : `/income/${o.document}`}>{t("Neu überweisen", "Transfer it anew")}</a></div>
+        <div class="acts"><button class="b" disabled={doing.now} onclick={() => sent(o.id)}>{t("War schon abgeschickt", "It was sent already")}</button><a class="lk" href={pageOf(o.vat ? "vat/" + o.vat : o.expense ? "expense/" + o.expense : "document/" + o.document)}>{t("Neu überweisen", "Transfer it anew")}</a></div>
       </div>
     {/each}
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}

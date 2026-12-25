@@ -8,6 +8,7 @@
   import "./cards/index.ts";
   import { api, called, eur, idOf, monthOf } from "./lib.ts";
   import Account from "./pages/Account.svelte";
+  import Ahead from "./pages/Ahead.svelte";
   import Bring from "./pages/Bring.svelte";
   import Document from "./pages/Document.svelte";
   import Expense from "./pages/Expense.svelte";
@@ -72,6 +73,7 @@
     ].slice(0, 7);
   }
   const month = $derived(/^\/months\/(\d{4}-\d{2})$/.exec(at.path)?.[1]);
+  const ahead = $derived(/^\/months\/(\d{4})-advance$/.exec(at.path)?.[1]);
   const year = $derived(Number(/^\/years\/(\d{4})$/.exec(at.path)?.[1] ?? 0));
 </script>
 
@@ -94,6 +96,7 @@
       {:else if at.path === "/account"}<Account />
       {:else if at.path === "/months"}<Months />
       {:else if month}{#key month}<Month {month} />{/key}
+      {:else if ahead}{#key ahead}<Ahead year={+ahead} />{/key}
       {:else if year}{#key year}<Year {year} />{/key}
       {:else if at.path === "/bring"}<Bring />
       {:else if at.path.startsWith("/settings")}<Settings />
