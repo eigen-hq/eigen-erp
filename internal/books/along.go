@@ -27,7 +27,7 @@ import (
 const most = 10 << 20
 
 // enclosures are the files a person picked, each under a name of its own.
-func (b *Books) enclosures(ctx context.Context, ids []int64) ([]sales.Enclosure, error) {
+func (b *Books) enclosures(ctx context.Context, partner int64, ids []int64) ([]sales.Enclosure, error) {
 	var out []sales.Enclosure
 	size, names, seen := int64(0), map[string]bool{}, map[int64]bool{}
 	for _, id := range ids {
@@ -38,6 +38,11 @@ func (b *Books) enclosures(ctx context.Context, ids []int64) ([]sales.Enclosure,
 		f, err := b.Files.Get(ctx, id)
 		if err != nil {
 			return nil, err
+		}
+		if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE (pdf=?1 OR xml=?1) AND partner IS NOT NULL AND partner<>?2`, id, partner); err != nil {
+			return nil, err
+		} else if n > 0 {
+			return nil, fault.New(409, "somebody-elses", "Das ist das Papier eines anderen Kunden. | „"+f.Name+"“ geht niemanden sonst etwas an. | Nimm eine andere Datei.", "This is another customer's paper. | \""+f.Name+"\" is nobody else's business. | Take another file.")
 		}
 		if einvoice.Kind(f.Name) == "" {
 			return nil, fault.New(415, "cannot-go-along",

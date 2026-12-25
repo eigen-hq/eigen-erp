@@ -45,7 +45,7 @@ func (c Company) delicate(n Company) bool {
 		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
 		n.Online != c.Online ||
-		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
+		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Tax, c.Tax) || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
 // reserved says why only an admin makes this change: it decides for everyone where money and papers go,
@@ -322,6 +322,13 @@ func (b *Books) question(ctx context.Context, e Expense) words.T {
 
 func isRight(name string) words.T {
 	return text("Stimmt dieser Beleg? "+name, "Is this paper right? "+name)
+}
+
+// shows says whether something changes that a customer sees or that decides what they pay, not only what we
+// keep about them.
+func (p PartnerInfo) shows(n PartnerInfo) bool {
+	p.Note, p.Category, p.CRM, p.IBANs, p.Party.Phone = n.Note, n.Category, n.CRM, n.IBANs, n.Party.Phone
+	return !reflect.DeepEqual(p, n)
 }
 
 // unsure notes that an AI changed what goes to a customer by itself: the next thing to them is shown

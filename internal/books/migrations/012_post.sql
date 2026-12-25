@@ -3,6 +3,7 @@ CREATE TABLE post (
   id INTEGER PRIMARY KEY,
   mail TEXT NOT NULL,                          -- the Message-ID
   ref TEXT NOT NULL,                           -- what it is about: document/12, month/2026-11
+  also TEXT NOT NULL DEFAULT '[]',             -- and what else: the other invoices of a reminder
   kind TEXT NOT NULL,                          -- paper, reminder, ask, order, answer, received, month
   name TEXT NOT NULL DEFAULT '',
   sent_to TEXT NOT NULL,
@@ -26,3 +27,4 @@ ALTER TABLE reply ADD COLUMN files TEXT NOT NULL DEFAULT '[]'; -- what they atta
 -- Some mailboxes are read for bills, some for what customers answer, some for both.
 ALTER TABLE x_mailbox ADD COLUMN bills INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE x_mailbox ADD COLUMN writes INTEGER NOT NULL DEFAULT 0; -- we send as this address
+ALTER TABLE x_mailbox ADD COLUMN failed INTEGER NOT NULL DEFAULT 0; -- how often the mail that is next could not be taken in

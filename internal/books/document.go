@@ -582,7 +582,7 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	if in.Kind == sales.Invoice {
 		d.Sheet = sheetOf(in.Sheet)
 	}
-	if d.With, err = b.enclosures(ctx, in.With); err != nil {
+	if d.With, err = b.enclosures(ctx, now.Partner, in.With); err != nil {
 		return err
 	}
 	if now.Paid != 0 && now.Step != d.Step {
@@ -770,7 +770,7 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.Letters, err = b.letters(ctx, id); err != nil {
 		return v, err
 	}
-	if v.Mails, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE ref=? ORDER BY id`, ref("document", id)); err != nil {
+	if v.Mails, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE ref=?1 OR EXISTS (SELECT 1 FROM json_each(also) WHERE value=?1) ORDER BY id`, ref("document", id)); err != nil {
 		return v, err
 	}
 	for i, m := range v.Mails {
@@ -998,6 +998,7 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 		files = append(files, e.File)
 	}
 	m.To = to
+	ctx = firm(ctx)
 	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, files...); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
 	}
@@ -1252,6 +1253,7 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		}
 		m := b.letter(c, p, x)
 		m.To = d.SentTo
+		ctx = firm(ctx)
 		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact}, m, x.PDF, x.XML); err != nil {
 			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), err)
 		}

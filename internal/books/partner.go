@@ -225,7 +225,7 @@ func (b *Books) partnerOps() {
 				if byAI(ctx) && old.ID != 0 && old.moves(info) {
 					return needsYes("changeAccount")
 				}
-				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.Party.Email != info.Party.Email {
+				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.info().shows(info) {
 					err = b.unsure(ctx, old.ID, true)
 				}
 				return err

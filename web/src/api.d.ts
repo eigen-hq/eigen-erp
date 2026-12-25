@@ -1735,7 +1735,7 @@ export interface paths {
         put?: never;
         /**
          * Sent a mail again
-         * @description Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one. getDocument lists the mails and why one came back.
+         * @description Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one; without one it goes where it went before. getDocument lists the mails and why one came back.
          */
         post: operations["sendAgain"];
         delete?: never;
@@ -10425,6 +10425,8 @@ export interface operations {
                             hint?: boolean;
                             /** @description the sum on a paper in another currency; rest is then only an estimate, and the whole movement pays it */
                             printed?: string;
+                            /** @description cash or word: it is down as paid already that way, and this movement would take the place of that */
+                            said?: string;
                         }[];
                     };
                 };
@@ -16130,7 +16132,7 @@ export interface operations {
                 "application/json": {
                     /** @description the mail, from getDocument's mails */
                     id: number;
-                    /** @description the right address; left out: the one the customer has now, or the same as before */
+                    /** @description the right address; left out: the same as before */
                     to?: string;
                 };
             };

@@ -385,6 +385,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 		}
 	}
 	store.Note(ctx, "month/"+in.Month, monthName(in.Month, b.Lang()))
+	ctx = firm(ctx)
 	var made []files.File
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
 		if made, err = b.bundle(ctx, c, in.Month); err != nil {

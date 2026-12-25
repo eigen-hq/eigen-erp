@@ -163,6 +163,7 @@ func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, erro
 	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
 		return DocumentView{}, err
 	}
+	ctx = firm(ctx)
 	if err := b.mail(ctx, Sent{Kind: mailOrder, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, f.ID); err != nil {
 		return DocumentView{}, unsent("Die Auftragsbestätigung", "The confirmation", err)
 	}

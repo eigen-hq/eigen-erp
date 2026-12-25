@@ -132,6 +132,8 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 // what customers answer to our mails. The app's own takes no mail from anybody, but the mail server puts
 // its word there when a mail of ours did not arrive.
 func (b *Books) collect(ctx context.Context) error {
+	b.reading.Lock()
+	defer b.reading.Unlock()
 	list, err := b.Cell.Shared(ctx)
 	if err != nil {
 		if errors.Is(err, cell.ErrOff) {
@@ -154,6 +156,12 @@ func (b *Books) collect(ctx context.Context) error {
 	return nil
 }
 
+// errBox is trouble with a mailbox itself, not with one mail in it.
+var errBox = errors.New("mailbox")
+
+// failsAt is how often a mail may fail before those behind it are read all the same.
+const failsAt = 5
+
 // collectFrom reads what came since the last time. address is empty for the app's own mailbox.
 func (b *Books) collectFrom(ctx context.Context, box *mail.Box, address string) error {
 	x, err := box.Open(ctx)
@@ -162,18 +170,20 @@ func (b *Books) collectFrom(ctx context.Context, box *mail.Box, address string) 
 	}
 	defer x.Close()
 	at, err := store.All[struct {
-		Valid int64 `json:"valid"`
-		UID   int64 `json:"uid"`
-		Bills bool  `json:"bills"`
-	}](ctx, b.DB, `SELECT valid, uid, bills FROM x_mailbox WHERE address=?`, box.Address)
+		Valid  int64 `json:"valid"`
+		UID    int64 `json:"uid"`
+		Bills  bool  `json:"bills"`
+		Writes bool  `json:"writes"`
+		Failed int   `json:"failed"`
+	}](ctx, b.DB, `SELECT valid, uid, bills, writes, failed FROM x_mailbox WHERE address=?`, box.Address)
 	if err != nil {
 		return err
 	}
 	var place mail.Place
-	bills := address != ""
+	bills, writes, failed := address != "", false, 0
 	if len(at) > 0 {
 		place = mail.Place{Valid: uint32(at[0].Valid), Next: uint32(at[0].UID)} //nolint:gosec // it came from there
-		bills = bills && at[0].Bills
+		bills, writes, failed = bills && at[0].Bills, at[0].Writes, at[0].Failed
 	}
 	inbox := "INBOX"
 	if address != "" { // of the shared mailbox, not of the app's own
@@ -190,9 +200,16 @@ func (b *Books) collectFrom(ctx context.Context, box *mail.Box, address string) 
 		return err
 	}
 	for _, h := range heads {
-		if err := b.open(ctx, x, h, address, bills); err != nil {
-			return err
+		if err := b.open(ctx, x, h, address, bills, writes); err != nil {
+			if failed++; failed < failsAt || errors.Is(err, errBox) || ctx.Err() != nil {
+				if !errors.Is(err, errBox) {
+					_, _, _ = b.DB.Exec(ctx, `UPDATE x_mailbox SET failed=? WHERE address=?`, failed, box.Address)
+				}
+				return err
+			}
+			slog.Error("a mail is left out", "address", box.Address, "uid", h.UID, "error", err) // it lies in the mailbox all the same
 		}
+		failed = 0
 		if err := b.kept(ctx, box.Address, now.Valid, h.UID+1); err != nil {
 			return err
 		}
@@ -201,14 +218,14 @@ func (b *Books) collectFrom(ctx context.Context, box *mail.Box, address string) 
 }
 
 // open looks at who wrote and what about, and reads the mail itself only when it is for us.
-func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address string, bills bool) error {
+func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address string, bills, writes bool) error {
 	head, err := mail.Parse(h.Body)
 	if err != nil {
 		slog.Warn("mail", "error", err)
 		return nil
 	}
 	var on *Sent
-	if address != "" && head.Returned == nil {
+	if address != "" && writes && head.Returned == nil {
 		if on, err = b.answers(ctx, head); err != nil {
 			return err
 		}
@@ -218,7 +235,7 @@ func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address stri
 	}
 	full, err := x.Read([]uint32{h.UID})
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errBox, err)
 	}
 	for _, raw := range full {
 		m, err := mail.Parse(raw.Body)
@@ -241,7 +258,7 @@ func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address stri
 }
 
 func (b *Books) kept(ctx context.Context, address string, valid, next uint32) error {
-	_, _, err := b.DB.Exec(ctx, `INSERT INTO x_mailbox (address, valid, uid) VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET valid=excluded.valid, uid=excluded.uid`, address, valid, next)
+	_, _, err := b.DB.Exec(ctx, `INSERT INTO x_mailbox (address, valid, uid) VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET valid=excluded.valid, uid=excluded.uid, failed=0`, address, valid, next)
 	return err
 }
 

@@ -334,6 +334,9 @@ type saying struct {
 // tidy makes one line of what a stranger typed as a name, and keeps their text to what fits on a card.
 func (s *saying) tidy() {
 	s.Name = oneLine(s.Name, 80)
+	if low := strings.ToLower(s.Name); strings.Contains(low, "://") || strings.Contains(low, "www.") {
+		s.Name = "" // the name goes into our mails, and nobody advertises there
+	}
 	s.Text = short(strings.TrimSpace(strings.Map(plainly("\n\t"), strings.ReplaceAll(s.Text, "\r\n", "\n"))), 2000)
 	s.Mail = strings.TrimSpace(s.Mail)
 }
@@ -363,6 +366,8 @@ func oneLine(t string, n int) string {
 // step lies on the stack. The words of a stranger stay out of what the card says by itself.
 func (b *Books) hear(ctx context.Context, id int64, in saying) error {
 	in.tidy()
+	b.edits.Lock() // a yes writes the invoice
+	defer b.edits.Unlock()
 	d, err := b.document(ctx, id)
 	if err != nil {
 		return err
@@ -487,7 +492,7 @@ func (b *Books) follow(ctx context.Context, d Document, kind string, reply int64
 				why = text("Vereinbart ist ein Abschlag bei Auftrag. Die Abschlagsrechnung liegt schon bereit.", "A payment with the order was agreed. The progress invoice for it is ready.")
 			}
 			var err error
-			if in.Draft, err = b.billQuote(ctx, ask); err != nil {
+			if in.Draft, err = b.bill(ctx, ask); err != nil {
 				return err
 			}
 		}
@@ -576,7 +581,11 @@ func (b *Books) confirm(ctx context.Context, in documentID) error {
 	if r.Kind == accepted && r.Terms != "" {
 		out.Text += "\n\n\n" + text("Ihr Widerrufsrecht", "Your right of withdrawal").In(l) + "\n\n" + r.Terms
 	}
-	return b.mail(ctx, Sent{Kind: mailReceived, Ref: ref("document", d.ID), Name: r.Name}, out, proof)
+	// The job may run once more after a restart: one confirmation is enough.
+	if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND subject=? AND at>=?`, ref("document", d.ID), mailReceived, out.Subject, r.At); err != nil || n > 0 {
+		return err
+	}
+	return b.mail(firm(ctx), Sent{Kind: mailReceived, Ref: ref("document", d.ID), Name: r.Name}, out, proof)
 }
 
 func noLinks() error {
@@ -638,6 +647,8 @@ func (b *Books) linkOps() {
 	op.Add(b.R, op.Op{Name: "answerQuestion", Kind: op.Reach, Lasting: "Die Antwort ist beim Kunden.", Title: text("Dem Kunden geantwortet", "Answered the customer"),
 		About: "Mails the answer to what a customer asked or wrote about a quote or an invoice, on their page or by mail."},
 		func(ctx context.Context, in answerIn) (DocumentView, error) {
+			b.once.Lock()
+			defer b.once.Unlock()
 			r, err := store.One[Reply](ctx, b.DB, replyCols+`WHERE id=? AND kind IN ('question','mail')`, in.Reply)
 			if err != nil {
 				return DocumentView{}, fault.Missing("Diese Frage", "This question").With(err)
@@ -678,6 +689,12 @@ func (b *Books) linkOps() {
 			if r.Kind == wroteMail { // it goes on in their thread
 				m.Subject = "Re: " + reMark.ReplaceAllString(r.Subject, "")
 			}
+			if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND sent_to=? AND text=? AND back=''`, ref("document", d.ID), mailAnswer, strings.ToLower(m.To), m.Text); err != nil {
+				return DocumentView{}, err
+			} else if n > 0 {
+				return b.view(ctx, d.ID) // the same answer pressed twice
+			}
+			ctx = firm(ctx)
 			if err := b.mail(ctx, Sent{Kind: mailAnswer, Ref: ref("document", d.ID), Name: r.Name, Answers: r.Mail}, m); err != nil {
 				return DocumentView{}, unsent("Die Antwort", "The answer", err)
 			}
@@ -695,7 +712,11 @@ func (b *Books) linkOps() {
 			if err != nil {
 				return "", ""
 			}
-			return text("Antwort an "+d.Doc.Buyer.Name+" schicken", "Send the answer to "+d.Doc.Buyer.Name).In(b.Lang()), ref("reply", in.Reply)
+			name := d.Doc.Buyer.Name
+			if to := strings.TrimSpace(in.To); to != "" { // not where they wrote from: whoever says yes has to see it
+				name += " (" + to + ")"
+			}
+			return text("Antwort an "+name+" schicken", "Send the answer to "+name).In(b.Lang()), ref("reply", in.Reply)
 		}))
 }
 

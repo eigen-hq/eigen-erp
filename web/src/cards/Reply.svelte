@@ -44,7 +44,7 @@
         <button class="b" disabled={doing.now} onclick={anew}><Icon name="files" size={14} />{t("Neues Angebot daraus machen", "Make a new quote from it")}</button>
       {:else if p.kind === "question"}
         <label class="field"><span>{t("Deine Antwort", "Your answer")}</span><textarea rows={input.text ? 6 : 3} disabled={done} value={input.text ?? ""} oninput={(e) => change({ text: e.currentTarget.value })}></textarea></label>
-        <p class="mute small">{r.kind === "mail" ? t("Anrede, Gruß und die Mail darunter setze ich dazu.", "I add the greeting, the goodbye and their mail below.") : t("Anrede, Gruß und die Frage setze ich dazu.", "I add the greeting, the goodbye and their question.")}{#if r.sentTo}{" "}{t(`Geht an ${r.sentTo}.`, `Goes to ${r.sentTo}.`)}{/if}</p>
+        <p class="mute small">{r.kind === "mail" ? t("Anrede, Gruß und die Mail darunter setze ich dazu.", "I add the greeting, the goodbye and their mail below.") : t("Anrede, Gruß und die Frage setze ich dazu.", "I add the greeting, the goodbye and their question.")}{#if r.sentTo}{" "}{t(`Geht an ${input.to || r.sentTo}.`, `Goes to ${input.to || r.sentTo}.`)}{/if}</p>
         {#if !r.sentTo && !done}<label class="field"><span>{t("Geht an", "Goes to")}</span><input type="email" value={input.to ?? ""} onchange={(e) => change({ to: e.currentTarget.value })} /></label>{/if}
       {:else if p.kind === "pays"}
         <label class="field when"><span>{t("Keine Erinnerung bis", "No reminder until")}</span><input type="date" value={input.until} disabled={done} onchange={(e) => e.currentTarget.value && change({ until: e.currentTarget.value })} /></label>

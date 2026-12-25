@@ -3,6 +3,7 @@ package books
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -36,28 +37,44 @@ const (
 
 // Sent is a mail as it went out.
 type Sent struct {
-	ID      int64   `json:"id"`
-	Ref     string  `json:"-" db:"ref"`
-	Kind    string  `json:"kind" jsonschema:"paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived"`
-	Name    string  `json:"-" db:"name"`
-	To      string  `json:"to" db:"sent_to"`
-	Subject string  `json:"subject"`
-	Text    string  `json:"text"`
-	Files   []int64 `json:"-" db:"files,json"`
-	At      string  `json:"at"`
-	Back    string  `json:"back,omitempty" jsonschema:"it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
-	Tries   int     `json:"-" db:"tries"`
-	Again   bool    `json:"again,omitempty" jsonschema:"it came back and was sent once more"`
+	ID  int64  `json:"id"`
+	Ref string `json:"-" db:"ref"`
+	// Also are the other papers it is about, such as the further invoices of a reminder.
+	Also    []string `json:"-" db:"also,json"`
+	Kind    string   `json:"kind" jsonschema:"paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived"`
+	Name    string   `json:"-" db:"name"`
+	To      string   `json:"to" db:"sent_to"`
+	Subject string   `json:"subject"`
+	Text    string   `json:"text"`
+	Files   []int64  `json:"-" db:"files,json"`
+	At      string   `json:"at"`
+	Back    string   `json:"back,omitempty" jsonschema:"it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
+	Tries   int      `json:"-" db:"tries"`
+	Again   bool     `json:"again,omitempty" jsonschema:"it came back and was sent once more"`
 	// Soon says that nobody has to do anything about it yet.
 	Soon bool `json:"soon,omitempty" db:"-" jsonschema:"their mailbox was full, and it goes out once more by itself the next day"`
 	// Answers is the Message-ID of the customer's mail this one answers.
 	Answers string `json:"-" db:"-"`
 }
 
-const sentCols = `SELECT id, ref, kind, name, sent_to, subject, text, files, at, back, tries, again FROM post `
+const sentCols = `SELECT id, ref, also, kind, name, sent_to, subject, text, files, at, back, tries, again FROM post `
 
 // backOf is, in a query, why the last mail about a document did not arrive.
 const backOf = `coalesce((SELECT o.back FROM post o WHERE o.ref='document/'||document.id ORDER BY o.id DESC LIMIT 1),'') AS back`
+
+// firm is for what reaches somebody outside: from here on it is sent and noted, also when whoever asked for
+// it has closed the page meanwhile.
+func firm(ctx context.Context) context.Context { return context.WithoutCancel(ctx) }
+
+// undeliverable says whether the mail server took everything but this one mail.
+func undeliverable(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if f, ok := err.(*fault.Fault); ok && f.Code == "mail-refused" { //nolint:errorlint // each link of the chain is looked at
+			return true
+		}
+	}
+	return false
+}
 
 // mail sends a mail in the company's name and keeps it as it went out. Kind, Ref and Name of about say
 // what it is about and to whom; the rest is the mail itself.
@@ -71,7 +88,7 @@ func (b *Books) mail(ctx context.Context, about Sent, m Mail, attach ...int64) e
 	if about.Answers != "" {
 		out.References = []string{about.Answers}
 	}
-	files := []int64{}
+	files, also := []int64{}, append([]string{}, about.Also...)
 	for _, id := range attach {
 		if id == 0 {
 			continue
@@ -87,7 +104,7 @@ func (b *Books) mail(ctx context.Context, about Sent, m Mail, attach ...int64) e
 		return err
 	}
 	// It is on its way: whatever goes wrong from here on must not look as if it were not.
-	if _, err := b.DB.Insert(ctx, "post", store.Set{"mail": out.ID, "ref": about.Ref, "kind": about.Kind, "name": about.Name, "sent_to": strings.ToLower(m.To), "subject": m.Subject, "text": m.Text,
+	if _, err := b.DB.Insert(ctx, "post", store.Set{"mail": out.ID, "ref": about.Ref, "also": also, "kind": about.Kind, "name": about.Name, "sent_to": strings.ToLower(m.To), "subject": m.Subject, "text": m.Text,
 		"files": files, "tries": max(1, about.Tries), "at": b.stamp()}); err != nil {
 		slog.Warn("a mail went out and was not kept", "about", about.Ref, "error", err)
 	}
@@ -151,7 +168,7 @@ const fullTries, fullWait = 3, 24 * time.Hour
 func (b *Books) postOps() {
 	jobs.Handle(b.Jobs, "once-more", 1, 5, b.onceMore)
 	op.Add(b.R, op.Op{Name: "sendAgain", Kind: op.Reach, Lasting: "Die Mail ist unterwegs.", Title: text("Mail noch einmal verschickt", "Sent a mail again"),
-		About: "Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one. getDocument lists the mails and why one came back."},
+		About: "Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one; without one it goes where it went before. getDocument lists the mails and why one came back."},
 		b.sendAgain, op.Card(func(ctx context.Context, in againIn) (string, string) {
 			p, err := b.sent(ctx, in.ID)
 			if err != nil {
@@ -163,7 +180,7 @@ func (b *Books) postOps() {
 
 type againIn struct {
 	ID int64  `json:"id" jsonschema:"the mail, from getDocument's mails"`
-	To string `json:"to,omitempty" jsonschema:"the right address; left out: the one the customer has now, or the same as before"`
+	To string `json:"to,omitempty" jsonschema:"the right address; left out: the same as before"`
 }
 
 func (b *Books) sent(ctx context.Context, id int64) (Sent, error) {
@@ -176,7 +193,8 @@ func (b *Books) sent(ctx context.Context, id int64) (Sent, error) {
 
 // newer says whether something went out about the same thing since: then a mail that came back is history.
 func (b *Books) newer(ctx context.Context, p Sent) (bool, error) {
-	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND id>? AND at>?`, p.Ref, p.Kind, p.ID, p.At)
+	// A month in several mails: the next part is not a newer one.
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM post WHERE ref=? AND kind=? AND id>? AND at>? AND (kind<>'month' OR subject=?)`, p.Ref, p.Kind, p.ID, p.At, p.Subject)
 	return n > 0, err
 }
 
@@ -191,22 +209,70 @@ func (b *Books) onceMore(ctx context.Context, in documentID) error {
 	if newer, err := b.newer(ctx, p); err != nil || newer {
 		return err
 	}
+	if still, err := b.matters(ctx, p); err != nil || !still {
+		return err
+	}
 	p.Tries++
 	return b.repeat(store.Begin(ctx, &store.Act{Op: "sendAgain", Title: text("Mail noch einmal verschickt", "Sent a mail again"), Lasting: "Die Mail ist unterwegs."}), []Sent{p}, p.To)
 }
 
-// talking are the papers nobody is asked or reminded about just now: the mail with it did not arrive, or
-// the customer wrote and it is our turn.
-func (b *Books) talking(ctx context.Context) (map[string]bool, error) {
-	l, err := store.All[string](ctx, b.DB, `SELECT ref FROM proposal WHERE kind IN ('returned','pays') AND state IN ('open','later','failed')
-		UNION SELECT ref FROM post WHERE back='full' AND tries<? AND NOT again
-		UNION SELECT 'document/'||r.document FROM proposal p JOIN reply r ON p.ref='reply/'||r.id WHERE p.state IN ('open','later','failed')
-		UNION SELECT 'document/'||r.document FROM reply r WHERE r.kind='mail' AND r.means='' AND r.answered_at='' AND NOT EXISTS (SELECT 1 FROM proposal p WHERE p.ref='reply/'||r.id)`, fullTries)
-	out := map[string]bool{}
-	for _, r := range l {
-		out[r] = true
+// matters says whether a mail that did not arrive is still worth sending: not once the paper is settled, and
+// nobody is reminded of what they have written about meanwhile.
+func (b *Books) matters(ctx context.Context, p Sent) (bool, error) {
+	id, ok := refID(p.Ref, "document")
+	if !ok {
+		return true, nil
 	}
-	return out, err
+	d, err := b.document(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	switch p.Kind {
+	case mailPaper, mailReminder:
+		if d.State == paid || d.State == cancelled || d.State == merged || d.State == lost {
+			return false, nil
+		}
+	case mailAsk:
+		if d.State != sent {
+			return false, nil
+		}
+	}
+	if p.Kind != mailReminder && p.Kind != mailAsk {
+		return true, nil
+	}
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reply WHERE document=? AND at>?`, id, p.At)
+	return n == 0, err
+}
+
+// talking are the papers nobody is asked or reminded about just now: the mail with it did not arrive, or
+// the customer wrote and it is our turn. lost are those whose last mail did not arrive and nobody is asked
+// about it any more: what follows is shown to a person first.
+func (b *Books) talking(ctx context.Context) (quiet, lost map[string]bool, err error) {
+	quiet, lost = map[string]bool{}, map[string]bool{}
+	back, err := store.All[struct {
+		Ref   string `json:"ref"`
+		Asked bool   `json:"asked"`
+		Waits bool   `json:"waits"`
+	}](ctx, b.DB, `WITH about(paper, id) AS (SELECT ref, id FROM post UNION ALL SELECT j.value, p.id FROM post p, json_each(p.also) j)
+		SELECT a.paper AS ref, EXISTS (SELECT 1 FROM proposal x WHERE x.kind='returned' AND x.ref=p.ref AND x.state IN ('open','later','failed')) AS asked, p.back='full' AND p.tries<? AND p.at>? AS waits
+		FROM (SELECT paper, max(id) AS id FROM about GROUP BY paper) a JOIN post p ON p.id=a.id WHERE p.back<>''`, fullTries, store.Time(b.Now().Add(-3*fullWait)))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, x := range back {
+		if x.Asked || x.Waits {
+			quiet[x.Ref] = true
+		} else {
+			lost[x.Ref] = true
+		}
+	}
+	l, err := store.All[string](ctx, b.DB, `SELECT ref FROM proposal WHERE kind='pays' AND state IN ('open','later','failed')
+		UNION SELECT 'document/'||r.document FROM proposal p JOIN reply r ON p.ref='reply/'||r.id WHERE p.state IN ('open','later','failed')
+		UNION SELECT 'document/'||r.document FROM reply r WHERE r.kind='mail' AND r.means='' AND r.answered_at='' AND NOT EXISTS (SELECT 1 FROM proposal p WHERE p.ref='reply/'||r.id)`)
+	for _, r := range l {
+		quiet[r] = true
+	}
+	return quiet, lost, err
 }
 
 // sendAgain is a person's way out of a mail that came back.
@@ -235,9 +301,7 @@ func (b *Books) sendAgain(ctx context.Context, in againIn) (Sent, error) {
 				return p, err
 			}
 		}
-		if to == "" {
-			to = strings.ToLower(cmp.Or(customer.Party.Email, p.To))
-		}
+		to = cmp.Or(to, p.To)
 	} else { // a month goes to the tax advisor and nowhere else
 		c, err := b.company(ctx)
 		if err != nil {
@@ -248,15 +312,19 @@ func (b *Books) sendAgain(ctx context.Context, in againIn) (Sent, error) {
 	if !address(to) {
 		return p, fault.Bad("Das ist keine Mailadresse. | | Prüf sie bitte noch einmal.", "This is not a mail address. | | Please check it once more.")
 	}
+	if now := strings.ToLower(customer.Party.Email); p.Back == "gone" && to == p.To && now != "" && now != to {
+		return p, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. Beim Kunden steht inzwischen "+now+". | Nimm die.", "It will not arrive there either. | There is no address "+to+". The customer has "+now+" by now. | Take that one.").Then("sendAgain")
+	}
 	if p.Back == "gone" && to == p.To {
 		return p, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. | Trag eine andere ein.", "It will not arrive there either. | There is no address "+to+". | Enter another one.").Then("savePartner")
 	}
 	all := []Sent{p}
-	if p.Kind == mailMonth { // a big month goes in several mails, and none of them arrived
-		if all, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE ref=? AND kind=? AND sent_to=? AND NOT again ORDER BY id`, p.Ref, p.Kind, p.To); err != nil {
+	if p.Kind == mailMonth { // a big month goes in several mails: all that did not arrive, which is each of them where nobody lives
+		if all, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE ref=?1 AND kind=?2 AND sent_to=?3 AND NOT again AND (back<>'' OR ?4='gone' AND at>=?5) ORDER BY id`, p.Ref, p.Kind, p.To, p.Back, store.Time(store.Parse(p.At).Add(-time.Hour))); err != nil {
 			return p, err
 		}
 	}
+	ctx = firm(ctx)
 	for i := range all {
 		all[i].Tries = 1
 	}
@@ -280,7 +348,11 @@ func (b *Books) repeat(ctx context.Context, l []Sent, to string) error {
 		if to != p.To {
 			name = "" // it may be somebody else
 		}
-		if err := b.mail(ctx, Sent{Ref: p.Ref, Kind: p.Kind, Name: name, Tries: p.Tries}, Mail{To: to, Subject: p.Subject, Text: p.Text}, p.Files...); err != nil {
+		said, err := b.alive(ctx, p)
+		if err != nil {
+			return err
+		}
+		if err := b.mail(ctx, Sent{Ref: p.Ref, Also: p.Also, Kind: p.Kind, Name: name, Tries: p.Tries}, Mail{To: to, Subject: p.Subject, Text: said}, p.Files...); err != nil {
 			return unsent("Die Mail", "The mail", err)
 		}
 		if err := b.DB.Update(ctx, "post", p.ID, store.Set{"again": true}); err != nil {
@@ -310,6 +382,37 @@ func (b *Books) repeat(ctx context.Context, l []Sent, to string) error {
 		}
 	}
 	return nil
+}
+
+// alive is the text of a mail with links that work: a page may have been closed since, and has a new address.
+func (b *Books) alive(ctx context.Context, p Sent) (string, error) {
+	s := p.Text
+	c, err := b.company(ctx)
+	if err != nil {
+		return s, err
+	}
+	for _, r := range append([]string{p.Ref}, p.Also...) {
+		id, ok := refID(r, "document")
+		if !ok {
+			continue
+		}
+		d, err := b.document(ctx, id)
+		if err != nil {
+			return s, err
+		}
+		now := b.linkAt(c, d)
+		if now == "" {
+			continue
+		}
+		n, _ := b.turn(ctx, id)
+		for t := range n {
+			s = strings.ReplaceAll(s, "/p/"+b.token(id, t), "/p/"+b.token(id, n))
+		}
+		if s, err = b.linked(ctx, c, d, s); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
 }
 
 // cameBack hears from a mail server that a mail of ours did not arrive.
@@ -347,15 +450,22 @@ func (b *Books) cameBack(ctx context.Context, r mail.Returned) error {
 // sayBack decides what follows from a mail that did not arrive: wait a day, or ask a person.
 func (b *Books) sayBack(ctx context.Context, p Sent) error {
 	what, without := text("Die Unterlagen für "+monthName(strings.TrimPrefix(p.Ref, "month/"), "de"), "The papers for "+monthName(strings.TrimPrefix(p.Ref, "month/"), "en")), text("Die Steuerberatung hat den Monat dann nicht.", "The tax advisor does not have the month then.")
-	whom := text("eurer Steuerberatung", "your tax advisor")
+	whom, now := text("eurer Steuerberatung", "your tax advisor"), ""
 	if id, ok := refID(p.Ref, "document"); ok {
 		d, err := b.document(ctx, id)
 		if err != nil {
 			return err
 		}
+		if d.Partner != 0 {
+			c, err := b.partner(ctx, d.Partner)
+			if err != nil {
+				return err
+			}
+			now = c.Party.Email
+		}
 		store.Note(ctx, p.Ref, b.nameOf(d))
-		if over := d.State == paid || d.State == cancelled || d.State == merged || d.State == lost; over && (p.Kind == mailPaper || p.Kind == mailReminder) {
-			return nil // it no longer matters
+		if still, err := b.matters(ctx, p); err != nil || !still {
+			return err
 		}
 		name := func(l string) string { return paper.NameOf(d.Kind, d.Step, l) + " " + d.Number }
 		whom = text(d.Doc.Buyer.Name, d.Doc.Buyer.Name)
@@ -389,5 +499,9 @@ func (b *Books) sayBack(ctx context.Context, p Sent) error {
 	default:
 		why = text("Der Mailserver von "+p.To+" hat sie abgelehnt. Vielleicht passt eine andere Adresse, sonst hilft ein Anruf.", "The mail server of "+p.To+" did not take it. Perhaps another address works, otherwise a call helps.")
 	}
-	return b.propose(ctx, desk.Proposal{Op: "sendAgain", Kind: "returned", Ref: p.Ref, Rank: 92}, againIn{ID: p.ID}, text(what.De+" kam bei "+whom.De+" nicht an", what.En+" did not reach "+whom.En), why, without)
+	in := againIn{ID: p.ID}
+	if p.Back == "gone" && !strings.EqualFold(now, p.To) {
+		in.To = strings.ToLower(now) // they have another one by now
+	}
+	return b.propose(ctx, desk.Proposal{Op: "sendAgain", Kind: "returned", Ref: p.Ref, Rank: 92}, in, text(what.De+" kam bei "+whom.De+" nicht an", what.En+" did not reach "+whom.En), why, without)
 }

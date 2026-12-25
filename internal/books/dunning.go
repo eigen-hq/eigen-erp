@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -204,7 +206,12 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
-	if err := b.mail(ctx, Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact}, v.Mail, f.ID, docs[0].PDF); err != nil {
+	about := Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact}
+	for _, d := range docs[1:] {
+		about.Also = append(about.Also, ref("document", d.ID))
+	}
+	ctx = firm(ctx)
+	if err := b.mail(ctx, about, v.Mail, f.ID, docs[0].PDF); err != nil {
 		return v, unsent(v.Name, v.Name, err)
 	}
 	v.Sent = true
@@ -255,7 +262,7 @@ func (b *Books) chase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	talking, err := b.talking(ctx)
+	talking, lost, err := b.talking(ctx)
 	if err != nil {
 		return err
 	}
@@ -309,14 +316,16 @@ func (b *Books) chase(ctx context.Context) error {
 		}
 		v, _, err := b.reminder(ctx, in)
 		if err != nil {
-			return err
-		}
-		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) {
-			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
-			if _, err := b.remind(ctx, in); err != nil {
-				return err
-			}
+			slog.Error("reminder", "document", in.Documents[0], "error", err) // the other customers are reminded all the same
 			continue
+		}
+		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) && !slices.ContainsFunc(g.docs, func(d Document) bool { return lost[ref("document", d.ID)] }) {
+			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
+			if _, err := b.remind(ctx, in); err == nil {
+				continue
+			} else if !undeliverable(err) {
+				return err // the mail server is away: all of them wait for it
+			}
 		}
 		late := g.docs[0].Doc.Due.Until(today)
 		name := v.Letter.Buyer.Name

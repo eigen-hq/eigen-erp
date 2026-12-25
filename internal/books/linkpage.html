@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
-<link rel="icon" href="{{or .Logo "data:,"}}">
+<link rel="icon" href="{{if .Logo}}{{.Logo}}{{else}}data:,{{end}}">
 <style nonce="{{.Nonce}}">{{.Colors}}{{.CSS}}</style>
 </head>
 <body class="v-{{.View}}">

@@ -115,6 +115,7 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
 		return DocumentView{}, err
 	}
+	ctx = firm(ctx)
 	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
 		return DocumentView{}, unsent("Die Nachfrage", "The question", err)
 	}
@@ -145,7 +146,7 @@ func (b *Books) askAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	talking, err := b.talking(ctx)
+	talking, lost, err := b.talking(ctx)
 	if err != nil {
 		return err
 	}
@@ -170,12 +171,13 @@ func (b *Books) askAll(ctx context.Context) error {
 			continue
 		}
 		in := sendIn{ID: d.ID}
-		if c.Alone.Quotes && b.mayAlone(ctx, d.Partner) {
+		if c.Alone.Quotes && b.mayAlone(ctx, d.Partner) && !lost[ref("document", d.ID)] {
 			ctx := store.Begin(ctx, &store.Act{Op: "sendFollowUp", Title: text("Nach einem Angebot gefragt", "Asked about a quote"), Lasting: "Die Nachfrage ist beim Kunden."})
-			if _, err := b.sendFollowUp(ctx, in); err != nil {
+			if _, err := b.sendFollowUp(ctx, in); err == nil {
+				continue
+			} else if !undeliverable(err) {
 				return err
 			}
-			continue
 		}
 		name, money := d.Doc.Buyer.Name, d.Doc.Totals().Due
 		why := text(fmt.Sprintf("Das Angebot über %s liegt seit %d Tagen dort, und es kam noch nichts zurück.", money.Text("de", "EUR"), quiet), fmt.Sprintf("The quote over %s has been there for %d days, and nothing came back yet.", money.Text("en", "EUR"), quiet))

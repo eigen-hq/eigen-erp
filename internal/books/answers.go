@@ -137,7 +137,8 @@ func (b *Books) answers(ctx context.Context, m mail.Mail) (*Sent, error) {
 	if m.Bulk != "" || m.From.Address == "" {
 		return nil, nil // a machine wrote it: somebody is away, or a newsletter
 	}
-	ids := append(slices.Clone(m.InReplyTo), m.References...)
+	// The nearest are enough, and nobody can make us ask for thousands.
+	ids := append(slices.Clone(m.InReplyTo[:min(len(m.InReplyTo), 10)]), m.References[max(0, len(m.References)-40):]...)
 	args := make([]any, 0, len(ids))
 	for _, id := range ids {
 		args = append(args, id)
@@ -145,7 +146,21 @@ func (b *Books) answers(ctx context.Context, m mail.Mail) (*Sent, error) {
 	const papers = `ref LIKE 'document/%' `
 	l, err := store.All[Sent](ctx, b.DB, sentCols+`WHERE `+papers+`AND mail IN (`+marks(len(ids))+`) ORDER BY id DESC LIMIT 1`, args...)
 	if err == nil && len(l) == 0 {
-		l, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE `+papers+`AND sent_to=? AND instr(?, (SELECT number FROM document d WHERE 'document/'||d.id=post.ref))>0 ORDER BY id DESC LIMIT 1`, m.From.Address, m.Subject)
+		type about struct {
+			ID     int64  `json:"id"`
+			Number string `json:"number"`
+		}
+		var to []about
+		to, err = store.All[about](ctx, b.DB, `SELECT max(p.id) AS id, d.number FROM post p JOIN document d ON p.ref='document/'||d.id WHERE p.sent_to=?1 AND instr(?2, d.number)>0 GROUP BY d.id ORDER BY 1 DESC LIMIT 20`, m.From.Address, m.Subject)
+		best := about{}
+		for _, x := range to { // the longest: A-2026-001 names the quote and not the invoice 2026-001
+			if len(x.Number) > len(best.Number) && names(m.Subject, x.Number) {
+				best = x
+			}
+		}
+		if err == nil && best.ID != 0 {
+			l, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE id=?`, best.ID)
+		}
 	}
 	if err != nil || len(l) == 0 {
 		return nil, err
@@ -160,6 +175,22 @@ func (b *Books) answers(ctx context.Context, m mail.Mail) (*Sent, error) {
 		return nil, nil
 	}
 	return &l[0], nil
+}
+
+// names says whether a text has a number as a word of its own: 2026-001 does not stand in 2026-0012.
+func names(text, number string) bool {
+	word := func(b byte) bool { return b >= '0' && b <= '9' || b|32 >= 'a' && b|32 <= 'z' }
+	for from := 0; number != ""; from++ {
+		i := strings.Index(text[from:], number)
+		if i < 0 {
+			return false
+		}
+		from += i
+		if end := from + len(number); (from == 0 || !word(text[from-1])) && (end == len(text) || !word(text[end])) {
+			return true
+		}
+	}
+	return false
 }
 
 // wrote keeps what a customer answered by mail.

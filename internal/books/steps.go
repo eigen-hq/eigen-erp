@@ -356,6 +356,12 @@ func (b *Books) stepOps() {
 func (b *Books) billQuote(ctx context.Context, in billQuoteIn) (int64, error) {
 	b.edits.Lock()
 	defer b.edits.Unlock()
+	return b.bill(ctx, in)
+}
+
+// bill does it for somebody who holds edits already. Whoever is writing must hold it before they start:
+// only one can write, and the other way round each waits for the other.
+func (b *Books) bill(ctx context.Context, in billQuoteIn) (int64, error) {
 	q, err := b.document(ctx, in.ID)
 	if err != nil {
 		return 0, err

@@ -455,6 +455,9 @@ func (b *Books) invoicePage(ctx context.Context, v *guestPage, d Document) error
 			return err
 		}
 		f := l[0]
+		if f.Partner != d.Partner {
+			return nil // it was written to the wrong customer, and the right one's is not theirs to see
+		}
 		v.NextName = paper.Name(f.Doc) + " " + f.Number
 		if d.State == cancelled {
 			v.Under += " " + v.T("Dafür gilt jetzt die "+v.NextName+".", "The one that counts is "+v.NextName+".")

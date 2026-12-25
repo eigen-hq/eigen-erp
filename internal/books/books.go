@@ -63,6 +63,8 @@ type Books struct {
 	edits sync.Mutex
 	// once lets one paper at a time go out, be cancelled or be billed: whoever comes second sees it done.
 	once sync.Mutex
+	// reading lets one round through the mailboxes at a time run.
+	reading sync.Mutex
 }
 
 // edit wraps an operation that changes a part of something, so that two at once both count.
