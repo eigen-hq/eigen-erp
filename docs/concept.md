@@ -76,6 +76,11 @@ who book their hours and hand in receipts without seeing everybody's money.
    out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
    noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
    itself. What is handed over goes with a delivery note to sign.
+   Mails go out in the company's name, and answers come to the company's own address. Where that mailbox is on the
+   cell's mail server, an admin lets the app read along: it recognises a yes, a no, a word about a payment or a question,
+   and lays the next step on the stack, for a question with a draft of the answer. What it does not know stands in
+   brackets, and with those nothing goes out. A mail that did not arrive is noticed, and nobody is reminded of
+   something they never got or while it is our turn to answer.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
    three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by

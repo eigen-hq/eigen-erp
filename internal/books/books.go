@@ -23,6 +23,7 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/trip"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/mail"
@@ -43,11 +44,13 @@ type Books struct {
 	// Now is the clock, for tests and the example.
 	Now func() time.Time
 	// Post sends a mail; the example only pretends to.
-	Post func(ctx context.Context, m mail.Out) error
+	Post func(ctx context.Context, from mail.Who, m mail.Out) error
 
 	// reader stands in for the model that reads papers, for the example.
 	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
-	types  map[reflect.Type]*jsonschema.Schema
+	// asker stands in for the one that reads what customers write.
+	asker func(ctx context.Context, m *ai.Client, r ai.Req) (meant, error)
+	types map[reflect.Type]*jsonschema.Schema
 
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
@@ -73,9 +76,10 @@ func edit[I, O any](b *Books, f func(context.Context, I) (O, error)) func(contex
 
 // New registers everything the office can do.
 func New(k *app.Kit) *Books {
-	b := &Books{Kit: k, Now: time.Now, Post: k.Cell.Mail}
+	b := &Books{Kit: k, Now: time.Now}
+	b.Post = b.post
 	if k.Demo { // nobody gets mail from the example
-		b.Post = func(context.Context, mail.Out) error { return nil }
+		b.Post = func(context.Context, mail.Who, mail.Out) error { return nil }
 	}
 	b.shapes()
 	b.companyOps()
@@ -85,6 +89,8 @@ func New(k *app.Kit) *Books {
 	b.documentOps()
 	b.stepOps()
 	b.linkOps()
+	b.postOps()
+	b.answerOps()
 	b.contractOps()
 	b.expenseOps()
 	b.tripOps()

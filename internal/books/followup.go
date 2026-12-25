@@ -115,7 +115,7 @@ func (b *Books) sendFollowUp(ctx context.Context, in sendIn) (DocumentView, erro
 	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
 		return DocumentView{}, err
 	}
-	if err := b.mail(ctx, m.To, d.Doc.Buyer.Contact, m, d.PDF); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailAsk, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, d.PDF); err != nil {
 		return DocumentView{}, unsent("Die Nachfrage", "The question", err)
 	}
 	store.Note(ctx, ref("document", d.ID), b.nameOf(d))
@@ -145,18 +145,25 @@ func (b *Books) askAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	talking, err := b.talking(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range l {
-		// Whoever asked something is talking to us already: from our answer on the days count anew.
-		said, err := store.All[Reply](ctx, b.DB, replyCols+`WHERE document=? AND kind='question' ORDER BY id DESC LIMIT 1`, d.ID)
+		if talking[ref("document", d.ID)] {
+			continue // they do not have it, or it is our turn: that comes first
+		}
+		// Whoever wrote is talking to us already: from our answer on the days count anew.
+		said, err := store.All[Reply](ctx, b.DB, replyCols+`WHERE document=? AND kind IN ('question','mail') ORDER BY id DESC LIMIT 1`, d.ID)
 		if err != nil {
 			return err
 		}
 		since := b.dayOf(d.SentAt)
 		if len(said) > 0 {
-			if said[0].AnsweredAt == "" {
+			if said[0].AnsweredAt == "" && said[0].Means != meansNothing {
 				continue
 			}
-			since = b.dayOf(said[0].AnsweredAt)
+			since = b.dayOf(cmp.Or(said[0].AnsweredAt, said[0].At))
 		}
 		quiet, left := since.Until(today), today.Until(d.Doc.Due)
 		if quiet < askSoon || quiet < askAfter && left > askBefore {

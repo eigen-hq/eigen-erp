@@ -16,7 +16,6 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/files"
-	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -65,9 +64,10 @@ type Document struct {
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
 	At        string       `json:"at"`
+	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, ` + backOf + ` FROM document `
 
 // DocumentLine is one of a list.
 type DocumentLine struct {
@@ -90,11 +90,13 @@ type DocumentLine struct {
 	PaidOn   string       `json:"paidOn,omitempty" db:"paid_on"`
 	Late     int          `json:"late,omitempty" db:"-" jsonschema:"days it is overdue"`
 	Handed   string       `json:"handed,omitempty"`
+	Back     string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive: gone, full or refused"`
 }
 
 const documentLines = `SELECT d.id, d.kind, d.step, d.number, d.state, d.partner, coalesce(p.name, d.doc->>'$.buyer.name', '') AS name, d.project, d.title, d.day, d.due, d.net, d.gross, d.paid, d.sent_at, d.handed,
   (SELECT max(level) FROM reminder r WHERE r.document=d.id) AS reminded,
-  (SELECT max(day) FROM payment y WHERE y.document=d.id) AS paid_on
+  (SELECT max(day) FROM payment y WHERE y.document=d.id) AS paid_on,
+  coalesce((SELECT o.back FROM post o WHERE o.ref='document/'||d.id ORDER BY o.id DESC LIMIT 1),'') AS back
   FROM document d LEFT JOIN partner p ON p.id=d.partner `
 
 // documents lists papers, drafts first, then the newest.
@@ -172,7 +174,8 @@ type DocumentView struct {
 	Given     amount.Cents   `json:"given,omitempty" jsonschema:"what was given up of it"`
 	Page      *paper.Page    `json:"page,omitempty" jsonschema:"word for word what stands on it, when asked for"`
 	Link      *Link          `json:"link,omitempty" jsonschema:"the customer's own page for it, without an account"`
-	Replies   []Reply        `json:"replies" jsonschema:"what the customer said there"`
+	Replies   []Reply        `json:"replies" jsonschema:"what the customer said, on that page or by mail"`
+	Mails     []Sent         `json:"mails" jsonschema:"what went out about it, word for word, and whether it came back"`
 }
 
 // Draft is what a person or an AI says about a paper; the rest follows from the company, the customer and arithmetic.
@@ -363,6 +366,7 @@ func (b *Books) documentOps() {
 			ID     int64 `json:"id"`
 			Yes    bool  `json:"yes"`
 			Chosen []int `json:"chosen,omitempty" jsonschema:"the optional lines they took, by their number on the paper"`
+			Reply  int64 `json:"reply,omitempty" jsonschema:"where they said so by mail: that mail, from getDocument's replies"`
 		}) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
 			if err != nil {
@@ -380,6 +384,9 @@ func (b *Books) documentOps() {
 			}
 			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.settled(ctx, d.ID, in.Reply); err != nil {
 				return DocumentView{}, err
 			}
 			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": st, "chosen": chosen}); err != nil {
@@ -760,6 +767,12 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.Letters, err = b.letters(ctx, id); err != nil {
 		return v, err
 	}
+	if v.Mails, err = store.All[Sent](ctx, b.DB, sentCols+`WHERE ref=? ORDER BY id`, ref("document", id)); err != nil {
+		return v, err
+	}
+	for i, m := range v.Mails {
+		v.Mails[i].Soon = m.Back == "full" && m.Tries < fullTries && !m.Again
+	}
 	if v.Agreed, err = b.agreedOn(ctx, v.Document); err != nil {
 		return v, err
 	}
@@ -981,7 +994,8 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	for _, e := range d.Doc.With {
 		files = append(files, e.File)
 	}
-	if err := b.mail(ctx, to, d.Doc.Buyer.Contact, m, files...); err != nil {
+	m.To = to
+	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact}, m, files...); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
 	}
 	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
@@ -998,21 +1012,6 @@ func unsent(de, en string, err error) error {
 	return fault.New(502, "not-sent",
 		de+" ist fertig, aber noch nicht verschickt. | Der Mailserver hat sie nicht angenommen. Nichts ist verloren. | Versuch es gleich noch einmal, oder lade das PDF herunter.",
 		en+" is ready, but not sent yet. | The mail server did not take it. Nothing is lost. | Try again in a moment, or download the PDF.").With(f)
-}
-
-func (b *Books) mail(ctx context.Context, to, name string, m Mail, attach ...int64) error {
-	out := mail.Out{To: []mail.Who{{Name: name, Address: to}}, Subject: m.Subject, Text: m.Text}
-	for _, id := range attach {
-		if id == 0 {
-			continue
-		}
-		f, raw, err := b.Files.Read(ctx, id)
-		if err != nil {
-			return err
-		}
-		out.Files = append(out.Files, mail.Attachment{Name: f.Name, Mime: f.Mime, Data: raw})
-	}
-	return b.Post(ctx, out)
 }
 
 // gaps is what is missing before a paper may go out, also for the form the customer wants it in.
@@ -1241,7 +1240,9 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 		if err != nil {
 			return out, err
 		}
-		if err := b.mail(ctx, d.SentTo, x.Doc.Buyer.Contact, b.letter(c, p, x), x.PDF, x.XML); err != nil {
+		m := b.letter(c, p, x)
+		m.To = d.SentTo
+		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact}, m, x.PDF, x.XML); err != nil {
 			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), err)
 		}
 		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {

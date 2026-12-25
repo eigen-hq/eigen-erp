@@ -92,7 +92,8 @@ export const called = (d: { kind: string; step?: string; number?: string }) => (
 
 export type Tone = "ok" | "warn" | "bad" | "" | "mute";
 /** How a paper stands, in words and with the tone its dot gets. */
-export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded">): { text: string; tone: Tone } {
+export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded" | "back">): { text: string; tone: Tone } {
+  if (d.back && (d.state === "sent" || d.state === "open")) return { text: t("Kam nicht an", "Did not arrive"), tone: "warn" };
   switch (d.state) {
     case "draft":
       return { text: t("Entwurf", "Draft"), tone: "mute" };

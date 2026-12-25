@@ -95,7 +95,7 @@ export interface paths {
         put?: never;
         /**
          * Answered the customer
-         * @description Mails the answer to a question a customer asked on their page for a quote or an invoice.
+         * @description Mails the answer to what a customer asked or wrote about a quote or an invoice, on their page or by mail.
          */
         post: operations["answerQuestion"];
         delete?: never;
@@ -244,6 +244,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/closeAnswers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * No longer reads what customers answer
+         * @description The app stops writing from the company's mail address and reading what customers answer. Answers go on arriving there, for people to read.
+         */
+        post: operations["closeAnswers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/closeInbox": {
         parameters: {
             query?: never;
@@ -295,7 +315,7 @@ export interface paths {
         put?: never;
         /**
          * Change important details of the company
-         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only.
+         * @description Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only.
          */
         post: operations["confirmCompany"];
         delete?: never;
@@ -1384,6 +1404,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/openAnswers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reads what customers answer
+         * @description Lets the app write from the company's own mail address, such as office@, and read what customers answer to its mails: a yes to a quote, a question, a word about a payment. It leaves all other mail there alone. The address has to be on the company's own mail server.
+         */
+        post: operations["openAnswers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openInbox": {
         parameters: {
             query?: never;
@@ -1678,6 +1718,26 @@ export interface paths {
          * @description Says something to the app's agent. The answer comes live and is in getTalk. Not for an AI: it is the conversation itself.
          */
         post: operations["say"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sendAgain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sent a mail again
+         * @description Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one. getDocument lists the mails and why one came back.
+         */
+        post: operations["sendAgain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2152,6 +2212,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -2493,6 +2554,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -3001,6 +3063,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -3115,6 +3179,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -3220,12 +3286,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -3241,8 +3307,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -3452,6 +3543,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -3566,6 +3659,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -3671,12 +3766,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -3692,8 +3787,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -3723,6 +3843,8 @@ export interface operations {
                     yes: boolean;
                     /** @description the optional lines they took, by their number on the paper */
                     chosen?: number[];
+                    /** @description where they said so by mail: that mail, from getDocument's replies */
+                    reply?: number;
                 };
             };
         };
@@ -3899,6 +4021,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -4013,6 +4137,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -4118,12 +4244,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -4139,8 +4265,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -4444,6 +4595,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -4558,6 +4711,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -4663,12 +4818,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -4684,8 +4839,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -4892,6 +5072,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -5006,6 +5188,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -5111,12 +5295,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -5132,8 +5316,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -5405,6 +5614,8 @@ export interface operations {
                             /** @description the month it went to the tax advisor with */
                             handed?: string;
                             at: string;
+                            /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
                             totals: {
                                 groups: {
                                     /**
@@ -5519,6 +5730,8 @@ export interface operations {
                                 /** @description days it is overdue */
                                 late?: number;
                                 handed?: string;
+                                /** @description the last mail about it did not arrive: gone, full or refused */
+                                back?: string;
                             }[];
                             /** @description days it is overdue */
                             late?: number;
@@ -5624,12 +5837,12 @@ export interface operations {
                                 /** @description the customer can say yes to the quote there */
                                 accept?: boolean;
                             };
-                            /** @description what the customer said there */
+                            /** @description what the customer said, on that page or by mail */
                             replies: {
                                 id: number;
-                                /** @description accepted, declined, question or withdrawn: they take their yes back */
+                                /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                                 kind: string;
-                                /** @description as they typed it */
+                                /** @description as they typed it, or as it stands in their mail */
                                 name: string;
                                 /** @description their own words */
                                 text?: string;
@@ -5645,8 +5858,33 @@ export interface operations {
                                 terms?: string;
                                 sentTo?: string;
                                 answeredAt?: string;
+                                subject?: string;
+                                /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                                means?: string;
+                                /** @description what they attached */
+                                files?: {
+                                    file: number;
+                                    name: string;
+                                    made?: boolean;
+                                }[];
                                 at: string;
                                 note?: string;
+                            }[];
+                            /** @description what went out about it, word for word, and whether it came back */
+                            mails: {
+                                id: number;
+                                /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                                kind: string;
+                                to: string;
+                                subject: string;
+                                text: string;
+                                at: string;
+                                /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                                back?: string;
+                                /** @description it came back and was sent once more */
+                                again?: boolean;
+                                /** @description their mailbox was full, and it goes out once more by itself the next day */
+                                soon?: boolean;
                             }[];
                         };
                         /** @description the new draft, when it is written again */
@@ -5768,6 +6006,56 @@ export interface operations {
             };
         };
     };
+    closeAnswers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what is sent there is read by itself */
+                        addresses: string[];
+                        /** @description this person can set up an address with openInbox */
+                        can: boolean;
+                        /** @description what stands behind the @ */
+                        domain?: string;
+                        /** @description a good name for one: an address the company has already, else the usual one */
+                        name?: string;
+                        answers: {
+                            /** @description where the answers of customers go: the company's own mail address */
+                            address?: string;
+                            /** @description the app writes from this address and reads what customers answer to its mails; false: whoever has the mailbox reads them there */
+                            read: boolean;
+                            /** @description this person can change that with openAnswers and closeAnswers */
+                            can: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     closeInbox: {
         parameters: {
             query?: never;
@@ -5798,6 +6086,14 @@ export interface operations {
                         domain?: string;
                         /** @description a good name for one: an address the company has already, else the usual one */
                         name?: string;
+                        answers: {
+                            /** @description where the answers of customers go: the company's own mail address */
+                            address?: string;
+                            /** @description the app writes from this address and reads what customers answer to its mails; false: whoever has the mailbox reads them there */
+                            read: boolean;
+                            /** @description this person can change that with openAnswers and closeAnswers */
+                            can: boolean;
+                        };
                     };
                 };
             };
@@ -5999,6 +6295,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -6113,6 +6411,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -6218,12 +6518,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -6239,8 +6539,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -6801,6 +7126,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -6915,6 +7242,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -7020,12 +7349,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -7041,8 +7370,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -7247,6 +7601,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -7361,6 +7717,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -7466,12 +7824,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -7487,8 +7845,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -7770,6 +8153,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -7884,6 +8269,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -7989,12 +8376,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -8010,8 +8397,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -8203,6 +8615,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -8587,6 +9000,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -9646,6 +10060,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -9760,6 +10176,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -9865,12 +10283,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -9886,8 +10304,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -10104,6 +10547,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -10532,6 +10976,14 @@ export interface operations {
                         domain?: string;
                         /** @description a good name for one: an address the company has already, else the usual one */
                         name?: string;
+                        answers: {
+                            /** @description where the answers of customers go: the company's own mail address */
+                            address?: string;
+                            /** @description the app writes from this address and reads what customers answer to its mails; false: whoever has the mailbox reads them there */
+                            read: boolean;
+                            /** @description this person can change that with openAnswers and closeAnswers */
+                            can: boolean;
+                        };
                     };
                 };
             };
@@ -10946,6 +11398,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description what we got from them, newest first */
                         bills: {
@@ -11223,6 +11677,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description what was bought for it */
                         bills: {
@@ -12098,6 +12554,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -12212,6 +12670,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -12317,12 +12777,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -12338,8 +12798,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -12819,6 +13304,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                     };
                 };
@@ -13182,6 +13669,8 @@ export interface operations {
                             name: string;
                             city?: string;
                         }[];
+                        /** @description whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody */
+                        crm?: string;
                     };
                 };
             };
@@ -13837,6 +14326,56 @@ export interface operations {
             };
         };
     };
+    openAnswers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description what is sent there is read by itself */
+                        addresses: string[];
+                        /** @description this person can set up an address with openInbox */
+                        can: boolean;
+                        /** @description what stands behind the @ */
+                        domain?: string;
+                        /** @description a good name for one: an address the company has already, else the usual one */
+                        name?: string;
+                        answers: {
+                            /** @description where the answers of customers go: the company's own mail address */
+                            address?: string;
+                            /** @description the app writes from this address and reads what customers answer to its mails; false: whoever has the mailbox reads them there */
+                            read: boolean;
+                            /** @description this person can change that with openAnswers and closeAnswers */
+                            can: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     openInbox: {
         parameters: {
             query?: never;
@@ -13868,6 +14407,14 @@ export interface operations {
                         domain?: string;
                         /** @description a good name for one: an address the company has already, else the usual one */
                         name?: string;
+                        answers: {
+                            /** @description where the answers of customers go: the company's own mail address */
+                            address?: string;
+                            /** @description the app writes from this address and reads what customers answer to its mails; false: whoever has the mailbox reads them there */
+                            read: boolean;
+                            /** @description this person can change that with openAnswers and closeAnswers */
+                            can: boolean;
+                        };
                     };
                 };
             };
@@ -14069,6 +14616,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -14183,6 +14732,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -14288,12 +14839,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -14309,8 +14860,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -15400,6 +15976,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description what was bought for it */
                         bills: {
@@ -15526,6 +16104,58 @@ export interface operations {
                             at: string;
                         }[];
                         running: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    sendAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the mail, from getDocument's mails */
+                    id: number;
+                    /** @description the right address; left out: the one the customer has now, or the same as before */
+                    to?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                        kind: string;
+                        to: string;
+                        subject: string;
+                        text: string;
+                        at: string;
+                        /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
+                        /** @description it came back and was sent once more */
+                        again?: boolean;
+                        /** @description their mailbox was full, and it goes out once more by itself the next day */
+                        soon?: boolean;
                     };
                 };
             };
@@ -15732,6 +16362,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -15846,6 +16478,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -15951,12 +16585,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -15972,8 +16606,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -16181,6 +16840,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -16295,6 +16956,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -16400,12 +17063,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -16421,8 +17084,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -17707,6 +18395,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -17821,6 +18511,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -17926,12 +18618,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -17947,8 +18639,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -18143,6 +18860,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -18531,6 +19249,7 @@ export interface operations {
                             credit?: boolean;
                             debit?: boolean;
                             paid?: boolean;
+                            cash?: boolean;
                             customer?: string;
                             refers?: string;
                             foreign?: {
@@ -18779,6 +19498,8 @@ export interface operations {
                     id: number;
                     /** @description a day, such as 2026-03-31; empty: none */
                     until: string;
+                    /** @description where they said so by mail: that mail, from getDocument's replies */
+                    reply?: number;
                 };
             };
         };
@@ -18955,6 +19676,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -19069,6 +19792,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -19174,12 +19899,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -19195,8 +19920,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -19409,6 +20159,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -19523,6 +20275,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -19628,12 +20382,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -19649,8 +20403,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };
@@ -19913,6 +20692,8 @@ export interface operations {
                         /** @description the month it went to the tax advisor with */
                         handed?: string;
                         at: string;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
                         totals: {
                             groups: {
                                 /**
@@ -20027,6 +20808,8 @@ export interface operations {
                             /** @description days it is overdue */
                             late?: number;
                             handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
                         }[];
                         /** @description days it is overdue */
                         late?: number;
@@ -20132,12 +20915,12 @@ export interface operations {
                             /** @description the customer can say yes to the quote there */
                             accept?: boolean;
                         };
-                        /** @description what the customer said there */
+                        /** @description what the customer said, on that page or by mail */
                         replies: {
                             id: number;
-                            /** @description accepted, declined, question or withdrawn: they take their yes back */
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
                             kind: string;
-                            /** @description as they typed it */
+                            /** @description as they typed it, or as it stands in their mail */
                             name: string;
                             /** @description their own words */
                             text?: string;
@@ -20153,8 +20936,33 @@ export interface operations {
                             terms?: string;
                             sentTo?: string;
                             answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
                             at: string;
                             note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
                         }[];
                     };
                 };

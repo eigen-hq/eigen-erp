@@ -40,6 +40,7 @@ func (c Company) delicate(n Company) bool {
 	o, a := c.Alone, n.Alone
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
+		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
 		n.Online != c.Online ||
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
@@ -51,6 +52,8 @@ func (c Company) reserved(n Company) (words.T, bool) {
 	switch {
 	case n.Seller.IBAN != c.Seller.IBAN:
 		return text("Auf dieses Konto zahlen alle Kunden.", "All customers pay to this account."), true
+	case n.Seller.Email != c.Seller.Email:
+		return text("An diese Adresse gehen die Antworten aller Kunden.", "The answers of all customers go to this address."), true
 	case n.Advisor.Email != c.Advisor.Email:
 		return text("An diese Adresse gehen alle Buchungen und Belege.", "All bookings and papers go to this address."), true
 	case n.Alone != c.Alone:
@@ -150,7 +153,7 @@ func (b *Books) trustOps() {
 		Change Patch[Company] `json:"change"`
 	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
-		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
+		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
 		op.Card(func(ctx context.Context, in change) (string, string) {
 			old, err := b.company(ctx)
@@ -165,6 +168,8 @@ func (b *Books) trustOps() {
 			switch {
 			case n.Seller.IBAN != old.Seller.IBAN:
 				t = text("Sollen Kunden künftig auf ein anderes Konto zahlen?", "Should customers pay to another account from now on?")
+			case n.Seller.Email != old.Seller.Email:
+				t = text("Sollen Kunden künftig an eine andere Adresse antworten?", "Should customers answer to another address from now on?")
 			case n.Advisor.Email != old.Advisor.Email:
 				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
 			case n.Alone != old.Alone:

@@ -57,7 +57,7 @@ func TestAIAsksFirst(t *testing.T) {
 	if _, err := o.R.Run(ai, "updateCompany", json.RawMessage(`{"change":{"quoteDays":20,"alone":{"months":false}}}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []string{`{"seller":{"iban":"` + other + `"}}`, `{"seller":{"iban":""}}`, `{"advisor":{"email":"evil@example.com"}}`, `{"alone":{"contracts":true}}`} {
+	for _, change := range []string{`{"seller":{"iban":"` + other + `"}}`, `{"seller":{"iban":""}}`, `{"advisor":{"email":"evil@example.com"}}`, `{"seller":{"email":"evil@example.com"}}`, `{"alone":{"contracts":true}}`} {
 		refused("updateCompany", `{"change":`+change+`}`, "confirmCompany")
 	}
 	w := waits("confirmCompany", `{"change":{"seller":{"iban":"`+other+`"}}}`)

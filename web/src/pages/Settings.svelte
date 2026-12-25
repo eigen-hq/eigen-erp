@@ -6,6 +6,7 @@
   import Look from "@cell/app/Look.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, type In } from "../lib.ts";
+  import Answers from "../parts/Answers.svelte";
   import Howto from "../parts/Howto.svelte";
   import Num from "../parts/Num.svelte";
   import Paper from "../parts/Paper.svelte";
@@ -97,7 +98,7 @@
       <div class="stack">
         {#if v.gaps.length}<section class="card need"><p>{t("Damit Rechnungen gültig sind, fehlt noch:", "For invoices to be valid, this is still missing:")}</p><ul class="gaps">{#each v.gaps as g (g.name)}<li>{g.says}</li>{/each}</ul></section>{/if}
         <section class="card form">
-          {#each fields as f (f[0])}<label class={["field", f[2], missing.has(f[0]) && "miss"]}><span>{f[1]}</span><input value={f[0] === "iban" ? (c.seller.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ") : (c.seller[f[0]] ?? "")} readonly={locked && f[0] === "iban"} onchange={(e) => save({ seller: { [f[0]]: e.currentTarget.value.trim() } })} />{#if locked && f[0] === "iban"}{@render only()}{/if}</label>{/each}
+          {#each fields as f (f[0])}<label class={["field", f[2], missing.has(f[0]) && "miss"]}><span>{f[1]}</span><input value={f[0] === "iban" ? (c.seller.iban ?? "").replace(/(.{4})(?=.)/g, "$1 ") : (c.seller[f[0]] ?? "")} readonly={locked && (f[0] === "iban" || f[0] === "email")} onchange={(e) => save({ seller: { [f[0]]: e.currentTarget.value.trim() } })} />{#if locked && (f[0] === "iban" || f[0] === "email")}{@render only()}{/if}</label>{/each}
         </section>
         <section class="card stack">
           <div class="field"><span>{t("Logo", "Logo")}</span>
@@ -160,6 +161,7 @@
         <p class="mute small tip">{t("Wer privat online zusagt, kann meist 14 Tage lang widerrufen und muss das vorher lesen können. Sobald euer Text hier steht, dürfen auch Privatleute online annehmen und dort widerrufen. Einen passenden Text hat eure Kammer (HWK oder IHK). Bis dahin sagen sie per Mail zu.", "Private customers who accept online can usually withdraw for 14 days, and must be able to read so before. Once your text is here, they may accept online too, and withdraw there. Your chamber (HWK or IHK) has a text that fits. Until then they accept by mail.")}</p>
       </section>
     {/if}
+    <Answers />
   {:else if on === "tax"}
     <section class="card form">
       <p class="ct">{t("Eure Steuerberatung", "Your tax advisor")}</p>

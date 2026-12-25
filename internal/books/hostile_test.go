@@ -399,7 +399,7 @@ func TestSentOnce(t *testing.T) {
 	o := newOffice(t)
 	var mu sync.Mutex
 	n := 0
-	o.Post = func(context.Context, mail.Out) error { mu.Lock(); n++; mu.Unlock(); return nil }
+	o.Post = func(context.Context, mail.Who, mail.Out) error { mu.Lock(); n++; mu.Unlock(); return nil }
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	var all sync.WaitGroup
 	for range 8 {
@@ -784,7 +784,7 @@ func TestIssuedInvoiceStays(t *testing.T) {
 func TestNumbersWithoutGap(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
-	o.Post = func(context.Context, mail.Out) error { return nil }
+	o.Post = func(context.Context, mail.Who, mail.Out) error { return nil }
 	var ids []int64
 	for range 24 {
 		ids = append(ids, do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`).Document.ID)
@@ -835,7 +835,7 @@ func TestRemindedOnce(t *testing.T) {
 	o.statement(sales.On(2026, 4, 19), 1000000)
 	var mu sync.Mutex
 	n := 0
-	o.Post = func(context.Context, mail.Out) error { mu.Lock(); n++; mu.Unlock(); return nil }
+	o.Post = func(context.Context, mail.Who, mail.Out) error { mu.Lock(); n++; mu.Unlock(); return nil }
 	var all sync.WaitGroup
 	for range 8 {
 		all.Go(func() { _, _ = o.R.Run(o.ctx, "sendReminder", json.RawMessage(`{"documents":[`+num(i.ID)+`]}`)) })

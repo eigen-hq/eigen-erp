@@ -419,7 +419,8 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 		if in.Message != "" {
 			m.Text = in.Message
 		}
-		return b.mailFiles(ctx, in.To, m, made)
+		m.To = in.To
+		return b.mailFiles(ctx, in.Month, m, made)
 	})
 	return err
 }
@@ -427,7 +428,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 // mailLimit is what one mail carries: most mailboxes refuse more than 25 MB, and sending makes files a third larger.
 const mailLimit = 15 << 20
 
-func (b *Books) mailFiles(ctx context.Context, to string, m Mail, list []files.File) error {
+func (b *Books) mailFiles(ctx context.Context, month string, m Mail, list []files.File) error {
 	var parts [][]int64
 	size := int64(mailLimit)
 	for _, f := range list {
@@ -442,7 +443,7 @@ func (b *Books) mailFiles(ctx context.Context, to string, m Mail, list []files.F
 		if len(parts) > 1 {
 			x.Subject += fmt.Sprintf(" (%d von %d)", i+1, len(parts))
 		}
-		if err := b.mail(ctx, to, "", x, ids...); err != nil {
+		if err := b.mail(ctx, Sent{Kind: mailMonth, Ref: "month/" + month}, x, ids...); err != nil {
 			return unsent("Der Monat ist noch hier.", "The month is still here.", err)
 		}
 	}

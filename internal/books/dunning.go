@@ -57,6 +57,7 @@ func (b *Books) dunningOps() {
 		func(ctx context.Context, in struct {
 			ID    int64     `json:"id" jsonschema:"the invoice"`
 			Until sales.Day `json:"until"`
+			Reply int64     `json:"reply,omitempty" jsonschema:"where they said so by mail: that mail, from getDocument's replies"`
 		}) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
 			if err != nil {
@@ -64,6 +65,9 @@ func (b *Books) dunningOps() {
 			}
 			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.settled(ctx, d.ID, in.Reply); err != nil {
 				return DocumentView{}, err
 			}
 			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"wait_until": in.Until.String()}); err != nil {
@@ -200,7 +204,7 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
-	if err := b.mail(ctx, v.Mail.To, v.Letter.Buyer.Contact, v.Mail, f.ID, docs[0].PDF); err != nil {
+	if err := b.mail(ctx, Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact}, v.Mail, f.ID, docs[0].PDF); err != nil {
 		return v, unsent(v.Name, v.Name, err)
 	}
 	v.Sent = true
@@ -251,9 +255,16 @@ func (b *Books) chase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	talking, err := b.talking(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range l {
 		if maybe[ref("document", d.ID)] {
 			continue // money came in that could be theirs: that question comes first
+		}
+		if talking[ref("document", d.ID)] {
+			continue // they never got it, or they wrote and it is our turn: a reminder would be rude
 		}
 		days, err := store.All[string](ctx, b.DB, `SELECT day FROM reminder WHERE document=? ORDER BY day`, d.ID)
 		if err != nil {

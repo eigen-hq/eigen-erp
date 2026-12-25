@@ -12,6 +12,7 @@ import Payments from "./Payments.svelte";
 import Order from "./Order.svelte";
 import Reminder from "./Reminder.svelte";
 import Reply from "./Reply.svelte";
+import Returned from "./Returned.svelte";
 import Unread from "./Unread.svelte";
 
 const send = { de: "Senden", en: "Send" }, sent = { de: "Ist unterwegs.", en: "It is on its way." };
@@ -39,5 +40,9 @@ cards({
   withdrawn: seen,
   question: { card: Reply, yes: { de: "Antworten", en: "Answer" }, did: { de: "Die Antwort ist unterwegs.", en: "The answer is on its way." } },
   answerQuestion: { card: Reply, yes: { de: "Antworten", en: "Answer" }, did: { de: "Die Antwort ist unterwegs.", en: "The answer is on its way." } },
+  saidYes: { card: Reply, yes: { de: "Zusage notieren", en: "Note their yes" }, did: { de: "Glückwunsch! Der Auftrag gehört euch.", en: "Congratulations! The job is yours." } },
+  saidNo: { card: Reply, yes: { de: "Absage notieren", en: "Note their no" }, did: { de: "Schade. Notiert.", en: "A pity. Noted." } },
+  pays: { card: Reply, yes: { de: "So lange warten", en: "Wait until then" }, did: { de: "Gut, ich warte noch.", en: "All right, I will wait." } },
+  sendAgain: { card: Returned, yes: { de: "Erneut senden", en: "Send again" }, did: sent },
   confirmCompany: { card: Company, yes: { de: "Ja, so ändern", en: "Yes, change it" }, did: { de: "Ist geändert.", en: "It is changed." } },
 });

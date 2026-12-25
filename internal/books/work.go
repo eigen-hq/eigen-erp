@@ -126,7 +126,9 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 	return b.propose(ctx, desk.Proposal{Op: "confirmCompany", Kind: "alone", Ref: "alone/" + p.Kind, Rank: 5}, in, title, why, without)
 }
 
-// collect takes bills out of the shared mailboxes an admin let us into, such as invoices@.
+// collect reads the mailboxes an admin let us into: bills that come to an address such as invoices@, and
+// what customers answer to our mails. The app's own takes no mail from anybody, but the mail server puts
+// its word there when a mail of ours did not arrive.
 func (b *Books) collect(ctx context.Context) error {
 	list, err := b.Cell.Shared(ctx)
 	if err != nil {
@@ -135,19 +137,23 @@ func (b *Books) collect(ctx context.Context) error {
 		}
 		return err
 	}
+	if err := b.collectFrom(ctx, b.Cell.Post, ""); err != nil {
+		slog.Warn("mailbox", "address", b.Cell.Post.Address, "error", err)
+	}
 	for _, address := range list {
-		if err := b.collectFrom(ctx, address); err != nil {
+		box, err := b.Cell.SharedBox(address, "")
+		if err == nil {
+			err = b.collectFrom(ctx, box, address)
+		}
+		if err != nil {
 			slog.Warn("mailbox", "address", address, "error", err)
 		}
 	}
 	return nil
 }
 
-func (b *Books) collectFrom(ctx context.Context, address string) error {
-	box, err := b.Cell.SharedBox(address, "")
-	if err != nil {
-		return err
-	}
+// collectFrom reads what came since the last time. address is empty for the app's own mailbox.
+func (b *Books) collectFrom(ctx context.Context, box *mail.Box, address string) error {
 	x, err := box.Open(ctx)
 	if err != nil {
 		return err
@@ -156,60 +162,104 @@ func (b *Books) collectFrom(ctx context.Context, address string) error {
 	at, err := store.All[struct {
 		Valid int64 `json:"valid"`
 		UID   int64 `json:"uid"`
-	}](ctx, b.DB, `SELECT valid, uid FROM x_mailbox WHERE address=?`, address)
+		Bills bool  `json:"bills"`
+	}](ctx, b.DB, `SELECT valid, uid, bills FROM x_mailbox WHERE address=?`, box.Address)
 	if err != nil {
 		return err
 	}
 	var place mail.Place
+	bills := address != ""
 	if len(at) > 0 {
 		place = mail.Place{Valid: uint32(at[0].Valid), Next: uint32(at[0].UID)} //nolint:gosec // it came from there
+		bills = bills && at[0].Bills
 	}
-	folders, err := x.Folders()
-	if err != nil {
-		return err
-	}
-	inbox := mail.Role(folders, "inbox") // of the shared mailbox, not of the app's own
-	if inbox == "" {
-		return nil
+	inbox := "INBOX"
+	if address != "" { // of the shared mailbox, not of the app's own
+		folders, err := x.Folders()
+		if err != nil {
+			return err
+		}
+		if inbox = mail.Role(folders, "inbox"); inbox == "" {
+			return nil
+		}
 	}
 	heads, now, err := x.Since(inbox, place, b.Now().AddDate(0, -1, 0))
 	if err != nil {
 		return err
 	}
 	for _, h := range heads {
-		full, err := x.Read([]uint32{h.UID})
-		if err != nil {
+		if err := b.open(ctx, x, h, address, bills); err != nil {
 			return err
 		}
-		for _, raw := range full {
-			m, err := mail.Parse(raw.Body)
-			if err != nil {
-				slog.Warn("mail", "error", err)
-				continue
-			}
-			if err := b.fromMail(ctx, address, m); err != nil {
-				return err
-			}
-		}
-		if err := b.kept(ctx, address, place.Valid, now.Valid, h.UID+1); err != nil {
+		if err := b.kept(ctx, box.Address, now.Valid, h.UID+1); err != nil {
 			return err
 		}
 	}
-	return b.kept(ctx, address, place.Valid, now.Valid, now.Next)
+	return b.kept(ctx, box.Address, now.Valid, now.Next)
 }
 
-func (b *Books) kept(ctx context.Context, address string, _, valid, next uint32) error {
+// open looks at who wrote and what about, and reads the mail itself only when it is for us.
+func (b *Books) open(ctx context.Context, x *mail.Conn, h mail.Raw, address string, bills bool) error {
+	head, err := mail.Parse(h.Body)
+	if err != nil {
+		slog.Warn("mail", "error", err)
+		return nil
+	}
+	var on *Sent
+	if address != "" && head.Returned == nil {
+		if on, err = b.answers(ctx, head); err != nil {
+			return err
+		}
+	}
+	if head.Returned == nil && on == nil && !bills {
+		return nil // somebody else's mail
+	}
+	full, err := x.Read([]uint32{h.UID})
+	if err != nil {
+		return err
+	}
+	for _, raw := range full {
+		m, err := mail.Parse(raw.Body)
+		switch {
+		case err != nil:
+			slog.Warn("mail", "error", err)
+			err = nil // nobody can read it, and those after it are read all the same
+		case m.Returned != nil:
+			err = b.cameBack(ctx, *m.Returned)
+		case on != nil:
+			err = b.wrote(ctx, *on, m)
+		case bills:
+			err = b.fromMail(ctx, address, m)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Books) kept(ctx context.Context, address string, valid, next uint32) error {
 	_, _, err := b.DB.Exec(ctx, `INSERT INTO x_mailbox (address, valid, uid) VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET valid=excluded.valid, uid=excluded.uid`, address, valid, next)
+	return err
+}
+
+// A mail is read once, whichever mailbox it lies in.
+func (b *Books) seen(ctx context.Context, m mail.Mail) (bool, error) {
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM x_mail WHERE id=?`, m.ID)
+	return m.ID != "" && n > 0, err
+}
+
+func (b *Books) saw(ctx context.Context, m mail.Mail) error {
+	_, _, err := b.DB.Exec(ctx, `INSERT OR IGNORE INTO x_mail (id, at) VALUES (?,?)`, m.ID, b.stamp())
 	return err
 }
 
 // billFiles are the kinds of files a bill comes as.
 var billFiles = []string{".pdf", ".xml", ".jpg", ".jpeg", ".png", ".webp"}
 
-// fromMail takes the bills out of one mail. A mail is read once, whichever mailbox it lies in.
+// fromMail takes the bills out of one mail.
 func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error {
-	seen, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM x_mail WHERE id=?`, m.ID)
-	if err != nil || seen > 0 && m.ID != "" {
+	if seen, err := b.seen(ctx, m); err != nil || seen {
 		return err
 	}
 	ctx = store.Begin(ctx, &store.Act{Op: "takeIn", Title: text("Beleg aus einer Mail geholt", "Took a bill out of a mail")})
@@ -231,8 +281,7 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 			slog.Warn("mail", "file", a.Name, "error", err)
 		}
 	}
-	_, _, err = b.DB.Exec(ctx, `INSERT OR IGNORE INTO x_mail (id, at) VALUES (?,?)`, m.ID, b.stamp())
-	return err
+	return b.saw(ctx, m)
 }
 
 // Prompt tells the agent who it is here.

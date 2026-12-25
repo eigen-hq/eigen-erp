@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 const parts = [
   ["/", "/income", "/income/17", "/income/new", "/p/18", "/p/18?do=yes", "/p/14", "/regular", "/customers"],
   ["/people/5", "/expenses", "/expenses/18", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/2026-11"],
-  ["/years/2026", "/settings", "/settings/terms", "/settings/reminders", "/settings/customers", "/settings/tax", "/settings/alone", "/settings/look"],
+  ["/years/2026", "/settings", "/settings/terms", "/settings/prices", "/settings/reminders", "/settings/customers", "/settings/tax", "/settings/alone", "/settings/look"],
 ];
 
 for (const tone of ["dark", "light"] as const)

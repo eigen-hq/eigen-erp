@@ -52,6 +52,7 @@ type howtoFacts struct {
 	Admins    []string             `json:"admins"`
 	Model     bool                 `json:"model"`
 	Mailboxes []string             `json:"mailboxes"`
+	Answers   string               `json:"answers,omitempty"`
 	Accounts  []paper.HowtoAccount `json:"accounts"`
 	Numbers   [2]string            `json:"numbers"`
 	Format    string               `json:"format"`
@@ -79,6 +80,7 @@ var howtoNames = []struct {
 	{"format", text("Art der Rechnungen", "the format of invoices")},
 	{"reminders", text("Mahnungen", "reminders")},
 	{"mailboxes", text("Postfächer für Rechnungen", "mailboxes for bills")},
+	{"answers", text("Postfach für Antworten von Kunden", "the mailbox customers answer to")},
 	{"accounts", text("Bankkonten", "bank accounts")},
 	{"hours", text("Herkunft der Stunden", "where hours come from")},
 	{"text", text("Arbeitsweise des Programms", "how the app works")},
@@ -201,7 +203,7 @@ func (b *Books) howtoFacts(ctx context.Context, c Company, last howtoFacts) (how
 	s, a := c.Seller, c.Advisor
 	f := howtoFacts{
 		Seller: [8]string{s.Name, s.Street, s.Zip, s.City, s.Country, s.Register, s.TaxNumber, s.VatID},
-		Tax:    c.Tax, Start: max(a.Start, 1), Advisor: [3]string{a.Name, a.Email, string(a.Chart)}, Admins: []string{}, Model: b.AI.Ready(), Mailboxes: last.Mailboxes, Accounts: []paper.HowtoAccount{},
+		Tax:    c.Tax, Start: max(a.Start, 1), Advisor: [3]string{a.Name, a.Email, string(a.Chart)}, Admins: []string{}, Model: b.AI.Ready(), Mailboxes: last.Mailboxes, Answers: last.Answers, Accounts: []paper.HowtoAccount{},
 		Numbers: [2]string{c.Numbers.Invoice, c.Numbers.Quote}, Format: c.Terms.Format, Reminders: c.Reminders, Alone: c.Alone, URL: b.Config.URL, Text: paper.HowtoText(),
 	}
 	people, err := b.Auth.People(ctx)
@@ -213,17 +215,27 @@ func (b *Books) howtoFacts(ctx context.Context, c Company, last howtoFacts) (how
 			f.Admins = append(f.Admins, p.Name)
 		}
 	}
-	if b.Demo {
-		f.Mailboxes = slices.Clone(b.pretend)
-	} else if l, err := b.Cell.Shared(ctx); err == nil {
-		f.Mailboxes = l
-	} else if !errors.Is(err, cell.ErrOff) {
-		slog.Info("mailboxes not seen", "error", err)
-	} else {
-		f.Mailboxes = nil
+	boxes := b.pretend
+	if !b.Demo {
+		boxes, err = b.Cell.Shared(ctx)
 	}
-	if f.Mailboxes == nil {
-		f.Mailboxes = []string{}
+	if err == nil || errors.Is(err, cell.ErrOff) {
+		f.Mailboxes, f.Answers = []string{}, ""
+		for _, a := range boxes {
+			x, err := b.box(ctx, a)
+			if err != nil {
+				return f, err
+			}
+			if x.Bills {
+				f.Mailboxes = append(f.Mailboxes, a)
+			}
+			if x.Writes && strings.EqualFold(a, strings.TrimSpace(s.Email)) {
+				f.Answers = a
+			}
+		}
+	} else {
+		slog.Info("mailboxes not seen", "error", err)
+		f.Mailboxes = append([]string{}, f.Mailboxes...)
 	}
 	slices.Sort(f.Mailboxes)
 	accounts, err := b.accounts(ctx)
@@ -287,7 +299,7 @@ func (b *Books) writeHowto(ctx context.Context, c Company) error {
 	h.Small, h.Every, h.Later, h.Paid = c.Tax.Small, c.Tax.Every, c.Tax.Later, c.Tax.Paid
 	h.Start = strings.Fields(monthName(fmt.Sprintf("2026-%02d", f.Start), "de"))[0]
 	h.Advisor = paper.HowtoAdvisor{Name: c.Advisor.Name, Email: c.Advisor.Email, Chart: string(c.Advisor.Chart)}
-	h.Admins, h.Model, h.Mailboxes, h.Accounts, h.Hours = f.Admins, f.Model, f.Mailboxes, f.Accounts, f.Hours
+	h.Admins, h.Model, h.Mailboxes, h.Answers, h.Accounts, h.Hours = f.Admins, f.Model, f.Mailboxes, f.Answers, f.Accounts, f.Hours
 	people, err := b.Auth.People(ctx)
 	if err != nil {
 		return err

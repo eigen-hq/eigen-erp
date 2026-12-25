@@ -15,7 +15,9 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/mail"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
@@ -326,6 +328,26 @@ func (d *demo) receipt(ago int, x expense.Doc, more store.Set, slip ...string) {
 	})
 }
 
+// reply lets a customer answer the mail with a paper, and prepares our answer the way the model would.
+func (d *demo) reply(customer, title, text, draft string) {
+	ctx := d.as(0)
+	on, err := store.One[Sent](ctx, d.DB, sentCols+`WHERE kind='paper' AND ref=(SELECT 'document/'||id FROM document WHERE title=?) ORDER BY id DESC LIMIT 1`, title)
+	d.fail(err)
+	d.asker = func(context.Context, *ai.Client, ai.Req) (meant, error) {
+		return meant{Means: meansQuestion, Answer: draft}, nil
+	}
+	defer func() { d.asker = nil }()
+	who := customers[customer]
+	d.rule(func(ctx context.Context) error {
+		return d.wrote(ctx, on, mail.Mail{ID: "1@" + customer + ".example", From: mail.Who{Name: who.Contact, Address: who.Email}, Subject: "Re: " + on.Subject, Text: text})
+	})
+	id, err := store.One[int64](ctx, d.DB, `SELECT max(id) FROM reply`)
+	d.fail(err)
+	_, err = d.Jobs.Drop(ctx, "answer", itoa(int(id)))
+	d.fail(err)
+	d.rule(func(ctx context.Context) error { return d.readAnswer(ctx, documentID{id}) })
+}
+
 // yes accepts every card of a kind.
 func (d *demo) yes(kind string) {
 	l, err := store.All[int64](d.ctx, d.DB, `SELECT id FROM proposal WHERE state='open' AND kind=? ORDER BY id`, kind)
@@ -345,6 +367,7 @@ func (d *demo) plan() {
 			"look": m{"color": "#1f5b46"}, "terms": m{"days": 14, "rate": 68}, "greeting": "Viele Grüße aus der Werkstatt\nMia Sommer",
 			"advisor": m{"name": "Frau Kern", "email": "kern@kanzlei-kern.example", "chart": "03", "office": 29098, "client": 55003}}})
 		d.do("setNextNumber", m{"kind": "invoice", "next": 41})
+		d.do("openAnswers", m{})
 		d.do("savePartner", m{"change": m{"party": sales.Party{Name: "Jonas Becker", City: "Köln", Country: "DE"}, "staff": true, "ibans": []string{iban("37050198", 5551212)}}})
 		d.do("savePartner", m{"change": m{"party": customers["library"], "terms": m{"days": 30, "format": "xrechnung"}}})
 		d.do("savePartner", m{"change": m{"party": customers["kaya"], "private": true}})
@@ -368,6 +391,10 @@ func (d *demo) plan() {
 	d.on(12, func() {
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["lindgren"], "title": "Neue Theke", "down": 30, "lines": []sales.Line{flat("Theke aus Eiche mit Glasaufsatz", 640000), line("Einbau", 24000, "hour", 6800), {Title: "Beleuchtung unter der Platte", Qty: amount.One, Unit: "flat", Price: 58000, Optional: true}}})
 		d.do("sendDocument", m{"id": id})
+	})
+	d.on(1, func() { // they simply answer the mail
+		d.reply("lindgren", "Neue Theke", "Hallo Frau Sommer,\n\ndas Angebot gefällt uns sehr. Ginge die Theke auch in Nussbaum statt Eiche? Und bis wann müssten wir uns entscheiden?\n\nViele Grüße\nAnna Lindgren",
+			"Ja, die Theke bauen wir Ihnen auch in Nussbaum. Der Preis ändert sich dadurch [? um wie viel ?]. An das Angebot halten wir uns bis zum "+d.day(-18).Text("de")+".")
 	})
 	d.on(9, func() { // nobody has answered it yet
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["klee"], "title": "Lesetreppe", "lines": []sales.Line{flat("Lesetreppe mit Sitzkissen und Stauraum", 312000), line("Aufbau", 10000, "hour", 6800)}})

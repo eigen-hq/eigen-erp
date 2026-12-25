@@ -41,6 +41,7 @@ type Howto struct {
 	Admins, People    []string
 	Model             bool // a model reads papers
 	Mailboxes         []string
+	Answers           string // the address whose mail from customers the app reads
 	Accounts          []HowtoAccount
 	Invoice, Quote    string // patterns of numbers
 	XRechnung         bool

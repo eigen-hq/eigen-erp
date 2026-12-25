@@ -62,7 +62,7 @@ func newOffice(t *testing.T) *office {
 		Setup: func(k *app.Kit) error {
 			o.Books = New(k)
 			o.Now = func() time.Time { return o.now }
-			o.Post = func(_ context.Context, m mail.Out) error { o.mails = append(o.mails, m); return nil }
+			o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
 			return nil
 		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
@@ -315,6 +315,20 @@ func TestReminders(t *testing.T) {
 	// The last statement is old: it asks for a new one before it reminds anyone.
 	o.card("statement")
 	o.statement(sales.On(2026, 3, 29), 1000000)
+	o.job(o.chase)
+	// They wrote: nobody is reminded before their mail is answered.
+	o.card("reminder")
+	o.job(func(ctx context.Context) error {
+		return o.wrote(ctx, Sent{Ref: ref("document", i.Document.ID)}, mail.Mail{ID: "riss@cafe.example", From: mail.Who{Address: "anna@cafe.example"}, Subject: "Re: Rechnung", Text: "Die Platte hat einen Riss."})
+	})
+	q := o.card("question")
+	o.job(o.chase)
+	for _, c := range o.cards() {
+		if c.Kind == "reminder" {
+			t.Fatalf("a reminder instead of an answer: %+v", c)
+		}
+	}
+	do[any](o, "declineProposal", `{"id":`+num(q.ID)+`}`)
 	o.job(o.chase)
 	p := o.card("reminder")
 	n := len(o.mails)
@@ -730,7 +744,7 @@ func TestReadsPhoto(t *testing.T) {
 	}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`).Files[0].Expense
 	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
 	e := do[ExpenseView](o, "getExpense", `{"id":`+num(id)+`}`)
-	if pictures != 1 || e.ReadBy != "model" || e.Name != "Taxi Krause" || e.Expense.Gross != 2350 || e.Day != "2026-02-27" || e.State != fine || e.Doc.Splits[0].Category != "travel" {
+	if pictures != 1 || e.ReadBy != "model" || e.Name != "Taxi Krause" || e.Expense.Gross != 2350 || e.Day != "2026-02-27" || e.State != fine || e.Doc.Splits[0].Category != "travel" || e.How != "cash" || e.Expense.Paid != 2350 {
 		t.Fatalf("%d pictures, %+v", pictures, e.Expense)
 	}
 }
