@@ -31,8 +31,8 @@ folder on the desk.
 - **Pictures before tables.** The money on the account as a curve that goes on into the next weeks.
   Invoices on their way as papers on a time line. A project as a glass that fills. A month as a folder
   that is complete, or shows the gap.
-- **It says what it did, and everything can be taken back**, except what the law forbids to take back: an
-  issued invoice is cancelled with a second paper, never changed.
+- **It says what it did, and everything can be taken back**, except what the law forbids to take back (an
+  issued invoice is cancelled with a second paper, never changed) and what somebody outside already has.
 
 ## Who decides what
 

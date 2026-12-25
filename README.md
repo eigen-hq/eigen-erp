@@ -29,7 +29,7 @@ The name is a working title. In the code it is only `erp`.
   DATEV with every paper. Without a tax advisor it works out the VAT return and writes the file for ELSTER.
 
 Numbers are computed by rules with tests, never written by the model. An invoice that went out
-never changes; it is cancelled with a second paper. What goes out can be taken back for ten seconds.
+never changes; it is cancelled with a second paper. What stays in the house can be taken back; what goes out waits for a yes.
 
 What a person can do on a page, their own assistant can do over MCP, and an app over HTTP
 (`POST /api/<operation>`, described at `/api/openapi.json`): there is one list of operations behind all three.

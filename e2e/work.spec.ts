@@ -58,7 +58,7 @@ test("a supplier has a new account: what was prepared stops, and one answer says
   await card(page, /^Werkzeug Maier KG bezahlen/);
   await page.getByRole("button", { name: "Vorbereiten" }).click();
   await expect(page).toHaveURL(/\/expenses/);
-  await page.getByRole("button", { name: "Codes zeigen" }).first().click();
+  await page.getByRole("button", { name: /^Codes? zeigen/ }).first().click();
   await expect(page.getByText("NL91 ABNA 0417 1643 00")).toBeVisible();
 });
 
@@ -136,9 +136,10 @@ test("hours on a project become an invoice", async ({ page }) => {
 test("the month goes to the tax advisor with its files", async ({ page }) => {
   await card(page, / an Frau Kern schicken/);
   await page.getByRole("button", { name: "Übergeben" }).click();
-  await expect(undo(page)).toBeVisible();
+  // The tax advisor has the papers now, so nothing offers to take that back.
+  await expect(page.locator("[aria-live=polite]").getByText("Der Monat ist übergeben.")).toBeVisible();
+  await expect(undo(page)).toHaveCount(0);
   await page.goto("/months");
-  // The page changes by itself once the mail has really gone.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
 });
 
@@ -148,6 +149,8 @@ test("without a tax advisor the VAT is there to be reported, with a file for ELS
   await page.goto("/months");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Die Umsatzsteuer für \S+ ist zu melden\.$/);
   await page.getByRole("link", { name: /ans Finanzamt/ }).click();
+  // The month was handed over a moment ago, so the tax advisor has most likely reported it.
+  await page.getByText("Doch selbst melden").click();
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Datei laden" }).click()]);
   expect(file.suggestedFilename()).toMatch(/^Umsatzsteuer \S+ \d{4}\.xml$/);
   await page.getByText("Die Zahlen im Einzelnen").click();
