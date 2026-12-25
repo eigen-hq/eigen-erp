@@ -5,6 +5,7 @@ package cell
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -247,19 +248,32 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return b.next.RoundTrip(r)
 }
 
+// Tool is a tool of another app.
+type Tool struct {
+	ai.Tool
+	// Title names it for people, in their language where the app knows it.
+	Title string
+	// Reads: the app says it changes nothing.
+	Reads bool
+}
+
 // OtherTools lists the other apps' tools this person may use, named <app>_<tool>.
-func (c *Cell) OtherTools(ctx context.Context) ([]ai.Tool, error) {
+func (c *Cell) OtherTools(ctx context.Context) ([]Tool, error) {
 	s, err := c.session(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-	var out []ai.Tool
+	var out []Tool
 	for t, err := range s.Tools(ctx, nil) {
 		if err != nil {
 			return out, err
 		}
-		out = append(out, ai.Tool{Name: t.Name, About: t.Description, Schema: t.InputSchema})
+		x := Tool{Tool: ai.Tool{Name: t.Name, About: t.Description, Schema: t.InputSchema}, Title: t.Title}
+		if h := t.Annotations; h != nil {
+			x.Reads, x.Title = h.ReadOnlyHint, cmp.Or(x.Title, h.Title)
+		}
+		out = append(out, x)
 	}
 	return out, nil
 }
@@ -298,6 +312,10 @@ func (c *Cell) Use(ctx context.Context, tool string, in, out any) error {
 			return err
 		}
 		return json.Unmarshal(raw, out)
+	}
+	if raw, ok := out.(*json.RawMessage); ok && !json.Valid([]byte(text.String())) {
+		*raw, err = json.Marshal(text.String()) // plain words
+		return err
 	}
 	return json.Unmarshal([]byte(text.String()), out)
 }

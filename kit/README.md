@@ -30,6 +30,13 @@ set it so.
 A card from a talk belongs to who asked. What the agent prepares by itself is
 everyone's, unless `Proposal.For` names someone.
 
+**The agent works in the company's other apps too,** as the person it talks
+with: one tool, `useOtherApp`, lists what they offer (`access.appTools` in the
+manifest says which). In an app built on this kit it may do what it may do at
+home, and what leaves the house becomes a card there; the yes is given there,
+never from here. In any other app it only reads. A link to a thing in another
+app is `<its address>/to/company/12`.
+
 **Everything is logged and undone.** Triggers in the database write down every
 change with the operation, the person and the way it came in. Nobody has to
 think of it. `undo` takes back any act; an operation that must not be taken
@@ -51,6 +58,7 @@ deletes a person's data for good: the entry stays, its content goes.
 | `files` | files by their SHA-256, unchanged for good |
 | `mail` | any mailbox over IMAP and SMTP: read, send, take apart |
 | `cell` | the platform: `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
+| `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell) |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
 | `who` | the person and the way in the context: `who.From(ctx)` |
 | `fault` | an error a person understands: what happened, why, what helps |

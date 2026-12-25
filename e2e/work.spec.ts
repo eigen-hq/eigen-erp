@@ -122,5 +122,10 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await c.getByRole("button", { name: "Eintragen" }).click();
   await expect(c).toBeHidden();
   await page.goto("/expenses");
-  await expect(page.locator("a.row", { hasText: "Taxi Krause" })).toContainText("23,50");
+  const row = page.locator("a.row", { hasText: "Taxi Krause" });
+  await expect(row).toContainText("23,50");
+  // Another app leads here by what it is, not by our address for it.
+  const own = (await row.getAttribute("href"))!;
+  await page.goto(`/to/expense/${own.split("/").pop()}`);
+  await expect(page).toHaveURL(new RegExp(`${own}$`));
 });

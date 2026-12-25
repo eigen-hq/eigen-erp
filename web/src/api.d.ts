@@ -5006,6 +5006,10 @@ export interface operations {
                             lang: string;
                         };
                         app: string;
+                        /** @description the app's name for people */
+                        title: string;
+                        /** @description where the app is; <url>/to/company/12 opens the thing with this ref */
+                        url: string;
                         version: string;
                         /** @description the company's name; empty: nobody said it yet */
                         company: string;
