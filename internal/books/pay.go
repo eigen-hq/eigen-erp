@@ -512,8 +512,7 @@ func (b *Books) payDue(ctx context.Context) error {
 	}
 	switch {
 	case len(fresh) == 1 && len(refs) == 1:
-		why.De += " Dorthin ging noch nie etwas. Hast du das bestellt?"
-		why.En += " Nothing ever went there before. Did you order that?"
+		why = text("In den nächsten Tagen fällig. Das Geld geht zum ersten Mal auf "+spaced(to)+". Hast du das bestellt?", "Due in the next days. The money goes to "+spaced(to)+" for the first time. Did you order that?")
 	case len(fresh) > 0:
 		why.De += " Zum ersten Mal auf dieses Konto: " + strings.Join(fresh, ", ") + ". Hast du das bestellt?"
 		why.En += " For the first time to this account: " + strings.Join(fresh, ", ") + ". Did you order that?"

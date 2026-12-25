@@ -2035,7 +2035,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare transfers
-         * @description Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes.
+         * @description Prepares transfers for what listPayables shows: a QR code for the banking app each, and one file for the bank with all of them. No money moves: a person carries it out at the bank, and the statement tells us when it left. Where you ask before, name the account of each. A bill with two accounts in question is refused: chooseAccount asks and prepares it with the same yes.
          */
         post: operations["preparePayments"];
         delete?: never;

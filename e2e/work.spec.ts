@@ -214,7 +214,7 @@ test("who does not keep the books hands in what they paid, and the money comes b
   await own.request.post(new URL("/auth/as/jonas", test.info().project.use.baseURL).href);
   const his = await own.newPage(), main = his.getByRole("main");
   await his.goto(new URL("/", test.info().project.use.baseURL).href);
-  const money = /^Du bekommst [\d,]+ € zurück\.$/, h1 = main.getByRole("heading", { level: 1 });
+  const money = /^Du bekommst [\d,]+\s€ zurück\.$/, h1 = main.getByRole("heading", { level: 1 });
   await expect(h1).toHaveText(money);
   const before = await h1.textContent();
 

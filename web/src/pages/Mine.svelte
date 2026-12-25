@@ -4,7 +4,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, either, exact, greeting, iban, plural, standOf, titleOf, type Bill, type Mine } from "../lib.ts";
+  import { api, either, eur, greeting, iban, plural, standOf, titleOf, type Bill, type Mine } from "../lib.ts";
   import Bills from "../parts/Bills.svelte";
   import Drop from "../parts/Drop.svelte";
   import MyAccount from "../parts/MyAccount.svelte";
@@ -17,7 +17,7 @@
   const asks = $derived((m?.receipts ?? []).filter((r) => r.state === "ask"));
   const rows = $derived((m?.receipts ?? []).map((r): Bill => ({ id: r.id, state: "ok", name: titleOf(r), text: r.trip ? r.trip.purpose : r.shop ? r.text : "", day: r.date || undefined, at: r.at, gross: r.euros ?? r.gross ?? 0, paid: 0, how: "", page: r.pages[0] })));
   const stand = (b: Bill) => standOf(m!.receipts.find((r) => r.id === b.id)!);
-  const checks = $derived(m?.checking ? t(`${m.back ? "Weitere " : ""}${exact(m.checking)} sieht sich vorher ${either(m.keepers)} an.`, `${either(m.keepers)} looks at ${m.back ? "another " : ""}${exact(m.checking)} first.`) : "");
+  const checks = $derived(m?.checking ? t(`${m.back ? "Weitere " : ""}${eur(m.checking)} sieht sich vorher ${either(m.keepers)} an.`, `${either(m.keepers)} looks at ${m.back ? "another " : ""}${eur(m.checking)} first.`) : "");
   const where = $derived(m?.back && m.iban ? t(`Das Geld kommt mit der nächsten Überweisung auf dein Konto ${iban(m.iban)}.`, `The money comes to your account ${iban(m.iban)} with the next transfer.`) : "");
 
   const touch = matchMedia("(pointer: coarse)").matches; // nothing to drag from
@@ -40,7 +40,7 @@
   {:else}
     <header class="head">
       <p class="eyebrow">{greeting()}, {first(me.person.name)}.</p>
-      <h1 class="headline">{m.back ? t(`Du bekommst ${exact(m.back)} zurück.`, `You get ${exact(m.back)} back.`) : m.checking ? t(`${exact(m.checking)} sind eingereicht.`, `${exact(m.checking)} is handed in.`) : m.receipts.length ? t("Alles ist erledigt.", "Everything is settled.") : t("Hast du etwas für die Firma bezahlt?", "Did you pay for something for the company?")}</h1>
+      <h1 class="headline">{m.back ? t(`Du bekommst ${eur(m.back)} zurück.`, `You get ${eur(m.back)} back.`) : m.checking ? t(`${eur(m.checking)} sind eingereicht.`, `${eur(m.checking)} is handed in.`) : m.receipts.length ? t("Alles ist erledigt.", "Everything is settled.") : t("Hast du etwas für die Firma bezahlt?", "Did you pay for something for the company?")}</h1>
       {#if where || checks}<p class="lead">{[where, checks].filter(Boolean).join(" ")}</p>{:else if !m.receipts.length}<p class="lead">{t("Gib den Beleg hier ab, dann bekommst du dein Geld zurück.", "Hand in the receipt here, and you get your money back.")}</p>{/if}
     </header>
 
