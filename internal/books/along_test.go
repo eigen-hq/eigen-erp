@@ -46,7 +46,7 @@ func TestAlong(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	d := do[DocumentView](o, "billProject", `{"project":`+id+`,"until":"2026-02-28","sheet":"names","costs":true,"markup":10}`)
-	if d.Costs != 1 || d.Hours != 9 || len(d.Document.Doc.Lines) != 2 || d.Document.Doc.Lines[1].Title != "Nussbaum" || d.Document.Doc.Lines[1].Price != 22000 || d.Document.Net != 76000 {
+	if d.Costs != 1 || d.Hours != 9000 || len(d.Document.Doc.Lines) != 2 || d.Document.Doc.Lines[1].Title != "Nussbaum" || d.Document.Doc.Lines[1].Price != 22000 || d.Document.Net != 76000 {
 		t.Fatalf("%+v", d)
 	}
 	if s := do[ProjectView](o, "getProject", `{"id":`+id+`}`).Sum; s.Costs != 10000 || s.OpenSum != 11000 || !said(s.PassOn) {
@@ -100,7 +100,7 @@ func TestAlong(t *testing.T) {
 	// Written again it bills the same once more, with a list of its own. Its cancellation carries nothing along.
 	c := do[Cancelled](o, "cancelInvoice", `{"id":`+num(d.ID)+`,"again":true}`)
 	n := o.paper(c.Draft)
-	if len(c.Cancellation.Doc.With) != 0 || n.Costs != 1 || n.Hours != 9 || len(n.Doc.With) != 2 || n.Doc.Sheet != sales.Names {
+	if len(c.Cancellation.Doc.With) != 0 || n.Costs != 1 || n.Hours != 9000 || len(n.Doc.With) != 2 || n.Doc.Sheet != sales.Names {
 		t.Fatalf("%+v %+v", c.Cancellation.Doc, n)
 	}
 	if _, err := o.R.Run(o.ctx, "deleteDraft", json.RawMessage(`{"id":`+num(n.ID)+`}`)); err != nil {
@@ -108,7 +108,7 @@ func TestAlong(t *testing.T) {
 	}
 	// The next time it goes the same way without a word, and costs alone are enough.
 	n = do[DocumentView](o, "billProject", `{"project":`+id+`,"until":"2026-02-28"}`)
-	if n.Costs != 1 || n.Hours != 9 || n.Doc.Sheet != sales.Names || n.Document.Net != 76000 {
+	if n.Costs != 1 || n.Hours != 9000 || n.Doc.Sheet != sales.Names || n.Document.Net != 76000 {
 		t.Fatalf("%+v", n)
 	}
 	o.day(2026, 3, 21)

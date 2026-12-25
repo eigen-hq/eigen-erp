@@ -209,7 +209,7 @@ type DocumentView struct {
 	Agreed    *Agreed        `json:"agreed,omitempty" jsonschema:"on an accepted quote: what they said yes to"`
 	Related   []DocumentLine `json:"related" jsonschema:"the quote, the invoices or the cancellation that belong to it"`
 	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
-	Hours     int            `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
+	Hours     amount.Qty     `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
 	Costs     int            `json:"costs,omitempty" jsonschema:"how many of the project's costs it bills on"`
 	Usual     vat.Key        `json:"usual,omitempty" jsonschema:"on a draft: the tax a line gets when nobody says another"`
 	More      []Cost         `json:"more,omitempty" jsonschema:"on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on"`
@@ -884,9 +884,11 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.More, err = b.more(ctx, c, d, false); err != nil {
 		return v, err
 	}
-	if v.Hours, err = store.One[int](ctx, b.DB, `SELECT coalesce(sum(minutes),0)/60 FROM worked WHERE document=?`, id); err != nil {
+	minutes, err := store.One[int](ctx, b.DB, `SELECT coalesce(sum(minutes),0) FROM worked WHERE document=?`, id)
+	if err != nil {
 		return v, err
 	}
+	v.Hours = hours(minutes)
 	if due, err := sales.ParseDay(d.Due); err == nil && !due.IsZero() && d.Kind == sales.Invoice && d.State == open {
 		v.Late = max(0, due.Until(b.Today()))
 	}

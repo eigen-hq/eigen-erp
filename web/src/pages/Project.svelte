@@ -89,6 +89,11 @@
           {#if !all && byDay.length > 5}<button class="b sm" onclick={() => (all = true)}>{t(`Alle ${byDay.length} Tage zeigen`, `Show all ${byDay.length} days`)}</button>{/if}
         </div>
       </section>
+    {:else if d.elsewhere && p.state === "open"}
+      <section class="card">
+        <p class="ct">{t("Wer wann daran gearbeitet hat", "Who worked on it when")}</p>
+        <p class="t2">{t("Noch niemand. Wer in eurer Zeiterfassung Stunden auf dieses Projekt bucht, steht gleich danach hier.", "Nobody yet. Whoever books hours on this project in your time tracking is here a moment later.")}</p>
+      </section>
     {/if}
     {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={9} /></section>{/if}
     <section class="card">

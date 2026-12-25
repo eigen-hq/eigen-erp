@@ -2,6 +2,7 @@ package books
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ func (b *Books) work() {
 	jobs.Handle(r, "due", 1, 2, func(ctx context.Context, _ struct{}) error { return b.dueAnew(ctx) })
 
 	r.Daily("contracts", 6, -1, b.billContracts)
-	r.Daily("unbilled", 7, -1, b.billMonth)
+	r.Daily("unbilled", 7, -1, func(ctx context.Context) error { return cmp.Or(b.fetchHours(ctx), b.billMonth(ctx)) })
 	r.Daily("reminders", 8, -1, b.chase)
 	r.Daily("quotes", 9, -1, b.askAll)
 	r.Daily("drafts", 9, -1, b.wakeDrafts)

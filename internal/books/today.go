@@ -61,7 +61,10 @@ const ahead = 60 // days the outlook goes
 func (b *Books) todayOps() {
 	op.Add(b.R, op.Op{Name: "getToday", Kind: op.Read, Title: text("Lage ansehen", "See how things stand"),
 		About: "How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person."},
-		func(ctx context.Context, _ app.None) (Today, error) { return b.today(ctx) })
+		func(ctx context.Context, _ app.None) (Today, error) {
+			b.freshAll(ctx)
+			return b.today(ctx)
+		})
 }
 
 func (b *Books) today(ctx context.Context) (Today, error) {

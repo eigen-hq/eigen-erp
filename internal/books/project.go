@@ -2,14 +2,10 @@ package books
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
-	"github.com/eigen-hq/eigen-kit/cell"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -186,6 +182,9 @@ func (b *Books) projectView(ctx context.Context, id int64) (ProjectView, error) 
 			v.Elsewhere = w.Source
 		}
 	}
+	if v.Elsewhere == "" {
+		v.Elsewhere = b.hoursApp(ctx)
+	}
 	if v.Papers, err = b.documents(ctx, `d.project=?`, id); err != nil {
 		return v, err
 	}
@@ -255,6 +254,7 @@ func (b *Books) projectOps() {
 			Partner int64  `json:"partner,omitempty"`
 			Text    string `json:"text,omitempty"`
 		}) (list, error) {
+			b.freshAll(ctx)
 			state := in.State
 			if state == "unbilled" {
 				state = ""
@@ -273,7 +273,10 @@ func (b *Books) projectOps() {
 		})
 	op.Add(b.R, op.Op{Name: "getProject", Kind: op.Read, Title: text("Projekt ansehen", "See a project"),
 		About: "One project with its booked time, invoices and what was bought for it."},
-		func(ctx context.Context, in documentID) (ProjectView, error) { return b.projectView(ctx, in.ID) })
+		func(ctx context.Context, in documentID) (ProjectView, error) {
+			b.fresh(ctx, in.ID)
+			return b.projectView(ctx, in.ID)
+		})
 	op.Add(b.R, op.Op{Name: "saveProject", Kind: op.Write, Title: text("Projekt gespeichert", "Saved a project"),
 		About: "Adds a project or changes one: customer, price by the hour or fixed, planned time, who leads it, whether it is done. Where the cell has an app for working time, people can book on it there right away."},
 		edit(b, func(ctx context.Context, in struct {
@@ -428,7 +431,7 @@ func (b *Books) projectOps() {
 			return b.view(ctx, id)
 		})
 	op.Add(b.R, op.Op{Name: "fetchTime", Kind: op.Write, Title: text("Zeiten abgeholt", "Fetched time"),
-		About: "Fetches the time people booked on projects in the cell's app for working time. The page does it by itself when someone looks at projects."},
+		About: "Fetches the time people booked on projects in the cell's app for working time. It happens by itself every morning and whenever someone looks at projects, so nobody has to ask for it."},
 		func(ctx context.Context, in struct {
 			Project int64 `json:"project,omitempty" jsonschema:"left out: all open ones"`
 		}) (struct{}, error) {
@@ -436,7 +439,7 @@ func (b *Books) projectOps() {
 				b.syncProject(ctx, in.Project)
 				return struct{}{}, nil
 			}
-			ids, err := store.All[int64](ctx, b.DB, `SELECT id FROM project WHERE state='open'`)
+			ids, err := b.openProjects(ctx)
 			for _, id := range ids {
 				if !b.syncProject(ctx, id) {
 					break
@@ -633,126 +636,4 @@ func (b *Books) nothingToBill(ctx context.Context, p Project) error {
 		return fault.New(409, "nothing-to-bill", "Hier ist noch nichts abzurechnen. | Auf dieses Projekt hat noch niemand Zeit gebucht. | Buch die erste Zeit, oder schreib eine Rechnung über einen festen Betrag.", "There is nothing to bill here yet. | Nobody has booked time on this project. | Book the first time, or write an invoice for a fixed sum.")
 	}
 	return fault.New(409, "nothing-to-bill", "Hier ist gerade nichts abzurechnen. | Alles steht schon auf einer Rechnung. | Sobald etwas dazukommt, geht es hier weiter.", "There is nothing to bill here right now. | Everything is on an invoice already. | Once something is added, it goes on from here.")
-}
-
-// The cell's app for working time is reached through its tools, whichever app it is. It offers
-// keepProject, listProjectTime and markTimeBilled; without one, time is booked here.
-
-const ourName = "erp"
-
-// use calls another app's tool, named as it is there, and says which app that was. cell.ErrOff: the cell has no such app.
-func (b *Books) use(ctx context.Context, name string, in, out any) (string, error) {
-	t, err := b.tool(ctx, name)
-	if err == nil {
-		err = b.Cell.Use(ctx, t, in, out)
-	}
-	if err != nil {
-		if !errors.Is(err, cell.ErrOff) && !errors.Is(err, errAway) {
-			slog.Warn("other app", "tool", name, "error", err)
-		}
-		return "", err
-	}
-	a, _, _ := strings.Cut(t, "_")
-	return a, nil
-}
-
-func (b *Books) tellProject(ctx context.Context, id int64) {
-	p, err := b.project(ctx, id)
-	if err != nil {
-		return
-	}
-	customer := ""
-	if x, err := b.partner(ctx, p.Partner); err == nil {
-		customer = x.Name
-	}
-	// An activity's name is its id too: what was booked keeps the name it was booked under.
-	type activity struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	}
-	does := []activity{}
-	for _, a := range p.Activities {
-		does = append(does, activity{a, a})
-	}
-	b.use(ctx, "keepProject", map[string]any{"source": ourName, "externalId": itoa(int(p.ID)), "number": p.Number, "name": p.Name, "customer": customer, "billable": p.Billing != "none",
-		"open": p.State == "open", "activities": does, "managers": p.Managers, "url": b.Config.URL + "/projects/" + itoa(int(p.ID))}, nil) //nolint:errcheck // use has written it down, and the next look at the project tries again
-}
-
-// syncProject fetches the time booked on a project elsewhere. false: there is no such app.
-func (b *Books) syncProject(ctx context.Context, id int64) bool {
-	var out struct {
-		Entries []struct {
-			ID     string `json:"id"`
-			Person struct {
-				Username, Name string
-			} `json:"person"`
-			Date     string `json:"date"`
-			Minutes  int    `json:"minutes"`
-			Activity string `json:"activity"`
-			Note     string `json:"note"`
-			Billable bool   `json:"billable"`
-			State    string `json:"state"`
-		} `json:"entries"`
-	}
-	from := b.Today().AddDate(-1, 0, 0).Format(time.DateOnly)
-	source, err := b.use(ctx, "listProjectTime", map[string]any{"source": ourName, "externalId": itoa(int(id)), "from": from, "to": b.Today().Plus(1).String(), "state": "all"}, &out)
-	if errors.Is(err, cell.ErrOff) || errors.Is(err, errAway) {
-		return false
-	}
-	if err != nil { // most likely it does not know the project yet, such as when that app came later
-		b.tellProject(ctx, id)
-		return true
-	}
-	ctx = store.Begin(ctx, &store.Act{Op: "fetchTime", Title: text("Zeiten abgeholt", "Fetched time")})
-	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
-		seen := map[string]bool{}
-		for _, t := range out.Entries {
-			seen[t.ID] = true
-			if _, err := tx.ExecContext(ctx, `INSERT INTO worked (project, sub, person, day, minutes, activity, note, billable, source, external, approved, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-				ON CONFLICT(source, external) WHERE external<>'' DO UPDATE SET person=excluded.person, day=excluded.day, minutes=excluded.minutes, activity=excluded.activity, note=excluded.note, billable=excluded.billable, approved=excluded.approved
-				WHERE document IS NULL`, id, "", t.Person.Name, t.Date, t.Minutes, t.Activity, t.Note, t.Billable, source, t.ID, t.State == "approved", b.stamp()); err != nil {
-				return err
-			}
-		}
-		have, err := store.All[Worked](ctx, b.DB, workedCols+`WHERE project=? AND source=? AND document IS NULL AND day>=?`, id, source, from)
-		if err != nil {
-			return err
-		}
-		for _, w := range have {
-			if !seen[w.External] {
-				if err := b.DB.Delete(ctx, "worked", w.ID); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		slog.Error("time", "project", id, "error", err)
-	}
-	return true
-}
-
-type markJob struct {
-	Sub    string   `json:"sub"`
-	IDs    []string `json:"ids"`
-	Number string   `json:"number"`
-	URL    string   `json:"url"`
-	Back   bool     `json:"back"`
-}
-
-// billed tells the app the time came from that it is on an invoice now, unbilled that it is free again.
-func (b *Books) billed(ctx context.Context, doc int64) error   { return b.markTime(ctx, doc, false) }
-func (b *Books) unbilled(ctx context.Context, doc int64) error { return b.markTime(ctx, doc, true) }
-
-func (b *Books) markTime(ctx context.Context, doc int64, back bool) error {
-	ids, err := store.All[string](ctx, b.DB, `SELECT external FROM worked WHERE document=? AND external<>''`, doc)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	d, err := b.document(ctx, doc)
-	if err != nil {
-		return err
-	}
-	return b.Jobs.Add(ctx, "mark", itoa(int(doc)), markJob{who.From(ctx).Sub, ids, d.Number, b.Config.URL + "/income/" + itoa(int(doc)), back}, b.Now())
 }

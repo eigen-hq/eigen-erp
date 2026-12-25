@@ -675,7 +675,7 @@ export interface paths {
         put?: never;
         /**
          * Fetched time
-         * @description Fetches the time people booked on projects in the cell's app for working time. The page does it by itself when someone looks at projects.
+         * @description Fetches the time people booked on projects in the cell's app for working time. It happens by itself every morning and whenever someone looks at projects, so nobody has to ask for it.
          */
         post: operations["fetchTime"];
         delete?: never;

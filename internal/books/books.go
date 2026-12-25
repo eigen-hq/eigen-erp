@@ -57,6 +57,8 @@ type Books struct {
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
 
+	looksMu sync.Mutex
+	looks   map[glance]time.Time
 	toolsMu sync.Mutex
 	tools   map[string]toolList
 
