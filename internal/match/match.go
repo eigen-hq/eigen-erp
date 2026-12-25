@@ -3,6 +3,7 @@
 package match
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,6 +28,11 @@ type Open struct {
 	Name       string
 	IBANs      []string
 	Date, Due  sales.Day
+	// Currency and Printed are the sum on a paper that is not in euros. Rest is then only what it comes
+	// to by an exchange rate, and Spread how far the bank may be from it.
+	Currency string
+	Printed  amount.Cents
+	Spread   amount.Rate
 }
 
 // Part is how much of a payment goes to one paper. Early is what it left out for paying soon.
@@ -41,7 +47,8 @@ type Part struct {
 type Hit struct {
 	Parts []Part `json:"parts"`
 	Sure  bool   `json:"sure"`
-	// Why: number, transfer, person (the same person and sum), several, part, sum.
+	// Why: number, transfer, person (the same person and sum), several, part, sum, currency (a paper
+	// in another currency whose sum can be this one).
 	Why string `json:"why"`
 }
 
@@ -55,9 +62,13 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 		return Hit{}, false
 	}
 	text := e.Text + " " + e.Ref
-	var named, theirs, all []Open
+	var named, theirs, all, abroad []Open
 	for _, o := range open {
-		if o.In != in || o.Rest <= 0 {
+		if o.In != in || o.Rest <= 0 && o.Currency == "" {
+			continue
+		}
+		if o.Currency != "" {
+			abroad = append(abroad, o)
 			continue
 		}
 		if o.Ref != "" && squeeze(o.Ref) == squeeze(e.Ref) && o.Rest == sum {
@@ -104,10 +115,82 @@ func Find(e bank.Entry, open []Open) (Hit, bool) {
 	if len(theirs) > 0 && in && sum < theirs[0].Rest {
 		return Hit{[]Part{{ID: theirs[0].ID, Sum: sum}}, false, "part"}, true
 	}
+	if h, ok := other(e, abroad); ok {
+		return h, true
+	}
 	if one, n := single(all, sum, e.Day); n == 1 && len(theirs) == 0 {
 		return Hit{[]Part{one}, false, "sum"}, true
 	}
 	return Hit{}, false
+}
+
+// A card pays on the day of the bill or a few days later, and some shops send the bill afterwards.
+const (
+	before = 5
+	after  = 14
+	// long is how much later it can still be meant, when a person says so.
+	long = 60
+)
+
+// other finds the paper in another currency that a movement in euros pays. It pays it whole: what
+// the bank took is what the paper cost.
+func other(e bank.Entry, open []Open) (Hit, bool) {
+	sum := e.Sum.Abs()
+	type found struct {
+		Open
+		days        int
+		sure, exact bool
+	}
+	var all []found
+	for _, o := range open {
+		days := o.Date.Until(e.Day)
+		f := found{Open: o, days: max(days, -days)}
+		near := (sum - o.Rest).Abs() <= o.Rest.Percent(o.Spread)
+		f.exact = names(e.Text, o.Printed, o.Currency)
+		soon := days >= -before && days <= after
+		known := person(e, o) || says(e.Text+" "+e.Ref, o.Number)
+		switch {
+		case known && soon && (f.exact || near):
+			f.sure = true
+		case known && days >= -before && days <= long && (f.exact || near || o.Rest == 0):
+		case f.exact && soon:
+		default:
+			continue
+		}
+		all = append(all, f)
+	}
+	if len(all) == 0 {
+		return Hit{}, false
+	}
+	// When the bank names the sum, it is that one and not one that is merely near.
+	if exact := slices.DeleteFunc(slices.Clone(all), func(f found) bool { return !f.exact }); len(exact) > 0 {
+		all = exact
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].sure != all[j].sure {
+			return all[i].sure
+		}
+		return all[i].days < all[j].days
+	})
+	best := all[0]
+	if len(all) > 1 && all[1].sure && (all[1].Printed != best.Printed || all[1].Currency != best.Currency) {
+		best.sure = false // two bills that are nearly the same: only a person can tell
+	}
+	return Hit{[]Part{{ID: best.ID, Sum: sum}}, best.sure, "currency"}, true
+}
+
+// names says whether a text names a sum in a currency: "USD 20.00" or "20,00 $".
+func names(text string, sum amount.Cents, currency string) bool {
+	sign := map[string]string{"USD": "$", "GBP": "£", "JPY": "¥"}[currency]
+	if !strings.Contains(strings.ToUpper(text), currency) && (sign == "" || !strings.Contains(text, sign)) {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return (r < '0' || r > '9') && r != '.' && r != ',' }) {
+		if c, err := amount.Parse(strings.Trim(w, ".,")); err == nil && c == sum {
+			return true
+		}
+	}
+	return false
 }
 
 // squeeze keeps letters and digits: "RE 2026-0042" and "re2026/0042" are the same number.

@@ -62,3 +62,45 @@ func TestFind(t *testing.T) {
 		t.Errorf("a late discount: %+v", hit)
 	}
 }
+
+func TestOtherCurrency(t *testing.T) {
+	dollars := func(id, name, number string, printed amount.Cents, month int, day int) Open {
+		return Open{ID: id, Name: name, Number: number, Currency: "USD", Printed: printed, Rest: amount.Course(107040).Euros(printed), Spread: 600, Date: sales.On(2026, 12, 1).Plus((month-12)*30 + day - 1)}
+	}
+	open := []Open{
+		{ID: "x", Number: "4711", Rest: 1869, Name: "Papier Schulz GmbH", Due: sales.On(2027, 1, 3)},
+		dollars("a", "Linear Orbit, Inc.", "INV-77", 2000, 11, 3),
+		dollars("b", "Linear Orbit, Inc.", "INV-78", 2000, 12, 3),
+		dollars("c", "Figma, Inc.", "F-1", 4500, 12, 5),
+		dollars("d", "Figma, Inc.", "F-2", 4600, 12, 6),
+		{ID: "e", Name: "Atelier Zuber", Currency: "XAF", Printed: 1200000, Date: sales.On(2026, 12, 4)},
+	}
+	for name, c := range map[string]struct {
+		sum       amount.Cents
+		who, text string
+		want      string
+		sure      bool
+	}{
+		"the card two days later":       {-1901, "LINEAR ORBIT INC", "Kartenzahlung", "b", true},
+		"too far from the rate":         {-2301, "LINEAR ORBIT INC", "Kartenzahlung", "", false},
+		"the bank names the dollars":    {-2301, "LINEAR ORBIT INC", "20,00 USD Kurs 0,87", "b", true},
+		"by number":                     {-1880, "PAYPAL", "INV-78", "b", true},
+		"dollars, but someone else":     {-1880, "PAYPAL", "USD 20.00", "b", false},
+		"near, but someone else":        {-1880, "Kiosk", "Kaffee", "", false},
+		"the exact euros of another":    {-1869, "Schulz", "Papier Schulz", "x", true},
+		"two bills nearly the same":     {-4250, "FIGMA", "Abo", "d", false},
+		"and the bank says which":       {-4250, "FIGMA", "Abo USD 45,00", "c", true},
+		"nobody knows what it comes to": {-1830, "Atelier Zuber", "Karte", "e", false},
+	} {
+		hit, _ := Find(bank.Entry{Day: sales.On(2026, 12, 6), Sum: c.sum, Name: c.who, Text: c.text}, open)
+		id := ""
+		if len(hit.Parts) > 0 {
+			if id = hit.Parts[0].ID; hit.Parts[0].Sum != c.sum.Abs() {
+				t.Errorf("%s: a paper is paid with all that left the account: %+v", name, hit)
+			}
+		}
+		if id != c.want || hit.Sure != c.sure {
+			t.Errorf("%s: %+v", name, hit)
+		}
+	}
+}
