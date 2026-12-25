@@ -26,7 +26,7 @@ The name is a working title. In the code it is only `erp`.
 - **Takes over what you have.** Customers, prices and invoices that are not paid yet, from the list your old
   program gives out or from a table of your own.
 - **Closes the month.** It says what is missing, asks for that, and sends the tax advisor bookings for
-  DATEV with every paper.
+  DATEV with every paper. Without a tax advisor it works out the VAT return and writes the file for ELSTER.
 
 Numbers are computed by rules with tests, never written by the model. An invoice that went out
 never changes; it is cancelled with a second paper. What goes out can be taken back for ten seconds.

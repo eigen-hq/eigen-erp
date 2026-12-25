@@ -436,6 +436,9 @@
     gap: 8px 20px;
     min-height: 52px;
   }
+  .office {
+    margin-top: 10px;
+  }
   .line small {
     display: block;
     color: var(--mute);

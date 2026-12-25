@@ -99,7 +99,7 @@ who book their hours and hand in receipts without seeing everybody's money.
    brackets, and with those nothing goes out. A mail that did not arrive is noticed, and nobody is reminded of
    something they never got or while it is our turn to answer.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
-   three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
+   three tones, knows what the law allows. No reminder goes out before it says who writes and where the money goes. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
    out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
@@ -121,7 +121,8 @@ who book their hours and hand in receipts without seeing everybody's money.
    A small business without VAT (§ 19 UStG) is told in time when it is none any more: from January after a year with
    more than 25,000 euros, at once with 100,000. One yes settles the day, also ahead of time. From then on it is the
    day the work was done that decides about the tax on a paper, and an invoice that went out without it is written
-   again (`internal/books/small.go`).
+   again (`internal/books/small.go`). The limits count the whole year, so who starts here within one is asked what came
+   in before.
 6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
    fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
    and it says so.
@@ -133,15 +134,25 @@ gives out, or a table somebody kept: customers, suppliers, prices, invoices that
 
 - **It finds out what a list is.** Which columns mean what is decided by rules (`internal/bring`); only a list with
   names nobody expects goes to the model, which names the columns and reads no row. How it read them is said.
+- **It asks for what it does not find.** A column it needs and cannot name is asked for with the names in the list to
+  tap, and a list of invoices with only sums asks for the last number.
 - **It is shown before it is taken.** What is new, what is known already, what stays out and why. All of it is one act and
   can be taken back at once.
 - **Who is here already is not added twice,** and nothing we know is overwritten: a list fills gaps. Another account
-  than the one we know is not taken.
+  than the one we know is not taken. People are recognised by their VAT ID, by the number the old program gave them, or by
+  name and address. A newer list takes off what it says is paid by now.
 - **An open invoice is here to be paid.** Its revenue, its tax and its booking belong to the program that wrote it, so it
   counts in no month and no year here. Payments find it and reminders go out, the first one always with a yes. Who
   pays tax only once the money comes pays it here. Paid invoices stay where they are.
 - **Without a list, the papers do:** PDFs of the open invoices, read like bills are, but only those we wrote ourselves.
 - **Our numbers go on** from the highest one in the list, as long as nothing was written here and an admin does it.
+
+## Finding things
+
+There is one search (`internal/books/find.go`, `web/src/find.ts`): every word has to stand somewhere in what the row shows,
+in any order, with or without capitals and accents, and a sum is found by how it begins. Pages, the table for Excel and
+an assistant give the same rows for the same words; a test holds both sides to it. Every list goes to Excel as it
+stands, with the columns people sort by.
 
 ## The customer's page
 
