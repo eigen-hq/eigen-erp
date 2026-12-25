@@ -34,7 +34,7 @@ the office itself: operations, work in the background, jobs billed in parts (`st
 
 ## Before you hand over
 
-`make check` and `make e2e`, then look at what you changed: German and English, light and dark, on a desk and at 390 px, with the keyboard, and
+`make check` and `make e2e` (`KEYS=1 make e2e` goes the same ways without a mouse), then look at what you changed: German and English, light and dark, on a desk and at 390 px, and
 standing still with reduced motion. Changed an invoice or its XML: `make validate` runs the official rules.
 
 Language of code, docs and commits: English. Commits: Conventional Commits, small and on one topic.

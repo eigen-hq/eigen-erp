@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@cell/app": "file:kit/web",
-    "@cell/ui": "https://github.com/eigen-hq/eigen-ui/releases/download/v0.4.13/cell-ui-0.4.13.tgz",
+    "@cell/ui": "https://github.com/eigen-hq/eigen-ui/releases/download/v0.4.22/cell-ui-0.4.22.tgz",
     "svelte": "5.59.1"
   },
   "devDependencies": {

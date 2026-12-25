@@ -54,7 +54,7 @@
       {#if all.length > 1}
         <nav aria-label={t("Der Stapel", "The pile")}>
           <span>{t(`${i + 1} von ${all.length}`, `${i + 1} of ${all.length}`)}</span>
-          <span class="dots" role="group" aria-label={t("Alle auf dem Stapel", "All on the pile")}>{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} tabindex={n === i ? 0 : -1} onkeydown={walk} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
+          <span class="dots" role="toolbar" aria-label={t("Alle auf dem Stapel", "All on the pile")}>{#each all as x, n (x.id)}<button class:on={n === i} aria-label={x.title} aria-current={n === i} title={x.title} tabindex={n === i ? 0 : -1} onkeydown={walk} onclick={() => show(n)}><Icon name={icon(x)} size={14} /></button>{/each}</span>
           <button class="b round" aria-label={t("Voriges", "Previous")} onclick={() => show(i - 1)}><Icon name="back" size={14} /></button>
           <button class="b round" aria-label={t("Nächstes", "Next")} onclick={() => show(i + 1)}><Icon name="arrow" size={14} /></button>
         </nav>

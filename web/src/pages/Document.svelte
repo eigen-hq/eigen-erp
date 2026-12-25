@@ -164,6 +164,24 @@
     if (draft) l.push("-", { label: t("Entwurf löschen", "Delete the draft"), bad: true, press: () => act(async () => (await api.deleteDraft({ id }), await go("/income")), t("Gelöscht.", "Deleted.")) });
     return l;
   });
+
+  // What is missing leads to where it is written: one press, also for who only hears the page.
+  type Gap = NonNullable<typeof d>["gaps"][number];
+  const spots: Record<string, string> = {
+    "buyer-name": ".to input",
+    "buyer-address": ".to .who + input + input",
+    "when-done": ".span input[type=date]",
+    "no-lines": ".plus",
+    "line-title": ".what textarea",
+    "line-qty": ".qty input",
+    "line-vat": ".vat select",
+  };
+  const spot = (g: Gap) => spots[g.name] && (g.line ? `.sheet tbody tr:nth-child(${g.line}) ` : ".sheet ") + spots[g.name];
+  function lead(g: Gap) {
+    const field = document.querySelector<HTMLElement>(spot(g) || "nothing");
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+  }
 </script>
 
 <svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), void save().then(() => (sheet = "send")))} />
@@ -188,7 +206,10 @@
               <b>{t("Bevor sie rausgeht", "Before it goes out")}</b>
               <ul>
                 {#each d.gaps as g (g.name + (g.line ?? ""))}
-                  <li>{g.says}{#if g.where === "company"}{" "}<a class="lk" href="/settings">{t("Eintragen", "Enter it")}</a>{/if}</li>
+                  <li>
+                    {#if spot(g)}<button class="lead" onclick={() => lead(g)}>{g.says}</button>
+                    {:else}{g.says}{#if g.where === "company"}{" "}<a class="lk" href="/settings">{t("Eintragen", "Enter it")}</a>{/if}{/if}
+                  </li>
                 {/each}
               </ul>
             </div>
@@ -350,6 +371,17 @@
     display: grid;
     gap: 6px;
     color: var(--t2);
+  }
+  .lead {
+    min-height: 24px;
+    text-align: start;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+    text-underline-offset: 3px;
+  }
+  .lead:hover {
+    color: var(--t1);
   }
   .with {
     padding: 8px;

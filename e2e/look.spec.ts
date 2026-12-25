@@ -1,7 +1,7 @@
 // Every page as people meet it: at a desk and on a phone, in both tones, by keyboard, with a screen
 // reader, with larger letters (WCAG 2.2 AA).
 import { audit } from "@cell/ui/a11y";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./hands.ts";
 
 const pages = ["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18", "/running", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/before", "/months/2027-advance", "/years/now", "/bring",
   "/settings", "/settings/terms", "/settings/prices", "/settings/reminders", "/settings/customers", "/settings/tax", "/settings/alone", "/settings/people", "/settings/look"];

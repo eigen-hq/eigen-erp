@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./hands.ts";
 import { finds } from "../web/src/find.ts";
 
 // One example company, worked through in order, as a person would.
