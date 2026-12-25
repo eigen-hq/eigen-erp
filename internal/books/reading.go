@@ -65,6 +65,9 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		}
 		if now.How == "transfer" && (r.doc.Paid || r.doc.Debit) {
 			now.How = "card"
+			if r.doc.Cash {
+				now.How = "cash"
+			}
 		}
 		return b.judge(ctx, now, r.guess, false)
 	}); err != nil {
@@ -236,7 +239,7 @@ type form struct {
 	} `json:"taxes" jsonschema:"one per tax rate on the paper"`
 	Reverse  bool   `json:"reverse,omitempty" jsonschema:"it says that the buyer owes the tax (reverse charge, Steuerschuldnerschaft des Leistungsempfängers)"`
 	Goods    bool   `json:"goods,omitempty" jsonschema:"it is about things, not about a service"`
-	How      string `json:"how" jsonschema:"transfer: we have to pay it; debit: they collect it (Lastschrift, card on file); card: paid by card; cash: paid in cash"`
+	How      string `json:"how" jsonschema:"transfer: we have to pay it; debit: they collect it (Lastschrift, card on file); card: paid by card (EC, girocard, Visa); cash: paid in cash (bar, Bargeld gegeben, Rückgeld)"`
 	Discount string `json:"discount,omitempty" jsonschema:"per cent off for paying soon (Skonto)"`
 	Within   int    `json:"within,omitempty" jsonschema:"days for that"`
 	Text     string `json:"text" jsonschema:"in at most six words what was bought, in the company's language"`
@@ -321,7 +324,7 @@ func (f form) doc() expense.Doc {
 	}
 	switch f.How {
 	case "card", "cash":
-		d.Paid = true
+		d.Paid, d.Cash = true, f.How == "cash"
 	case "debit":
 		d.Debit = true
 	default:

@@ -104,7 +104,9 @@ func Read(b []byte) (expense.Doc, []File, error) {
 		switch m.TypeCode {
 		case 59, 49:
 			d.Debit = true
-		case 10, 48, 54, 55:
+		case 10:
+			d.Paid, d.Cash = true, true
+		case 48, 54, 55:
 			d.Paid = true
 		}
 	}

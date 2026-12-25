@@ -127,6 +127,7 @@ func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
 		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
+		CRM      string        `json:"crm,omitempty" jsonschema:"whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody"`
 	}
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
 		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
@@ -152,7 +153,9 @@ func (b *Books) partnerOps() {
 			for _, p := range l {
 				known[p.CRM], known[strings.ToLower(p.Name)] = true, true
 			}
-			for _, c := range b.inCRM(ctx, in.Text, 8) {
+			var found []crmCompany
+			found, out.CRM = b.inCRM(ctx, in.Text, 8)
+			for _, c := range found {
 				if !known["company/"+itoa(int(c.ID))] && !known[strings.ToLower(c.Name)] {
 					out.Others = append(out.Others, Other{c.Name, c.City})
 				}

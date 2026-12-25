@@ -562,6 +562,7 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 		return fault.Bad("Wer hat das ausgelegt? | Ich muss wissen, wem das Geld zusteht. | Wähl den Menschen aus.", "Who paid this for the company? | I have to know who the money goes to. | Pick the person.")
 	}
 	d.Paid, d.Debit = e.How == "cash" || e.How == "person", e.How == "card"
+	d.Cash = e.How == "cash"
 	if e.How == "transfer" {
 		d.Paid, d.Debit = false, false
 	}

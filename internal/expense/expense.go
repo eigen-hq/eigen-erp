@@ -97,6 +97,8 @@ type Doc struct {
 	Debit bool `json:"debit,omitempty"`
 	// Paid: it was paid on the spot, as most receipts are.
 	Paid bool `json:"paid,omitempty"`
+	// Cash: and in cash, so it never shows on an account.
+	Cash bool `json:"cash,omitempty"`
 	// Customer is our number there, Refers the invoice a credit note is about.
 	Customer string `json:"customer,omitempty"`
 	Refers   string `json:"refers,omitempty"`
