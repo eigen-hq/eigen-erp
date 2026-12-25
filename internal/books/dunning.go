@@ -138,10 +138,13 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 	}
 	var numbers []string
 	l, list := r.Lang, ""
-	for _, o := range r.Owed {
+	for i, o := range r.Owed {
 		numbers = append(numbers, o.Number)
 		list += text(fmt.Sprintf("Rechnung %s vom %s, fällig am %s: %s\n", o.Number, o.Date.Text("de"), o.Due.Text("de"), o.Rest.Text("de", "EUR")),
 			fmt.Sprintf("Invoice %s of %s, due on %s: %s\n", o.Number, o.Date.Text("en"), o.Due.Text("en"), o.Rest.Text("en", "EUR"))).In(l)
+		if at := b.linkAt(c, docs[i]); at != "" {
+			list += at + "\n"
+		}
 	}
 	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, kindWord(sales.Invoice, l), strings.Join(numbers, ", "))}
 	if v.Mail.To == "" {
@@ -170,6 +173,11 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	c, err := b.company(ctx)
 	if err != nil {
 		return v, err
+	}
+	for _, d := range docs {
+		if v.Mail.Text, err = b.linked(ctx, c, d, v.Mail.Text); err != nil {
+			return v, err
+		}
 	}
 	pdf, err := v.Letter.Letter(b.look(ctx, c))
 	if err != nil {

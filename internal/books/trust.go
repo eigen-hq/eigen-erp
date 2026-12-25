@@ -38,6 +38,7 @@ func (c Company) delicate(n Company) bool {
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Months && !o.Months ||
+		n.Online != c.Online ||
 		a != (Alone{}) && n.Greeting != c.Greeting
 }
 
@@ -64,7 +65,7 @@ func (b *Books) trustOps() {
 		Change Patch[Company] `json:"change"`
 	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
-		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), and what goes out without asking (alone). Only when the person asks for exactly that."},
+		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that."},
 		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
 		op.Card(func(ctx context.Context, in change) (string, string) {
 			old, err := b.company(ctx)
@@ -83,6 +84,8 @@ func (b *Books) trustOps() {
 				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
 			case n.Alone != old.Alone:
 				t = text("Soll ich das künftig ohne Rückfrage verschicken?", "Should I send this without asking from now on?")
+			case n.Online != old.Online:
+				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
 			}
 			return t.In(b.Lang()), "company"
 		}))

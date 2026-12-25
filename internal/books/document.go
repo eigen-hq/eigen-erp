@@ -153,6 +153,8 @@ type DocumentView struct {
 	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
 	Hours     int            `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
 	Page      *paper.Page    `json:"page,omitempty" jsonschema:"word for word what stands on it, when asked for"`
+	Link      *Link          `json:"link,omitempty" jsonschema:"the customer's own page for it, without an account"`
+	Replies   []Reply        `json:"replies" jsonschema:"what the customer said there"`
 }
 
 // Draft is what a person or an AI says about a paper; the rest follows from the company, the customer and arithmetic.
@@ -346,7 +348,7 @@ func (b *Books) documentOps() {
 		})
 	}
 	op.Add(b.R, op.Op{Name: "sendDocument", Kind: op.Reach, Counter: "cancelInvoice", Title: text("Papier verschickt", "Sent a paper"),
-		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones."},
+		About: "Issues a draft (it gets its number and can no longer change) and mails it to the customer as a PDF with the e-invoice inside. Also sends an issued paper once more. Leave out subject and text for the usual ones: they bring the link to the customer's own page, where they can say yes to a quote or find what they need to pay."},
 		b.send, card("%s verschicken", "Send %s"))
 	op.Add(b.R, op.Op{Name: "issueDocument", Kind: op.Final, Counter: "cancelInvoice", Title: text("Papier ausgestellt", "Issued a paper"),
 		About: "Issues a draft without sending it, for someone who hands it over themselves: it gets its number and its PDF and can no longer change."},
@@ -629,7 +631,7 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if due, err := sales.ParseDay(d.Due); err == nil && !due.IsZero() && d.Kind == sales.Invoice && d.State == open {
 		v.Late = max(0, due.Until(b.Today()))
 	}
-	return v, nil
+	return v, b.withLink(ctx, c, p, &v)
 }
 
 func kindWord(k sales.Kind, lang string) string {
@@ -702,7 +704,7 @@ func (b *Books) letter(c Company, p Partner, d Document) Mail {
 		body = pick(fmt.Sprintf("anbei unsere Rechnung %s%s über %s, zahlbar bis %s.\n\nVielen Dank für die gute Zusammenarbeit.", number, about, money, d.Doc.Due.Text(l)),
 			fmt.Sprintf("please find attached our invoice %s%s over %s, due by %s.\n\nThank you for working with us.", number, about, money, d.Doc.Due.Text(l)))
 	}
-	m.Text = pick("Guten Tag", "Hello") + who + ",\n\n" + body + "\n\n" + b.goodbye(c, l)
+	m.Text = pick("Guten Tag", "Hello") + who + ",\n\n" + b.invite(c, p, d, body) + "\n\n" + b.goodbye(c, l)
 	return m
 }
 
@@ -721,7 +723,7 @@ type sendIn struct {
 	ID      int64  `json:"id"`
 	To      string `json:"to,omitempty" jsonschema:"another address than the customer's"`
 	Subject string `json:"subject,omitempty"`
-	Text    string `json:"text,omitempty" jsonschema:"the mail's text; the number … in it is filled in"`
+	Text    string `json:"text,omitempty" jsonschema:"the mail's text; … in it becomes the number, {link} the address of the customer's own page for it"`
 }
 
 func noAddress(name string) error {
@@ -788,6 +790,9 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 	}
 	if in.Text != "" {
 		m.Text = strings.ReplaceAll(in.Text, "…", d.Number)
+	}
+	if m.Text, err = b.linked(ctx, c, d, m.Text); err != nil {
+		return DocumentView{}, err
 	}
 	if err := b.mail(ctx, to, d.Doc.Buyer.Contact, m, d.PDF, d.XML); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), err)
@@ -1011,6 +1016,11 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 }
 
 func (b *Books) copy(ctx context.Context, d Document, kind sales.Kind) (int64, error) {
+	if kind == sales.Invoice {
+		if err := b.taken(ctx, &d); err != nil {
+			return 0, err
+		}
+	}
 	in := d.draft()
 	in.Date, in.Due, in.Intro = sales.Day{}, sales.Day{}, ""
 	more := store.Set{}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/eigen-hq/eigen-erp/internal/books"
@@ -43,6 +44,7 @@ func main() {
 		Setup:      func(k *app.Kit) error { b = books.New(k); return nil },
 		Prompt:     func(context.Context, *app.Kit) string { return books.Prompt },
 		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
+		Public:     func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux) },
 		Demo:       func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
 		DemoPeople: books.DemoPeople, DemoModel: books.DemoModel,
 	})
