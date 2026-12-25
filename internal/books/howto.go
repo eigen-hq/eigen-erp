@@ -298,7 +298,7 @@ func (b *Books) writeHowto(ctx context.Context, c Company) error {
 		}
 	}
 	h.Invoice, h.Quote, h.XRechnung = c.Numbers.Invoice, c.Numbers.Quote, c.Terms.Format == "xrechnung"
-	h.Contracts, h.Remind, h.Months = c.Alone.Contracts, c.Alone.Reminders, c.Alone.Months
+	h.Contracts, h.Remind, h.Ask, h.Months = c.Alone.Contracts, c.Alone.Reminders, c.Alone.Quotes, c.Alone.Months
 	for _, r := range c.Reminders {
 		h.Reminders = append(h.Reminders, paper.HowtoStep(r))
 	}

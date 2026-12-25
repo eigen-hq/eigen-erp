@@ -91,6 +91,7 @@ type Advisor struct {
 type Alone struct {
 	Contracts bool `json:"contracts,omitempty" jsonschema:"invoices of contracts go out by themselves"`
 	Reminders bool `json:"reminders,omitempty" jsonschema:"the first, friendly reminder goes out by itself"`
+	Quotes    bool `json:"quotes,omitempty" jsonschema:"customers are asked once, by itself, about a quote they have not answered"`
 	Months    bool `json:"months,omitempty" jsonschema:"a complete month goes to the tax advisor by itself"`
 }
 

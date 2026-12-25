@@ -13,6 +13,7 @@
   import Dot from "../parts/Dot.svelte";
   import Job from "../parts/Job.svelte";
   import Life, { type Step } from "../parts/Life.svelte";
+  import AskSheet from "../parts/AskSheet.svelte";
   import MailSheet from "../parts/MailSheet.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
   import Paper, { type Change } from "../parts/Paper.svelte";
@@ -59,7 +60,7 @@
     }
   };
 
-  let sheet = $state<"" | "send" | "paid" | "remind" | "cancel" | "part">("");
+  let sheet = $state<"" | "send" | "paid" | "remind" | "ask" | "cancel" | "part">("");
   let again = $state(true), quiet = $state(false);
   const doing = new Doing();
   const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await f(), said && tell(said, { undo: true })));
@@ -96,6 +97,7 @@
     if (d.kind === "quote") {
       return [
         ...first,
+        ...(d.askedAt ? [{ label: t("Nachgefragt", "Asked again"), sub: day(d.askedAt), state: "done" as const }] : []),
         { label: d.state === "declined" ? (said ? t("Vom Kunden abgelehnt", "Declined by the customer") : t("Abgelehnt", "Declined")) : d.state === "accepted" ? (said ? t("Vom Kunden angenommen", "Accepted by the customer") : t("Angenommen", "Accepted")) : t("Antwort", "Answer"), sub: said ? day(said.at) + (said.name ? t(`, durch ${said.name}`, `, by ${said.name}`) : "") + (wanted.length ? t(`, mit ${wanted.join(", ")}`, `, with ${wanted.join(", ")}`) : "") : d.state === "sent" && d.due ? t(`gültig bis ${shortDay(d.due)}`, `valid until ${shortDay(d.due)}`) : undefined, state: d.state === "accepted" || d.state === "declined" ? "done" : d.state === "sent" ? "now" : "next" },
         ...(d.state === "declined" ? [] : [{ label: t("Abgerechnet", "Billed"), sub: !bills.length ? undefined : last ? called(last) : t(`${exact(d.job?.billed ?? 0)} von ${exact(whole)}`, `${exact(d.job?.billed ?? 0)} of ${exact(whole)}`), state: last && last.state !== "draft" ? ("done" as const) : bills.length ? ("now" as const) : d.state === "accepted" ? ("now" as const) : ("next" as const) }]),
       ];
@@ -125,6 +127,7 @@
       if (d.step !== "final") l.push({ label: t("Als Schlussrechnung schreiben", "Make it the final invoice"), hint: t("Zieht ab, was auf Abschläge bezahlt wurde.", "Takes off what was paid on progress invoices."), press: () => change({ step: "final" }) });
     }
     if (draft && !d.step) l.push({ label: d.kind === "quote" ? t("Lieber eine Rechnung", "Make it an invoice") : t("Lieber ein Angebot", "Make it a quote"), press: () => change({ kind: d.kind === "quote" ? "invoice" : "quote" }) });
+    if (d.kind === "quote" && d.state === "sent" && d.sentAt) l.push({ label: t("Nachfragen", "Ask about it"), hint: d.askedAt ? t("Du hast schon einmal gefragt.", "You have asked once already.") : t("Eine freundliche Mail, falls es untergegangen ist.", "A kind mail, in case it got buried."), press: () => (sheet = "ask") });
     if (!draft && d.kind !== "cancellation") l.push({ label: t("Noch einmal senden", "Send again"), press: () => (sheet = "send") });
     if (d.kind !== "cancellation") l.push({ label: t("Als Vorlage nehmen", "Use as a template"), press: () => copy() });
     if (d.link) l.push({ label: t("Link für den Kunden kopieren", "Copy the customer's link"), hint: t("Damit öffnet er das Papier ohne Anmeldung.", "It opens the paper without signing in."), press: share });
@@ -233,6 +236,7 @@
       />
     {:else if sheet === "paid"}<PaidSheet ref="document/{id}" open={rest} onclose={() => (sheet = "")} />
     {:else if sheet === "part"}<PartSheet quote={id} {whole} {left} usual={d.doc.down} onclose={() => (sheet = "")} />
+    {:else if sheet === "ask"}<AskSheet {id} file="{kindOf(d)}.pdf" onclose={() => (sheet = "")} />
     {:else if sheet === "remind"}<ReminderSheet documents={[id]} onclose={() => (sheet = "")} />
     {:else if sheet === "cancel"}
       <Sheet title={t(`${called(d)} stornieren?`, `Cancel ${called(d)}?`)} onclose={() => (sheet = "")}>

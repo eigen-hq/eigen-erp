@@ -40,7 +40,7 @@ func (c Company) delicate(n Company) bool {
 	o, a := c.Alone, n.Alone
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
-		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Months && !o.Months ||
+		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
 		n.Online != c.Online ||
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }

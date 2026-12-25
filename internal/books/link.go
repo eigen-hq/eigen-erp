@@ -449,6 +449,9 @@ func (b *Books) follow(ctx context.Context, d Document, kind string, reply int64
 	if d.Title != "" {
 		what = text(what.De+" („"+d.Title+"“)", what.En+" (\""+d.Title+"\")")
 	}
+	if err := b.Desk.Drop(ctx, on, "quote"); err != nil { // they spoke up, nobody has to ask any more
+		return err
+	}
 	switch kind {
 	case accepted:
 		// Work that is billed by the hour is billed by the hours booked, everything else as offered.

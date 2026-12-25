@@ -59,12 +59,13 @@ type Document struct {
 	IssuedAt  string       `json:"issuedAt,omitempty" db:"issued_at"`
 	SentAt    string       `json:"sentAt,omitempty" db:"sent_at"`
 	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
+	AskedAt   string       `json:"askedAt,omitempty" db:"asked_at" jsonschema:"when the customer was asked about a quote they had not answered"`
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
 	At        string       `json:"at"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, wait_until, handed, at FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, asked_at, wait_until, handed, at FROM document `
 
 // DocumentLine is one of a list.
 type DocumentLine struct {

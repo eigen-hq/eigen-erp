@@ -1,6 +1,7 @@
 // How prepared steps look, one card for each thing the agent prepares.
 import { cards } from "@cell/app";
 import Account from "./Account.svelte";
+import Ask from "./Ask.svelte";
 import Company from "./Company.svelte";
 import Doc from "./Doc.svelte";
 import Entry from "./Entry.svelte";
@@ -20,6 +21,7 @@ cards({
   cancelInvoice: { card: Doc, yes: { de: "Stornieren", en: "Cancel it" }, did: { de: "Ist storniert.", en: "It is cancelled." } },
   writeOff: { card: Doc, yes: { de: "Aufgeben", en: "Give up on it" }, did: { de: "Gut, ich erinnere nicht mehr daran.", en: "All right, no more reminders." } },
   sendReminder: { card: Reminder, yes: { de: "Erinnern", en: "Remind them" }, did: { de: "Die Erinnerung ist raus.", en: "The reminder is out." } },
+  sendFollowUp: { card: Ask, yes: { de: "Nachfragen", en: "Ask them" }, did: { de: "Die Nachfrage ist raus.", en: "The question is out." } },
   expense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   acceptExpense: { card: Expense, yes: { de: "Stimmt so", en: "That is right" }, did: { de: "Geprüft.", en: "Checked." } },
   unread: { card: Unread, yes: { de: "Eintragen", en: "Enter it" }, did: { de: "Eingetragen.", en: "Entered." } },

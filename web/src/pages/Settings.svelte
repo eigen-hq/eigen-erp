@@ -186,6 +186,7 @@
       <p class="ct">{t("Was ohne dein Ja rausgeht", "What goes out without your yes")}</p>
       <Switch on={!!c.alone.contracts} change={(x) => save({ alone: { contracts: x } })} label={t("Rechnungen aus Verträgen", "Invoices of contracts")} hint={t("Am vereinbarten Tag, so wie sie jedes Mal aussehen.", "On the agreed day, as they look every time.")} disabled={locked} />
       <Switch on={!!c.alone.reminders} change={(x) => save({ alone: { reminders: x } })} label={t("Die erste, freundliche Erinnerung", "The first, friendly reminder")} hint={t("Alles danach zeige ich dir weiter vorher.", "I still show you everything after that.")} disabled={locked} />
+      <Switch on={!!c.alone.quotes} change={(x) => save({ alone: { quotes: x } })} label={t("Eine Nachfrage, wenn ein Angebot still bleibt", "A question when a quote stays quiet")} hint={t("Einmal je Angebot, nach einer Woche ohne Antwort.", "Once for each quote, after a week without an answer.")} disabled={locked} />
       <Switch on={!!c.alone.months} change={(x) => save({ alone: { months: x } })} label={t("Vollständige Monate an die Steuerberatung", "Complete months to the tax advisor")} hint={c.advisor.email ? t(`An ${c.advisor.email}.`, `To ${c.advisor.email}.`) : t("Dafür brauche ich ihre Adresse.", "I need their address for that.")} disabled={locked || (!c.advisor.email && !c.alone.months)} />
       {#if locked}{@render only()}{/if}
     </section>

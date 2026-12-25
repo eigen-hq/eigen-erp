@@ -48,6 +48,7 @@ type Howto struct {
 	Reminders         []HowtoStep
 	Contracts         bool // what goes out without asking
 	Remind            bool
+	Ask               bool
 	Months            bool
 	Hours             []string // other apps hours come from
 	History           []HowtoEdition

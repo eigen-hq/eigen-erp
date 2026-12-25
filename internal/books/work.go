@@ -32,6 +32,7 @@ func (b *Books) work() {
 	r.Daily("contracts", 6, -1, b.billContracts)
 	r.Daily("unbilled", 7, -1, b.billMonth)
 	r.Daily("reminders", 8, -1, b.chase)
+	r.Daily("quotes", 9, -1, b.askAll)
 	r.Daily("payments", 8, -1, b.payDue)
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Every("mailboxes", 5*time.Minute, b.collect)
@@ -108,6 +109,9 @@ func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 	case p.Kind == "reminder" && !c.Alone.Reminders:
 		alone.Reminders = true
 		title, why = text("Die erste, freundliche Erinnerung künftig selbst verschicken?", "Send the first, friendly reminder by myself from now on?"), text("Du hast sie jetzt dreimal unverändert freigegeben. Alles danach zeige ich dir weiter vorher.", "You have approved them three times now without a change. I will still show you everything after that.")
+	case p.Kind == "quote" && !c.Alone.Quotes:
+		alone.Quotes = true
+		title, why = text("Nach stillen Angeboten künftig selbst fragen?", "Ask about quiet quotes by myself from now on?"), text("Du hast die Nachfrage jetzt dreimal unverändert freigegeben. Jeder Kunde wird nur einmal gefragt.", "You have approved the question three times now without a change. Each customer is asked only once.")
 	case p.Kind == "month" && !c.Alone.Months:
 		alone.Months = true
 		title, why = text("Vollständige Monate künftig selbst an die Steuerberatung schicken?", "Hand complete months to the tax advisor by myself from now on?"), text("Du hast das jetzt dreimal unverändert freigegeben.", "You have approved it three times now without a change.")

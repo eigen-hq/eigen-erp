@@ -369,7 +369,7 @@ func (d *demo) plan() {
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["lindgren"], "title": "Neue Theke", "down": 30, "lines": []sales.Line{flat("Theke aus Eiche mit Glasaufsatz", 640000), line("Einbau", 24000, "hour", 6800), {Title: "Beleuchtung unter der Platte", Qty: amount.One, Unit: "flat", Price: 58000, Optional: true}}})
 		d.do("sendDocument", m{"id": id})
 	})
-	d.on(5, func() {
+	d.on(9, func() { // nobody has answered it yet
 		id := d.do("createDocument", m{"kind": "quote", "customer": customers["klee"], "title": "Lesetreppe", "lines": []sales.Line{flat("Lesetreppe mit Sitzkissen und Stauraum", 312000), line("Aufbau", 10000, "hour", 6800)}})
 		d.do("sendDocument", m{"id": id})
 	})
@@ -471,6 +471,7 @@ func (d *demo) plan() {
 		d.statement()
 		d.rule(d.billContracts)
 		d.rule(d.chase)
+		d.rule(d.askAll)
 		d.rule(d.payDue)
 		d.rule(d.closeMonths)
 		d.rule(d.keepHowto)

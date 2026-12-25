@@ -46,10 +46,11 @@ b { font-weight: 600; }
 <p>Wir arbeiten mit {{.App}}, beim Schreiben dieser Fassung in der Version {{.Release}}, erreichbar unter {{.URL}}. Alle Angaben liegen in einer Datenbank, jede Datei daneben unter ihrer Prüfsumme (SHA-256). Summen, Steuern, Fristen und die Zuordnung von Zahlungen berechnet das Programm nach festen Regeln: Dieselben Angaben ergeben immer dasselbe.</p>
 {{if .Model}}<p>Ein KI-Modell liest Papiere, die keine lesbaren Daten mitbringen, schlägt die Art der Ausgabe vor und schreibt Entwürfe. Es kann sich verlesen. Deshalb prüft das Programm alles, was es gelesen hat, mit denselben Regeln wie jede andere Eingabe und rechnet die Summen nach. Fällt nichts auf, gilt der Beleg als geprüft, ohne dass eine Person ihn gesehen hat. Assistenten arbeiten im Auftrag einer Person und mit deren Rechten. Das Protokoll sagt, wo einer beteiligt war.</p>
 {{else}}<p>Ein KI-Modell ist nicht angeschlossen. Belege ohne lesbare Daten trägt eine Person ein.</p>
-{{end}}<p>{{if or .Contracts .Remind .Months}}Ohne Rückfrage gehen hinaus, weil wir das so eingestellt haben:{{else}}Rechnungen, Mahnungen und Monate für die Steuerberatung gehen nur hinaus, wenn eine Person zugestimmt hat.{{end}}</p>
-{{if or .Contracts .Remind .Months}}<ul>
+{{end}}<p>{{if or .Contracts .Remind .Ask .Months}}Ohne Rückfrage gehen hinaus, weil wir das so eingestellt haben:{{else}}Rechnungen, Mahnungen und Monate für die Steuerberatung gehen nur hinaus, wenn eine Person zugestimmt hat.{{end}}</p>
+{{if or .Contracts .Remind .Ask .Months}}<ul>
 {{if .Contracts}}<li>Rechnungen aus Verträgen, wenn sie fällig werden</li>{{end}}
 {{if .Remind}}<li>die erste, freundliche Zahlungserinnerung</li>{{end}}
+{{if .Ask}}<li>eine Nachfrage, wenn ein Angebot unbeantwortet bleibt</li>{{end}}
 {{if .Months}}<li>vollständige Monate an die Steuerberatung</li>{{end}}
 </ul>
 <p>Alles andere geht nur hinaus, wenn eine Person zugestimmt hat.</p>{{end}}

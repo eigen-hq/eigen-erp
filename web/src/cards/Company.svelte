@@ -11,6 +11,7 @@
   const alone: [string, string][] = [
     ["contracts", t("Rechnungen aus Verträgen", "Invoices of contracts")],
     ["reminders", t("Die erste, freundliche Erinnerung", "The first, friendly reminder")],
+    ["quotes", t("Eine Nachfrage, wenn ein Angebot still bleibt", "A question when a quote stays quiet")],
     ["months", t("Vollständige Monate an die Steuerberatung", "Complete months to the tax advisor")],
   ];
   const names: Record<string, string> = {
