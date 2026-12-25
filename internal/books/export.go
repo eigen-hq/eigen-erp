@@ -22,8 +22,10 @@ import (
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/audit"
+	"github.com/eigen-hq/eigen-erp/internal/bank"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/jobs"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -582,6 +584,28 @@ func (x *pack) check(ctx context.Context) error {
 	}
 	x.sums = append(x.sums, fmt.Sprintf("%-24s %6d  Eingänge %s, Ausgänge %s", "Kontobewegungen", n, euro(in), euro(out)))
 	return nil
+}
+
+// keepStatement remembers which file the bank's movements came from, once for each file.
+func (b *Books) keepStatement(ctx context.Context, f files.File, list []bank.Statement) error {
+	first, last := "", ""
+	for _, st := range list {
+		for _, e := range st.Entries {
+			d := e.Day.String()
+			if first == "" || d < first {
+				first = d
+			}
+			last = max(last, d)
+		}
+	}
+	if first == "" {
+		return nil
+	}
+	if n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM statement s JOIN kit_file f ON f.id=s.file WHERE f.sha256=?`, f.SHA256); err != nil || n > 0 {
+		return err
+	}
+	_, err := b.DB.Insert(ctx, "statement", store.Set{"file": f.ID, "first": first, "last": last, "at": b.stamp()})
+	return err
 }
 
 // euro is an amount for a plain text file.

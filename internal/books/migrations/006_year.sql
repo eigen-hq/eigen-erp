@@ -31,3 +31,14 @@ CREATE TABLE x_export (
   ready_at TEXT NOT NULL DEFAULT '',
   until TEXT NOT NULL DEFAULT ''               -- when the file goes by itself
 );
+
+-- The files of the bank as they came: an auditor may ask for them, not only for what was read out.
+CREATE TABLE statement (
+  id INTEGER PRIMARY KEY,
+  file INTEGER NOT NULL,
+  first TEXT NOT NULL,                         -- the days its movements are from
+  last TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE TRIGGER statement_unchanged BEFORE UPDATE ON statement
+  BEGIN SELECT RAISE(ABORT, 'constraint failed: a statement does not change'); END;

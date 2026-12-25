@@ -229,6 +229,12 @@ func (x *pack) sheets() []sheet {
 			}},
 		{Table: table("konten", "Bankkonten der Firma", key(""), txt("Name", ""), txt("IBAN", ""), eur("Kontostand", "auf dem letzten Auszug, der hier ist"), day("Stand_vom", ""), txt("Angelegt", stamp)),
 			sql: `SELECT id, name, iban, balance, balance_day, at FROM account ORDER BY id`},
+		{Table: table("kontoauszuege", "Die Auszüge, wie die Bank sie geliefert hat", key(""), day("Von", ""), day("Bis", ""), txt("Eingelesen", stamp), txt("Datei", "in diesem Paket"), txt("SHA256", "Prüfsumme der Datei")),
+			sql: `SELECT s.id, s.first, s.last, s.at, f.name, f.size, f.sha256 FROM statement s JOIN kit_file f ON f.id=s.file WHERE s.last>=?1 AND s.first<=?2 ORDER BY s.id`,
+			row: func(v []any, put func(...any) error) error {
+				sha := str(v[6])
+				return put(v[0], v[1], v[2], v[3], x.paper("kontoauszuege", str(v[1])+" bis "+str(v[2]), str(v[4]), num64(v[5]), sha), sha)
+			}},
 		{Table: table("kontobewegungen", "Was auf den Bankkonten geschah, wie es auf den Auszügen steht", key(""), to("Konto", "Konten"), day("Datum", ""), eur("Betrag", "unter null: Geld ging ab"), txt("Name", "Gegenseite"), txt("IBAN", "Gegenseite"), txt("Verwendungszweck", ""), txt("Referenz", ""),
 			txt("Stand", ""), txt("Zweck", "wofür, wenn kein Beleg dazugehört"), txt("Ohne_Beleg", "Grund, warum es keinen gibt"), txt("Zuordnung", "wie der Beleg dazu gefunden wurde"), txt("Uebergeben_mit", "Monat"), txt("Eingelesen", stamp)),
 			sql: `SELECT e.id, e.account, e.day, e.sum, e.name, e.iban, e.text, e.ref, ` + saying("e.state", map[string]string{"open": "offen", "done": "erklärt"}) + `, ` + saying("e.purpose", purposes()) + `, CASE WHEN l.id IS NULL THEN '' WHEN l.reason='' THEN 'Beleg fehlt' ELSE l.reason END,
@@ -288,7 +294,7 @@ func (x *pack) sheets() []sheet {
 }
 
 var tableNames = map[string]string{"document": "Ausgangsbelege", "expense": "Eingangsbelege", "entry": "Kontobewegungen", "payment": "Zahlungen", "contract": "Vertraege", "partner": "Kontakte", "account": "Konten", "month": "Uebergaben",
-	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation"}
+	"reminder": "Mahnungen", "worked": "Stunden", "setting": "Einstellungen", "lost_paper": "Ohne Beleg", "howto": "Verfahrensdokumentation", "statement": "Kontoauszuege"}
 
 var fieldNames = map[string]string{"state": "Stand", "day": "Datum", "due": "Faellig", "net": "Netto", "gross": "Brutto", "paid": "Bezahlt", "number": "Belegnummer", "partner": "Kontakt", "project": "Projekt", "handed": "Uebergeben_mit", "purpose": "Zweck",
 	"sum": "Betrag", "early": "Skonto", "how": "Zahlweg", "name": "Name", "balance": "Kontostand", "balance_day": "Stand_vom", "sent_at": "Verschickt", "sent_to": "Verschickt_an", "issued_at": "Ausgestellt", "why": "Zuordnung", "person": "Person", "minutes": "Minuten", "note": "Notiz", "title": "Betreff",

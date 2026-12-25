@@ -188,11 +188,18 @@ func TestExport(t *testing.T) {
 	if _, err := o.R.Run(o.ctx, "discardExpense", []byte(`{"id":`+num(gone.Expense.ID)+`}`)); err != nil {
 		t.Fatal(err)
 	}
+	csv, err := o.keep(o.ctx, "Umsätze.csv", []byte("Buchungstag;Name;Verwendungszweck;Betrag\r\n05.03.2026;Stadtwerke;Abschlag;-80,00\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the same file again is the same statement
+		do[struct{}](o, "takeIn", `{"files":[`+num(csv.ID)+`]}`)
+	}
 	do[struct{}](o, "sendReminder", `{"documents":[2],"level":2}`)
 	do[MonthView](o, "handOverMonth", `{"month":"2026-01","self":true}`)
 
 	e, a := o.export(`{"first":2026}`)
-	if e.Lost != 0 || e.Total != 13 || e.Done != 13 {
+	if e.Lost != 0 || e.Total != 14 || e.Done != 14 {
 		t.Errorf("%+v", e)
 	}
 	count := func(table, sql string) {
@@ -208,6 +215,7 @@ func TestExport(t *testing.T) {
 	count("Eingangsbelege", `SELECT count(*) FROM expense WHERE day>='2026'`)
 	count("Eingangspositionen", `SELECT count(*) FROM expense e, json_each(e.doc->'splits') WHERE e.state<>'gone' AND e.day>='2026'`)
 	count("Kontobewegungen", `SELECT count(*) FROM entry WHERE day>='2026'`)
+	count("Kontoauszuege", `SELECT 1`)
 	count("Zahlungen", `SELECT count(*) FROM payment WHERE day>='2026' AND (expense IS NULL OR expense<>`+num(gone.Expense.ID)+`)`)
 	for _, x := range []string{"Firma", "Kontakte", "Vertraege", "Projekte", "Konten", "Mahnungen", "Uebergaben", "Protokoll", "Aenderungen"} {
 		if len(a.tables[x]) == 0 {
@@ -224,7 +232,7 @@ func TestExport(t *testing.T) {
 		}
 	}
 	lines, want := a.sum(t, "Ausgangspositionen", "Netto"), a.sum(t, "Ausgangsbelege", "Netto")
-	if in != y.In || lines != want || a.sum(t, "Eingangspositionen", "Netto") != a.sum(t, "Eingangsbelege", "Netto") || a.sum(t, "Kontobewegungen", "Betrag") != 238000+71400-150000-4990-8000 {
+	if in != y.In || lines != want || a.sum(t, "Eingangspositionen", "Netto") != a.sum(t, "Eingangsbelege", "Netto") || a.sum(t, "Kontobewegungen", "Betrag") != 238000+71400-150000-4990-8000-8000 {
 		t.Errorf("%v earned, %v in the year; lines %v of %v", in, y.In, lines, want)
 	}
 
