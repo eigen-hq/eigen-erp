@@ -30,12 +30,14 @@ h1 { font-size: 17pt; font-weight: 700; line-height: 1.2; margin: 0 0 1mm 0; col
 .lines .what { text-align: left; }
 .lines .n { text-align: right; white-space: nowrap; }
 .lines .sum { padding-right: 0; }
+.lines .label { width: 38mm; color: #6b6e76; }
 .more { font-size: 8.5pt; color: #6b6e76; }
 .facts table { width: 100%; }
 .sums { page-break-inside: avoid; width: 86mm; margin: 3mm 0 0 79mm; }
 .sums td { padding: 1mm 0; }
 .sums .l { color: #6b6e76; }
 .sums .v { text-align: right; white-space: nowrap; }
+.sums .left td { font-size: 8pt; color: #6b6e76; }
 .sums .total td { font-size: 12.5pt; font-weight: 700; color: $accent; padding-top: 2mm; border-top: 0.6pt solid $accent; }
 .note { margin-top: 4mm; }
 .pay { page-break-inside: avoid; width: 100%; margin-top: 5mm; }
@@ -44,6 +46,11 @@ h1 { font-size: 17pt; font-weight: 700; line-height: 1.2; margin: 0 0 1mm 0; col
 .pay .hint { font-size: 8pt; color: #6b6e76; }
 .outro { margin-top: 5mm; }
 .close { margin-top: 5mm; page-break-inside: avoid; }
+.with { margin-top: 5mm; font-size: 8.5pt; color: #6b6e76; }
 .foot { position: running(foot); font-family: paper; font-size: 7pt; line-height: 1.4; color: #6b6e76; }
 .foot table { width: 100%; border-top: 0.3pt solid #dcdde1; }
 .foot td { vertical-align: top; padding: 2.4mm 4mm 0 0; }
+.got { margin-top: 10mm; }
+.sign { page-break-inside: avoid; width: 100%; margin-top: 16mm; }
+.sign .line { width: 74mm; border-top: 0.5pt solid #17181c; padding-top: 1.4mm; font-size: 8pt; color: #6b6e76; }
+.sign .gap { width: 12mm; }

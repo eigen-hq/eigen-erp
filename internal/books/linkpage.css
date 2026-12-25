@@ -1,0 +1,698 @@
+@font-face {
+  font-family: Letter;
+  src: url("/p/letter.ttf") format("truetype");
+  font-weight: 300 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --bg: #f1f1ef;
+  --card: #fff;
+  --ink: #17181c;
+  --mute: #5d6067;
+  --line: #dcdde1;
+  --soft: #f4f4f2;
+  --field: #74777f;
+  --ok: #17693f;
+  --warn: #8a4a00;
+  --bad: #b3261e;
+  --lift: 0 0 0 1px #17181c0f, 0 1px 2px #17181c0a, 0 16px 40px -22px #17181c40;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111215;
+    --card: #1c1d21;
+    --ink: #eceef1;
+    --mute: #a5a8b0;
+    --line: #34363c;
+    --soft: #25272c;
+    --field: #80838c;
+    --ok: #7fd3a3;
+    --warn: #f0b36b;
+    --bad: #ff9c92;
+    --lift: 0 0 0 1px #ffffff0f;
+  }
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  scroll-padding-bottom: 96px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1rem/1.5 Letter, system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 3px;
+}
+h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+.small,
+small {
+  color: var(--mute);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.card {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.brand {
+  color: var(--ac);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.brand img {
+  display: block;
+  height: 44px;
+  max-width: 220px;
+  object-fit: contain;
+  object-position: left;
+}
+
+/* The two columns: how it stands beside the paper. */
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 780px) 348px;
+  grid-template-areas: "paper now" "paper talk";
+  grid-template-rows: auto 1fr;
+  gap: 16px 28px;
+  justify-content: center;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+.now {
+  grid-area: now;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.now > .brand {
+  display: none;
+}
+.kind {
+  color: var(--mute);
+  font-size: 0.9375rem;
+}
+.now .card {
+  gap: 8px;
+}
+.big {
+  font-size: 1.375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.under {
+  color: var(--mute);
+}
+.ok h1 {
+  color: var(--ok);
+}
+.warn .under {
+  color: var(--warn);
+}
+.said {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.go,
+.b {
+  min-height: 48px;
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ac);
+  color: var(--on);
+  font: 600 1rem/1.3 Letter, system-ui, sans-serif;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.go:hover,
+.b:hover {
+  opacity: 0.9;
+}
+.go:active,
+.b:active {
+  opacity: 0.8;
+}
+.b {
+  justify-self: start;
+  background: var(--ink);
+  color: var(--card);
+}
+.now .go {
+  margin-top: 12px;
+}
+.next {
+  text-align: center;
+  text-decoration: none;
+}
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-weight: 500;
+  text-decoration: none;
+}
+.file:hover {
+  text-decoration: underline;
+}
+
+/* What a banking app wants. */
+.pay {
+  gap: 16px !important;
+}
+.scan {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.scan svg {
+  flex: none;
+  width: 136px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.scan p {
+  color: var(--mute);
+  font-size: 0.9375rem;
+}
+.pay dl {
+  display: grid;
+}
+.pay dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.pay dt {
+  color: var(--mute);
+  font-size: 0.875rem;
+}
+.pay dd {
+  grid-column: 1;
+  font-weight: 500;
+}
+.pay .do {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.copy {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font: 500 0.875rem Letter, system-ui, sans-serif;
+  cursor: pointer;
+}
+.copy.done {
+  color: var(--ok);
+}
+.nums {
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+/* The letter. */
+.paper {
+  grid-area: paper;
+  align-self: start;
+  padding: 56px 64px 36px;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: var(--lift);
+  font-size: 0.9375rem;
+}
+.paper .brand {
+  min-height: 48px;
+  font-size: 1.5rem;
+}
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 270px);
+  gap: 40px;
+  margin-top: 40px;
+}
+.sender {
+  margin-bottom: 6px;
+  color: var(--mute);
+  font-size: 0.75rem;
+}
+address {
+  font-style: normal;
+}
+.facts {
+  align-self: end;
+  font-size: 0.875rem;
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+}
+.facts dt {
+  color: var(--mute);
+}
+.facts dd {
+  text-align: right;
+}
+.paper h2 {
+  margin-top: 44px;
+  color: var(--ac);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.title {
+  color: var(--mute);
+  font-size: 1.0625rem;
+}
+.salute {
+  margin: 24px 0 8px;
+}
+.lines {
+  width: 100%;
+  margin-top: 20px;
+  border-collapse: collapse;
+}
+.lines th {
+  padding: 0 12px 8px 0;
+  border-bottom: 1.5px solid var(--ac);
+  color: var(--mute);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: right;
+}
+.lines td {
+  padding: 12px 12px 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.lines :is(.no, .what) {
+  text-align: left;
+  white-space: normal;
+}
+.lines .no {
+  width: 40px;
+  color: var(--mute);
+}
+.lines .sum {
+  padding-right: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lines b {
+  font-weight: 600;
+}
+.more {
+  display: block;
+  color: var(--mute);
+  font-size: 0.875rem;
+  white-space: pre-line;
+}
+.each {
+  display: none;
+}
+.opt > .sum {
+  color: var(--mute);
+}
+.opt:has(:checked) > .sum {
+  color: var(--ink);
+}
+.take {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px 16px 6px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-weight: 500;
+  cursor: pointer;
+}
+.take input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ac);
+}
+.take:has(:focus-visible) {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.take input:focus-visible {
+  outline: 0;
+}
+.sums {
+  width: min(100%, 340px);
+  margin: 14px 0 0 auto;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.sums td {
+  padding: 5px 0;
+}
+.sums td:first-child {
+  color: var(--mute);
+}
+.sums td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.sums .total td {
+  padding-top: 10px;
+  border-top: 1.5px solid var(--ac);
+  color: var(--ac);
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+.sums .left td {
+  padding-top: 0;
+  color: var(--mute);
+  font-size: 0.875rem;
+}
+.note {
+  margin-top: 18px;
+}
+.close {
+  margin-top: 28px;
+}
+.foot {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px 20px;
+  margin-top: 44px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Answering in words. */
+.talk {
+  grid-area: talk;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.talk .card {
+  display: block;
+  padding: 0;
+}
+summary,
+a.card {
+  padding: 14px 20px !important;
+  border-radius: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+a.card {
+  text-decoration: none;
+}
+a.card:hover,
+summary:hover {
+  text-decoration: underline;
+}
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid var(--mute);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s;
+}
+[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.talk form {
+  display: grid;
+  gap: 14px;
+  padding: 4px 20px 20px;
+}
+.reach {
+  padding: 8px 20px;
+  color: var(--mute);
+  font-size: 0.9375rem;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field span {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.field :is(input, textarea) {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 14px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font: 400 1rem/1.5 Letter, system-ui, sans-serif;
+  resize: vertical;
+}
+.field :is(input, textarea):focus {
+  outline: 2px solid var(--ac);
+  outline-offset: 0;
+}
+.wrong {
+  color: var(--bad);
+  font-weight: 500;
+}
+
+/* One thing at a time: saying yes, withdrawing, a message. */
+.one {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 40px 20px 48px;
+}
+.one .lk {
+  justify-self: start;
+  margin-top: 12px;
+  color: var(--mute);
+}
+.one .foot {
+  margin-top: 16px;
+}
+.v-word .one {
+  gap: 10px;
+  min-height: 80dvh;
+  align-content: center;
+  text-align: center;
+  text-wrap: balance;
+}
+.gets {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border: solid var(--line);
+  border-width: 1px 0;
+  list-style: none;
+}
+.gets li {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+.gets span:last-child {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.one .sums {
+  width: 100%;
+  margin: 0;
+}
+.terms {
+  border-radius: 10px;
+  background: var(--soft);
+}
+.terms summary {
+  padding: 12px 16px !important;
+}
+.terms p {
+  padding: 0 16px 16px;
+  color: var(--mute);
+  font-size: 0.9375rem;
+  white-space: pre-line;
+}
+
+/* The yes stays in reach while one reads: on a phone always, elsewhere once the button is out of sight. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.bar.on {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+}
+.bar p {
+  display: grid;
+  line-height: 1.25;
+}
+.bar b {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1080px) {
+  .desk {
+    grid-template-columns: minmax(0, 780px);
+    grid-template-areas: "now" "paper" "talk";
+    grid-template-rows: auto;
+  }
+}
+@media (max-width: 720px) {
+  .desk {
+    gap: 12px;
+    padding: 20px 12px 40px;
+  }
+  .now > .brand {
+    display: block;
+    padding: 0 8px;
+  }
+  .paper > .brand,
+  .now .go:not(.next) {
+    display: none;
+  }
+  .card {
+    padding: 20px;
+  }
+  .paper {
+    padding: 28px 20px 24px;
+    border-radius: 14px;
+  }
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 0;
+  }
+  .paper h2 {
+    margin-top: 32px;
+    font-size: 1.375rem;
+  }
+  .lines :is(.no, .qty, .price, .vat) {
+    display: none;
+  }
+  .each {
+    display: block;
+  }
+  .foot {
+    grid-template-columns: 1fr 1fr;
+    font-size: 0.8125rem;
+  }
+  .scan svg {
+    width: 116px;
+  }
+  .bar,
+  .bar.on {
+    position: sticky;
+    display: flex;
+    justify-content: space-between;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+@media print {
+  .now,
+  .talk,
+  .bar,
+  .take {
+    display: none !important;
+  }
+  .desk {
+    display: block;
+    padding: 0;
+  }
+  .paper {
+    box-shadow: none;
+  }
+}

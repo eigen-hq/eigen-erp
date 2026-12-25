@@ -43,16 +43,36 @@ func All() map[string]sales.Doc {
 		"cancellation": with(func(d *sales.Doc) { *d = sales.Cancel(*d); d.Number, d.Date = "2026-0043", sales.On(2026, 12, 24) }),
 		"early":        with(func(d *sales.Doc) { d.Early = sales.Early{Rate: 200, Days: 7} }),
 		"prepaid":      with(func(d *sales.Doc) { d.Paid = 50000 }),
-		"one-day":      with(func(d *sales.Doc) { d.To = sales.Day{} }),
-		"small":        with(func(d *sales.Doc) { d.Seller.VatID = ""; every(d, vat.SmallTrade) }),
-		"reverse":      with(func(d *sales.Doc) { d.Buyer.VatID = "DE136695976"; every(d, vat.Reverse) }),
-		"solar":        with(func(d *sales.Doc) { every(d, vat.Zero) }),
-		"exempt":       with(func(d *sales.Doc) { every(d, vat.Exempt) }),
-		"eu-service":   one(vat.EUService, "FR", "FR40303265045"),
-		"eu-goods":     one(vat.EUGoods, "FR", "FR40303265045"),
-		"export":       one(vat.Export, "CH", ""),
-		"abroad":       one(vat.Abroad, "CH", ""),
-		"long":         with(long),
+		"part": with(func(d *sales.Doc) {
+			d.Step, d.From, d.To, d.Lines = sales.Part, sales.Day{}, sales.Day{}, []sales.Line{{Title: "Abschlag 40 %: Neue Webseite", Qty: 1000, Unit: "flat", Price: 68000, Vat: vat.Full}}
+		}),
+		"final": with(final),
+		"final-back": with(func(d *sales.Doc) {
+			final(d)
+			*d = sales.Cancel(*d)
+			d.Number, d.Date = "2026-0043", sales.On(2026, 12, 24)
+		}),
+		"instead":    with(func(d *sales.Doc) { d.Refers, d.RefersDate, d.Paid = "2026-0040", sales.On(2026, 12, 20), 50000 }),
+		"one-day":    with(func(d *sales.Doc) { d.To = sales.Day{} }),
+		"small":      with(func(d *sales.Doc) { d.Seller.VatID = ""; every(d, vat.SmallTrade) }),
+		"reverse":    with(func(d *sales.Doc) { d.Buyer.VatID = "DE136695976"; every(d, vat.Reverse) }),
+		"solar":      with(func(d *sales.Doc) { every(d, vat.Zero) }),
+		"exempt":     with(func(d *sales.Doc) { every(d, vat.Exempt) }),
+		"eu-service": one(vat.EUService, "FR", "FR40303265045"),
+		"eu-goods":   one(vat.EUGoods, "FR", "FR40303265045"),
+		"export":     one(vat.Export, "CH", ""),
+		"abroad":     one(vat.Abroad, "CH", ""),
+		"long":       with(long),
+	}
+}
+
+// final comes after two parts, the second of which was only paid in part and at both rates.
+func final(d *sales.Doc) {
+	d.Step = sales.Final
+	d.Before = []sales.Earlier{
+		{Number: "2026-0030", Date: sales.On(2026, 11, 2), Groups: []sales.Group{{Vat: vat.Full, Net: 68000, Tax: 12920}}},
+		{Number: "2026-0036", Date: sales.On(2026, 11, 30), Groups: []sales.Group{{Vat: vat.Full, Net: 10000, Tax: 1900}, {Vat: vat.Reduced, Net: 1000, Tax: 70}}, Open: true},
+		{Number: "2026-0038", Date: sales.On(2026, 12, 7), Open: true},
 	}
 }
 

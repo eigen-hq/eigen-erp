@@ -31,6 +31,7 @@ type Entry struct {
 	Text   string       `json:"text"`
 	Ref    string       `json:"ref,omitempty"` // the end-to-end ID of a transfer
 	Reason string       `json:"reason,omitempty"`
+	other  string       // what was charged in another currency: "USD 20.00"
 }
 
 // Statement is what a file holds for one account.
@@ -81,6 +82,9 @@ func number(s *Statement) {
 		seen[key]++
 		h := sha256.Sum256([]byte(key + "|" + string(rune('0'+seen[key]))))
 		e.ID = hex.EncodeToString(h[:12])
+		if e.other != "" { // after the ID, which stays what it was
+			e.Text = strings.TrimSpace(e.Text + " " + e.other)
+		}
 	}
 }
 
@@ -171,6 +175,7 @@ func (d camtDate) day() sales.Day {
 
 type camtDetail struct {
 	Amount camtAmount `xml:"Amt"`
+	Other  camtAmount `xml:"AmtDtls>InstdAmt>Amt"`
 	Side   string     `xml:"CdtDbtInd"`
 	Ref    string     `xml:"Refs>EndToEndId"`
 	Payer  camtParty  `xml:"RltdPties>Dbtr"`
@@ -250,6 +255,9 @@ func readCAMT(b []byte) ([]Statement, error) {
 				}
 				e := Entry{Day: day, Sum: signed(value, side), Ref: d.Ref, Reason: n.Info}
 				e.Text = strings.TrimSpace(strings.Join(append(d.Text, d.Struct...), " "))
+				if c := d.Other.Currency; c != "" && c != n.Amount.Currency {
+					e.other = c + " " + strings.TrimSpace(d.Other.Value)
+				}
 				if e.Ref == "NOTPROVIDED" {
 					e.Ref = ""
 				}

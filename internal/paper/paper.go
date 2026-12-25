@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"path"
 	"strings"
 	"time"
 
@@ -157,6 +158,7 @@ type Page struct {
 	ManyVats bool         `json:"manyVats,omitempty"`
 	Sums     []Field      `json:"sums"`
 	Total    Field        `json:"total"`
+	TaxLeft  *Field       `json:"taxLeft,omitempty" jsonschema:"the tax in what is left to pay, on a final invoice"`
 	Notes    []string     `json:"notes,omitempty"`
 	Pay      []string     `json:"pay,omitempty"`
 	Code     string       `json:"code,omitempty" jsonschema:"what the QR code for a banking app says"`
@@ -164,6 +166,7 @@ type Page struct {
 	Outro    string       `json:"outro,omitempty"`
 	Close    string       `json:"close"`
 	Signed   string       `json:"signed"`
+	With     string       `json:"with,omitempty" jsonschema:"what goes along"`
 	Foot     [][]string   `json:"foot"`
 	Logo     string       `json:"-"`
 	LogoFile int64        `json:"logo,omitempty" jsonschema:"the logo's file, shown in place of the name"`
@@ -179,7 +182,7 @@ func view(d sales.Doc, look Look) Page {
 	t := d.Totals()
 	s := d.Seller
 	v := Page{
-		Name:   strings.TrimSpace(w.Kind[d.Kind] + " " + d.Number),
+		Name:   strings.TrimSpace(w.name(d.Kind, d.Step) + " " + d.Number),
 		Sender: strings.Join(filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)), " · "),
 		Seller: s, Brand: s.Name, Color: look.Color, Title: d.Title, Intro: d.Intro, Outro: d.Outro, Logo: look.Logo, W: w,
 		Heads: []string{w.No, w.What, w.Amount, w.Price, w.VatHead, w.Sum},
@@ -219,7 +222,9 @@ func view(d sales.Doc, look Look) Page {
 		p.Vat = amount.Group(tr.Rate.Decimal(), d.Lang) + "\u00a0%"
 		rates[l.Vat] = true
 		if u.Key == "flat" && (l.Qty == amount.One || l.Qty == -amount.One) {
-			p.Unit, p.Price = vat.Text(u.One, d.Lang), ""
+			if p.Unit = vat.Text(u.One, d.Lang); !l.Optional {
+				p.Price = "" // it says the same as the sum
+			}
 		} else {
 			p.Qty = amount.Group(l.Qty.Decimal(), d.Lang)
 			p.Unit = vat.Text(u.Many, d.Lang)
@@ -252,10 +257,37 @@ func view(d sales.Doc, look Look) Page {
 			v.Notes = append(v.Notes, n)
 		}
 	}
+	if d.Paid != 0 || t.Before != 0 {
+		v.Sums = append(v.Sums, Field{w.Gross, money(t.Gross)})
+	}
+	// Each part with the tax in it, as § 14 (5) UStG wants it on the last invoice.
+	var unpaid []string
+	for _, e := range d.Before {
+		if e.Gross() != 0 {
+			v.Sums = append(v.Sums, Field{earlier(w, d.Lang, e), money(-e.Gross())})
+		}
+		if e.Open {
+			unpaid = append(unpaid, e.Number)
+		}
+	}
 	if d.Paid != 0 {
-		v.Sums = append(v.Sums, Field{w.Gross, money(t.Gross)}, Field{w.AlreadyPaid, money(-d.Paid)})
+		v.Sums = append(v.Sums, Field{w.AlreadyPaid, money(-d.Paid)})
 	}
 	v.Total = Field{w.Total[d.Kind], money(t.Due)}
+	if t.Before != 0 && t.Tax != 0 {
+		v.TaxLeft = &Field{w.TaxLeft, money(t.Tax - t.BeforeTax)}
+	}
+	switch {
+	case d.Kind == sales.Quote && d.Down > 0:
+		v.Notes = append(v.Notes, fmt.Sprintf(w.Down, amount.Group(d.Down.Decimal(), d.Lang)+"\u00a0%", money(t.Ask(d.Down))))
+	case d.Kind == sales.Invoice && d.Step == sales.Part:
+		v.Notes = append(v.Notes, w.NotDone)
+	case d.Kind == sales.Invoice && len(unpaid) > 0: // or they pay it twice
+		v.Notes = append(v.Notes, fmt.Sprintf(w.InHere, strings.Join(unpaid, ", ")))
+	}
+	if d.Kind == sales.Invoice && d.Refers != "" {
+		v.Notes = append(v.Notes, fmt.Sprintf(w.InsteadOf, d.Refers, d.RefersDate.Text(d.Lang)))
+	}
 
 	if d.Kind == sales.Invoice && t.Due > 0 {
 		if !d.Due.IsZero() {
@@ -271,6 +303,7 @@ func view(d sales.Doc, look Look) Page {
 		}
 	}
 	v.Close, v.Signed = w.Close, cmp.Or(s.Contact, s.Name)
+	v.With = along(w, d)
 	v.Foot = [][]string{
 		filled(s.Name, s.Street, strings.TrimSpace(s.Zip+" "+s.City)),
 		filled(s.Phone, s.Email, s.Website),
@@ -278,6 +311,34 @@ func view(d sales.Doc, look Look) Page {
 		filled(s.Bank, iban(s.IBAN), label("BIC", s.BIC)),
 	}
 	return v
+}
+
+// along names what goes along, without the ends of the files' names.
+func along(w words, d sales.Doc) string {
+	var l []string
+	made := false
+	for _, e := range d.With {
+		l, made = append(l, strings.TrimSuffix(e.Name, path.Ext(e.Name))), made || e.Made
+	}
+	if d.Sheet != "" && !made {
+		l = append(l, w.HoursList)
+	}
+	switch len(l) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf(w.With, l[0])
+	}
+	return fmt.Sprintf(w.WithMany, strings.Join(l, ", "))
+}
+
+// earlier is the line about a part invoice, with the tax in what was paid on it.
+func earlier(w words, lang string, e sales.Earlier) string {
+	s := fmt.Sprintf(w.Earlier, e.Number, e.Date.Text(lang))
+	if tax := e.Tax(); tax != 0 {
+		s += ", " + fmt.Sprintf(w.TaxIn, tax.Text(lang, "EUR"))
+	}
+	return s
 }
 
 func label(l, v string) string {

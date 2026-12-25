@@ -5,7 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, type Contract } from "../lib.ts";
+  import { about, api, days, exact, onDay, type Contract } from "../lib.ts";
   import ContractSheet from "../parts/ContractSheet.svelte";
   import Switch from "../parts/Switch.svelte";
   const read = data(() => api.listContracts(), ["contract", "document"]);
@@ -36,7 +36,7 @@
             <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle class="v" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="{c.state === 'on' ? part(c) * 100 : 0} 100" /><text x="32" y="33">{c.state === "on" ? Math.max(0, daysTo(c.next)) : "–"}</text><text class="u" x="32" y="44">{t("Tage", "days")}</text></svg>
             <span class="mid"><b>{c.name}</b><span class="t2">{c.who}</span><span class="sum">{exact(c.net)} <span class="mute">{often(c.months)}</span></span></span>
           </button>
-          <Switch on={c.state === "on"} change={() => turn(c)} disabled={doing.now} label={c.state === "on" ? t(`Nächste am ${day(c.next)}`, `Next on ${day(c.next)}`) : t("Pausiert", "Paused")} hint={c.until ? t(`Läuft bis ${day(c.until)}`, `Runs until ${day(c.until)}`) : ""} />
+          <Switch on={c.state === "on"} change={() => turn(c)} disabled={doing.now} label={c.state === "on" ? t(`Nächste ${onDay(c.next)}`, `Next one ${onDay(c.next)}`) : t("Pausiert", "Paused")} hint={c.until ? t(`Läuft bis ${day(c.until)}`, `Runs until ${day(c.until)}`) : ""} />
         </article>
       {/each}
     </div>

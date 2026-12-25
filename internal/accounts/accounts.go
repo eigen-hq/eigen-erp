@@ -60,6 +60,7 @@ var Categories = []Category{
 	{"travel", both("Reisen", "Travel"), "road", Pair{4660, 6650}, "bahn db vertrieb lufthansa eurowings flug taxi uber bolt freenow flixbus bvg hvv mvg ticket reise"},
 	{"hotel", both("Übernachtung", "Hotels"), "road", Pair{4666, 6660}, "hotel übernachtung booking airbnb motel pension"},
 	{"meals", both("Verpflegung auf Reisen", "Meals while travelling"), "road", Pair{4664, 6664}, "verpflegungsmehraufwand"},
+	{"mileage", both("Kilometergeld", "Money for kilometres"), "road", Pair{4668, 6668}, "kilometergeld"},
 	{"car", both("Auto, laufende Kosten", "Car, running costs"), "road", Pair{4530, 6530}, "tankstelle aral shell esso jet total kraftstoff diesel super parken parkhaus maut ladestation autowäsche"},
 	{"car-repair", both("Auto, Reparatur", "Car, repairs"), "road", Pair{4540, 6540}, "werkstatt autohaus tüv dekra reifen atu inspektion"},
 	{"car-insurance", both("Auto, Versicherung", "Car, insurance"), "road", Pair{4520, 6520}, "kfz-versicherung"},
@@ -127,11 +128,18 @@ type Posting struct {
 	Text  string
 }
 
+// owner has the accounts for what the owner of a company gets back for a trip. The other ones are
+// for the people who work there. DATEV's standard charts for 2026.
+var owner = map[string]Pair{"mileage": {4590, 6590}, "meals": {4674, 6674}}
+
 // Cost says where a part of an expense goes.
 func Cost(c Chart, s expense.Split) []Posting {
 	cat := Of(s.Category)
 	key := map[expense.Tax]string{expense.Full: "9", expense.Reduced: "8", expense.Reverse: "94", expense.EUGoods: "19"}[s.Tax]
 	one := func(p Pair, key string) []Posting { return []Posting{{Account: p.In(c), Key: key, Share: 10000}} }
+	if p, ok := owner[cat.Key]; ok && s.Owner {
+		return one(p, key)
+	}
 	switch cat.Key {
 	case "goods":
 		switch s.Tax {
@@ -144,7 +152,7 @@ func Cost(c Chart, s expense.Split) []Posting {
 		if s.Net <= LowValue {
 			return one(Pair{480, 670}, key)
 		}
-	case "entertainment": // 70 % count as a cost, the tax counts in full (§ 4 Abs. 5 Nr. 2 EStG)
+	case expense.Entertainment: // 70 % count as a cost, the tax counts in full (§ 4 Abs. 5 Nr. 2 EStG)
 		return []Posting{
 			{Account: Pair{4650, 6640}.In(c), Key: key, Share: 7000},
 			{Account: Pair{4654, 6644}.In(c), Key: key, Share: 3000},
@@ -160,6 +168,33 @@ var income = map[vat.Key]Pair{
 
 // Income is where a sale goes.
 func Income(c Chart, k vat.Key) int { return income[k].In(c) }
+
+// Advance is where money goes that came in before the work was done, until the final invoice takes it
+// up. The accounts know their tax, which is due with the money.
+func Advance(c Chart, k vat.Key) int {
+	switch k {
+	case vat.Full:
+		return Pair{1718, 3272}.In(c)
+	case vat.Reduced:
+		return Pair{1711, 3260}.In(c)
+	case vat.Zero:
+		return Pair{1714, 3264}.In(c)
+	}
+	return Pair{1719, 3280}.In(c)
+}
+
+// BadDebt is the account for an invoice nobody will pay. It brings the tax back.
+func BadDebt(c Chart, k vat.Key) int {
+	switch k {
+	case vat.Full:
+		return Pair{2406, 6936}.In(c)
+	case vat.Reduced:
+		return Pair{2401, 6931}.In(c)
+	case vat.EUGoods, vat.EUService:
+		return Pair{2402, 6932}.In(c)
+	}
+	return Pair{2400, 6930}.In(c)
+}
 
 // EarlyGiven is the account for a discount a customer took for paying soon.
 func EarlyGiven(c Chart, k vat.Key) int {
@@ -274,6 +309,8 @@ func GuessPurpose(in bool, texts ...string) (string, bool) {
 var (
 	Bank = Pair{1200, 1800}
 	Cash = Pair{1000, 1600}
+	// Under is money under way: it left one place and has not arrived at the other.
+	Under = Pair{1360, 1460}
 )
 
 // FirstCustomer and FirstSupplier start the numbers of the people we deal with.

@@ -19,9 +19,9 @@
         const says = [
           bills.length && t(bills.length === 1 ? "Der Beleg ist da, ich lese ihn." : `${bills.length} Belege sind da, ich lese sie.`, bills.length === 1 ? "Got the bill, I am reading it." : `Got ${bills.length} bills, I am reading them.`),
           entries.length && t(`${plural(entries.reduce((s, x) => s + (x.new ?? 0), 0), ["neue Bewegung", "neue Bewegungen"], ["new movement", "new movements"])} auf dem Konto.`, `${plural(entries.reduce((s, x) => s + (x.new ?? 0), 0), ["", ""], ["new movement", "new movements"])} on the account.`),
-          twins.length && t(twins.length === 1 ? "Einen davon hatte ich schon." : `${twins.length} davon hatte ich schon.`, twins.length === 1 ? "I had one of them already." : `I had ${twins.length} of them already.`),
+          twins.length && t(took.length === 1 ? "Diesen Beleg habe ich schon." : twins.length === 1 ? "Einen davon hatte ich schon." : `${twins.length} davon hatte ich schon.`, took.length === 1 ? "I have this bill already." : twins.length === 1 ? "I had one of them already." : `I had ${twins.length} of them already.`),
         ].filter(Boolean);
-        const one = bills.length === 1 && took.length === 1 ? bills[0]!.expense : undefined;
+        const one = took.length === 1 ? took[0]!.expense : undefined;
         tell(says.join(" "), one ? { button: { label: t("Ansehen", "See it"), press: () => void go("/expenses/" + one) } } : {});
       } finally {
         now = 0;

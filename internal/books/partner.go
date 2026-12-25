@@ -2,6 +2,7 @@ package books
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
@@ -127,6 +128,7 @@ func (b *Books) partnerOps() {
 	type list struct {
 		Partners []PartnerLine `json:"partners"`
 		Others   []Other       `json:"others,omitempty" jsonschema:"companies only the CRM knows: write a paper for one by its name, and its address comes along"`
+		CRM      string        `json:"crm,omitempty" jsonschema:"whether the CRM was asked. asked; none: no CRM is connected here, or not yet, right after it was installed; away: it did not answer. Only after asked may one say that it does not know somebody"`
 	}
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
 		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
@@ -152,7 +154,9 @@ func (b *Books) partnerOps() {
 			for _, p := range l {
 				known[p.CRM], known[strings.ToLower(p.Name)] = true, true
 			}
-			for _, c := range b.inCRM(ctx, in.Text, 8) {
+			var found []crmCompany
+			found, out.CRM = b.inCRM(ctx, in.Text, 8)
+			for _, c := range found {
 				if !known["company/"+itoa(int(c.ID))] && !known[strings.ToLower(c.Name)] {
 					out.Others = append(out.Others, Other{c.Name, c.City})
 				}
@@ -222,7 +226,7 @@ func (b *Books) partnerOps() {
 				if byAI(ctx) && old.ID != 0 && old.moves(info) {
 					return needsYes("changeAccount")
 				}
-				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.Party.Email != info.Party.Email {
+				if out.Partner, err = b.savePartner(ctx, old.ID, info); err == nil && byAI(ctx) && old.ID != 0 && old.info().shows(info) {
 					err = b.unsure(ctx, old.ID, true)
 				}
 				return err
@@ -323,17 +327,17 @@ func (b *Books) partnerView(ctx context.Context, p Partner) (PartnerView, error)
 	return v, err
 }
 
-// habits says how many days after the due day each customer usually pays.
+// habits says how many days after the due day each customer usually pays, going by their last ten invoices.
 func (b *Books) habits(ctx context.Context) (map[int64]int, error) {
 	l, err := store.All[struct {
 		Partner int64   `json:"partner"`
 		Days    float64 `json:"days"`
 	}](ctx, b.DB, `SELECT partner, avg(julianday(last)-julianday(due)) AS days FROM (
-		SELECT d.partner, d.due, max(y.day) AS last FROM document d JOIN payment y ON y.document=d.id
-		WHERE d.kind='invoice' AND d.state='paid' AND d.due<>'' AND d.partner IS NOT NULL GROUP BY d.id ORDER BY d.id DESC) GROUP BY partner HAVING count(*)>=2`)
+		SELECT d.partner, d.due, max(y.day) AS last, row_number() OVER (PARTITION BY d.partner ORDER BY max(y.day) DESC, d.id DESC) AS nth FROM document d JOIN payment y ON y.document=d.id
+		WHERE d.kind='invoice' AND d.state='paid' AND d.due<>'' AND d.partner IS NOT NULL GROUP BY d.id) WHERE nth<=10 GROUP BY partner HAVING count(*)>=2`)
 	out := map[int64]int{}
 	for _, x := range l {
-		out[x.Partner] = int(x.Days)
+		out[x.Partner] = int(math.Round(x.Days)) // as the year counts it
 	}
 	return out, err
 }

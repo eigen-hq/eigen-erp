@@ -21,7 +21,9 @@ import (
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/trip"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/mail"
@@ -42,11 +44,13 @@ type Books struct {
 	// Now is the clock, for tests and the example.
 	Now func() time.Time
 	// Post sends a mail; the example only pretends to.
-	Post func(ctx context.Context, m mail.Out) error
+	Post func(ctx context.Context, from mail.Who, m mail.Out) error
 
 	// reader stands in for the model that reads papers, for the example.
 	reader func(ctx context.Context, printed string, pictures [][]byte) (expense.Doc, string, error)
-	types  map[reflect.Type]*jsonschema.Schema
+	// asker stands in for the one that reads what customers write.
+	asker func(ctx context.Context, m *ai.Client, r ai.Req) (meant, error)
+	types map[reflect.Type]*jsonschema.Schema
 
 	// pretend are the addresses for bills in the example, where there is no mail server.
 	pretend []string
@@ -59,6 +63,8 @@ type Books struct {
 	edits sync.Mutex
 	// once lets one paper at a time go out, be cancelled or be billed: whoever comes second sees it done.
 	once sync.Mutex
+	// reading lets one round through the mailboxes at a time run.
+	reading sync.Mutex
 }
 
 // edit wraps an operation that changes a part of something, so that two at once both count.
@@ -72,9 +78,10 @@ func edit[I, O any](b *Books, f func(context.Context, I) (O, error)) func(contex
 
 // New registers everything the office can do.
 func New(k *app.Kit) *Books {
-	b := &Books{Kit: k, Now: time.Now, Post: k.Cell.Mail}
+	b := &Books{Kit: k, Now: time.Now}
+	b.Post = b.post
 	if k.Demo { // nobody gets mail from the example
-		b.Post = func(context.Context, mail.Out) error { return nil }
+		b.Post = func(context.Context, mail.Who, mail.Out) error { return nil }
 	}
 	b.shapes()
 	b.companyOps()
@@ -82,14 +89,25 @@ func New(k *app.Kit) *Books {
 	b.learnOps()
 	b.partnerOps()
 	b.documentOps()
+	b.stepOps()
+	b.linkOps()
+	b.postOps()
+	b.answerOps()
 	b.contractOps()
 	b.expenseOps()
+	b.tripOps()
 	b.inboxOps()
 	b.bankOps()
 	b.payOps()
 	b.dunningOps()
+	b.askOps()
+	b.letterOps()
 	b.projectOps()
+	b.priceOps()
 	b.monthOps()
+	b.yearOps()
+	b.exportOps()
+	b.howtoOps()
 	b.todayOps()
 	b.work()
 	return b
@@ -102,6 +120,7 @@ func (b *Books) shapes() {
 	shape[amount.Cents](b, number("euros, such as 1200.50"))
 	shape[amount.Qty](b, number("a quantity, such as 1.5"))
 	shape[amount.Rate](b, number("per cent, such as 19"))
+	shape[amount.Course](b, number("an exchange rate: how much of another currency one euro is, such as 1.0704"))
 	shape[sales.Day](b, &jsonschema.Schema{Type: "string", Description: "a day, such as 2026-03-31; empty: none"})
 	var units, vats, taxes, cats []any
 	for _, u := range sales.Units {
@@ -120,12 +139,14 @@ func (b *Books) shapes() {
 	shape[expense.Tax](b, &jsonschema.Schema{Type: "string", Enum: append(taxes, "")})
 	shape[Unit](b, &jsonschema.Schema{Type: "string", Enum: units})
 	shape[Category](b, &jsonschema.Schema{Type: "string", Enum: append(cats, "")})
+	shape[trip.Vehicle](b, &jsonschema.Schema{Type: "string", Enum: []any{string(trip.Car), string(trip.Motorcycle), string(trip.Other), ""}})
 	needs[sales.Line](b, "title")
 	needs[expense.Split](b, "net")
 	shapePatch[Company](b)
 	shapePatch[Draft](b)
 	shapePatch[PartnerInfo](b)
 	shapePatch[ExpenseInfo](b)
+	shapePatch[TripInfo](b)
 	shapePatch[ProjectInfo](b)
 	shapePatch[ContractInfo](b)
 }

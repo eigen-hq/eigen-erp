@@ -1,6 +1,6 @@
 // What every page here needs: the operations with their types, and the words
 // for money, papers and states.
-import { at, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
+import { at, day, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
 import type { IconName } from "@cell/ui/icons";
 import type { paths } from "./api";
 
@@ -19,7 +19,9 @@ export type Entry = Out<"listEntries">["entries"][number];
 export type Project = Out<"listProjects">["projects"][number];
 export type Payable = Out<"listPayables">["payables"][number];
 export type Partner = Out<"listPartners">["partners"][number];
+export type Price = Out<"listPrices">["prices"][number];
 export type Month = Out<"listMonths">["months"][number];
+export type Year = Out<"getYear">;
 export type Today = Out<"getToday">;
 export type Company = Out<"getCompany">["company"];
 export type Contract = Out<"listContracts">["contracts"][number];
@@ -34,6 +36,25 @@ const euros = (n: string) => (t("de", "en") === "de" ? n + " €" : n.replace(/^
 /** An account number in groups of four, as it stands on a card. */
 export const iban = (s: string) => s.replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
 export const exact = (n: number) => euros(two.format(n));
+/** A sum in the currency of its paper: "20,00 $". */
+export const inCoin = (n: number, currency = "EUR") => {
+  try {
+    return new Intl.NumberFormat(t("de-DE", "en-GB"), { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(n);
+  } catch {
+    return `${two.format(n)} ${currency}`; // three letters nobody knows
+  }
+};
+/** The currencies to pick from, those that come up most first. */
+export const coins = ["EUR", "USD", "CHF", "GBP", "PLN", "CZK", "DKK", "SEK", "NOK", "HUF", "RON", "TRY", "CAD", "AUD", "JPY", "CNY", "INR"];
+/** The countries to pick from by name, our own first. */
+const named = new Intl.DisplayNames(t("de-DE", "en-GB"), { type: "region" });
+export const countries: [string, string][] = [
+  ["DE", named.of("DE")!],
+  ..."AT BE BG CH CY CZ DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MT NL NO PL PT RO RS SE SI SK TR UA AE AU BR CA CN EG HK ID IL IN JP KR MA MX SG TH TN US VN ZA"
+    .split(" ")
+    .map((c): [string, string] => [c, named.of(c)!])
+    .sort((a, b) => a[1].localeCompare(b[1])),
+];
 /** Whole euros, where a glance is enough. */
 const whole = new Intl.NumberFormat(t("de-DE", "en-GB"), { maximumFractionDigits: 0 });
 export const about = (n: number) => euros(whole.format(Math.round(n)));
@@ -61,13 +82,22 @@ export const onPaper = (day: string | undefined, lang: string) => (day ? new Dat
 
 export const plural = (n: number, de: [string, string], en: [string, string]) => `${num(n)} ${n === 1 ? t(de[0], en[0]) : t(de[1], en[1])}`;
 
-export const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
+const kinds: Record<string, string> = { invoice: t("Rechnung", "Invoice"), part: t("Abschlagsrechnung", "Progress invoice"), final: t("Schlussrechnung", "Final invoice"), quote: t("Angebot", "Quote"), cancellation: t("Storno", "Cancellation") };
+/** What sort of paper it is: "Schlussrechnung". */
+export const kindOf = (d: { kind: string; step?: string }) => kinds[(d.kind === "invoice" && d.step) || d.kind]!;
+/** Keeps a number in one piece where a line ends: for rows, not for what people copy. */
+export const unbroken = (s: string) => s.replace(/(?<=\w)-(?=\d)/g, "-\u2060");
 /** What a paper is called: "Rechnung 2026-053". */
-export const called = (d: { kind: string; number?: string }) => (d.number ? `${kinds[d.kind]} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t("Entwurf für eine Rechnung", "Draft of an invoice"));
+export const called = (d: { kind: string; step?: string; number?: string }) => (d.number ? `${kindOf(d)} ${d.number}` : d.kind === "quote" ? t("Entwurf für ein Angebot", "Draft of a quote") : t(`Entwurf für eine ${kindOf(d)}`, `Draft of ${d.step === "part" || d.step === "final" ? "a" : "an"} ${kindOf(d).toLowerCase()}`));
 
 export type Tone = "ok" | "warn" | "bad" | "" | "mute";
 /** How a paper stands, in words and with the tone its dot gets. */
-export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded">): { text: string; tone: Tone } {
+export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn" | "paid" | "gross" | "reminded" | "back">): { text: string; tone: Tone } {
+  if (d.back && (d.state === "sent" || d.state === "open")) return { text: t("Kam nicht an", "Did not arrive"), tone: "warn" };
+  if (d.kind === "cancellation" && d.state !== "draft") {
+    if (d.state === "open" && d.paid > d.gross) return { text: t("Geld geht noch zurück", "Money still goes back"), tone: "" };
+    return d.paidOn ? { text: t(`Geld zurück am ${shortDay(d.paidOn)}`, `Money back ${shortDay(d.paidOn)}`), tone: "ok" } : { text: t("Verschickt", "Sent"), tone: "mute" };
+  }
   switch (d.state) {
     case "draft":
       return { text: t("Entwurf", "Draft"), tone: "mute" };
@@ -81,14 +111,24 @@ export function stands(d: Pick<Row, "kind" | "state" | "due" | "late" | "paidOn"
       return { text: d.paidOn ? t(`Bezahlt am ${shortDay(d.paidOn)}`, `Paid ${shortDay(d.paidOn)}`) : t("Bezahlt", "Paid"), tone: "ok" };
     case "cancelled":
       return { text: t("Storniert", "Cancelled"), tone: "mute" };
+    case "merged":
+      return { text: t("In der Schlussrechnung enthalten", "Part of the final invoice"), tone: "mute" };
     case "lost":
       return { text: t("Aufgegeben", "Given up"), tone: "mute" };
   }
-  if (d.kind === "cancellation") return { text: t("Verschickt", "Sent"), tone: "mute" };
   if (d.late) return { text: d.reminded ? t(`${days(d.late)} überfällig, ${d.reminded}× erinnert`, `${days(d.late)} overdue, reminded ${d.reminded}×`) : t(`${days(d.late)} überfällig`, `${days(d.late)} overdue`), tone: "warn" };
   if (d.paid > 0) return { text: t(`Noch ${eur(d.gross - d.paid)} offen`, `${eur(d.gross - d.paid)} still open`), tone: "" };
   return { text: d.due ? t(`Fällig ${shortDay(d.due)}`, `Due ${shortDay(d.due)}`) : t("Unterwegs", "Under way"), tone: "" };
 }
+/** 34 MB, as a download says it. */
+export const size = (n: number) => (n > 1e9 ? `${num(Math.round(n / 1e8) / 10)} GB` : n > 1e6 ? `${num(Math.round(n / 1e5) / 10)} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
+const months = new Intl.DateTimeFormat(t("de-DE", "en-GB"), { month: "long" });
+/** The name of a month alone: Januar. */
+export const monthOf = (d: Date) => months.format(d);
+/** A day inside a sentence: "am 3. März", but "heute" and "gestern" without the "am". */
+export const onDay = (iso: string) => (Math.abs(daysTo(iso)) < 2 ? day(iso) : t(`am ${day(iso)}`, `on ${day(iso)}`));
+/** The same where a sentence begins. */
+export const OnDay = (iso: string) => onDay(iso).replace(/^./, (c) => c.toUpperCase());
 export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */
@@ -113,6 +153,8 @@ export const pageOf = (ref: string): string | undefined => {
       return "/regular";
     case "payments":
       return "/expenses";
+    case "howto":
+      return "/settings/tax";
     case "company":
     case "alone":
       return "/settings";
@@ -124,6 +166,13 @@ export const iconOf: Record<string, IconName> = { document: "files", expense: "c
 
 /** The number at the end of the open page: /income/12. */
 export const idOf = (base: string) => (at.path.startsWith(base + "/") ? Number(at.path.slice(base.length + 1)) || 0 : 0);
+
+/** A unit as it stands with a price: 68 € per hour. */
+export const one = (k: string) => {
+  const u = units.find((x) => x[0] === k) ?? units[0]!;
+  const [de, en] = { piece: ["Stück", "piece"], hour: ["Stunde", "hour"], day: ["Tag", "day"], month: ["Monat", "month"], year: ["Jahr", "year"], l: ["Liter", "litre"], person: ["Person", "person"] }[k] ?? [u[1], u[2]];
+  return t(de!, en!);
+};
 
 /** Units people can choose, as they stand on a German and an English paper. */
 export const units: [string, string, string][] = [

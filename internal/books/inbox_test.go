@@ -13,6 +13,7 @@ import (
 
 // The platform's part is played by a small server: one shared mailbox is there, more can be made.
 func TestInbox(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	type app struct {
 		Name string `json:"name"`

@@ -12,9 +12,10 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { tick, untrack } from "svelte";
-  import { exact, units, type Line, type Sheet } from "../lib.ts";
+  import { api, units, type Line, type Price, type Sheet } from "../lib.ts";
   import Num from "./Num.svelte";
   import Qr from "./Qr.svelte";
+  import What from "./What.svelte";
   import Who from "./Who.svelte";
   import Words from "./Words.svelte";
 
@@ -22,6 +23,7 @@
     page,
     doc,
     partner,
+    usual = "",
     edit = false,
     mini = false,
     wait = false,
@@ -33,6 +35,8 @@
     doc?: Sheet;
     /** The customer it goes to. */
     partner?: number;
+    /** The tax a new line gets. */
+    usual?: string;
     edit?: boolean;
     /** A small picture of it, to look at. */
     mini?: boolean;
@@ -64,23 +68,41 @@
   };
   async function add(after = lines.length - 1) {
     const last = lines[after];
-    lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit || "piece", price: last?.unit === "hour" ? last.price : undefined });
+    lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit === "hour" ? "hour" : "piece", price: last?.unit === "hour" ? last.price : undefined });
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what > textarea.name")[after + 1]?.focus();
+    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[after + 1]?.focus();
   }
   async function drop(i: number) {
     lines.splice(i, 1);
     send();
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what > textarea.name")[Math.max(0, i - 1)]?.focus();
+    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[Math.max(0, i - 1)]?.focus();
   }
   function move(i: number, by: number) {
     const [l] = lines.splice(i, 1);
     lines.splice(Math.max(0, Math.min(lines.length, i + by)), 0, l!);
     send();
   }
+  // What was billed before and for how much, ready before someone types.
+  let prices = $state.raw<Price[]>([]);
+  $effect(() => {
+    if (edit) void api.listPrices({ partner }).then((r) => (prices = r.prices), () => {}); // typing goes on without them
+  });
+  // A known thing brings its price, its unit and its words. How many is what is left to say.
+  async function priced(i: number, p: Price) {
+    const l = lines[i]!;
+    set(i, { title: p.title, text: l.text || p.text, unit: p.unit, price: p.theirs || p.price, qty: l.qty || 1, ...(p.vat ? { vat: p.vat } : {}) });
+    await tick();
+    const qty = rows?.children[i]?.querySelector<HTMLInputElement>(".qty input");
+    (qty?.focus(), qty?.select());
+  }
   const net = (l: Line) => Math.round((l.qty ?? 0) * (l.price ?? 0) * (100 - (l.discount ?? 0))) / 100;
   const paper = $derived(doc?.lang ?? "de");
+  /** Sums stand as they will on the paper, whatever language the person reads. */
+  const sum = $derived.by(() => {
+    const f = new Intl.NumberFormat(paper === "de" ? "de-DE" : "en-GB", { style: "currency", currency: "EUR" });
+    return (n: number) => f.format(n);
+  });
   const vats: [string, string][] = [
     ["19", "19 %"],
     ["7", "7 %"],
@@ -138,6 +160,7 @@
               <td><span class="span"><input type="date" class="e" aria-label={t("Geleistet von", "Work from")} value={doc.from ?? ""} onchange={(e) => change?.({ from: e.currentTarget.value })} />{#if doc.from}<span>–</span><input type="date" class="e" aria-label={t("Geleistet bis", "Work until")} value={doc.to ?? doc.from ?? ""} onchange={(e) => change?.({ to: e.currentTarget.value })} />{/if}</span></td>
             </tr>
             <tr><td>{doc.kind === "quote" ? t("Gültig bis", "Valid until") : t("Zahlbar bis", "Pay by")}</td><td><input type="date" class="e" aria-label={t("Bis wann", "Until when")} value={doc.due ?? ""} onchange={(e) => change?.({ due: e.currentTarget.value })} /></td></tr>
+            {#if doc.kind === "quote"}<tr><td>{t("Anzahlung", "Down payment")}</td><td><span class="span down"><Num class="e" digits={0} value={doc.down || undefined} placeholder="–" change={(v) => change?.({ down: v ?? 0 })} label={t("Anzahlung bei Auftrag in Prozent", "Down payment with the order in per cent")} />{#if doc.down}<span>%</span>{/if}</span></td></tr>{/if}
             <tr><td>{t("Ihre Bestellung", "Your order")}</td><td><input class="e r" value={doc.order ?? ""} placeholder="–" aria-label={t("Bestellnummer des Kunden", "The customer's order number")} onchange={(e) => change?.({ order: e.currentTarget.value })} /></td></tr>
           {:else}
             {#each page.facts as f (f.label)}<tr><td>{f.label}</td><td>{f.value}</td></tr>{/each}
@@ -171,7 +194,7 @@
               <tr class:opt={l.optional}>
                 <td class="no">{i + 1}</td>
                 <td class="what">
-                  <textarea class="e name" rows="1" placeholder={t("Was wurde gemacht?", "What was done?")} aria-label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} value={l.title} oninput={(e) => set(i, { title: e.currentTarget.value })} onkeydown={row(i)}></textarea>
+                  <What value={l.title} {prices} label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} type={(title) => set(i, { title })} take={(p) => void priced(i, p)} keys={row(i)} />
                   {#if l.text || l.more}<textarea class="e more" rows="1" placeholder={t("Beschreibung", "Description")} aria-label={t(`Zeile ${i + 1}: Beschreibung`, `Line ${i + 1}: details`)} value={l.text ?? ""} oninput={(e) => set(i, { text: e.currentTarget.value })}></textarea>{/if}
                   {#if l.discount != null && l.discount !== 0}<span class="more less">{t("abzüglich", "less")} <Num class="e pct" value={l.discount} change={(v) => set(i, { discount: v ?? 0 })} label={t("Rabatt in Prozent", "Discount in percent")} /> {t("% Rabatt", "% discount")}</span>{/if}
                   {#if l.optional}<span class="more">{t("Auf Wunsch, zählt nicht zur Summe", "Optional, not part of the total")}</span>{/if}
@@ -180,9 +203,9 @@
                   <span><Num class="e" digits={3} value={l.qty} change={(v) => set(i, { qty: v ?? 0 })} label={t(`Zeile ${i + 1}: Menge`, `Line ${i + 1}: quantity`)} /><select class="e" aria-label={t(`Zeile ${i + 1}: Einheit`, `Line ${i + 1}: unit`)} value={l.unit || "piece"} onchange={(e) => set(i, { unit: e.currentTarget.value })}>{#each units as u (u[0])}<option value={u[0]}>{u[paper === "de" ? 1 : 2]}</option>{/each}</select></span>
                 </td>
                 <td class="price"><Num class="e" money value={l.price} change={(v) => set(i, { price: v })} placeholder="0,00" label={t(`Zeile ${i + 1}: Preis`, `Line ${i + 1}: price`)} /></td>
-                <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
+                <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat || usual)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || usual || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
                 <td class="sum">
-                  {l.optional ? t("auf Wunsch", "optional") : exact(net(l))}
+                  {l.optional ? t("auf Wunsch", "optional") : sum(net(l))}
                   <span class="tools">
                     <Menu
                       class="dotsb"
@@ -222,6 +245,7 @@
       <tbody>
         {#each page.sums as f (f.label)}<tr><td>{f.label}</td><td>{f.value}</td></tr>{/each}
         <tr class="total"><td>{page.total.label}</td><td>{page.total.value}</td></tr>
+        {#if page.taxLeft}<tr class="left"><td>{page.taxLeft.label}</td><td>{page.taxLeft.value}</td></tr>{/if}
       </tbody>
     </table>
 
@@ -237,6 +261,7 @@
         <Words class="e outro" placeholder={t("Noch ein Satz zum Schluss?", "A sentence at the end?")} label={t("Satz am Ende", "Closing sentence")} value={doc.outro} change={(outro) => change?.({ outro })} />
       {:else if page.outro}<p class="outro">{page.outro}</p>{/if}
       <p class="close">{page.close}<br />{page.signed}</p>
+      {#if page.with}<p class="with">{page.with}</p>{/if}
       <footer>{#each page.foot as col, i (i)}<div>{#each col as l (l)}{l}<br />{/each}</div>{/each}</footer>
     {/if}
   </div>
@@ -435,6 +460,18 @@
     font-size: calc(var(--pt) * 12.5);
     font-weight: 700;
   }
+  .sums .left td {
+    padding-top: 0;
+    color: var(--g);
+    font-size: calc(var(--pt) * 8);
+  }
+  .down {
+    align-items: baseline;
+    flex-wrap: nowrap;
+  }
+  .down :global(input) {
+    width: 3em;
+  }
   .note {
     margin-top: calc(var(--m) * 4);
   }
@@ -471,8 +508,13 @@
     font-size: calc(var(--pt) * 7);
     line-height: 1.4;
   }
-  .close + footer {
-    translate: 0 0;
+  .with {
+    margin-top: calc(var(--m) * 4);
+    color: var(--g);
+    font-size: calc(var(--pt) * 8.5);
+  }
+  :is(.close, .with):last-of-type {
+    margin-bottom: calc(var(--m) * 6);
   }
 
   /* Where one can type: quiet until the pointer or the keyboard comes. */
@@ -541,9 +583,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0 6px;
-  }
-  .name {
-    font-weight: 600 !important;
   }
   .edits .qty {
     width: calc(var(--m) * 34);
@@ -696,7 +735,10 @@
       width: 2.6em;
     }
     .edits .price :global(input) {
-      width: 5em;
+      width: 5.9em;
+    }
+    .sheet:not(.mini) .edits:not(:has(th:nth-child(4):last-child)) tr {
+      column-gap: 7px;
     }
     .tools {
       top: -2px;

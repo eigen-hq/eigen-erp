@@ -16,6 +16,7 @@
     justify-content: space-between;
     gap: 20px;
     min-height: 44px;
+    padding: 5px 0;
   }
   label {
     cursor: pointer;

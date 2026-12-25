@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}}</title>
+<link rel="icon" href="{{if .Logo}}{{.Logo}}{{else}}data:,{{end}}">
+<style nonce="{{.Nonce}}">{{.Colors}}{{.CSS}}</style>
+</head>
+<body class="v-{{.View}}">
+{{define "brand"}}<div class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Seller.Name}}">{{else}}{{.Seller.Name}}{{end}}</div>{{end}}
+{{define "wrong"}}<p class="wrong" id="wrong" role="alert">{{.}}</p>{{end}}
+{{define "sums"}}<table class="sums"><tbody data-sums>{{range .Page.Sums}}<tr><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody><tbody><tr class="total"><td>{{.Page.Total.Label}}</td><td data-total>{{.Page.Total.Value}}</td></tr>{{with .Page.TaxLeft}}<tr class="left"><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody></table>{{end}}
+{{define "imprint"}}<footer class="foot">{{range .Page.Foot}}{{if .}}<div>{{range .}}{{.}}<br>{{end}}</div>{{end}}{{end}}</footer>{{end}}
+
+{{if eq .View "word"}}
+<main class="one">
+  <h1>{{.Head}}</h1>
+  <p class="under">{{.Under}}</p>
+</main>
+
+{{else if eq .View "yes"}}
+<main class="one">
+  {{template "brand" .}}
+  <a class="lk" href="{{.At}}{{.Keep}}">{{.T "Zurück zum Angebot" "Back to the quote"}}</a>
+  <h1>{{.T "Angebot annehmen" "Accept the quote"}}</h1>
+  <form method="post" action="{{.At}}" class="card">
+    <input type="hidden" name="do" value="yes">
+    {{range .Rows}}{{if .Taken}}<input type="hidden" name="with" value="{{.N}}">{{end}}{{end}}
+    <p class="what"><b>{{.Page.Name}}</b>{{if .Page.Title}}<br>{{.Page.Title}}{{end}}</p>
+    <ul class="gets">{{range .Rows}}{{if or (not .Optional) .Taken}}<li><span>{{.Title}}</span><span>{{if .Optional}}{{.Price}}{{else}}{{.Net}}{{end}}</span></li>{{end}}{{end}}</ul>
+    {{if .Terms}}<details class="terms"><summary>{{.T "Ihr Widerrufsrecht" "Your right of withdrawal"}}</summary><p>{{.Terms}}</p></details>{{end}}
+    <label class="field"><span>{{.T "Ihr Vor- und Nachname" "Your first and last name"}}</span><input name="name" autocomplete="name" required maxlength="80" value="{{.In.Name}}"{{if .Wrong}} aria-invalid="true" aria-describedby="wrong"{{end}}></label>
+    {{with .Wrong}}{{template "wrong" .}}{{end}}
+    {{template "sums" .}}
+    <button class="go">{{if .Private}}{{.T "Zahlungspflichtig bestellen" "Order with obligation to pay"}}{{else}}{{.T "Angebot annehmen" "Accept the quote"}}{{end}}</button>
+    <p class="small">{{.T "Damit beauftragen Sie uns verbindlich." "This is a binding order."}} {{if .Mail}}{{.T "Die Bestätigung mit dem Angebot geht an" "The confirmation with the quote goes to"}} {{.Mail}}. {{end}}{{.T "Wir speichern dazu Ihren Namen, den Zeitpunkt und genau diese Fassung des Angebots." "With it we keep your name, the time and exactly this version of the quote."}}</p>
+  </form>
+  {{template "imprint" .}}
+</main>
+
+{{else if eq .View "back"}}
+<main class="one">
+  {{template "brand" .}}
+  <a class="lk" href="{{.At}}">{{.T "Zurück zum Angebot" "Back to the quote"}}</a>
+  <h1>{{.T "Vertrag widerrufen" "Withdraw from the contract"}}</h1>
+  <form method="post" action="{{.At}}" class="card">
+    <input type="hidden" name="do" value="back">
+    <p class="what"><b>{{.Page.Name}}</b>{{if .Page.Title}}<br>{{.Page.Title}}{{end}}</p>
+    <label class="field"><span>{{.T "Ihr Name" "Your name"}}</span><input name="name" autocomplete="name" required maxlength="80" value="{{.In.Name}}"></label>
+    <label class="field"><span>{{.T "Dorthin geht die Bestätigung" "Where the confirmation goes"}}</span><input name="mail" type="email" autocomplete="email" required value="{{or .In.Mail .Mail}}"></label>
+    {{with .Wrong}}{{template "wrong" .}}{{end}}
+    <button class="go">{{.T "Widerruf bestätigen" "Confirm withdrawal"}}</button>
+    <p class="small">{{.T "Einen Grund müssen Sie nicht nennen. Sie bekommen sofort eine Mail, dass Ihr Widerruf angekommen ist." "You need not give a reason. You get a mail at once that your withdrawal has arrived."}}</p>
+    {{if .Terms}}<details class="terms"><summary>{{.T "Ihr Widerrufsrecht" "Your right of withdrawal"}}</summary><p>{{.Terms}}</p></details>{{end}}
+  </form>
+  {{template "imprint" .}}
+</main>
+
+{{else}}
+<main class="desk">
+  <section class="now {{.Tone}}" aria-labelledby="head">
+    {{template "brand" .}}
+    <div class="card">
+      <p class="kind">{{.Page.Name}}</p>
+      <h1 id="head">{{.Head}}</h1>
+      <p class="big" data-total>{{.Sum}}</p>
+      <p class="under">{{.Under}}</p>
+      {{with .Said}}<p class="said" role="status">{{.}}</p>{{end}}
+      {{if .Can}}
+      <form id="yes" method="get" action="{{.At}}"><input type="hidden" name="do" value="yes"></form>
+      <button class="go wide" form="yes">{{.T "Angebot annehmen" "Accept the quote"}}</button>
+      {{end}}
+      {{with .Next}}<a class="go next" href="{{.}}">{{$.NextName}}</a>{{end}}
+      <div class="files">
+        <a class="file" href="{{.At}}/pdf">PDF</a>
+        {{if .Data}}<a class="file" href="{{.At}}/xml" download>{{.T "E-Rechnung" "E-invoice"}}<small>{{.T "für Ihre Buchhaltung" "for your bookkeeping"}}</small></a>{{end}}
+        {{range $i, $w := .With}}<a class="file" href="{{$.At}}/with-{{$w.N}}">{{$w.Name}}</a>{{end}}
+      </div>
+    </div>
+    {{with .Pay}}
+    <div class="card pay">
+      <h2>{{$.T "So bezahlen Sie" "How to pay"}}</h2>
+      <div class="scan"><svg viewBox="0 0 {{.Size}} {{.Size}}" role="img" aria-label="{{$.T "QR-Code für Ihre Banking-App" "QR code for your banking app"}}"><path d="{{.Code}}"/></svg>
+      <p>{{$.T "Mit der Banking-App scannen, dann ist alles ausgefüllt." "Scan it with your banking app, and everything is filled in."}}</p></div>
+      <dl>
+        <div><dt>{{$.T "Empfänger" "Payee"}}</dt><dd>{{.Name}}</dd><dd class="do"><button type="button" class="copy" data-copy="{{.Name}}" hidden>{{$.T "Kopieren" "Copy"}}<span class="sr"> {{$.T "Empfänger" "payee"}}</span></button></dd></div>
+        <div><dt>IBAN</dt><dd class="nums">{{.IBAN}}</dd><dd class="do"><button type="button" class="copy" data-copy="{{.Raw}}" hidden>{{$.T "Kopieren" "Copy"}}<span class="sr"> IBAN</span></button></dd></div>
+        {{if .BIC}}<div><dt>BIC</dt><dd>{{.BIC}}</dd></div>{{end}}
+        <div><dt>{{$.T "Betrag" "Amount"}}</dt><dd class="nums">{{.Sum}}</dd><dd class="do"><button type="button" class="copy" data-copy="{{.Plain}}" hidden>{{$.T "Kopieren" "Copy"}}<span class="sr"> {{$.T "Betrag" "amount"}}</span></button></dd></div>
+        <div><dt>{{$.T "Verwendungszweck" "Reference"}}</dt><dd>{{.Text}}</dd><dd class="do"><button type="button" class="copy" data-copy="{{.Text}}" hidden>{{$.T "Kopieren" "Copy"}}<span class="sr"> {{$.T "Verwendungszweck" "reference"}}</span></button></dd></div>
+      </dl>
+      {{with .Early}}<p class="small">{{.}}</p>{{end}}
+    </div>
+    {{end}}
+  </section>
+
+  <article class="paper" aria-label="{{.Page.Name}}">
+    {{template "brand" .}}
+    <div class="top">
+      <div><p class="sender">{{.Page.Sender}}</p><address>{{range .Page.To}}{{.}}<br>{{end}}</address></div>
+      <dl class="facts">{{range .Page.Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
+    </div>
+    <h2>{{.Page.Name}}</h2>
+    {{with .Page.Title}}<p class="title">{{.}}</p>{{end}}
+    <p class="salute">{{.Page.Salute}}</p>
+    {{with .Page.Intro}}<p>{{.}}</p>{{end}}
+    <table class="lines">
+      <thead><tr><th class="no">{{index .Page.Heads 0}}</th><th class="what">{{index .Page.Heads 1}}</th><th class="qty">{{index .Page.Heads 2}}</th><th class="price">{{index .Page.Heads 3}}</th>{{if .Page.ManyVats}}<th class="vat">{{index .Page.Heads 4}}</th>{{end}}<th class="sum">{{index .Page.Heads 5}}</th></tr></thead>
+      <tbody>
+      {{range .Rows}}<tr{{if .Optional}} class="opt"{{end}}>
+        <td class="no">{{.No}}</td>
+        <td class="what"><b>{{.Title}}</b>{{with .Text}}<span class="more">{{.}}</span>{{end}}{{with .Discount}}<span class="more">{{.}}</span>{{end}}{{if .Qty}}<span class="more each">{{.Qty}} {{.Unit}}</span>{{end}}
+          {{if .Optional}}{{if $.Can}}<label class="take"><input type="checkbox" name="with" value="{{.N}}" form="yes"{{if .Taken}} checked{{end}}><span>{{$.T "Das möchte ich auch" "I want this too"}}</span></label>{{else}}<span class="more">{{if .Taken}}{{$.T "Auf Wunsch dabei" "Included, as you chose"}}{{else}}{{$.T "Auf Wunsch, nicht dabei" "Optional, not included"}}{{end}}</span>{{end}}{{end}}</td>
+        <td class="qty">{{.Qty}} {{.Unit}}</td>
+        <td class="price">{{.Position.Price}}</td>
+        {{if $.Page.ManyVats}}<td class="vat">{{.Vat}}</td>{{end}}
+        <td class="sum">{{if .Optional}}{{.Price}}{{else}}{{.Net}}{{end}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    {{template "sums" .}}
+    <div data-notes>{{range .Page.Notes}}<p class="note">{{.}}</p>{{end}}</div>
+    {{range .Page.Pay}}<p class="note">{{.}}</p>{{end}}
+    {{with .Page.Outro}}<p class="note">{{.}}</p>{{end}}
+    <p class="close">{{.Page.Close}}<br>{{.Page.Signed}}</p>
+    {{template "imprint" .}}
+  </article>
+
+  <section class="talk" aria-label="{{.T "Rückmeldung" "Your answer"}}">
+    <details class="card"{{if eq .Open "ask"}} open{{end}}><summary>{{.T "Ich habe eine Frage" "I have a question"}}</summary>
+      <form method="post" action="{{.At}}">
+        <input type="hidden" name="do" value="ask">
+        <label class="field"><span>{{.T "Ihre Frage" "Your question"}}</span><textarea name="text" rows="4" required maxlength="2000">{{if eq .Open "ask"}}{{.In.Text}}{{end}}</textarea></label>
+        <label class="field"><span>{{.T "Ihr Name" "Your name"}}</span><input name="name" autocomplete="name" required maxlength="80" value="{{.In.Name}}"></label>
+        {{if not .Mail}}<label class="field"><span>{{.T "Ihre Mailadresse" "Your mail address"}}</span><input name="mail" type="email" autocomplete="email" required value="{{.In.Mail}}"></label>{{end}}
+        {{if eq .Open "ask"}}{{with .Wrong}}{{template "wrong" .}}{{end}}{{end}}
+        <button class="b">{{.T "Frage senden" "Send the question"}}</button>
+      </form>
+    </details>
+    {{if and .Quote .Can}}<details class="card"><summary>{{.T "Nein, danke" "No, thank you"}}</summary>
+      <form method="post" action="{{.At}}">
+        <input type="hidden" name="do" value="no">
+        <label class="field"><span>{{.T "Mögen Sie uns sagen, warum? Das hilft uns." "Would you tell us why? It helps us."}}</span><textarea name="text" rows="3" maxlength="2000"></textarea></label>
+        <label class="field"><span>{{.T "Ihr Name" "Your name"}}</span><input name="name" autocomplete="name" maxlength="80"></label>
+        <button class="b">{{.T "Angebot ablehnen" "Decline the quote"}}</button>
+      </form>
+    </details>{{end}}
+    {{if .Back}}<a class="card" href="{{.At}}?do=back">{{.T "Vertrag widerrufen" "Withdraw from the contract"}}</a>{{end}}
+    {{if or .Seller.Phone .Seller.Email}}<p class="reach">{{.T "Oder direkt:" "Or directly:"}} {{with .Seller.Phone}}<a href="tel:{{.}}">{{.}}</a>{{end}}{{if and .Seller.Phone .Seller.Email}}, {{end}}{{with .Seller.Email}}<a href="mailto:{{.}}">{{.}}</a>{{end}}</p>{{end}}
+  </section>
+</main>
+{{if .Can}}<div class="bar"><p><small>{{.Page.Total.Label}}</small><b data-total>{{.Page.Total.Value}}</b></p><button class="go" form="yes">{{.T "Angebot annehmen" "Accept the quote"}}</button></div>{{end}}
+<p class="sr" role="status" id="say"></p>
+<script nonce="{{.Nonce}}">{{.JS}}</script>
+{{end}}
+</body>
+</html>

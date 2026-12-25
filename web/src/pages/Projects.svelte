@@ -49,7 +49,7 @@
         </a>
       {/each}
     </div>
-    <p class="key small mute"><i class="a"></i>{t("noch nicht abgerechnet", "not billed yet")}<i class="bl"></i>{t("abgerechnet", "billed")}<i class="c"></i>{t("geplant", "planned")}</p>
+    <p class="key small mute"><span><i class="a"></i>{t("noch nicht abgerechnet", "not billed yet")}</span> <span><i class="bl"></i>{t("abgerechnet", "billed")}</span> <span><i class="c"></i>{t("geplant", "planned")}</span></p>
     {#if done.length}
       <details class="card"><summary>{t("Fertige Projekte", "Finished projects")} <span class="mute">{done.length}</span></summary>
         <div class="rows">{#each done as p (p.id)}<a class="row" href="/projects/{p.id}"><Icon name="todo" size={16} /><span class="mid">{p.name}<small>{p.who ?? ""}</small></span><span class="mute">{hours(p.worked)}</span><b>{about(p.billed)}</b></a>{/each}</div>
@@ -100,16 +100,19 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 8px;
+    gap: 6px 22px;
     padding: 2px 6px;
+  }
+  .key span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
   }
   .key i {
     width: 12px;
     height: 12px;
     border-radius: 3px;
-  }
-  .key i:not(:first-child) {
-    margin-left: 14px;
   }
   .a {
     background: linear-gradient(var(--vz1), var(--vz3));

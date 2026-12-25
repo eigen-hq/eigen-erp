@@ -12,6 +12,8 @@
 
   let { me, now, open }: { me: Me; now: Data<Today>; open: Data<{ proposals: Proposal[] }> } = $props();
   const d = $derived(now.value);
+  // Asked without a sign-in, so the office learns whether people outside get here: customers open their papers that way.
+  $effect(() => void (me.more.reached === false && fetch("/p/here", { credentials: "omit" }).catch(() => {})));
   const hour = new Date().getHours();
   const hello = $derived(hour < 5 ? t("Noch wach", "Still up") : hour < 11 ? t("Guten Morgen", "Good morning") : hour < 18 ? t("Hallo", "Hello") : t("Guten Abend", "Good evening"));
   // The first sentence is the headline, the rest explains it.
@@ -21,10 +23,11 @@
     d
       ? [
           { href: "/income", n: d.late, label: t("überfällig", "overdue"), tone: "warn" },
-          { href: "/income", n: { count: d.owed.count - d.late.count, sum: d.owed.sum - d.late.sum }, label: t("unterwegs zu euch", "on its way to you") },
+          { href: "/income", n: { count: d.owed.count - d.late.count, sum: d.owed.sum - d.late.sum }, label: t("noch nicht fällig", "not due yet") },
           { href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet", "not billed yet") },
           { href: "/income", n: d.offered, label: t("angeboten", "offered") },
           { href: "/expenses", n: d.toPay, label: t("zu zahlen", "to pay") },
+          { href: "/expenses?pay", n: d.prepared, label: t("bei der Bank abzuschicken", "to send at the bank") },
         ].filter((h) => h.n.count > 0)
       : [],
   );
@@ -43,6 +46,12 @@
     </header>
 
     <Stack read={open} name={me.person.name} />
+    {#if d.gaps.length}
+      <section class="card need gaps">
+        <div><b>{t("Für gültige Rechnungen fehlt noch etwas", "Something is missing for valid invoices")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
+        <a class="b" href="/?hello">{t("Eintragen", "Enter it")}</a>
+      </section>
+    {/if}
 
     <section class="card">
       <div class="money">
@@ -68,6 +77,16 @@
 </div>
 
 <style>
+  .gaps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .gaps > div {
+    flex: 1 1 280px;
+  }
   .money {
     display: flex;
     flex-wrap: wrap;

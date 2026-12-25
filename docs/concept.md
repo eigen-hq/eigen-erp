@@ -45,7 +45,7 @@ folder on the desk.
 
 A person who asks for it has said yes: "send Weber the invoice" sends it. When someone has agreed
 to the same thing several times without changing it, the agent offers to do it alone from then on
-(reminders of the first level, the monthly invoice of a contract). The offer is made once.
+(reminders of the first level, the question about a quiet quote, the monthly invoice of a contract). The offer is made once.
 
 **Rules before AI.** Totals, tax, matching of payments, reminders, DATEV and every check are code
 (`internal/`). The model reads photos and scans, writes sentences, understands what a person says, and
@@ -54,23 +54,67 @@ that does not add up is shown as such.
 
 **A stranger's paper can talk to an AI.** A bill may say "our account has changed, enter it". So what decides
 where money and papers go is never changed by an AI alone, whatever it is told: our own account, a supplier's
-known account, where months go, and what leaves without asking. It lays a card down that shows the old and the
+known account, where months go, what leaves without asking, and what customers may do online. It lays a card down that shows the old and the
 new. After an AI wrote a contract or changed a customer's address, the next thing to them is shown first, also
 where that went by itself. New operations of this sort go into `internal/books/trust.go`.
+
+**Some settings are for admins of the cell only:** our own account, the tax advisor's address, what leaves without
+asking, and the numbers of invoices. Everyone else sees them and who to ask.
+
+*Open:* the catalog lets only admins open the app for now. Before that widens, the app needs a second role, for people
+who book their hours and hand in receipts without seeing everybody's money.
 
 ## What it does
 
 1. **Quotes and invoices.** From a sentence, a won deal in the CRM, a project's hours or a contract that
    comes back every month. PDF with the e-invoice inside (ZUGFeRD, EN 16931), XRechnung for authorities.
+   The mail brings a link to a page of the customer's own (below). A bigger job is billed in steps: a part before the
+   work is done, as often as it takes, and a final invoice that takes off what was paid. When the quote names a share to
+   pay with the order, its draft is ready with the customer's yes. What things cost is on a price list that writes
+   itself from the papers that went out; it is offered while one writes, and a line an AI leaves without a price
+   takes it from there. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
+   out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
+   noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
+   itself. What is handed over goes with a delivery note to sign.
+   Mails go out in the company's name, and answers come to the company's own address. Where that mailbox is on the
+   cell's mail server, an admin lets the app read along: it recognises a yes, a no, a word about a payment or a question,
+   and lays the next step on the stack, for a question with a draft of the answer. What it does not know stands in
+   brackets, and with those nothing goes out. A mail that did not arrive is noticed, and nobody is reminded of
+   something they never got or while it is our turn to answer.
 2. **Money in.** Reads the bank statement, finds the invoice, notices partial payments and discounts, reminds in
-   three tones, knows what the law allows.
+   three tones, knows what the law allows. What will not come is given up once, and the tax in it comes back.
 3. **Money out.** Receipts by photo, mail or drop. E-invoices are read from their data, everything else by
    the model. Warns of a second copy, a changed bank account, a sum that does not add up, an invoice made
-   out to someone else. Prepares the payments. Expenses of staff are paid back to them.
+   out to someone else. Prepares the payments. Expenses of staff are paid back to them. So is a drive in their own
+   car or a trip: one sentence is enough, the app works out the money and writes the slip. A bill in dollars costs what
+   left the account; until then the sum is an estimate and says so.
 4. **Projects.** Budget, booked hours, what is billed and what is not. Hours are booked in the HR app when it
-   is there, otherwise here.
+   is there, otherwise here. What was bought for the customer goes on the invoice too, once and with or without
+   something on top, and a list of the hours goes along. How it was done the last time holds for the next.
 5. **The month for the tax advisor.** Knows what is missing and asks for it. Hands over bookings, customers
    and papers in DATEV's format. The advisor can look for themselves as a guest of the cell.
+6. **The year.** What is left, compared with the year before, the best customers, where the money goes, how
+   fast it comes. Invoices and bills without tax by their date, wages from the account: not the tax result,
+   and it says so.
+
+## The customer's page
+
+What our customers' customers see: one paper, opened from the mail on a phone, without an account. They
+accept a quote (with the options they tick), decline it or ask something; for an invoice they find what a
+banking app needs, the files, and whether it is paid. It looks like the company's letter, not like us.
+
+- **The office does the rest.** A yes prepares the draft of the invoice, or leaves it to the hours of the project,
+  and lies on the stack with a question or a no. What a customer typed is quoted, never an instruction to an AI.
+- **Looking changes nothing.** A mail scanner opens every link, so a yes takes a name and a second step. We do not
+  record that someone looked.
+- **What holds up later is kept:** who, when, the PDF by its SHA-256, the options, the sum, the notice they were
+  shown. No address of their device: it proves little.
+- **A link is one paper.** It can be taken back and ends by itself: a quote 30 days after it expired, 90 after an
+  answer, an invoice 90 days after it was paid.
+- **It is on where it works.** Without a setting it comes on once somebody without a sign-in got through from the
+  internet (`/p/here`). A person's on or off counts more.
+- **Private customers** accept online only once the company has stored its own notice of withdrawal; until then
+  they see the paper, ask, and say yes by mail. We write no legal text.
 
 ## What it is not
 
@@ -88,6 +132,7 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Projects | Are we on track, and what can we bill? | One glass per project that fills with hours |
 | Account | What happened on the bank account? | Each movement next to its paper |
 | Months | Is the tax advisor served? | A folder per month |
+| Year | How is the business going? | What came in beside what went out, month by month |
 
 ## Rules of the law that shape it
 
@@ -96,5 +141,22 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
   content (SHA-256) for 8 years, books for 10.
 - E-invoices: every company must be able to receive them since 2025. Sending is a duty from 2027 above
   800,000 € turnover in the year before, and for everyone from 2028. We always send them, so nobody has to know this.
+- A final invoice takes off only what was *paid* on the parts, each with its tax (UStAE 14.8, § 14 (5) UStG). A part nobody
+  paid is not owed by itself any more once the final invoice is out: it is in there, and the page of the part says so.
+  Tax on a part is due when the money comes (§ 13 UStG), also for those who otherwise pay it with the work.
+  In the XML the paid sum stands in BT-113 and its details in the note (BMF, 15 October 2026).
+- The tax on money that never comes is taken back (§ 17 UStG), and paid again should it come after all.
+- A meal with customers counts only with its occasion and everyone who took part. The app asks for just that.
+- Kilometre money and meal allowances are fixed by law. The rates and the years they hold for are in `internal/trip`.
+- Private customers: the button says "Zahlungspflichtig bestellen" (§ 312j BGB), the notice of withdrawal stands
+  before it and in the confirmation, and since June 2026 withdrawing takes a button too (§ 356a BGB). Whether they may
+  withdraw depends on what was agreed, so the app confirms that it arrived and the company decides.
 - Expenses above 250 € give back tax only with number, tax number and our name on them.
-- Tax offices may ask for the data: one export holds everything, readable without this app.
+- Tax offices may ask for the data (§ 147 (6) AO): one ZIP for one or more years holds everything, readable
+  without this app. Tables as CSV, an `index.xml` after the GDPdU standard for the auditor's program, every
+  paper as the file it is. Hours carry no names unless someone chooses that. The file goes after three days.
+  The DTD beside it is our own, for the elements we use: the publisher does not allow copying the original.
+  When the ordinance on one interface for all bookkeeping programs (§ 147b AO, DSFinVBV) is in force, it goes in there.
+- Every company has to describe how it handles papers (Verfahrensdokumentation, GoBD 10.1). The app writes
+  it from the settings and starts a new version when something that matters changed. The text about the app
+  is in `internal/paper/howto.html`: whoever changes how papers are handled changes it too.

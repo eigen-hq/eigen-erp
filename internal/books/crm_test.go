@@ -12,6 +12,7 @@ import (
 
 // The CRM, played by a small server behind the cell's gateway.
 func TestCustomersFromTheCRM(t *testing.T) {
+	t.Parallel()
 	type company struct {
 		ID          int64  `json:"id"`
 		Name        string `json:"name"`
@@ -69,8 +70,9 @@ func TestCustomersFromTheCRM(t *testing.T) {
 	l := do[struct {
 		Partners []PartnerLine `json:"partners"`
 		Others   []Other       `json:"others"`
+		CRM      string        `json:"crm"`
 	}](o, "listPartners", `{"text":"web","crm":true}`)
-	if len(l.Partners) != 0 || len(l.Others) != 1 || l.Others[0].City != "Köln" {
+	if l.CRM != crmAsked || len(l.Partners) != 0 || len(l.Others) != 1 || l.Others[0].City != "Köln" {
 		t.Fatalf("%+v", l)
 	}
 	// Said the way people say it, the invoice has the whole address.
@@ -110,7 +112,24 @@ func TestCustomersFromTheCRM(t *testing.T) {
 // Before a CRM is there, or while the gateway is away, the office works as if it had never heard of
 // one, and does not ask at every letter somebody types.
 func TestOtherAppsAway(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
+	look := func(q string) (how string) {
+		t.Helper()
+		l := do[struct {
+			Others []Other `json:"others"`
+			CRM    string  `json:"crm"`
+		}](o, "listPartners", `{"text":"`+q+`","crm":true}`)
+		if len(l.Others) != 0 {
+			t.Fatalf("%+v", l)
+		}
+		return l.CRM
+	}
+	o.others(mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil))
+	if how := look("web"); how != crmNone { // "not connected" is not "not known there"
+		t.Fatalf("%q", how)
+	}
+	o = newOffice(t)
 	o.others(mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil))
 	asked := 0
 	away := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -120,11 +139,8 @@ func TestOtherAppsAway(t *testing.T) {
 	t.Cleanup(away.Close)
 	o.Cell.TokenURL = away.URL
 	for _, q := range []string{"w", "we", "web"} {
-		l := do[struct {
-			Others []Other `json:"others"`
-		}](o, "listPartners", `{"text":"`+q+`","crm":true}`)
-		if len(l.Others) != 0 {
-			t.Fatalf("%+v", l)
+		if how := look(q); len(q) > 1 && how != crmAway {
+			t.Fatalf("%q", how)
 		}
 	}
 	first := asked

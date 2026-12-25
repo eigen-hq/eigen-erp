@@ -32,6 +32,10 @@
   let sheet = $state<"" | "bill" | "time" | "edit">(""), w = $state<Out<"getProject">["worked"][number]>();
   const byDay = $derived([...Map.groupBy(d?.worked ?? [], (x) => x.day)]);
   let all = $state(false);
+  // Bought for the customer and not billed on yet, unless they said it never is.
+  const costs = $derived(p?.passOn === false ? [] : (d?.costs ?? []));
+  // An invoice that is written and not out yet: it goes first, before another one starts.
+  const waits = $derived(d?.papers.find((x) => x.kind === "invoice" && x.state === "draft"));
   const doing = new Doing();
   const close = (state: string) => doing.do(async () => (await api.saveProject({ id, change: { state } }), tell(state === "done" ? t("Das Projekt ist abgeschlossen.", "The project is finished.") : t("Das Projekt läuft wieder.", "The project is running again."), { undo: true })));
 </script>
@@ -62,9 +66,10 @@
           ]}
         />
         <div class="acts">
-          {#if s.openSum > 0}<button class="b p l" onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
-          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
-          <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
+          {#if waits}<a class="b p l" href="/income/{waits.id}"><Icon name="files" size={14} />{t("Entwurf ansehen", "See the draft")}</a>{/if}
+          {#if (s.openSum > 0 || costs.length) && waits?.step !== "final"}<button class={["b l", !waits && "p"]} onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
+          {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && !costs.length && !waits && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
+          <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, ...(p.billing === "hours" && s.openSum <= 0 && s.partner && p.state === "open" ? [{ label: t("Abschlag verlangen", "Ask for a part in advance"), hint: t("Geld für Arbeit, die noch kommt.", "Money for work still to come."), press: () => void (sheet = "bill") }] : []), p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
         </div>
       </div>
     </section>
@@ -77,7 +82,7 @@
         <div class="days">
           {#each byDay.slice(0, all ? undefined : 5) as [on, ws] (on)}
             <div class="day"><span class="mute">{day(on)}</span>
-              <div>{#each ws as x (x.id)}<svelte:element this={x.document || x.source ? "div" : "button"} class="w" role={x.document || x.source ? undefined : "button"} onclick={() => !x.document && !x.source && ((w = x), (sheet = "time"))}><span class="cut"><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
+              <div>{#each ws as x (x.id)}<svelte:element this={x.document || x.source ? "div" : "button"} class="w" role={x.document || x.source ? undefined : "button"} onclick={() => !x.document && !x.source && ((w = x), (sheet = "time"))}><span><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
             </div>
           {/each}
           {#if !all && byDay.length > 5}<button class="b sm" onclick={() => (all = true)}>{t(`Alle ${byDay.length} Tage zeigen`, `Show all ${byDay.length} days`)}</button>{/if}
@@ -87,6 +92,7 @@
     {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={9} /></section>{/if}
     <section class="card">
       <p class="ct">{t("Was es gekostet hat", "What it cost")}{#if d.bills.length}<span class="end">{plural(d.bills.length, ["Beleg", "Belege"], ["bill", "bills"])}, {about(s.spent)}</span>{/if}</p>
+      {#if costs.length && !waits}<p class="t2 small on">{t(`${plural(costs.length, ["Beleg ist", "Belege sind"], ["", ""])} noch nicht an ${s.who || "den Kunden"} weiterberechnet. Beim Abrechnen kommt das mit auf die Rechnung.`, `${plural(costs.length, ["", ""], ["bill is", "bills are"])} not billed on to ${s.who || "the customer"} yet. It goes on the next invoice you write.`)}</p>{/if}
       {#if d.bills.length}<Bills bills={d.bills} {names} open={9} />{/if}
       <Drop slim project={id} title={t("Belege für dieses Projekt hierher ziehen", "Drop bills for this project here")} />
     </section>
@@ -98,6 +104,11 @@
 </div>
 
 <style>
+  @media (max-width: 480px) {
+    .acts > :global(.b.l:not(.round)) {
+      padding-inline: 13px;
+    }
+  }
   .back {
     display: inline-flex;
     align-items: center;
@@ -169,6 +180,8 @@
   }
   .w span {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .w b {
     font-weight: 500;

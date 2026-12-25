@@ -1,10 +1,10 @@
 <script lang="ts">
   // The thing itself on the left, what matters about it on the right.
   import type { Snippet } from "svelte";
-  let { picture, children, href, label }: { picture: Snippet; children: Snippet; href?: string; label?: string } = $props();
+  let { picture, children, href, label, after = false }: { picture: Snippet; children: Snippet; href?: string; label?: string; /** On a phone the words come first. */ after?: boolean } = $props();
 </script>
 
-<div class="side">
+<div class="side" class:after>
   <div class="pic">
     <div class="desk">{@render picture()}</div>
     {#if href}<a class="lk" {href}>{label}</a>{/if}
@@ -44,6 +44,9 @@
     }
     .desk {
       max-height: 240px;
+    }
+    .after .say {
+      order: -1;
     }
   }
 </style>

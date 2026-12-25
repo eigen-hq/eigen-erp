@@ -3,12 +3,14 @@
 package expense
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/trip"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
 )
 
@@ -47,6 +49,9 @@ type Split struct {
 	Tax      Tax          `json:"tax"`
 	Net      amount.Cents `json:"net"`
 	Vat      amount.Cents `json:"vat"`
+	// Owner: the owner of the company drove or was away, who has accounts apart from the people who
+	// work there.
+	Owner bool `json:"owner,omitempty"`
 }
 
 // Gross is net and tax together.
@@ -76,10 +81,12 @@ type Doc struct {
 	// Text says in a few words what it is for.
 	Text     string `json:"text,omitempty"`
 	Currency string `json:"currency,omitempty"`
-	// Printed is what the page of an e-invoice says where its data says something else: an account or a sum.
-	Printed string       `json:"printed,omitempty"`
-	Gross   amount.Cents `json:"gross"`
-	Splits  []Split      `json:"splits"`
+	// OnPage is what the page of an e-invoice says where its data says something else: an account or a sum.
+	OnPage string       `json:"printed,omitempty"`
+	Gross  amount.Cents `json:"gross"`
+	Splits []Split      `json:"splits"`
+	// Before was asked for on earlier invoices and is taken off on this one: every other sum here is the rest.
+	Before amount.Cents `json:"before,omitempty" jsonschema:"what this final invoice takes off because it was asked for or paid earlier, with tax; the other sums are the rest"`
 	// ForeignTax is in the net of the splits: tax of another country, which we do not get back here.
 	ForeignTax amount.Cents `json:"foreignTax,omitempty"`
 	Items      []Item       `json:"items,omitempty"`
@@ -90,9 +97,51 @@ type Doc struct {
 	Debit bool `json:"debit,omitempty"`
 	// Paid: it was paid on the spot, as most receipts are.
 	Paid bool `json:"paid,omitempty"`
+	// Cash: and in cash, so it never shows on an account.
+	Cash bool `json:"cash,omitempty"`
 	// Customer is our number there, Refers the invoice a credit note is about.
 	Customer string `json:"customer,omitempty"`
 	Refers   string `json:"refers,omitempty"`
+	// Foreign is what is printed on a paper in another currency. All other sums here are in euros.
+	Foreign *Foreign `json:"foreign,omitempty"`
+	// Meal is what a business meal was about.
+	Meal *Meal `json:"meal,omitempty"`
+	// Trip is one made for the company, and Money what the traveller gets back for it.
+	Trip  *trip.Trip `json:"trip,omitempty"`
+	Money *trip.Sums `json:"money,omitempty"`
+}
+
+// Entertainment is the kind of cost that needs a Meal.
+const Entertainment = "entertainment"
+
+// Meal is what the tax office wants to know about a business meal beside the bill of the restaurant,
+// which says the rest: what it was about and who took part (§ 4 Abs. 5 Nr. 2 EStG).
+type Meal struct {
+	Occasion string `json:"occasion,omitempty"`
+	Guests   string `json:"guests,omitempty"`
+	// By and On: who said so, and when.
+	By string    `json:"by,omitempty"`
+	On sales.Day `json:"on,omitzero"`
+}
+
+// Entertains says whether a part of it is a business meal.
+func (d Doc) Entertains() bool {
+	return slices.ContainsFunc(d.Splits, func(s Split) bool { return s.Category == Entertainment })
+}
+
+// Missing says what is still to be said about a business meal: occasion, guests, both, or nothing.
+func (d Doc) Missing() string {
+	m := d.Meal
+	switch {
+	case !d.Entertains():
+	case m == nil || m.Occasion == "" && m.Guests == "":
+		return "both"
+	case m.Occasion == "":
+		return "occasion"
+	case m.Guests == "":
+		return "guests"
+	}
+	return ""
 }
 
 // Net and Vat add up the splits.
@@ -117,6 +166,33 @@ func SplitGross(gross amount.Cents, t Tax) Split {
 	return Split{Tax: t, Net: net, Vat: gross - net}
 }
 
+// Less takes off what was asked for earlier, from every part by its share: a final invoice repeats
+// the whole job, but what the earlier ones asked for is in the books with them.
+func (d Doc) Less(before amount.Cents) Doc {
+	if before <= 0 || before >= d.Gross {
+		return d
+	}
+	rest := d.Gross - before
+	d.Splits, d.ForeignTax = scaled(d.Splits, d.Gross, rest), d.ForeignTax.Share(rest, d.Gross)
+	d.Gross, d.Before = rest, before
+	return d
+}
+
+// scaled brings parts of one sum to another sum. They add up to it to the cent.
+func scaled(l []Split, from, to amount.Cents) []Split {
+	out := make([]Split, len(l))
+	left := to
+	for i, s := range l {
+		s.Vat = s.Vat.Share(to, from)
+		if s.Net = s.Net.Share(to, from); i == len(l)-1 {
+			s.Net = left - s.Vat
+		}
+		left -= s.Gross()
+		out[i] = s
+	}
+	return out
+}
+
 // Known is what is already known when a paper comes in.
 type Known struct {
 	// Today is the day it is looked at.
@@ -129,6 +205,10 @@ type Known struct {
 	Twin string
 	// Usual is what this supplier usually costs, zero when there is no usual.
 	Usual amount.Cents
+	// Trip is another trip of the same person at the same time.
+	Trip string
+	// Before says that the invoices a final one takes off are in the books.
+	Before bool
 }
 
 // Finding is one thing about a paper that someone should know. Stop means: do not pay it before a
@@ -157,8 +237,12 @@ const (
 	BadVatID      = "bad-vat-id"     // the VAT ID has a typing error
 	Unusual       = "unusual"        // much more than usual
 	ForeignTax    = "foreign-tax"    // foreign tax, not to be claimed here
-	OtherCurrency = "other-currency" // not in euros
+	OtherCurrency = "other-currency" // not in euros, and what it cost is not certain
 	OtherPage     = "other-page"     // the data in the file says something else than its page
+	NoOccasion    = "no-occasion"    // a business meal without what it was about or who was there
+	SameTrip      = "same-trip"      // this person was somewhere else at that time
+	NoAllowance   = "no-allowance"   // a trip abroad without that country's sum for meals
+	NoEarlier     = "no-earlier"     // a final invoice takes off one we do not have
 	Overdue       = "overdue"        // the day to pay has passed
 	Future        = "future"         // dated in the future
 )
@@ -181,6 +265,14 @@ func Check(d Doc, k Known) []Finding {
 	add := func(code string, stop bool, seen, expected string) {
 		out = append(out, Finding{code, stop, seen, expected})
 	}
+	// What is printed has to fit together as it is printed, in its own currency.
+	paper := d.Printed()
+	money := func(c amount.Cents) string {
+		if d.Abroad() {
+			return c.Decimal() + " " + d.Currency
+		}
+		return c.Decimal()
+	}
 	if d.Own(k) { // nothing else about it matters
 		add(Ours, true, "", "")
 		return out
@@ -197,16 +289,16 @@ func Check(d Doc, k Known) []Finding {
 			add(NewIBAN, true, iban, k.IBANs[0])
 		}
 	}
-	if d.Printed != "" && !d.Paid && !d.Debit {
-		add(OtherPage, true, d.Printed, "")
+	if d.OnPage != "" && !d.Paid && !d.Debit {
+		add(OtherPage, true, d.OnPage, "")
 	}
-	if sum := d.Net() + d.Vat(); (sum - d.Gross).Abs() > 2 {
-		add(SumOff, true, sum.Decimal(), d.Gross.Decimal())
+	if sum := paper.Net() + paper.Vat(); (sum - paper.Gross).Abs() > 2 {
+		add(SumOff, true, money(sum), money(paper.Gross))
 	}
-	for _, s := range d.Splits {
+	for _, s := range paper.Splits {
 		want := s.Net.Percent(s.Tax.Rate())
 		if (want - s.Vat).Abs() > max(2, amount.Cents(2*len(d.Items))) {
-			add(TaxOff, false, s.Vat.Decimal(), want.Decimal())
+			add(TaxOff, false, money(s.Vat), money(want))
 			break
 		}
 	}
@@ -235,11 +327,28 @@ func Check(d Doc, k Known) []Finding {
 			add(BadVatID, false, d.Supplier.VatID, "")
 		}
 	}
-	if d.ForeignTax > 0 {
-		add(ForeignTax, false, d.ForeignTax.Decimal(), "")
+	if paper.ForeignTax > 0 {
+		add(ForeignTax, false, money(paper.ForeignTax), "")
 	}
-	if d.Currency != "" && d.Currency != "EUR" {
-		add(OtherCurrency, true, d.Currency, "")
+	if d.Abroad() && (d.Foreign == nil || !d.Foreign.Final()) {
+		add(OtherCurrency, true, money(paper.Gross), d.Gross.Decimal())
+	}
+	if what := d.Missing(); what != "" {
+		add(NoOccasion, false, what, "")
+	}
+	if k.Trip != "" {
+		add(SameTrip, true, k.Trip, "")
+	}
+	if d.Money != nil {
+		for _, x := range d.Money.Days {
+			if x.Why == trip.NoRate {
+				add(NoAllowance, true, d.Trip.Country, "")
+				break
+			}
+		}
+	}
+	if d.Before > 0 && !k.Before {
+		add(NoEarlier, false, money(d.Before), "")
 	}
 	if k.Usual > 0 && d.Gross > 2*k.Usual && d.Gross-k.Usual > 10000 {
 		add(Unusual, false, d.Gross.Decimal(), k.Usual.Decimal())

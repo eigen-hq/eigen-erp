@@ -104,12 +104,17 @@ func Read(b []byte) (expense.Doc, []File, error) {
 		switch m.TypeCode {
 		case 59, 49:
 			d.Debit = true
-		case 10, 48, 54, 55:
+		case 10:
+			d.Paid, d.Cash = true, true
+		case 48, 54, 55:
 			d.Paid = true
 		}
 	}
 	if inv.GrandTotal.IsPositive() && inv.DuePayableAmount.IsZero() && inv.TotalPrepaid.Equal(inv.GrandTotal) {
 		d.Paid = true
+	}
+	if !d.Credit && !d.Paid {
+		d = d.Less(centsOf(inv.TotalPrepaid))
 	}
 	if len(inv.InvoiceReferencedDocument) > 0 {
 		d.Refers = inv.InvoiceReferencedDocument[0].ID

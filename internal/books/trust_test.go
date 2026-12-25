@@ -1,6 +1,7 @@
 package books
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
+	"github.com/eigen-hq/eigen-erp/internal/paper"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
+	"github.com/eigen-hq/eigen-erp/internal/sales/salestest"
 	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -23,6 +26,7 @@ const (
 // TestAIAsksFirst: a stranger's bill can talk to an AI. What moves money or papers elsewhere, or lets
 // more leave without asking, an AI only lays down; a person's yes carries it out.
 func TestAIAsksFirst(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	ai := who.As(o.ctx, who.Assistant)
 	refused := func(name, in, instead string) {
@@ -53,7 +57,7 @@ func TestAIAsksFirst(t *testing.T) {
 	if _, err := o.R.Run(ai, "updateCompany", json.RawMessage(`{"change":{"quoteDays":20,"alone":{"months":false}}}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []string{`{"seller":{"iban":"` + other + `"}}`, `{"seller":{"iban":""}}`, `{"advisor":{"email":"evil@example.com"}}`, `{"alone":{"contracts":true}}`} {
+	for _, change := range []string{`{"seller":{"iban":"` + other + `"}}`, `{"seller":{"iban":""}}`, `{"advisor":{"email":"evil@example.com"}}`, `{"seller":{"email":"evil@example.com"}}`, `{"alone":{"contracts":true}}`} {
 		refused("updateCompany", `{"change":`+change+`}`, "confirmCompany")
 	}
 	w := waits("confirmCompany", `{"change":{"seller":{"iban":"`+other+`"}}}`)
@@ -137,4 +141,60 @@ func TestAIAsksFirst(t *testing.T) {
 	}
 	o.day(2026, 5, 1)
 	bill(2)
+}
+
+// TestAdminsOnly: where everybody's money and papers go, what leaves unseen and how invoices are counted
+// is an admin's to say, one setting at a time. A colleague hears whom to ask, and cannot take it back either.
+func TestAdminsOnly(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	mia := o.ctx
+	set := `{"change":{"seller":{"iban":"` + other + `"}}}`
+	do[CompanyView](o, "updateCompany", set)
+	act := one[int64](o, `SELECT max(id) FROM kit_act`)
+	p := who.From(mia)
+	p.Sub, p.Username, p.Name, p.Admin = "jonas", "jonas", "Jonas Becker", false
+	o.ctx = who.With(t.Context(), p)
+	for _, change := range []string{
+		`{"seller":{"iban":"` + known + `"}}`, `{"advisor":{"email":"else@steuer.example"}}`,
+		`{"alone":{"contracts":true}}`, `{"alone":{"reminders":true}}`, `{"alone":{"months":true}}`,
+		`{"numbers":{"invoice":"R-{0000}"}}`, `{"numbers":{"quote":"Q-{0000}"}}`, `{"numbers":{"project":"J-{000}"}}`,
+	} {
+		o.refused("updateCompany", `{"change":`+change+`}`, "admins-only")
+		o.refused("confirmCompany", `{"change":`+change+`}`, "admins-only")
+	}
+	o.refused("setNextNumber", `{"kind":"invoice","next":118}`, "admins-only")
+	o.refused("undo", `{"act":`+num(act)+`}`, "gone")
+	v := do[CompanyView](o, "updateCompany", `{"change":{"seller":{"phone":"0221 1234"},"terms":{"days":10}}}`)
+	if len(v.Admins) == 0 || v.Company.Terms.Days != 10 || v.Company.Seller.IBAN != other {
+		t.Fatalf("%+v", v)
+	}
+	do[any](o, "undo", `{"act":`+num(one[int64](o, `SELECT max(id) FROM kit_act`))+`}`)
+
+	// An old invoice fills in the address, but not where the money goes or how papers are counted.
+	bill := salestest.Plain()
+	bill.Number, bill.Date = "RE-2026-0118", sales.On(2026, 2, 1)
+	pdf, _, err := paper.Invoice(bill, paper.Look{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := o.Files.Put(o.ctx, "alt.pdf", bytes.NewReader(pdf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		admin bool
+		next  string
+	}{{false, "2026-001"}, {true, "RE-2026-0119"}} {
+		if o.ctx = who.With(t.Context(), p); x.admin {
+			o.ctx = mia
+		}
+		if _, _, err := o.DB.Exec(o.ctx, `UPDATE setting SET value=json_remove(value,'$.iban') WHERE name='seller'`); err != nil {
+			t.Fatal(err)
+		}
+		v = do[CompanyView](o, "learnCompany", `{"file":`+num(f.ID)+`}`)
+		if v.Next.Invoice != x.next || (v.Company.Seller.IBAN != "") != x.admin {
+			t.Fatalf("%+v %+v", v.Next, v.Company.Seller)
+		}
+	}
 }

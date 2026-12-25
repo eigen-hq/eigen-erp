@@ -6,7 +6,7 @@
   import Start from "@cell/app/Start.svelte";
   import { name } from "./brand.ts";
   import "./cards/index.ts";
-  import { api, called, eur, idOf } from "./lib.ts";
+  import { api, called, eur, idOf, monthOf } from "./lib.ts";
   import Account from "./pages/Account.svelte";
   import Document from "./pages/Document.svelte";
   import Expense from "./pages/Expense.svelte";
@@ -21,6 +21,7 @@
   import Regular from "./pages/Regular.svelte";
   import Settings from "./pages/Settings.svelte";
   import Today from "./pages/Today.svelte";
+  import Year from "./pages/Year.svelte";
 
   const now = data(() => api.getToday(), ["document", "payment", "expense", "entry", "contract", "setting", "worked", "account"]);
   const open = data(async () => (await api.listProposals({})) as { proposals: Proposal[] }, ["proposal"]);
@@ -45,15 +46,21 @@
     { href: "/suppliers", label: t("Lieferanten", "Suppliers") },
   ];
   const tabs = $derived(income.some((x) => x.href === at.path) ? income : expenses.some((x) => x.href === at.path) ? expenses : []);
-  const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/suppliers"] };
+  const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/suppliers"], "/months": ["/months", "/years"] };
   const on = (a: { href: string }) => (a.href === "/" ? at.path === "/" : (under[a.href] ?? [a.href]).some((p) => at.path === p || at.path.startsWith(p + "/")));
 
-  const ideas = [
-    t("Schreib Weber eine Rechnung über 12 Stunden", "Bill Weber for 12 hours"),
+  // What one could say, with a customer of their own once there is one.
+  const best = data(() => api.listPartners({ kind: "customer", limit: 1 }));
+  const whom = $derived(best.value?.partners[0]?.name.replace(/,? (GmbH|UG|AG|KG|OHG|GbR|mbH|e\. ?K\.|& Co\.).*$/, ""));
+  const soon = new Date();
+  soon.setMonth(soon.getMonth() + 1, 1);
+  const ideas = $derived([
+    whom ? t(`Schreib ${whom} eine Rechnung über 12 Stunden`, `Bill ${whom} for 12 hours`) : t("Schreib eine Rechnung über 12 Stunden", "Write an invoice for 12 hours"),
     t("Wer schuldet uns noch Geld?", "Who still owes us money?"),
-    t("Reicht das Geld bis Ende Januar?", "Will the money last until the end of January?"),
-    t("Rechne das Hotel ab", "Bill the hotel project"),
-  ];
+    t(`Reicht das Geld bis Ende ${monthOf(soon)}?`, `Will the money last until the end of ${monthOf(soon)}?`),
+    t("Rechne alle Stunden vom letzten Monat ab", "Bill all hours of last month"),
+    t("Wie läuft es dieses Jahr?", "How is this year going?"),
+  ]);
 
   async function find(q: string): Promise<Hit[]> {
     const [people, papers, projects] = await Promise.all([api.listPartners({ text: q, limit: 4 }), api.listDocuments({ text: q }), api.listProjects({ text: q })]);
@@ -64,6 +71,7 @@
     ].slice(0, 7);
   }
   const month = $derived(/^\/months\/(\d{4}-\d{2})$/.exec(at.path)?.[1]);
+  const year = $derived(Number(/^\/years\/(\d{4})$/.exec(at.path)?.[1] ?? 0));
 </script>
 
 <svelte:head><title>{name}</title></svelte:head>
@@ -85,6 +93,7 @@
       {:else if at.path === "/account"}<Account />
       {:else if at.path === "/months"}<Months />
       {:else if month}{#key month}<Month {month} />{/key}
+      {:else if year}{#key year}<Year {year} />{/key}
       {:else if at.path.startsWith("/settings")}<Settings />
       {:else}<div class="page"><Empty mood="ask" title={t("Hier ist nichts.", "There is nothing here.")} text={t("Vielleicht ist die Adresse veraltet.", "Maybe the address is out of date.")}><button class="b p" onclick={() => go("/")}>{t("Zur Startseite", "To the start")}</button></Empty></div>{/if}
     </Frame>

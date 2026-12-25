@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -57,6 +59,7 @@ func (b *Books) dunningOps() {
 		func(ctx context.Context, in struct {
 			ID    int64     `json:"id" jsonschema:"the invoice"`
 			Until sales.Day `json:"until"`
+			Reply int64     `json:"reply,omitempty" jsonschema:"where they said so by mail: that mail, from getDocument's replies"`
 		}) (DocumentView, error) {
 			d, err := b.document(ctx, in.ID)
 			if err != nil {
@@ -64,6 +67,9 @@ func (b *Books) dunningOps() {
 			}
 			store.Note(ctx, ref("document", d.ID), b.nameOf(d))
 			if err := b.drop(ctx, ref("document", d.ID)); err != nil {
+				return DocumentView{}, err
+			}
+			if err := b.settled(ctx, d.ID, in.Reply); err != nil {
 				return DocumentView{}, err
 			}
 			if err := b.DB.Update(ctx, "document", d.ID, store.Set{"wait_until": in.Until.String()}); err != nil {
@@ -138,12 +144,15 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 	}
 	var numbers []string
 	l, list := r.Lang, ""
-	for _, o := range r.Owed {
+	for i, o := range r.Owed {
 		numbers = append(numbers, o.Number)
 		list += text(fmt.Sprintf("Rechnung %s vom %s, fällig am %s: %s\n", o.Number, o.Date.Text("de"), o.Due.Text("de"), o.Rest.Text("de", "EUR")),
 			fmt.Sprintf("Invoice %s of %s, due on %s: %s\n", o.Number, o.Date.Text("en"), o.Due.Text("en"), o.Rest.Text("en", "EUR"))).In(l)
+		if at := b.linkAt(c, docs[i]); at != "" {
+			list += at + "\n"
+		}
 	}
-	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, kindWord(sales.Invoice, l), strings.Join(numbers, ", "))}
+	v.Mail = Mail{To: in.To, Subject: fmt.Sprintf("%s: %s %s", v.Name, paper.NameOf(sales.Invoice, "", l), strings.Join(numbers, ", "))}
 	if v.Mail.To == "" {
 		if v.Mail.To = docs[0].SentTo; v.Mail.To == "" {
 			v.Mail.To = p.Party.Email
@@ -157,27 +166,22 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 }
 
 func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
-	letters := func() (int, error) {
-		if len(in.Documents) == 0 {
-			return 0, nil
-		}
-		return store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=?`, in.Documents[0])
-	}
-	before, err := letters()
-	if err != nil {
-		return ReminderView{}, err
-	}
 	b.once.Lock()
 	defer b.once.Unlock()
-	if n, err := letters(); err != nil || n != before {
-		if err == nil {
-			err = notOpen() // somebody else pressed it at the same moment
-		}
-		return ReminderView{}, err
-	}
 	v, docs, err := b.reminder(ctx, in)
 	if err != nil {
 		return v, err
+	}
+	for _, d := range docs {
+		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=? AND day=?`, d.ID, v.Letter.Date.String())
+		if err != nil {
+			return v, err
+		}
+		if n > 0 {
+			return v, fault.New(409, "reminded-today",
+				fmt.Sprintf("%s ist heute schon erinnert worden. | Zwei Schreiben zur selben Rechnung an einem Tag sehen nach einem Versehen aus. | Ab morgen geht das nächste.", v.Letter.Buyer.Name),
+				fmt.Sprintf("%s was reminded today already. | Two letters about the same invoice on one day look like a mistake. | The next one can go from tomorrow on.", v.Letter.Buyer.Name))
+		}
 	}
 	if v.Mail.To == "" {
 		return v, noAddress(v.Letter.Buyer.Name)
@@ -189,6 +193,11 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
+	for _, d := range docs {
+		if v.Mail.Text, err = b.linked(ctx, c, d, v.Mail.Text); err != nil {
+			return v, err
+		}
+	}
 	pdf, err := v.Letter.Letter(b.look(ctx, c))
 	if err != nil {
 		return v, err
@@ -197,7 +206,12 @@ func (b *Books) remind(ctx context.Context, in remindIn) (ReminderView, error) {
 	if err != nil {
 		return v, err
 	}
-	if err := b.mail(ctx, v.Mail.To, v.Letter.Buyer.Contact, v.Mail, f.ID, docs[0].PDF); err != nil {
+	about := Sent{Kind: mailReminder, Ref: ref("document", docs[0].ID), Name: v.Letter.Buyer.Contact}
+	for _, d := range docs[1:] {
+		about.Also = append(about.Also, ref("document", d.ID))
+	}
+	ctx = firm(ctx)
+	if err := b.mail(ctx, about, v.Mail, f.ID, docs[0].PDF); err != nil {
 		return v, unsent(v.Name, v.Name, err)
 	}
 	v.Sent = true
@@ -248,9 +262,16 @@ func (b *Books) chase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	talking, lost, err := b.talking(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range l {
 		if maybe[ref("document", d.ID)] {
 			continue // money came in that could be theirs: that question comes first
+		}
+		if talking[ref("document", d.ID)] {
+			continue // they never got it, or they wrote and it is our turn: a reminder would be rude
 		}
 		days, err := store.All[string](ctx, b.DB, `SELECT day FROM reminder WHERE document=? ORDER BY day`, d.ID)
 		if err != nil {
@@ -295,14 +316,16 @@ func (b *Books) chase(ctx context.Context) error {
 		}
 		v, _, err := b.reminder(ctx, in)
 		if err != nil {
-			return err
-		}
-		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) {
-			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
-			if _, err := b.remind(ctx, in); err != nil {
-				return err
-			}
+			slog.Error("reminder", "document", in.Documents[0], "error", err) // the other customers are reminded all the same
 			continue
+		}
+		if c.Alone.Reminders && g.level == 1 && v.Mail.To != "" && b.mayAlone(ctx, g.docs[0].Partner) && !slices.ContainsFunc(g.docs, func(d Document) bool { return lost[ref("document", d.ID)] }) {
+			ctx := store.Begin(ctx, &store.Act{Op: "sendReminder", Title: text("An Zahlung erinnert", "Reminded about a payment"), Lasting: "Die Erinnerung ist beim Kunden."})
+			if _, err := b.remind(ctx, in); err == nil {
+				continue
+			} else if !undeliverable(err) {
+				return err // the mail server is away: all of them wait for it
+			}
 		}
 		late := g.docs[0].Doc.Due.Until(today)
 		name := v.Letter.Buyer.Name

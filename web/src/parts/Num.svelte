@@ -14,7 +14,7 @@
 <script lang="ts">
   // A field for a number: shows it as money or a quantity, takes whatever is typed.
   import { lang } from "@cell/app";
-  let { value, change, label, digits = 2, money = false, placeholder = "", class: cls = "", id }: { value: number | undefined; change: (n: number | undefined) => void; label: string; /** Digits behind the comma at most. */ digits?: number; /** Always with cents. */ money?: boolean; placeholder?: string; class?: string; id?: string } = $props();
+  let { value, change, label, digits = 2, money = false, placeholder = "", late = false, class: cls = "", id }: { value: number | undefined; change: (n: number | undefined) => void; label: string; /** Digits behind the comma at most. */ digits?: number; /** Always with cents. */ money?: boolean; placeholder?: string; /** Counts once the field is left, not with every key: where it is saved right away. */ late?: boolean; class?: string; id?: string } = $props();
   const f = $derived(new Intl.NumberFormat(lang === "de" ? "de-DE" : "en-GB", { minimumFractionDigits: money ? 2 : 0, maximumFractionDigits: digits }));
   let text = $state(""), on = $state(false), bad = $state(false);
   $effect(() => {
@@ -24,7 +24,12 @@
   function typed() {
     const n = read(text);
     bad = !!text.trim() && n === undefined;
-    if (!bad) change(n);
+    if (!bad && !late) change(n);
+  }
+  function done() {
+    on = false;
+    const n = read(text);
+    if (late && !bad && n !== (value ?? undefined)) change(n);
   }
 </script>
 
@@ -40,7 +45,8 @@
   bind:value={text}
   oninput={typed}
   onfocus={(e) => ((on = true), e.currentTarget.select())}
-  onblur={() => (on = false)}
+  onblur={done}
+  onkeydown={(e) => late && e.key === "Enter" && e.currentTarget.blur()}
 />
 
 <style>

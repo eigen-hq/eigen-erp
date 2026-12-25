@@ -5,11 +5,12 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import { api, type In, type Out } from "../lib.ts";
   import Num from "./Num.svelte";
+  import Switch from "./Switch.svelte";
   import Who from "./Who.svelte";
   let { project: p, who = "", rate, onclose }: { project?: Out<"getProject">["project"]; who?: string; /** What an hour costs when nothing else is said. */ rate?: number; onclose: () => void } = $props();
   type Change = In<"saveProject">["change"];
   // svelte-ignore state_referenced_locally
-  let c = $state<Change>(p ? { name: p.name, about: p.about, billing: p.billing, rate: p.rate, price: p.price, minutes: p.minutes, activities: p.activities, due: p.due } : { name: "", billing: "hours" });
+  let c = $state<Change>(p ? { name: p.name, about: p.about, billing: p.billing, rate: p.rate, price: p.price, minutes: p.minutes, activities: p.activities, due: p.due, sheet: p.sheet ?? "", passOn: p.passOn, markup: p.markup } : { name: "", billing: "hours" });
   // svelte-ignore state_referenced_locally
   let shown = $state(who);
   const doing = new Doing();
@@ -38,6 +39,11 @@
       <label class="field"><span>{t("Fertig bis", "Done by")}</span><input type="date" value={c.due ?? ""} onchange={(e) => (c.due = e.currentTarget.value)} /></label>
     </div>
     <label class="field"><span>{t("Arbeiten, mit Komma getrennt", "Kinds of work, separated by commas")}</span><input value={(c.activities ?? []).join(", ")} placeholder={t("Planung, Werkstatt, Montage", "Planning, workshop, fitting")} onchange={(e) => (c.activities = e.currentTarget.value.split(",").map((x) => x.trim()).filter(Boolean))} /></label>
+    {#if c.billing === "hours" && (shown || c.partner || p?.partner)}
+      <div class="field"><span>{t("Mit der Rechnung geht ein Stundennachweis", "A timesheet goes with the invoice")}</span><div class="seg" role="radiogroup" aria-label={t("Mit der Rechnung geht ein Stundennachweis", "A timesheet goes with the invoice")}>{#each [["", t("Nein", "No")], ["days", t("Ja", "Yes")], ["names", t("Mit Namen", "With names")]] as x (x[0])}<button type="button" role="radio" aria-checked={(c.sheet ?? "") === x[0]} onclick={() => (c.sheet = x[0])}>{x[1]}</button>{/each}</div></div>
+      <Switch on={!!c.passOn} change={(on) => (c.passOn = on)} label={t("Einkäufe weiterberechnen", "Bill purchases on")} hint={t("Was für das Projekt gekauft wird, kommt mit auf die Rechnung.", "What is bought for the project goes on the invoice too.")} />
+      {#if c.passOn}<div class="field"><span>{t("Aufschlag darauf in Prozent", "Markup on it in per cent")}</span><Num digits={1} label={t("Aufschlag darauf in Prozent", "Markup on it in per cent")} value={c.markup || undefined} placeholder="0" change={(n) => (c.markup = Math.max(0, n ?? 0))} /></div>{/if}
+    {/if}
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}
   </form>
   {#snippet foot()}<button class="b p" form="project" disabled={doing.now || !c.name?.trim()}>{p ? t("Speichern", "Save") : t("Anlegen", "Create")}</button><button class="b" onclick={onclose}>{t("Doch nicht", "Never mind")}</button>{/snippet}

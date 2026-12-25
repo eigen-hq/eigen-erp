@@ -33,9 +33,9 @@
 
 <style>
   .letter {
-    max-height: 300px;
+    max-height: 340px;
     margin-bottom: 12px;
-    padding: 4px 4px 0;
+    padding: 4px max(4px, calc(50% - 220px)) 0;
     overflow: hidden;
     mask-image: linear-gradient(#000 75%, transparent);
   }

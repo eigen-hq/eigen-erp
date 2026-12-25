@@ -68,9 +68,9 @@
     <div class="two">
       <div class="stack">
         <section class="card tiles">
-          {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz bisher", "earned so far")}</span></div>{/if}
-          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div><div><b class="t-num">{about(s.spent)}</b><span>{t("dort ausgegeben", "spent there")}</span></div>{/if}
-          {#if d.known}<div><b class="t-num">{d.pays > 0 ? `+${d.pays}` : d.pays}</b><span>{d.pays > 1 ? t(`zahlt meist ${days(d.pays)} zu spät`, `usually pays ${days(d.pays)} late`) : t("zahlt pünktlich", "pays on time")}</span></div>{/if}
+          {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz in zwölf Monaten, ohne Steuer", "earned in twelve months, without tax")}</span></div>{/if}
+          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div><div><b class="t-num">{about(s.spent)}</b><span>{t("ausgegeben in zwölf Monaten, mit Steuer", "spent in twelve months, with tax")}</span></div>{/if}
+          {#if d.known}<div><b class="t-num">{d.pays > 1 ? days(d.pays) : t("Pünktlich", "On time")}</b><span>{d.pays > 1 ? t("zu spät bezahlt, im Schnitt", "late with paying, on average") : t("bezahlt, meistens", "with paying, mostly")}</span></div>{/if}
         </section>
         {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}</span><span class="mute">{hours(x.worked)}</span><b>{x.openSum ? t(`${about(x.openSum)} offen`, `${about(x.openSum)} open`) : ""}</b></a>{/each}</div></section>{/if}
         {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={12} /></section>{/if}
@@ -82,8 +82,8 @@
         {#each fields as f (f[0])}<label class="field {f[0]}"><span>{f[1]}</span><input type={f[2] ?? "text"} value={p.party[f[0]] ?? ""} onchange={(e) => save({ party: { [f[0]]: e.currentTarget.value.trim() } })} /></label>{/each}
         {#if !supplier}
           <p class="ct gap">{t("Abgemacht ist", "Agreed is")}</p>
-          <div class="field half"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={p.terms.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { days: n ?? 0 } })} /></div>
-          <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
+          <div class="field half"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num late digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={p.terms.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { days: n ?? 0 } })} /></div>
+          <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num late money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
           <div class="field"><span>{t("Briefe schreibe ich auf", "I write the letters in")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache der Briefe", "Language of the letters")}>{#each [["de", "Deutsch"], ["en", "English"]] as l (l[0])}<button role="radio" aria-checked={p.lang === l[0]} onclick={() => save({ lang: l[0] })}>{l[1]}</button>{/each}</div></div>
         {:else}
           <Facts rows={[p.ibans[0] && ["IBAN", p.ibans[0].replace(/(.{4})(?=.)/g, "$1 ")], p.category && [t("Meist", "Usually"), names[p.category] ?? ""]]} />

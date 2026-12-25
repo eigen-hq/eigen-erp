@@ -2,11 +2,15 @@ package books
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/expense"
 	"github.com/eigen-hq/eigen-erp/internal/pay"
+	"github.com/eigen-hq/eigen-erp/internal/sales"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
@@ -38,8 +42,179 @@ func (c Company) delicate(n Company) bool {
 	o, a := c.Alone, n.Alone
 	return c.Seller.IBAN != "" && n.Seller.IBAN != c.Seller.IBAN ||
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
-		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Months && !o.Months ||
-		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
+		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
+		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
+		n.Online != c.Online ||
+		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Tax, c.Tax) || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
+}
+
+// reserved says why only an admin makes this change: it decides for everyone where money and papers go,
+// what leaves unseen, or how invoices are counted. Nothing: anybody here may.
+func (c Company) reserved(n Company) (words.T, bool) {
+	switch {
+	case n.Seller.IBAN != c.Seller.IBAN:
+		return text("Auf dieses Konto zahlen alle Kunden.", "All customers pay to this account."), true
+	case n.Seller.Email != c.Seller.Email:
+		return text("An diese Adresse gehen die Antworten aller Kunden.", "The answers of all customers go to this address."), true
+	case n.Advisor.Email != c.Advisor.Email:
+		return text("An diese Adresse gehen alle Buchungen und Belege.", "All bookings and papers go to this address."), true
+	case n.Alone != c.Alone:
+		return text("Danach geht etwas hinaus, ohne dass es vorher jemand sieht.", "Something then goes out without anyone seeing it first."), true
+	case n.Numbers != c.Numbers:
+		return text("Rechnungsnummern müssen ohne Lücke weiterlaufen.", "Invoice numbers have to go on without a gap."), true
+	}
+	return words.T{}, false
+}
+
+// admins are those who may make such a change, by name.
+func (b *Books) admins(ctx context.Context) []string {
+	var out []string
+	l, _ := b.Auth.People(ctx)
+	for _, p := range l {
+		if p.Admin && p.Name != "" {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
+func (b *Books) adminsOnly(ctx context.Context, why words.T) error {
+	de, en := "jemanden, der die Zelle verwaltet", "someone who runs the cell"
+	if l := b.admins(ctx); len(l) > 0 {
+		de, en = strings.Join(l[:min(len(l), 3)], " oder "), strings.Join(l[:min(len(l), 3)], " or ")
+	}
+	return fault.New(403, "admins-only",
+		"Das ändert nur jemand aus der Verwaltung. | "+why.De+" | Bitte "+de+" darum.",
+		"Only an admin changes this. | "+why.En+" | Ask "+en+".")
+}
+
+// MayAct keeps such a change of an admin from being taken back by anyone else, and an AI from moving
+// money or papers by taking back what a person decided.
+func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
+	if kind, _, _ := strings.Cut(e.Ref, "/"); byAI(ctx) && (kind == "partner" || kind == "expense") {
+		return !b.movesBack(ctx, e.ID)
+	}
+	if e.Ref != "company" || who.From(ctx).Admin && !byAI(ctx) {
+		return true
+	}
+	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
+		return who.From(ctx).Admin
+	}
+	now, err := b.company(ctx)
+	if err != nil {
+		return false
+	}
+	l, err := b.DB.Changes(ctx, e.ID)
+	if err != nil {
+		return false
+	}
+	p := Patch[Company]{raw: map[string]any{}}
+	for _, x := range l {
+		if x.Table != "setting" {
+			continue
+		}
+		var was struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}
+		_ = json.Unmarshal(x.Before, &was)
+		name, err := store.One[string](ctx, b.DB, `SELECT name FROM setting WHERE rowid=?`, x.Row)
+		if err != nil { // it was taken away: the log still has its name
+			if name = was.Name; name == "" {
+				continue
+			}
+		}
+		var v any
+		if x.Kind == "i" { // before it there was only what is usual
+			raw, _ := json.Marshal(usual())
+			var all map[string]any
+			_ = json.Unmarshal(raw, &all)
+			v = all[name]
+		} else if json.Unmarshal([]byte(was.Value), &v) != nil {
+			return false
+		}
+		p.raw[name] = v
+	}
+	old, err := p.On(now)
+	if err != nil {
+		return false
+	}
+	if _, only := now.reserved(old); only && !who.From(ctx).Admin {
+		return false
+	}
+	return !byAI(ctx) || !now.delicate(old)
+}
+
+// movesBack says whether taking an act back changes where money for a contact or our papers to them go.
+func (b *Books) movesBack(ctx context.Context, act int64) bool {
+	l, err := b.DB.Changes(ctx, act)
+	if err != nil {
+		return true
+	}
+	type where struct {
+		IBANs string `json:"ibans"`
+		Party string `json:"party"`
+	}
+	email := func(party string) string {
+		var p sales.Party
+		_ = json.Unmarshal([]byte(party), &p)
+		return p.Email
+	}
+	for _, x := range l {
+		if x.Table != "partner" || x.Kind != "u" {
+			continue
+		}
+		var was, is where
+		if json.Unmarshal(x.Before, &was) != nil || json.Unmarshal(x.After, &is) != nil || was.IBANs != is.IBANs || email(was.Party) != email(is.Party) {
+			return true
+		}
+	}
+	return false
+}
+
+// settleBack works out again what is paid on the papers whose payments an undo moved: others may have
+// come since.
+func (b *Books) settleBack(c store.Changed) {
+	if !slices.Contains(c.Tables, "payment") {
+		return
+	}
+	ctx := who.With(context.Background(), who.Person{Via: who.Rule})
+	undo, err := store.One[bool](ctx, b.DB, `SELECT undo_of IS NOT NULL FROM kit_act WHERE id=?`, c.Act)
+	if err != nil || !undo {
+		return
+	}
+	go func() { // whoever hears of a change does not write in it
+		if err := b.settleAll(ctx, c.Act); err != nil {
+			slog.Error("settle after an undo", "act", c.Act, "error", err)
+		}
+	}()
+}
+
+func (b *Books) settleAll(ctx context.Context, act int64) error {
+	b.edits.Lock()
+	defer b.edits.Unlock()
+	papers, err := store.All[struct {
+		Document int64 `json:"document"`
+		Expense  int64 `json:"expense"`
+	}](ctx, b.DB, `SELECT DISTINCT coalesce(p.document, c.before->>'$.document', 0) AS document, coalesce(p.expense, c.before->>'$.expense', 0) AS expense
+		FROM kit_change c LEFT JOIN payment p ON p.id=c.rid WHERE c.act=? AND c.tbl='payment'`, act)
+	if err != nil {
+		return err
+	}
+	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		for _, p := range papers {
+			var err error
+			if p.Document != 0 {
+				err = b.settle(ctx, p.Document)
+			} else if p.Expense != 0 {
+				err = b.settleExpense(ctx, p.Expense)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // moves says whether money for somebody whose account we know would go to another one.
@@ -65,7 +240,7 @@ func (b *Books) trustOps() {
 		Change Patch[Company] `json:"change"`
 	}
 	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
-		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where finished months go (advisor.email), and what goes out without asking (alone). Only when the person asks for exactly that."},
+		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
 		op.Card(func(ctx context.Context, in change) (string, string) {
 			old, err := b.company(ctx)
@@ -80,10 +255,14 @@ func (b *Books) trustOps() {
 			switch {
 			case n.Seller.IBAN != old.Seller.IBAN:
 				t = text("Sollen Kunden künftig auf ein anderes Konto zahlen?", "Should customers pay to another account from now on?")
+			case n.Seller.Email != old.Seller.Email:
+				t = text("Sollen Kunden künftig an eine andere Adresse antworten?", "Should customers answer to another address from now on?")
 			case n.Advisor.Email != old.Advisor.Email:
 				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
 			case n.Alone != old.Alone:
 				t = text("Soll ich das künftig ohne Rückfrage verschicken?", "Should I send this without asking from now on?")
+			case n.Online != old.Online:
+				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
 			}
 			return t.In(b.Lang()), "company"
 		}))
@@ -143,6 +322,13 @@ func (b *Books) question(ctx context.Context, e Expense) words.T {
 
 func isRight(name string) words.T {
 	return text("Stimmt dieser Beleg? "+name, "Is this paper right? "+name)
+}
+
+// shows says whether something changes that a customer sees or that decides what they pay, not only what we
+// keep about them.
+func (p PartnerInfo) shows(n PartnerInfo) bool {
+	p.Note, p.Category, p.CRM, p.IBANs, p.Party.Phone = n.Note, n.Category, n.CRM, n.IBANs, n.Party.Phone
+	return !reflect.DeepEqual(p, n)
 }
 
 // unsure notes that an AI changed what goes to a customer by itself: the next thing to them is shown

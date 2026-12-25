@@ -11,6 +11,7 @@ the pinned version. Update the row with every new or bumped block.
 | [go-pdfium](https://github.com/klippa-app/go-pdfium) | 1.22.0 | MIT; PDFium itself BSD-3-Clause and Apache-2.0 | Read PDFs that come in |
 | [wazero](https://github.com/tetratelabs/wazero) | 1.12.0 | Apache-2.0 | The sandbox PDFium runs in |
 | [shopspring/decimal](https://github.com/shopspring/decimal) | 1.6.0 | MIT | Decimals of the e-invoice library |
+| [speedata/barcode](https://github.com/speedata/barcode) | 1.1.1 | MIT | The code for the banking app on a customer's page |
 | [x/image](https://golang.org/x/image) | 0.49.0 | BSD-3-Clause | Shrink photos of bills |
 | [Figtree](https://github.com/erikdkennedy/figtree) | variable | OFL-1.1 (`internal/paper/font/OFL.txt`) | The typeface of the letters |
 
@@ -32,6 +33,9 @@ Only for building and testing, not in the image: Vite and its Svelte plugin (MIT
 
 The program is linked from about fifty Go modules. All of them are MIT, BSD, Apache-2.0 or CC0; the image
 carries each license in `/notices`.
+
+`internal/audit/gdpdu.dtd` is written by us. The original of the "Beschreibungsstandard für die Datenträgerüberlassung"
+is under copyright and may not be passed on without the publisher's permission, so it is not in this repo.
 
 The column names in `internal/datev/*.txt` are those of DATEV's published EXTF format.
 

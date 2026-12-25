@@ -41,10 +41,18 @@ func (c crmCompany) info() PartnerInfo {
 		Name: c.Name, Street: c.Street, Zip: c.Zip, City: c.City, Country: c.Country, Phone: c.Phone, VatID: clean(c.VAT), Email: c.BillingMail}}
 }
 
-// inCRM looks for companies there, as the person at work. Whatever goes wrong, work goes on without.
-func (b *Books) inCRM(ctx context.Context, name string, limit int) []crmCompany {
+// How asking the CRM went.
+const (
+	crmAsked = "asked"
+	crmNone  = "none"
+	crmAway  = "away"
+)
+
+// inCRM looks for companies there, as the person at work. Whatever goes wrong, work goes on without; how
+// it went is said along, because "not there" and "could not look" are two things.
+func (b *Books) inCRM(ctx context.Context, name string, limit int) (l []crmCompany, how string) {
 	if name = strings.TrimSpace(name); len(name) < 2 || who.From(ctx).Sub == "" {
-		return nil
+		return nil, ""
 	}
 	if b.Demo && b.Cell.Tools == "" {
 		var fits []crmCompany
@@ -53,17 +61,19 @@ func (b *Books) inCRM(ctx context.Context, name string, limit int) []crmCompany 
 				fits = append(fits, c)
 			}
 		}
-		return fits
+		return fits, crmAsked
 	}
 	ctx, stop := context.WithTimeout(ctx, 4*time.Second)
 	defer stop()
 	var out struct {
 		Companies []crmCompany `json:"companies"`
 	}
-	if _, err := b.use(ctx, "findCompanies", map[string]any{"q": name, "limit": limit}, &out); err != nil {
-		return nil
+	if _, err := b.use(ctx, "findCompanies", map[string]any{"q": name, "limit": limit}, &out); errors.Is(err, cell.ErrOff) {
+		return nil, crmNone
+	} else if err != nil {
+		return nil, crmAway
 	}
-	return out.Companies
+	return out.Companies, crmAsked
 }
 
 // Contact is someone the CRM knows at a customer.
@@ -134,7 +144,8 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 	first, _, _ := strings.Cut(party.Name, " ")
 	for _, q := range slices.Compact([]string{party.Name, first}) {
 		var fits []crmCompany
-		for _, c := range b.inCRM(ctx, q, 20) {
+		found, _ := b.inCRM(ctx, q, 20)
+		for _, c := range found {
 			if strings.EqualFold(c.Name, party.Name) {
 				fits = []crmCompany{c}
 				break
@@ -163,8 +174,21 @@ func (b *Books) introduce(ctx context.Context, partner int64, party sales.Party)
 type toolList struct {
 	names []string
 	err   error
+	at    time.Time
 	until time.Time
 }
+
+func (l toolList) find(name string) string {
+	for _, t := range l.names {
+		if a, n, ok := strings.Cut(t, "_"); ok && a != ourName && n == name {
+			return t
+		}
+	}
+	return ""
+}
+
+// An app that was just installed takes a moment to be there: who is missing is looked for again soon.
+const lookAgain = 20 * time.Second
 
 // errAway: the other apps cannot be asked right now.
 var errAway = errors.New("the tools of the other apps are away")
@@ -178,11 +202,11 @@ func (b *Books) tool(ctx context.Context, name string) (string, error) {
 	b.toolsMu.Lock()
 	l := b.tools[sub]
 	b.toolsMu.Unlock()
-	if time.Now().After(l.until) {
+	if now := time.Now(); now.After(l.until) || l.err == nil && l.find(name) == "" && now.After(l.at.Add(lookAgain)) {
 		all, err := b.Cell.OtherTools(ctx)
-		l = toolList{until: time.Now().Add(3 * time.Minute)}
+		l = toolList{at: time.Now(), until: time.Now().Add(3 * time.Minute)}
 		if err != nil && !errors.Is(err, cell.ErrOff) {
-			l.err, l.until = fmt.Errorf("%w: %w", errAway, err), time.Now().Add(20*time.Second)
+			l.err, l.until = fmt.Errorf("%w: %w", errAway, err), time.Now().Add(lookAgain)
 			slog.Warn("other apps", "error", err)
 		}
 		for _, t := range all {
@@ -198,10 +222,8 @@ func (b *Books) tool(ctx context.Context, name string) (string, error) {
 	if l.err != nil {
 		return "", l.err
 	}
-	for _, t := range l.names {
-		if a, n, ok := strings.Cut(t, "_"); ok && a != ourName && n == name {
-			return t, nil
-		}
+	if t := l.find(name); t != "" {
+		return t, nil
 	}
 	return "", cell.ErrOff
 }

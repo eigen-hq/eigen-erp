@@ -118,6 +118,9 @@ func (b *Books) contractOps() {
 				if c.Name == "" || len(c.Lines) == 0 {
 					return fault.Bad("Was wird jedes Mal berechnet? | Es steht noch keine Leistung darin. | Nenn mindestens eine mit ihrem Preis.", "What is billed each time? | Nothing is listed in it yet. | Name at least one thing and its price.")
 				}
+				for i := range c.Lines {
+					c.Lines[i].Bill = 0 // what is bought once is not billed again and again
+				}
 				s := store.Set{"partner": c.Partner, "project": null(c.Project), "name": c.Name, "lines": c.Lines, "months": c.Months, "ahead": c.Ahead, "next": c.Next.String(), "until": c.Until.String(), "state": c.State}
 				if in.ID == 0 {
 					s["at"] = b.stamp()

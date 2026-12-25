@@ -26,7 +26,8 @@ type Today struct {
 	Outlook    outlook.Outlook `json:"outlook" jsonschema:"where the balance is going: open invoices when that customer usually pays, bills, contracts, what comes every month, tax"`
 	Owed       Heap            `json:"owed" jsonschema:"what customers still have to pay"`
 	Late       Heap            `json:"late" jsonschema:"of that, what is overdue"`
-	ToPay      Heap            `json:"toPay" jsonschema:"what we have to pay"`
+	ToPay      Heap            `json:"toPay" jsonschema:"what we have to pay and nobody has prepared yet"`
+	Prepared   Heap            `json:"prepared" jsonschema:"transfers that are ready, for a person to carry out at the bank"`
 	Unbilled   Heap            `json:"unbilled" jsonschema:"work done and not billed yet"`
 	Offered    Heap            `json:"offered" jsonschema:"quotes nobody answered yet"`
 	Drafts     int             `json:"drafts"`
@@ -73,8 +74,13 @@ func (b *Books) today(ctx context.Context) (Today, error) {
 	if v.Outlook.Items == nil {
 		v.Outlook.Items = []outlook.Item{}
 	}
-	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document)+(SELECT count(*) FROM expense)+(SELECT count(*) FROM entry)`)
-	v.Empty = n == 0
+	// A first draft is only a look around: the welcome stays until the letterhead is complete.
+	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state<>'draft')+(SELECT count(*) FROM expense)+(SELECT count(*) FROM entry)`)
+	if err != nil {
+		return v, err
+	}
+	drafts, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM document WHERE state='draft'`)
+	v.Empty = n == 0 && (drafts == 0 || len(v.Gaps) > 0)
 	v.Says = v.words().In(b.lang(ctx))
 	return v, err
 }
@@ -100,8 +106,14 @@ func (b *Books) heaps(ctx context.Context, v *Today) error {
 		return err
 	}
 	for _, p := range l {
-		v.ToPay.Count++
-		v.ToPay.Sum += p.Sum
+		to := &v.ToPay
+		if p.Sent {
+			continue // the bank has it
+		} else if p.Ready != "" {
+			to = &v.Prepared
+		}
+		to.Count++
+		to.Sum += p.Sum
 	}
 	ps, err := b.projects(ctx, `p.state='open' AND p.billing='hours'`)
 	if err != nil {
@@ -187,7 +199,15 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 	if err != nil {
 		return nil, err
 	}
+	there, err := b.arriving(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range docs {
+		rest := d.Gross - d.Paid
+		if rest -= min(rest, there[ref("document", d.ID)]); rest == 0 {
+			continue
+		}
 		day, _ := sales.ParseDay(d.Due)
 		if day.IsZero() {
 			day, _ = sales.ParseDay(d.Day)
@@ -199,7 +219,7 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 			}
 			day = today.Plus(7)
 		}
-		out = append(out, outlook.Item{Day: day, Sum: d.Gross - d.Paid, Name: d.Name, Kind: "invoice", ID: ref("document", d.ID)})
+		out = append(out, outlook.Item{Day: day, Sum: rest, Name: d.Name, Kind: "invoice", ID: ref("document", d.ID)})
 	}
 	bills, err := b.payables(ctx, 0)
 	if err != nil {
@@ -207,6 +227,9 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 	}
 	paying := map[string]bool{}
 	for _, p := range bills {
+		if p.Sum -= min(p.Sum, there[p.Ref]); p.Sum == 0 {
+			continue
+		}
 		day, _ := sales.ParseDay(p.Due)
 		if t, err := sales.ParseDay(p.Ready); err == nil && !t.IsZero() {
 			day = t
@@ -257,6 +280,30 @@ func (b *Books) expected(ctx context.Context, c Company, today sales.Day) ([]out
 	out = append(out, outlook.Regular(list, today, end, func(e bank.Entry) bool { return known[e.ID] })...)
 	tax, err := b.taxDue(ctx, c, today, end)
 	return append(out, tax...), err
+}
+
+// arriving is what movements on the account probably pay, with only a yes missing: that money has moved
+// already and is not expected again.
+func (b *Books) arriving(ctx context.Context) (map[string]amount.Cents, error) {
+	l, err := store.All[struct {
+		Sum amount.Cents `json:"sum"`
+		In  assignIn     `json:"input" db:"input,json"`
+	}](ctx, b.DB, `SELECT abs(e.sum) AS sum, p.input FROM proposal p JOIN entry e ON p.ref='entry/'||e.id WHERE p.op='assignEntry' AND p.state IN ('open','later') AND e.state='open'`)
+	out := map[string]amount.Cents{}
+	for _, x := range l {
+		for _, p := range x.In.Papers {
+			part := p.Sum
+			if part <= 0 || part > x.Sum {
+				part = x.Sum
+			}
+			out[p.Ref] += part
+			if len(x.In.Papers) > 1 && p.Sum <= 0 {
+				continue // several at once: each is paid in full, or nobody would have suggested it
+			}
+			x.Sum -= part
+		}
+	}
+	return out, err
 }
 
 // taxDue is the VAT that will go to the tax office, by the tenth of the month after.

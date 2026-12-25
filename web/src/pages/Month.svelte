@@ -1,11 +1,11 @@
 <script lang="ts">
   // One month: is everything there, what came in and went out, and the way
   // to the tax advisor.
-  import { data, day, Doing, fileURL, month as named, shortDay, t, tell } from "@cell/app";
+  import { data, Doing, fileURL, month as named, shortDay, t, tell } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, iconOf, pageOf, plural, signed } from "../lib.ts";
+  import { api, exact, iconOf, onDay, OnDay, pageOf, plural, signed, size } from "../lib.ts";
   import Bars from "../parts/Bars.svelte";
   import Drop from "../parts/Drop.svelte";
   import Folder from "../parts/Folder.svelte";
@@ -19,7 +19,6 @@
   let sheet = $state(false);
   const doing = new Doing();
   const self = () => doing.do(async () => (await api.handOverMonth({ month, self: true }), tell(t("Die Dateien liegen unten bereit.", "The files are ready below."), { undo: true })));
-  const size = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1).replace(".", t(",", "."))} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
 </script>
 
 <div class="page">
@@ -37,7 +36,7 @@
           {:else}{t(`${bare} ist vollständig.`, `${bare} is complete.`)}{/if}
         </h1>
         <p class="lead">
-          {#if m.state === "handed"}{m.handedAt ? t(`Am ${day(m.handedAt.slice(0, 10))} ${m.sentTo ? `an ${m.sentTo} geschickt` : "übergeben"}.`, `${m.sentTo ? `Sent to ${m.sentTo}` : "Handed over"} on ${day(m.handedAt.slice(0, 10))}.`) : ""}{#if m.fresh} {t(`Seitdem kam noch etwas dazu, das schicke ich nach.`, `Something has been added since, I will send it on.`)}{/if}
+          {#if m.state === "handed"}{m.handedAt ? t(`${OnDay(m.handedAt.slice(0, 10))} ${m.sentTo ? `an ${m.sentTo} geschickt` : "übergeben"}.`, `${m.sentTo ? `Sent to ${m.sentTo}` : "Handed over"} ${onDay(m.handedAt.slice(0, 10))}.`) : ""}{#if m.fresh} {t(`Seitdem kam noch etwas dazu, das schicke ich nach.`, `Something has been added since, I will send it on.`)}{/if}
           {:else}{papers}.{/if}
         </p>
         <div class="acts">
@@ -66,7 +65,7 @@
           <dt>{t("Eingenommen", "Earned")}</dt><dd><i class="in-" style:--w={m.in / top}></i><b>{exact(m.in)}</b></dd>
           <dt>{t("Ausgegeben", "Spent")}</dt><dd><i style:--w={m.out / top}></i><b>{exact(m.out)}</b></dd>
         </dl>
-        <p class="left"><span>{m.in >= m.out ? t("Bleibt übrig", "Left over") : t("Fehlt", "Short by")}</span><b class="t-num">{exact(Math.abs(m.in - m.out))}</b></p>
+        <p class="left"><span>{m.in >= m.out ? t("Bleibt übrig", "Left over") : t("Mehr ausgegeben als eingenommen", "Spent more than earned")}</span><b class="t-num">{exact(Math.abs(m.in - m.out))}</b></p>
         <p class="left small"><span>{m.tax >= 0 ? t("Umsatzsteuer ans Finanzamt", "VAT to the tax office") : t("Umsatzsteuer zurück", "VAT back")}</span><b>{exact(Math.abs(m.tax))}</b></p>
       </section>
       {#if m.costs.length}<section class="card"><p class="ct">{t("Wofür", "What for")}</p><Bars costs={m.costs.filter((c) => c.sum > 0)} /></section>{/if}

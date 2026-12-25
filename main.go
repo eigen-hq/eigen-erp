@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/eigen-hq/eigen-erp/internal/books"
 	"github.com/eigen-hq/eigen-kit/app"
 	"github.com/eigen-hq/eigen-kit/scan"
+	"github.com/eigen-hq/eigen-kit/store"
 )
 
 //go:embed all:dist
@@ -43,7 +45,9 @@ func main() {
 		Setup:      func(k *app.Kit) error { b = books.New(k); return nil },
 		Prompt:     func(context.Context, *app.Kit) string { return books.Prompt },
 		Features:   func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
+		Public:     func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux); b.Sheet(mux) },
 		Demo:       func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },
+		MayAct:     func(ctx context.Context, e store.Entry) bool { return b.MayAct(ctx, e) },
 		DemoPeople: books.DemoPeople, DemoModel: books.DemoModel,
 	})
 }

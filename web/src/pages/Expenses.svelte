@@ -12,6 +12,7 @@
   import Drop from "../parts/Drop.svelte";
   import Inbox from "../parts/Inbox.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
+  import TripSheet from "../parts/TripSheet.svelte";
 
   const read = data(() => api.listExpenses({}), ["expense", "payment", "partner"]);
   const pay = data(() => api.listPayables(), ["expense", "payment", "transfer", "document"]);
@@ -21,6 +22,8 @@
   const names = $derived(Object.fromEntries((kinds.value?.categories ?? []).map((c) => [c.key, c.name])));
   const all = $derived(read.value?.expenses ?? []);
   const due = $derived((pay.value?.payables ?? []).filter((p) => !p.ready));
+  const told = $derived((pay.value?.payables ?? []).filter((p) => p.ready && !p.sent)), gone = $derived((pay.value?.payables ?? []).filter((p) => p.sent));
+  const sum = (l: Payable[]) => l.reduce((s, p) => s + p.sum, 0);
 
   const page = (ref: string) => (ref.startsWith("document") ? ref.replace("document", "/income") : ref.replace("expense", "/expenses"));
   const lanes = $derived.by((): Lane[] => {
@@ -31,17 +34,18 @@
         key: "p" + i,
         label: label[i]!,
         tone: i ? ("" as const) : ("warn" as const),
-        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
+        blocks: due.filter((p) => at(p) === i).map((p) => ({ id: p.ref, href: page(p.ref), name: p.name, what: p.what, sum: p.sum, tone: i ? ("" as const) : ("warn" as const), hint: p.printed ? t(`${p.printed}, ins Ausland`, `${p.printed}, abroad`) : p.saves ? t(`spart ${exact(p.saves)} bis ${shortDay(p.early!)}`, `saves ${exact(p.saves)} by ${shortDay(p.early!)}`) : p.due ? t(`bis ${shortDay(p.due)}`, `by ${shortDay(p.due)}`) : undefined })),
       }))
       .filter((l) => l.blocks.length);
   });
   const doing = new Doing();
   const prepare = () =>
     doing.do(async () => {
-      await api.preparePayments({ refs: due.filter((p) => p.iban).map((p) => p.ref) });
+      await api.preparePayments({ refs: due.filter((p) => p.iban && !p.printed).map((p) => p.ref) });
       requestAnimationFrame(() => document.getElementById("pay")?.scrollIntoView({ block: "center", behavior: "smooth" }));
     });
 
+  let trip = $state(false);
   let pick = $state("all"), q = $state(""), kind = $state(""), month = $state("");
   const filters: [string, string][] = [
     ["all", t("Alle", "All")],
@@ -68,8 +72,11 @@
 <div class="page">
   <header class="head">
     <h1 class="headline">
-      {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(due.reduce((s, p) => s + p.sum, 0))} sind zu zahlen.`, `${about(due.reduce((s, p) => s + p.sum, 0))} to pay.`)}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
+      {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
+    {#if due.length && told.length}<p class="lead">{t(`Dazu warten ${about(sum(told))} fertig vorbereitet auf das Abschicken bei der Bank.`, `Another ${about(sum(told))} are prepared and wait to be sent at the bank.`)}</p>
+    {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>{/if}
+    <div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
     <Drop title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
@@ -96,9 +103,13 @@
       {/if}
     </section>
   {/if}
+  {#if trip}<TripSheet onclose={() => (trip = false)} />{/if}
 </div>
 
 <style>
+  .head .acts {
+    margin-top: 12px;
+  }
   .bar {
     display: flex;
     flex-wrap: wrap;

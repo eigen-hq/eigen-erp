@@ -26,7 +26,11 @@ func TestReadBack(t *testing.T) {
 				t.Fatalf("%s: %v", name, err)
 			}
 			want := d.Totals()
-			if got.Gross != want.Gross.Abs() || got.Net() != want.Net.Abs() || got.Number != d.Number || got.Supplier.Name != d.Seller.Name || got.Buyer != d.Buyer.Name || got.Date != d.Date {
+			rest := want.Net.Abs()
+			if got.Before > 0 { // the rest of a final invoice, with the tax in it
+				rest = rest.Share(want.Due, want.Gross)
+			}
+			if got.Gross+got.Before != want.Gross.Abs() || (got.Net()-rest).Abs() > 1 || got.Before > 0 && got.Gross != want.Due || got.Number != d.Number || got.Supplier.Name != d.Seller.Name || got.Buyer != d.Buyer.Name || got.Date != d.Date {
 				t.Errorf("%s %s: %+v", name, p, got)
 			}
 			if got.Credit != (d.Kind == sales.Cancellation) || len(got.Items) != len(d.Lines) {
@@ -35,7 +39,7 @@ func TestReadBack(t *testing.T) {
 			if !got.Credit && got.Due != d.Due {
 				t.Errorf("%s %s: due %s", name, p, got.Due)
 			}
-			for _, f := range expense.Check(got, expense.Known{Today: d.Date, Name: d.Buyer.Name}) {
+			for _, f := range expense.Check(got, expense.Known{Today: d.Date, Name: d.Buyer.Name, Before: true}) {
 				if f.Stop || f.Code == expense.TaxOff {
 					t.Errorf("%s %s: %+v", name, p, f)
 				}
@@ -45,9 +49,20 @@ func TestReadBack(t *testing.T) {
 			}
 		}
 	}
+	b, _ := Write(salestest.All()["final"], XRechnung)
+	if got, _, _ := Read(b); got.Before == 0 || codes(expense.Check(got, expense.Known{Today: got.Date})) != "no-earlier " {
+		t.Errorf("a final invoice: %+v", got)
+	}
 	if _, _, err := Read([]byte("<html>")); err == nil {
 		t.Error("a page was read as an invoice")
 	}
+}
+
+func codes(l []expense.Finding) (out string) {
+	for _, f := range l {
+		out += f.Code + " "
+	}
+	return out
 }
 
 // Foreign files, when someone puts some there (the tests of KoSIT and of ZUGFeRD).

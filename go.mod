@@ -9,6 +9,7 @@ require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/shopspring/decimal v1.6.0
+	github.com/speedata/barcode v1.1.1
 	github.com/speedata/einvoice v0.1.3
 	golang.org/x/image v0.49.0
 )
@@ -39,7 +40,6 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
-	github.com/speedata/barcode v1.1.1 // indirect
 	github.com/speedata/css v1.0.5 // indirect
 	github.com/speedata/cxpath v0.0.15 // indirect
 	github.com/speedata/goxml v1.0.12 // indirect

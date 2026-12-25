@@ -37,7 +37,8 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	ctx = store.Begin(ctx, &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")})
+	act := &store.Act{Op: "readExpense", Title: text("Beleg gelesen und einsortiert", "Read and sorted a paper")}
+	ctx = store.Begin(ctx, act)
 	r, err := b.understand(ctx, f, raw)
 	e.Pages = nil
 	for i, pic := range r.pages {
@@ -50,6 +51,9 @@ func (b *Books) read(ctx context.Context, id int64) error {
 	if strings.HasPrefix(f.Mime, "image/") {
 		e.Pages = []int64{e.File}
 	}
+	if err != nil {
+		act.Title = text("Beleg angenommen, noch nicht gelesen", "Took a paper in, not read yet")
+	}
 	if no := (illegible{}); errors.As(err, &no) {
 		return b.unread(ctx, e, expense.Finding{Code: Unread, Seen: no.why.In(b.Lang())}, no.why)
 	} else if err != nil {
@@ -60,9 +64,14 @@ func (b *Books) read(ctx context.Context, id int64) error {
 		if err != nil || !now.unread() {
 			return err // someone was faster than the model: what a person typed in stays
 		}
-		now.ReadBy, now.Doc, now.Pages = r.by, r.doc, e.Pages
+		if now.ReadBy, now.Doc, now.Pages = r.by, r.doc, e.Pages; now.Doc.Meal != nil {
+			now.Doc.Meal.On = b.Today()
+		}
 		if now.How == "transfer" && (r.doc.Paid || r.doc.Debit) {
 			now.How = "card"
+			if r.doc.Cash {
+				now.How = "cash"
+			}
 		}
 		return b.judge(ctx, now, r.guess, false)
 	}); err != nil {
@@ -104,7 +113,7 @@ func (b *Books) understand(ctx context.Context, f files.File, raw []byte) (under
 		printed, pictures, r.pages = p.Text, p.Pictures, p.Pictures
 		for _, in := range p.Files {
 			if d, _, err := einvoice.Read(in.Data); err == nil {
-				d.Printed = otherwise(d, printed)
+				d.OnPage = otherwise(d, printed)
 				r.doc = d
 				return r, nil
 			}
@@ -140,7 +149,7 @@ func otherwise(d expense.Doc, printed string) string {
 			return l
 		}
 	}
-	if strings.ContainsAny(page, "0123456789") && !strings.Contains(page, strings.Replace(d.Gross.Abs().Decimal(), ".", "", 1)) {
+	if strings.ContainsAny(page, "0123456789") && !strings.Contains(page, strings.Replace((d.Gross+d.Before).Abs().Decimal(), ".", "", 1)) {
 		return "-"
 	}
 	return ""
@@ -224,7 +233,9 @@ type form struct {
 	IBAN     string `json:"iban,omitempty"`
 	BIC      string `json:"bic,omitempty"`
 	Currency string `json:"currency" jsonschema:"three letters, such as EUR"`
-	Gross    string `json:"gross" jsonschema:"the total with tax exactly as printed, such as 1.234,56"`
+	Gross    string `json:"gross" jsonschema:"the total with tax exactly as printed, such as 1.234,56; on a final invoice the whole job, before anything is taken off"`
+	Before   string `json:"before,omitempty" jsonschema:"only where the bill takes off what was asked for or paid earlier (Abschlag, Anzahlung, bereits bezahlt): this sum with tax, exactly as printed or, for several, each one with + between them"`
+	Euros    string `json:"euros,omitempty" jsonschema:"only when the paper is not in euros and also prints that total in euros: this sum, exactly as printed"`
 	Taxes    []struct {
 		Rate string `json:"rate" jsonschema:"per cent, such as 19, 7 or 0"`
 		Net  string `json:"net" jsonschema:"exactly as printed, or empty"`
@@ -232,11 +243,13 @@ type form struct {
 	} `json:"taxes" jsonschema:"one per tax rate on the paper"`
 	Reverse  bool   `json:"reverse,omitempty" jsonschema:"it says that the buyer owes the tax (reverse charge, Steuerschuldnerschaft des Leistungsempfängers)"`
 	Goods    bool   `json:"goods,omitempty" jsonschema:"it is about things, not about a service"`
-	How      string `json:"how" jsonschema:"transfer: we have to pay it; debit: they collect it (Lastschrift, card on file); card: paid by card; cash: paid in cash"`
+	How      string `json:"how" jsonschema:"transfer: we have to pay it; debit: they collect it (Lastschrift, card on file); card: paid by card (EC, girocard, Visa); cash: paid in cash (bar, Bargeld gegeben, Rückgeld)"`
 	Discount string `json:"discount,omitempty" jsonschema:"per cent off for paying soon (Skonto)"`
 	Within   int    `json:"within,omitempty" jsonschema:"days for that"`
 	Text     string `json:"text" jsonschema:"in at most six words what was bought, in the company's language"`
 	Category string `json:"category" jsonschema:"the best fitting one of the listed categories"`
+	Occasion string `json:"occasion,omitempty" jsonschema:"only on a restaurant's bill where someone wrote it down: what the meal was about (Anlass)"`
+	Guests   string `json:"guests,omitempty" jsonschema:"the same for who took part (Bewirtete Personen)"`
 	Items    []struct {
 		Title string `json:"title"`
 		Qty   string `json:"qty,omitempty"`
@@ -300,7 +313,7 @@ func (f form) doc() expense.Doc {
 	d := expense.Doc{
 		Supplier:  sales.Party{Name: strings.TrimSpace(f.Supplier.Name), Street: f.Supplier.Street, Zip: f.Supplier.Zip, City: f.Supplier.City, Country: strings.ToUpper(f.Supplier.Country), VatID: strings.ReplaceAll(f.Supplier.VatID, " ", ""), Email: f.Supplier.Email},
 		TaxNumber: f.Supplier.TaxNumber, BIC: f.BIC, Buyer: f.Buyer, Number: strings.TrimSpace(f.Number), Customer: f.Customer, Date: day(f.Date), From: day(f.From), To: day(f.To), Due: day(f.Due),
-		Currency: strings.ToUpper(f.Currency), Gross: money(f.Gross), Text: strings.TrimSpace(f.Text), Credit: f.Kind == "credit",
+		Currency: coin(f.Currency), Gross: money(f.Gross), Text: strings.TrimSpace(f.Text), Credit: f.Kind == "credit",
 	}
 	if len(d.Supplier.Country) != 2 {
 		d.Supplier.Country = ""
@@ -315,7 +328,7 @@ func (f form) doc() expense.Doc {
 	}
 	switch f.How {
 	case "card", "cash":
-		d.Paid = true
+		d.Paid, d.Cash = true, f.How == "cash"
 	case "debit":
 		d.Debit = true
 	default:
@@ -363,5 +376,17 @@ func (f form) doc() expense.Doc {
 			d.Splits[i].Tax = t
 		}
 	}
+	quote := amount.CourseOf(d.Gross, money(f.Euros))
+	if !d.Paid && !d.Credit {
+		var before amount.Cents
+		for s := range strings.SplitSeq(f.Before, "+") {
+			before += money(s)
+		}
+		d = d.Less(before)
+	}
+	if d.Abroad() {
+		d.Foreign = &expense.Foreign{Gross: d.Gross, Splits: d.Splits, Tax: d.ForeignTax, Quote: quote}
+	}
+	d.Meal = meal(nil, f.Occasion, f.Guests, "", sales.Day{})
 	return d
 }

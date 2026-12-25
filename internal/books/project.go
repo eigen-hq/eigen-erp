@@ -31,6 +31,9 @@ type Project struct {
 	Managers   []string     `json:"managers" db:"managers,json" jsonschema:"who leads it, by user name"`
 	Due        string       `json:"due,omitempty"`
 	State      string       `json:"state" jsonschema:"open or done"`
+	Sheet      string       `json:"sheet,omitempty" jsonschema:"how it is billed: days sends a list of the hours along, names the same with who worked"`
+	PassOn     *bool        `json:"passOn,omitempty" db:"pass_on" jsonschema:"and what is bought for it goes on its invoices too; left out: nobody said yet"`
+	Markup     amount.Rate  `json:"markup,omitempty" jsonschema:"with so many per cent on top"`
 	At         string       `json:"at"`
 }
 
@@ -48,9 +51,12 @@ type ProjectInfo struct {
 	Managers   []string     `json:"managers,omitempty" jsonschema:"who leads it, by user name"`
 	Due        sales.Day    `json:"due,omitzero" jsonschema:"when it should be done"`
 	State      string       `json:"state,omitempty" jsonschema:"open or done"`
+	Sheet      string       `json:"sheet,omitempty" jsonschema:"for work by the hour: what goes along with its invoices: days sends a list of the hours, names the same with who worked, empty text none"`
+	PassOn     *bool        `json:"passOn,omitempty" jsonschema:"for work by the hour: what is bought for it goes on its invoices too"`
+	Markup     amount.Rate  `json:"markup,omitempty" jsonschema:"with so many per cent on top"`
 }
 
-const projectCols = `SELECT id, number, name, partner, about, billing, rate, price, minutes, activities, managers, due, state, at FROM project `
+const projectCols = `SELECT id, number, name, partner, about, billing, rate, price, minutes, activities, managers, due, state, sheet, pass_on, markup, at FROM project `
 
 // ProjectLine is one of a list, with how full it is.
 type ProjectLine struct {
@@ -68,6 +74,9 @@ type ProjectLine struct {
 	OpenSum amount.Cents `json:"openSum" db:"-" jsonschema:"what those come to, or what is left of the fixed price"`
 	Billed  amount.Cents `json:"billed" jsonschema:"on issued invoices, without tax"`
 	Spent   amount.Cents `json:"spent" jsonschema:"what was bought for it, without tax"`
+	Costs   amount.Cents `json:"costs,omitempty" jsonschema:"of that, what is not billed on to the customer"`
+	PassOn  *bool        `json:"passOn,omitempty" db:"pass_on" jsonschema:"it is billed on with the hours; left out: nobody said yet"`
+	Markup  amount.Rate  `json:"markup,omitempty"`
 	Last    string       `json:"last,omitempty" jsonschema:"the last day someone worked on it"`
 	Due     string       `json:"due,omitempty"`
 	State   string       `json:"state"`
@@ -75,18 +84,26 @@ type ProjectLine struct {
 }
 
 func (b *Books) projects(ctx context.Context, where string, args ...any) ([]ProjectLine, error) {
+	c, err := b.company(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cost := `s.value->>'$.net'`
+	if c.Tax.Small { // no tax comes back, so it is part of what things cost
+		cost = `s.value->>'$.net'+s.value->>'$.vat'`
+	}
 	l, err := store.All[ProjectLine](ctx, b.DB, `SELECT p.id, p.number, p.name, p.partner, coalesce(c.name,'') AS who, p.billing, CASE WHEN p.rate<>0 THEN p.rate ELSE CAST(round(coalesce(c.terms->>'$.rate',0)*100) AS INTEGER) END AS rate, p.price, p.minutes, p.due, p.state,
 		coalesce(p.managers->>'$[0]','') AS manager,
 		coalesce((SELECT sum(minutes) FROM worked w WHERE w.project=p.id),0) AS worked,
 		coalesce((SELECT sum(minutes) FROM worked w WHERE w.project=p.id AND billable AND approved AND document IS NULL),0) AS open,
 		coalesce((SELECT max(day) FROM worked w WHERE w.project=p.id),'') AS last,
 		coalesce((SELECT sum(net) FROM document d WHERE d.project=p.id AND d.kind<>'quote' AND d.issued_at<>''),0) AS billed,
-		coalesce((SELECT sum(CAST(round(s.value->>'$.net'*100) AS INTEGER)) FROM expense e, json_each(e.doc,'$.splits') s WHERE e.project=p.id AND e.state='ok'),0) AS spent
+		coalesce((SELECT sum(CAST(round(s.value->>'$.net'*100) AS INTEGER)) FROM expense e, json_each(e.doc,'$.splits') s WHERE e.project=p.id AND e.state='ok'),0) AS spent,
+		coalesce((SELECT sum(CAST(round((`+cost+`)*100) AS INTEGER)) FROM expense e, json_each(e.doc,'$.splits') s WHERE e.project=p.id AND e.state='ok' AND e.gross>0 AND e.billed IS NULL),0) AS costs, p.pass_on, p.markup
 		FROM project p LEFT JOIN partner c ON c.id=p.partner WHERE `+where+` ORDER BY p.state='open' DESC, last DESC, p.id DESC LIMIT 500`, args...)
 	if err != nil {
 		return nil, err
 	}
-	c, err := b.company(ctx)
 	for i := range l {
 		p := &l[i]
 		if p.Rate == 0 {
@@ -95,12 +112,17 @@ func (b *Books) projects(ctx context.Context, where string, args ...any) ([]Proj
 		switch p.Billing {
 		case "hours":
 			p.OpenSum = p.Rate.Times(hours(p.Open))
+			if said(p.PassOn) && p.Costs > 0 {
+				p.OpenSum += p.Costs + p.Costs.Percent(p.Markup)
+			}
 		case "fixed":
 			p.OpenSum = max(0, p.Price-p.Billed)
 		}
 	}
 	return l, err
 }
+
+func said(b *bool) bool { return b != nil && *b }
 
 // hours is a time as a quantity.
 func hours(minutes int) amount.Qty { return amount.Qty(amount.MulDiv(int64(minutes), 1000, 60)) }
@@ -132,6 +154,7 @@ type ProjectView struct {
 	Worked  []Worked       `json:"worked" jsonschema:"newest first"`
 	Papers  []DocumentLine `json:"papers"`
 	Bills   []ExpenseLine  `json:"bills" jsonschema:"what was bought for it"`
+	Costs   []Cost         `json:"costs,omitempty" jsonschema:"for a customer's project by the hour: what of that is not billed on yet"`
 	// Elsewhere names the app people book their time in; empty: here.
 	Elsewhere string `json:"elsewhere,omitempty" jsonschema:"the app people book their time in; empty: here"`
 }
@@ -166,7 +189,14 @@ func (b *Books) projectView(ctx context.Context, id int64) (ProjectView, error) 
 	if v.Papers, err = b.documents(ctx, `d.project=?`, id); err != nil {
 		return v, err
 	}
-	v.Bills, err = b.expenses(ctx, `e.project=? AND e.state<>'gone'`, id)
+	if v.Bills, err = b.expenses(ctx, `e.project=? AND e.state<>'gone'`, id); err != nil || p.Billing != "hours" || p.Partner == 0 {
+		return v, err
+	}
+	c, err := b.company(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.Costs, err = b.costsOf(ctx, id, sales.Day{}, c.Tax.Small)
 	return v, err
 }
 
@@ -174,7 +204,44 @@ type billIn struct {
 	Project int64       `json:"project"`
 	Until   sales.Day   `json:"until,omitzero" jsonschema:"time up to this day; left out: all of it"`
 	By      string      `json:"by,omitempty" jsonschema:"how the lines are grouped: activity, person or day; activity when left out"`
-	Share   amount.Rate `json:"share,omitempty" jsonschema:"of a fixed price: how many per cent to bill now; left out: all that is left"`
+	Share   amount.Rate `json:"share,omitempty" jsonschema:"of a fixed price: how many per cent to ask for now, before the work is done; left out: all that is left"`
+	// Sum is for a project by the hour, or when a share is not what was agreed.
+	Sum amount.Cents `json:"sum,omitempty" jsonschema:"instead of share, also for work billed by the hour: how much to ask for now, without tax"`
+	// How it is billed is kept with the project and holds for the next time.
+	Sheet  *string      `json:"sheet,omitempty" jsonschema:"for work by the hour: days sends a list of the hours along, names the same with who worked, empty text none; left out: as the last time"`
+	Costs  *bool        `json:"costs,omitempty" jsonschema:"for work by the hour: also bill what was bought for the project and is not billed on yet; left out: as the last time"`
+	Markup *amount.Rate `json:"markup,omitempty" jsonschema:"per cent on top of those costs; left out: as the last time"`
+}
+
+func sheetOf(s string) string {
+	if s != sales.Days && s != sales.Names {
+		return ""
+	}
+	return s
+}
+
+func markupOf(r amount.Rate) amount.Rate { return min(max(0, r), 100000) }
+
+// how is what a project is billed like from now on, and what of it changed.
+func (in billIn) how(p *Project) store.Set {
+	was := *p
+	if in.Sheet != nil {
+		p.Sheet = sheetOf(*in.Sheet)
+	}
+	if in.Costs != nil {
+		p.PassOn = in.Costs
+	}
+	if in.Markup != nil {
+		p.Markup = markupOf(*in.Markup)
+	}
+	if was.Sheet == p.Sheet && was.PassOn == p.PassOn && was.Markup == p.Markup {
+		return nil
+	}
+	s := store.Set{"sheet": p.Sheet, "markup": p.Markup}
+	if p.PassOn != nil {
+		s["pass_on"] = *p.PassOn
+	}
+	return s
 }
 
 func (b *Books) projectOps() {
@@ -219,7 +286,7 @@ func (b *Books) projectOps() {
 				if err != nil {
 					return ProjectView{}, err
 				}
-				old = ProjectInfo{Name: p.Name, Partner: p.Partner, About: p.About, Billing: p.Billing, Rate: p.Rate, Price: p.Price, Minutes: p.Minutes, Activities: p.Activities, Managers: p.Managers, State: p.State}
+				old = ProjectInfo{Name: p.Name, Partner: p.Partner, About: p.About, Billing: p.Billing, Rate: p.Rate, Price: p.Price, Minutes: p.Minutes, Activities: p.Activities, Managers: p.Managers, State: p.State, Sheet: p.Sheet, PassOn: p.PassOn, Markup: p.Markup}
 				old.Due, _ = sales.ParseDay(p.Due)
 			}
 			p, err := in.Change.On(old)
@@ -259,7 +326,11 @@ func (b *Books) projectOps() {
 						p.Managers = []string{me}
 					}
 				}
-				s := store.Set{"name": p.Name, "partner": null(p.Partner), "about": p.About, "billing": p.Billing, "rate": p.Rate, "price": p.Price, "minutes": p.Minutes, "activities": p.Activities, "managers": p.Managers, "due": p.Due.String(), "state": p.State}
+				s := store.Set{"name": p.Name, "partner": null(p.Partner), "about": p.About, "billing": p.Billing, "rate": p.Rate, "price": p.Price, "minutes": p.Minutes, "activities": p.Activities, "managers": p.Managers, "due": p.Due.String(), "state": p.State,
+					"sheet": sheetOf(p.Sheet), "pass_on": nil, "markup": markupOf(p.Markup)}
+				if p.PassOn != nil {
+					s["pass_on"] = *p.PassOn
+				}
 				if in.ID == 0 {
 					c, err := b.company(ctx)
 					if err != nil {
@@ -347,7 +418,7 @@ func (b *Books) projectOps() {
 			return struct{}{}, b.DB.Delete(ctx, "worked", w.ID)
 		})
 	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Title: text("Projekt abgerechnet", "Billed a project"),
-		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price or part of it. sendDocument then sends it."},
+		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it."},
 		func(ctx context.Context, in billIn) (DocumentView, error) {
 			b.syncProject(ctx, in.Project)
 			id, err := b.billProject(ctx, in)
@@ -404,6 +475,8 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 		return 0, err
 	}
 	sum := l[0]
+	keep := in.how(&p)
+	var bought []Cost
 	d := Draft{Kind: sales.Invoice, Partner: p.Partner, Project: p.ID, Title: p.Name}
 	list, err := store.All[Worked](ctx, b.DB, workedCols+`WHERE project=?1 AND billable AND approved AND document IS NULL AND (?2='' OR day<=?2) ORDER BY day, id`, p.ID, in.Until.String())
 	if err != nil {
@@ -415,23 +488,78 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 	} else {
 		d.From = b.Today()
 	}
-	switch p.Billing {
-	case "fixed":
-		left := p.Price - sum.Billed
+	parts, err := b.parts(ctx, Document{Project: p.ID, Partner: p.Partner})
+	if err != nil {
+		return 0, err
+	}
+	var asked amount.Cents // on parts that no final invoice accounts for yet
+	for _, x := range parts {
+		asked += x.Net
+	}
+	job := Document{Project: p.ID, Partner: p.Partner}
+	waiting, err := b.waiting(ctx, job)
+	if err != nil {
+		return 0, err
+	}
+	var asks, drafted amount.Cents // in drafts that are not out yet: parts, and the rest
+	var whole int64
+	for _, x := range waiting {
+		if x.Step == sales.Part {
+			asks += x.Net
+		} else {
+			drafted, whole = drafted+x.Net, x.ID
+		}
+	}
+	if d.Step, err = b.stepOf(ctx, job); err != nil {
+		return 0, err
+	}
+	switch {
+	case in.Share > 0 || in.Sum > 0:
+		now := in.Sum
+		if in.Share > 0 {
+			if p.Billing != "fixed" {
+				return 0, fault.Bad("Wie viel soll es jetzt sein? | Bei Arbeit nach Stunden steht vorher nicht fest, was das Ganze kostet. | Nenn einen Betrag statt eines Anteils.", "How much should it be now? | With work by the hour nobody knows beforehand what the whole will cost. | Name a sum instead of a share.")
+			}
+			now = p.Price.Percent(in.Share)
+		}
+		if left := p.Price - sum.Billed - asks; p.Billing == "fixed" && now > left-drafted {
+			if now <= left {
+				return 0, draftWaits()
+			}
+			return 0, tooMuchAsked(left)
+		}
+		lang, err := b.langOf(ctx, p.Partner)
+		if err != nil {
+			return 0, err
+		}
+		d.Step, d.From, d.To, list = sales.Part, sales.Day{}, sales.Day{}, nil
+		d.Lines = partLines(p.Name, "", lang, in.Share, now, sales.Totals{Net: now, Groups: []sales.Group{{Net: now}}})
+	case p.Billing == "fixed":
+		left := p.Price - sum.Billed - drafted + asked // a final invoice names the whole price and takes the parts off
+		if left <= 0 && whole != 0 {
+			return whole, nil // it is waiting already
+		}
 		if left <= 0 {
 			return 0, nothingToBill()
 		}
-		line := sales.Line{Title: p.Name, Text: p.About, Qty: amount.One, Unit: "flat", Price: left}
-		if in.Share > 0 && in.Share < 10000 {
-			line.Price = min(left, p.Price.Percent(in.Share))
-			line.Title = text("Teilbetrag ", "Part ").In(b.Lang()) + amount.Group(in.Share.Decimal(), b.Lang()) + " %: " + p.Name
-		}
-		d.Lines = []sales.Line{line}
+		d.Lines = []sales.Line{{Title: p.Name, Text: p.About, Qty: amount.One, Unit: "flat", Price: left}}
 	default:
-		if len(list) == 0 {
+		if said(p.PassOn) {
+			c, err := b.company(ctx)
+			if err != nil {
+				return 0, err
+			}
+			if bought, err = b.costsOf(ctx, p.ID, in.Until, c.Tax.Small); err != nil {
+				return 0, err
+			}
+		}
+		if len(list) == 0 && len(bought) == 0 {
 			return 0, nothingToBill()
 		}
-		if sum.Rate == 0 {
+		if len(list) == 0 {
+			d.From, d.To = bought[0].Day, bought[len(bought)-1].Day
+		}
+		if sum.Rate == 0 && len(list) > 0 {
 			return 0, fault.New(409, "no-rate", "Was kostet eine Stunde? | Für dieses Projekt und diesen Kunden ist noch kein Stundensatz vereinbart. | Trag ihn beim Projekt ein.", "What does an hour cost? | There is no hourly rate for this project or customer yet. | Enter it with the project.").Then("saveProject")
 		}
 		type group struct {
@@ -466,6 +594,11 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 		for _, g := range order {
 			d.Lines = append(d.Lines, sales.Line{Title: g.title, Qty: hours(g.minutes), Unit: "hour", Price: sum.Rate})
 		}
+		lang, err := b.langOf(ctx, p.Partner)
+		if err != nil {
+			return 0, err
+		}
+		d.Lines, d.Sheet = append(d.Lines, costLines(bought, p.Markup, lang)...), p.Sheet
 	}
 	var id int64
 	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -476,6 +609,9 @@ func (b *Books) billProject(ctx context.Context, in billIn) (int64, error) {
 			if err := b.DB.Update(ctx, "worked", w.ID, store.Set{"document": id}); err != nil {
 				return err
 			}
+		}
+		if keep != nil {
+			return b.DB.Update(ctx, "project", p.ID, keep)
 		}
 		return nil
 	})

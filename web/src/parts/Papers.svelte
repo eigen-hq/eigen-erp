@@ -3,7 +3,7 @@
   // line with their sum.
   import { month, shortDay, t } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
-  import { called, eur, exact, plural, stands, type Row } from "../lib.ts";
+  import { called, eur, exact, plural, stands, unbroken, type Row } from "../lib.ts";
   import Dot from "./Dot.svelte";
   let { papers, who = true, open = 2 }: { papers: Row[]; /** Show the customer's name. */ who?: boolean; /** How many months stand open. */ open?: number } = $props();
   const groups = $derived([...Map.groupBy(papers, (p) => (p.state === "draft" ? "draft" : p.day.slice(0, 7)))]);
@@ -18,9 +18,9 @@
         {@const s = stands(p)}
         <a class="row" href="/income/{p.id}">
           <span class="leaf {p.kind}" aria-hidden="true"></span>
-          <span class="mid"><span class="cut">{who ? p.name || t("Noch ohne Kunde", "No customer yet") : p.title || called(p)}</span><small class="cut">{[who ? p.title : "", p.number ? called(p) : "", p.state === "draft" ? "" : shortDay(p.day)].filter(Boolean).join(", ")}</small></span>
+          <span class="mid"><span class="cut">{who ? p.name || t("Noch ohne Kunde", "No customer yet") : p.title || called(p)}</span><small class="cut">{[who ? p.title : "", p.number || p.step ? unbroken(called(p)) : "", p.state === "draft" ? "" : shortDay(p.day)].filter(Boolean).join(", ")}</small></span>
           <span class="st"><Dot tone={s.tone} text={s.text} /></span>
-          <b class="sum">{exact(p.gross)}</b>
+          <b class="sum">{exact(p.agreed || p.gross)}</b>
         </a>
       {/each}
     </div>
@@ -86,6 +86,9 @@
     }
     .mid {
       flex-basis: 50%;
+    }
+    small.cut {
+      white-space: normal;
     }
     .st {
       order: 3;

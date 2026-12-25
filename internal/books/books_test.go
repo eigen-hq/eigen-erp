@@ -62,9 +62,9 @@ func newOffice(t *testing.T) *office {
 		Setup: func(k *app.Kit) error {
 			o.Books = New(k)
 			o.Now = func() time.Time { return o.now }
-			o.Post = func(_ context.Context, m mail.Out) error { o.mails = append(o.mails, m); return nil }
+			o.Post = func(_ context.Context, _ mail.Who, m mail.Out) error { o.mails = append(o.mails, m); return nil }
 			return nil
-		}}, slog.New(slog.DiscardHandler), true, t.TempDir())
+		}, MayAct: func(ctx context.Context, e store.Entry) bool { return o.MayAct(ctx, e) }}, slog.New(slog.DiscardHandler), true, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +98,14 @@ func (o *office) refused(name, in, code string) {
 }
 
 func (o *office) day(y int, m time.Month, d int) { o.now = time.Date(y, m, d, 9, 0, 0, 0, time.UTC) }
+
+// invoice writes one over 1000 euros net, or the price given, and sends it, dated the day the clock shows.
+func (o *office) invoice(customer string, price ...string) Document {
+	o.t.Helper()
+	p := append(price, "1000")[0]
+	d := do[DocumentView](o, "createDocument", `{"customer":`+customer+`,"from":"`+o.Today().String()+`","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":`+p+`}]}`)
+	return do[DocumentView](o, "sendDocument", `{"id":`+num(d.Document.ID)+`}`).Document
+}
 
 func (o *office) job(f func(context.Context) error) {
 	o.t.Helper()
@@ -142,11 +150,10 @@ func (o *office) card(kind string) desk.Proposal {
 	return desk.Proposal{}
 }
 
-func num(n int64) string { return itoa(int(n)) }
-
 const cafe = `{"name":"Café Lindgren","street":"Marktplatz 1","zip":"50667","city":"Köln","email":"anna@lindgren.example","contact":"Anna Lindgren"}`
 
 func TestFromQuoteToMoney(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	q := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+cafe+`,"title":"Neue Theke","lines":[{"title":"Theke aus Eiche","qty":1,"unit":"piece","price":4800},{"title":"Einbau","qty":12.5,"unit":"hour","price":68},{"title":"Regal darüber","qty":1,"price":900,"optional":true}]}`)
 	if len(q.Gaps) != 0 || q.Document.Net != 565000 || q.Totals.Gross != 672350 {
@@ -205,14 +212,17 @@ func TestFromQuoteToMoney(t *testing.T) {
 }
 
 func TestCancelAndRefund(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	i = do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	o.statement(sales.On(2026, 3, 2), 1500000, bank.Entry{Day: sales.On(2026, 3, 2), Sum: 119000, Name: "Anna Lindgren", IBAN: "DE75512108001245126199", Text: "2026-001"})
 	c := do[Cancelled](o, "cancelInvoice", `{"id":`+num(i.Document.ID)+`,"again":true}`)
-	if c.Cancellation.Document.Number != "2026-002" || c.Draft == 0 || c.Refund != 119000 {
+	if c.Cancellation.Document.Number != "2026-002" || c.Draft == 0 || c.Refund != 0 || c.Carried != 119000 || c.Cancellation.Document.State != paid {
 		t.Fatalf("%+v", c)
 	}
+	// Nobody wants the corrected one after all: the money goes back.
+	do[struct{}](o, "deleteDraft", `{"id":`+num(c.Draft)+`}`)
 	l := do[struct {
 		Payables []Payable `json:"payables"`
 	}](o, "listPayables", `{}`)
@@ -222,6 +232,7 @@ func TestCancelAndRefund(t *testing.T) {
 }
 
 func TestBills(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	d := salestest.Plain()
 	d.Buyer.Name = "Tischlerei Sommer GmbH"
@@ -266,6 +277,26 @@ func TestBills(t *testing.T) {
 	if e = do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`); e.Expense.Paid != e.Expense.Gross {
 		t.Fatalf("%+v", e.Expense)
 	}
+	// A final invoice takes off what the first ones asked for: the rest counts, and it says when one is missing.
+	d = salestest.All()["final"]
+	d.Buyer, d.Number, d.Date, d.Due = sales.Party{Name: "Tischlerei Sommer GmbH"}, "2026-0077", sales.On(2026, 3, 3), sales.On(2026, 3, 20)
+	d.From, d.To, d.Seller.VatID = sales.On(2026, 2, 1), sales.On(2026, 3, 1), "DE214578930"
+	if pdf, _, err = paper.Invoice(d, paper.Look{}); err != nil {
+		t.Fatal(err)
+	}
+	x = take()
+	o.job(func(ctx context.Context) error { return o.read(ctx, x.Expense) })
+	e = do[ExpenseView](o, "getExpense", `{"id":`+num(x.Expense)+`}`)
+	if s := d.Totals(); e.Expense.State != fine || e.Expense.Gross != s.Due || e.Expense.Doc.Before != s.Gross-s.Due || e.Expense.Doc.Net()+e.Expense.Doc.Vat() != s.Due || len(e.Findings) != 1 || e.Findings[0].Code != expense.NoEarlier {
+		t.Fatalf("%+v %+v", e.Expense, e.Findings)
+	}
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Studio Nord GmbH"},"number":"2026-0070","date":"2026-02-03","gross":`+e.Expense.Doc.Before.Decimal()+`,"category":"other","tax":"19"}`)
+	if e = do[ExpenseView](o, "updateExpense", `{"id":`+num(x.Expense)+`,"change":{"note":"x"}}`); len(e.Findings) != 0 {
+		t.Fatalf("%+v", e.Findings)
+	}
+	if e = do[ExpenseView](o, "updateExpense", `{"id":`+num(x.Expense)+`,"change":{"gross":`+d.Totals().Gross.Decimal()+`,"splits":[]}}`); e.Expense.Doc.Before != 0 {
+		t.Fatalf("%+v", e.Expense)
+	}
 	// A receipt told in one sentence.
 	r := do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
 	if r.Expense.State != "ok" || r.Expense.Paid != 7140 || r.Expense.Doc.Splits[0].Net != 6000 {
@@ -274,6 +305,7 @@ func TestBills(t *testing.T) {
 }
 
 func TestReminders(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
@@ -283,6 +315,20 @@ func TestReminders(t *testing.T) {
 	// The last statement is old: it asks for a new one before it reminds anyone.
 	o.card("statement")
 	o.statement(sales.On(2026, 3, 29), 1000000)
+	o.job(o.chase)
+	// They wrote: nobody is reminded before their mail is answered.
+	o.card("reminder")
+	o.job(func(ctx context.Context) error {
+		return o.wrote(ctx, Sent{Ref: ref("document", i.Document.ID)}, mail.Mail{ID: "riss@cafe.example", From: mail.Who{Address: "anna@cafe.example"}, Subject: "Re: Rechnung", Text: "Die Platte hat einen Riss."})
+	})
+	q := o.card("question")
+	o.job(o.chase)
+	for _, c := range o.cards() {
+		if c.Kind == "reminder" {
+			t.Fatalf("a reminder instead of an answer: %+v", c)
+		}
+	}
+	do[any](o, "declineProposal", `{"id":`+num(q.ID)+`}`)
 	o.job(o.chase)
 	p := o.card("reminder")
 	n := len(o.mails)
@@ -305,6 +351,7 @@ func TestReminders(t *testing.T) {
 }
 
 func TestContractsAndProjects(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	do[Contract](o, "saveContract", `{"change":{"customer":`+cafe+`,"name":"Pflege der Möbel","ahead":true,"next":"2026-03-01","lines":[{"title":"Pflege","qty":1,"unit":"month","price":120}]}}`)
 	o.job(o.billContracts)
@@ -340,11 +387,12 @@ func TestContractsAndProjects(t *testing.T) {
 }
 
 func TestMonth(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	i := do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"from":"2026-03-02","early":{"rate":2,"days":10},"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":1000}]}`)
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
-	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card","occasion":"Neue Theke","guests":"Anna Lindgren, Mia Sommer"}`)
 	o.statement(sales.On(2026, 3, 31), 1000000,
 		bank.Entry{Day: sales.On(2026, 3, 6), Sum: 116620, Name: "Café Lindgren", Text: "2026-001"},
 		bank.Entry{Day: sales.On(2026, 3, 5), Sum: -11900, Name: "Trattoria", Text: "Kartenzahlung"},
@@ -404,6 +452,7 @@ func TestMonth(t *testing.T) {
 }
 
 func TestToday(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	if v := do[Today](o, "getToday", `{}`); !v.Empty || v.Known {
 		t.Fatalf("%+v", v)
@@ -433,6 +482,7 @@ func TestToday(t *testing.T) {
 
 // TestOperations holds every operation against what the page and other apps rely on.
 func TestOperations(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	raw, err := json.Marshal(o.R.OpenAPI("ERP", "0"))
 	if err != nil {
@@ -452,6 +502,7 @@ func TestOperations(t *testing.T) {
 
 // TestEdits sends field after field without waiting, as someone who types fast does.
 func TestEdits(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	fields := map[string]string{"street": "Kai 1", "zip": "20457", "city": "Hamburg", "phone": "040 1", "email": "a@b.example", "taxNumber": "22/123/45678"}
 	var all sync.WaitGroup
@@ -474,6 +525,7 @@ func TestEdits(t *testing.T) {
 // TestReads asks everything that can be asked without saying more, in an empty office: nothing there
 // may be answered with an error of ours.
 func TestReads(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	for _, x := range o.R.All() {
 		if x.Kind != op.Read || len(x.In.Required) > 0 {
@@ -490,6 +542,7 @@ func TestReads(t *testing.T) {
 // TestDemo plays the example company: what the page then shows, and the sentences its little model
 // understands.
 func TestDemo(t *testing.T) {
+	t.Parallel()
 	o := &office{t: t}
 	_, err := app.New(t.Context(), app.App{Name: "erp", Title: "ERP", Version: "0", Migrations: Migrations(), UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
 		Setup: func(k *app.Kit) error { o.Books = New(k); return nil }}, slog.New(slog.DiscardHandler), true, t.TempDir())
@@ -517,8 +570,8 @@ func TestDemo(t *testing.T) {
 	for _, m := range do[struct {
 		Months []Month `json:"months"`
 	}](o, "listMonths", `{}`).Months[1:] {
-		if m.Missing > 0 {
-			t.Errorf("%+v", m)
+		if one := do[MonthView](o, "getMonth", `{"month":"`+m.Month+`"}`); m.Missing > 0 || one.Month != m {
+			t.Errorf("%+v, the month itself %+v", m, one.Month)
 		}
 	}
 	for ask, want := range map[string]string{
@@ -545,6 +598,7 @@ func TestDemo(t *testing.T) {
 // TestModelAway: a paper the model cannot read right now is never given up. A person can type it in
 // right away, and what they typed stays.
 func TestModelAway(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	photo := func(name string) int64 {
 		t.Helper()
@@ -636,6 +690,7 @@ func TestModelAway(t *testing.T) {
 
 // TestGivenUp: papers an earlier version stopped reading are taken up again by the update.
 func TestGivenUp(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	sql, err := migrations.ReadFile("migrations/002_unread.sql")
 	if err != nil {
@@ -664,6 +719,7 @@ func TestGivenUp(t *testing.T) {
 // TestReadsPhoto: a photo goes to the model as Claude's models take it, and its copy of the paper
 // becomes an expense that rules have checked.
 func TestReadsPhoto(t *testing.T) {
+	t.Parallel()
 	o := newOffice(t)
 	form, _ := json.Marshal(`{"kind":"receipt","supplier":{"name":"Taxi Krause","taxNumber":"214/1/1"},"number":"77","date":"2026-02-27","currency":"EUR","gross":"23,50","taxes":[{"rate":"7","net":"21,96","tax":"1,54"}],"how":"cash","text":"Fahrt zur Messe","category":"travel"}`)
 	pictures := 0
@@ -688,7 +744,7 @@ func TestReadsPhoto(t *testing.T) {
 	}](o, "takeIn", `{"files":[`+num(f.ID)+`]}`).Files[0].Expense
 	o.job(func(ctx context.Context) error { return o.read(ctx, id) })
 	e := do[ExpenseView](o, "getExpense", `{"id":`+num(id)+`}`)
-	if pictures != 1 || e.ReadBy != "model" || e.Name != "Taxi Krause" || e.Expense.Gross != 2350 || e.Day != "2026-02-27" || e.State != fine || e.Doc.Splits[0].Category != "travel" {
+	if pictures != 1 || e.ReadBy != "model" || e.Name != "Taxi Krause" || e.Expense.Gross != 2350 || e.Day != "2026-02-27" || e.State != fine || e.Doc.Splits[0].Category != "travel" || e.How != "cash" || e.Expense.Paid != 2350 {
 		t.Fatalf("%d pictures, %+v", pictures, e.Expense)
 	}
 }

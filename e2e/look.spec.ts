@@ -2,7 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 // In parts, so that each stays far from the time a test has, also on a slow machine.
-const parts = [["/", "/income", "/income/17", "/income/new", "/regular", "/customers", "/people/5", "/expenses", "/expenses/18"], ["/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/2026-11", "/settings", "/settings/terms", "/settings/reminders", "/settings/tax", "/settings/alone", "/settings/look"]];
+const parts = [
+  ["/", "/income", "/income/17", "/income/new", "/p/18", "/p/18?do=yes", "/p/14", "/regular", "/customers"],
+  ["/people/5", "/expenses", "/expenses/18", "/suppliers", "/projects", "/projects/1", "/account", "/months", "/months/2026-11"],
+  ["/years/2026", "/settings", "/settings/terms", "/settings/prices", "/settings/reminders", "/settings/customers", "/settings/tax", "/settings/alone", "/settings/look"],
+];
 
 for (const tone of ["dark", "light"] as const)
   for (const width of [1440, 390]) for (const pages of parts)
@@ -15,8 +19,10 @@ for (const tone of ["dark", "light"] as const)
       await page.addInitScript((mode) => localStorage.setItem("cell.look", JSON.stringify({ knobs: null, mode })), tone);
       const month = await (await page.request.post("/api/listMonths", { data: {} })).json();
       const drafts = await (await page.request.post("/api/listDocuments", { data: { state: "draft" } })).json();
+      // A customer's page of a paper is behind the link that only its mail has.
+      const link = async (at: string) => new URL((await (await page.request.post("/api/getDocument", { data: { id: Number(at.match(/\d+/)) } })).json()).link.url).pathname;
       for (const at of pages) {
-        const path = at.replace("2026-11", month.months[1].month).replace("new", String(drafts.papers[0].id));
+        const path = at.startsWith("/p/") ? at.replace(/^[^?]+/, await link(at)) : at.replace("2026-11", month.months[1].month).replace("/years/2026", "/years/" + month.months[0].month.slice(0, 4)).replace("new", String(drafts.papers[0].id));
         await page.goto(path);
         await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
         await expect(page.locator("main .wait")).toHaveCount(0);

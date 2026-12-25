@@ -12,9 +12,14 @@ import (
 // Every kind of document we write has to pass the norm. With OUT set the files stay there, and
 // `make norm` has the official rules check them too.
 func TestWritesWhatTheNormTakes(t *testing.T) {
-	for name, d := range salestest.All() {
+	along := []File{{Name: "Aufmaß.pdf", Data: []byte("%PDF-1.7")}, {Name: "Stunden.xlsx", Data: []byte("PK")}}
+	docs := salestest.All()
+	with := salestest.Plain()
+	with.With = []sales.Enclosure{{File: 1, Name: along[0].Name}, {File: 2, Name: along[1].Name}}
+	docs["along"] = with
+	for name, d := range docs {
 		for _, p := range []Profile{ZUGFeRD, XRechnung} {
-			b, err := Write(d, p)
+			b, err := Write(d, p, along...)
 			if err != nil {
 				t.Errorf("%s as %s: %v", name, p, err)
 				continue

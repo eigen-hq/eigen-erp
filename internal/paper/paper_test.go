@@ -68,3 +68,51 @@ func TestReminder(t *testing.T) {
 	}
 	keep(t, "friendly", pdf)
 }
+
+func TestSlip(t *testing.T) {
+	s := salestest.Plain().Seller
+	for _, x := range []Slip{
+		{Name: "Reisekosten 12", Title: "Baubesprechung bei Weber", Seller: s, Who: []string{"Jonas Becker"}, Facts: []Field{{"Ziel", "Bonn"}, {"Zeitraum", "14.12. – 16.12.2026"}}, Day: sales.On(2026, 12, 16),
+			Lines: []SlipLine{{"Kilometergeld", "Eigenes Auto, hin und zurück", "64 km × 0,30 €", "19,20 €"}, {"Montag, 14.12.2026", "Tag der Abreise", "14,00 €", "14,00 €"}},
+			Total: Field{"Zu erstatten", "33,20 €"}, Notes: []string{"Eingetragen von Jonas Becker am 16.12.2026."}},
+		{Name: "Angaben zur Bewirtung", Seller: s, Facts: []Field{{"Beleg", "R-88"}}, Says: []Field{{"Anlass", "Neue Website"}, {"Teilnehmer", "Aylin Kaya, Jonas Becker"}}, Day: sales.On(2026, 12, 16)},
+	} {
+		pdf, err := x.PDF(Look{Color: "#3b4fd8"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again, _ := x.PDF(Look{Color: "#3b4fd8"}); !bytes.Equal(pdf, again) {
+			t.Errorf("%s: the same slip gives another file", x.Name)
+		}
+		keep(t, x.Name, pdf)
+	}
+}
+
+func TestHours(t *testing.T) {
+	h := Hours{Doc: salestest.Plain()}
+	for i := range 60 {
+		h.Time = append(h.Time, Time{Day: h.Doc.Date.Plus(i/3 - 30), What: []string{"Werkstatt", "Montage", ""}[i%3], Note: "Tresen, Nussbaum", Who: "Jonas Becker", Minutes: 20 + i})
+	}
+	for _, sheet := range []string{sales.Days, sales.Names} {
+		h.Doc.Sheet = sheet
+		pdf, err := h.PDF(Look{Color: "#1f5b46"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep(t, "hours "+sheet, pdf)
+	}
+}
+
+func TestOrderAndDelivery(t *testing.T) {
+	d := salestest.Plain()
+	d.Kind, d.Number = sales.Quote, "A-2026-012"
+	pdf, err := Order{Doc: d, Day: d.Date.Plus(3)}.PDF(Look{Color: "#1f5b46"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "order", pdf)
+	if pdf, err = (Delivery{Doc: d, Day: d.Date.Plus(9), Lines: []Delivered{{No: 1}}}).PDF(Look{Color: "#1f5b46"}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "delivery", pdf)
+}
