@@ -131,7 +131,7 @@ export const onDay = (iso: string) => (Math.abs(daysTo(iso)) < 2 ? day(iso) : t(
 /** The same where a sentence begins. */
 export const OnDay = (iso: string) => onDay(iso).replace(/^./, (c) => c.toUpperCase());
 /** A day with its year, however near it is: for what is settled for good. */
-export const fullDay = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString(t("de-DE", "en-GB"), { day: "numeric", month: "long", year: "numeric" });
+export const fullDay = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString(t("de-DE", "en-GB"), { day: "numeric", month: "long", year: "numeric" }).replace(" ", "\u00a0");
 export const days = (n: number) => plural(n, ["Tag", "Tage"], ["day", "days"]);
 
 /** Units as they stand on a paper. The keys are the ones the law's code list knows. */

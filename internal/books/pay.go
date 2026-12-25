@@ -416,7 +416,7 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 			return fault.Bad("Was soll bezahlt werden? | Es ist nichts ausgewählt. | Wähl mindestens eine Zahlung.", "What should be paid? | Nothing is picked. | Pick at least one payment.")
 		}
 		store.Note(ctx, "payments", strings.Join(names, ", "))
-		if err := b.Desk.Drop(ctx, "payments", ""); err != nil {
+		if err := b.restDue(ctx); err != nil {
 			return err
 		}
 		if o.IBAN == "" {
@@ -439,6 +439,19 @@ func (b *Books) prepare(ctx context.Context, refs []string, day sales.Day) (Batc
 
 // code names a transfer so that nobody else's has the same.
 func code() string { return "EG" + rand.Text()[:14] }
+
+// restDue takes the card about what is due off the desk and lays down what is left of it: whoever prepares one
+// bill has not decided about the others.
+func (b *Books) restDue(ctx context.Context) error {
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM proposal WHERE ref='payments' AND kind='payments' AND state='open'`)
+	if err != nil {
+		return err
+	}
+	if err := b.Desk.Drop(ctx, "payments", ""); err != nil || n == 0 {
+		return err
+	}
+	return b.payDue(ctx)
+}
 
 // dueAnew brings the cards about what is to be paid up to date when a paper or an account on them changed.
 func (b *Books) dueAnew(ctx context.Context) error {

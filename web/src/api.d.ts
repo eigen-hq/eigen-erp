@@ -7654,6 +7654,8 @@ export interface operations {
                         tax?: {
                             /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                            from?: string;
                             /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                             until?: string;
                             /**
@@ -7678,6 +7680,14 @@ export interface operations {
                                 /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                 debit?: boolean;
                             };
+                            /** @description how it was up to a day; the app keeps it by itself */
+                            past?: {
+                                to: string;
+                                small?: boolean;
+                                until?: string;
+                                every?: string;
+                                paid?: boolean;
+                            }[];
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -7795,6 +7805,8 @@ export interface operations {
                             tax: {
                                 /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
                                 /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                                 until?: string;
                                 /**
@@ -7819,6 +7831,14 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -7980,6 +8000,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -10894,6 +10927,8 @@ export interface operations {
                     due?: null | number;
                     /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
                     before?: null | number;
+                    /** @description only together with before, and only when the business began in the course of the year before: its first month, such as 2026-06 */
+                    since?: string;
                 };
             };
         };
@@ -10908,7 +10943,7 @@ export interface operations {
                         /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
                         period: string;
                         name: string;
-                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
                         state: string;
                         /** @description the last day for the return and the money */
                         until?: string;
@@ -10932,6 +10967,8 @@ export interface operations {
                         missing: number;
                         /** @description what to know about these numbers */
                         notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
                         /** @description what was reported */
                         filed?: {
                             at: string;
@@ -10948,6 +10985,9 @@ export interface operations {
                             net?: number;
                             /** @description euros, such as 1200.50 */
                             tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
                         }[];
                         /** @description the page of the tax office where it is typed in or uploaded */
                         site?: string;
@@ -10965,7 +11005,7 @@ export interface operations {
                                 name: string;
                             }[];
                         };
-                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
                         eu?: {
                             period: string;
                             name: string;
@@ -10978,7 +11018,7 @@ export interface operations {
                                 /** @description in whole euros */
                                 sum: number;
                             }[];
-                        };
+                        }[];
                         /** @description how the money gets to the tax office, and whether it did */
                         pay?: {
                             /** @description what is still to be paid; 0 once it is */
@@ -10995,6 +11035,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             /** @description the day it left the account */
                             paid?: string;
                         };
@@ -11004,6 +11046,8 @@ export interface operations {
                             year: number;
                             /** @description all advance payments of the year before together; the advance is an eleventh of it */
                             before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
                             /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
                             known: boolean;
                         };
@@ -11131,6 +11175,8 @@ export interface operations {
                             tax: {
                                 /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
                                 /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                                 until?: string;
                                 /**
@@ -11155,6 +11201,14 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -11316,6 +11370,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -13729,6 +13796,8 @@ export interface operations {
                     box?: string;
                     /** @description only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one */
                     before?: null | number;
+                    /** @description only together with before, and only when the business began in the course of the year before: its first month, such as 2026-06 */
+                    since?: string;
                 };
             };
         };
@@ -13743,7 +13812,7 @@ export interface operations {
                         /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
                         period: string;
                         name: string;
-                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
                         state: string;
                         /** @description the last day for the return and the money */
                         until?: string;
@@ -13767,6 +13836,8 @@ export interface operations {
                         missing: number;
                         /** @description what to know about these numbers */
                         notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
                         /** @description what was reported */
                         filed?: {
                             at: string;
@@ -13783,6 +13854,9 @@ export interface operations {
                             net?: number;
                             /** @description euros, such as 1200.50 */
                             tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
                         }[];
                         /** @description the page of the tax office where it is typed in or uploaded */
                         site?: string;
@@ -13800,7 +13874,7 @@ export interface operations {
                                 name: string;
                             }[];
                         };
-                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
                         eu?: {
                             period: string;
                             name: string;
@@ -13813,7 +13887,7 @@ export interface operations {
                                 /** @description in whole euros */
                                 sum: number;
                             }[];
-                        };
+                        }[];
                         /** @description how the money gets to the tax office, and whether it did */
                         pay?: {
                             /** @description what is still to be paid; 0 once it is */
@@ -13830,6 +13904,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             /** @description the day it left the account */
                             paid?: string;
                         };
@@ -13839,6 +13915,8 @@ export interface operations {
                             year: number;
                             /** @description all advance payments of the year before together; the advance is an eleventh of it */
                             before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
                             /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
                             known: boolean;
                         };
@@ -14672,6 +14750,8 @@ export interface operations {
                             tax: {
                                 /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
                                 /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                                 until?: string;
                                 /**
@@ -14696,6 +14776,14 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -14857,6 +14945,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -19784,6 +19885,8 @@ export interface operations {
                             tax: {
                                 /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
                                 /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                                 until?: string;
                                 /**
@@ -19808,6 +19911,14 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -19969,6 +20080,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };
@@ -20089,7 +20213,7 @@ export interface operations {
                         /** @description such as 2026-11, or 2026-Q4 for a company that reports every quarter */
                         period: string;
                         name: string;
-                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year */
+                        /** @description running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on */
                         state: string;
                         /** @description the last day for the return and the money */
                         until?: string;
@@ -20113,6 +20237,8 @@ export interface operations {
                         missing: number;
                         /** @description what to know about these numbers */
                         notes: string[];
+                        /** @description these months went to a tax advisor, who has reported them most likely: ask there first */
+                        handed?: boolean;
                         /** @description what was reported */
                         filed?: {
                             at: string;
@@ -20129,6 +20255,9 @@ export interface operations {
                             net?: number;
                             /** @description euros, such as 1200.50 */
                             tax?: number;
+                            number?: string;
+                            /** @description why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up */
+                            what?: string;
                         }[];
                         /** @description the page of the tax office where it is typed in or uploaded */
                         site?: string;
@@ -20146,7 +20275,7 @@ export interface operations {
                                 name: string;
                             }[];
                         };
-                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any */
+                        /** @description the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month */
                         eu?: {
                             period: string;
                             name: string;
@@ -20159,7 +20288,7 @@ export interface operations {
                                 /** @description in whole euros */
                                 sum: number;
                             }[];
-                        };
+                        }[];
                         /** @description how the money gets to the tax office, and whether it did */
                         pay?: {
                             /** @description what is still to be paid; 0 once it is */
@@ -20176,6 +20305,8 @@ export interface operations {
                             ready?: string;
                             /** @description somebody said that the bank has it */
                             sent?: boolean;
+                            /** @description a transfer of this day was prepared or sent, and the statement does not show it: they should look at their bank before it is paid again */
+                            missed?: string;
                             /** @description the day it left the account */
                             paid?: string;
                         };
@@ -20185,6 +20316,8 @@ export interface operations {
                             year: number;
                             /** @description all advance payments of the year before together; the advance is an eleventh of it */
                             before?: number;
+                            /** @description the month the business began, when that was in the course of the year before: what was paid is scaled up to a whole year */
+                            since?: string;
                             /** @description false: the books do not cover the year before, so ask what was paid in advance then and pass it as before */
                             known: boolean;
                         };
@@ -20466,6 +20599,8 @@ export interface operations {
                         tax?: {
                             /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                             small?: boolean;
+                            /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                            from?: string;
                             /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                             until?: string;
                             /**
@@ -20490,6 +20625,14 @@ export interface operations {
                                 /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                 debit?: boolean;
                             };
+                            /** @description how it was up to a day; the app keeps it by itself */
+                            past?: {
+                                to: string;
+                                small?: boolean;
+                                until?: string;
+                                every?: string;
+                                paid?: boolean;
+                            }[];
                         };
                         /** @description what customers get when nothing else is agreed */
                         terms?: {
@@ -20607,6 +20750,8 @@ export interface operations {
                             tax: {
                                 /** @description a small business that adds no tax (§ 19 UStG); with until it follows from the day */
                                 small?: boolean;
+                                /** @description only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet */
+                                from?: string;
                                 /** @description the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness */
                                 until?: string;
                                 /**
@@ -20631,6 +20776,14 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description how it was up to a day; the app keeps it by itself */
+                                past?: {
+                                    to: string;
+                                    small?: boolean;
+                                    until?: string;
+                                    every?: string;
+                                    paid?: boolean;
+                                }[];
                             };
                             /** @description what customers get when nothing else is agreed */
                             terms: {
@@ -20792,6 +20945,19 @@ export interface operations {
                             /** @description the logo's file, shown in place of the name */
                             logo?: number;
                         };
+                        /** @description what changes about the tax on a day to come */
+                        soon?: {
+                            /** @description the first day it counts */
+                            from: string;
+                            /** @description a small business without VAT from then on */
+                            small: boolean;
+                            /** @description how often VAT is reported from then on */
+                            every: string;
+                            /** @description VAT is owed once customers have paid, from then on */
+                            paid: boolean;
+                        };
+                        /** @description invoices went out already */
+                        billed?: boolean;
                     };
                 };
             };

@@ -31,6 +31,9 @@ import (
 // cancellation. The index document_taxed holds the same words.
 const taxedOn = `CASE WHEN kind='invoice' AND replaces IS NULL AND coalesce(nullif(doc->>'$.to',''),nullif(doc->>'$.from',''),day)<day THEN coalesce(nullif(doc->>'$.to',''),nullif(doc->>'$.from',''),day) ELSE day END`
 
+// workedOn is the day the work on an invoice was done, also where that comes after it.
+const workedOn = `coalesce(nullif(doc->>'$.to',''),nullif(doc->>'$.from',''),day)`
+
 // taxed is one paper, or a payment on one, in the return.
 type taxed struct {
 	Day  string
@@ -38,56 +41,95 @@ type taxed struct {
 	Name string
 	// Written is the day on the paper, where it counts on another one.
 	Written string
+	// Number is the one on the paper, and What says why it counts when that is not the paper itself.
+	Number, What string
 	VatID   string
+	// Bare is a sale that went out without the tax it needs. It is on no line until it is written again.
+	Bare bool
 	vat.Amount
 }
 
 // taxedBetween finds everything that counts for the VAT between two days, in a handful of statements.
 func (b *Books) taxedBetween(ctx context.Context, c Company, from, to string) ([]taxed, error) {
-	var out []taxed
-	if !c.Tax.smallOn(to) {
-		sold, err := b.taxedSales(ctx, c, from, to)
-		if err != nil {
-			return nil, err
-		}
-		out = sold
+	sold, err := b.taxedSales(ctx, c, from, to)
+	if err != nil {
+		return nil, err
 	}
 	bought, err := b.taxedBills(ctx, c, from, to)
-	return append(out, bought...), err
+	return append(sold, bought...), err
 }
 
 func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]taxed, error) {
 	var out []taxed
 	// Sales to companies in the EU count with the invoice for everyone (§ 18b UStG). The rest does so too,
-	// unless the company pays its tax once customers have paid.
-	billed := func(k vat.Key) bool { return !c.Tax.Paid || k == vat.EUGoods || k == vat.EUService }
+	// unless the company pays its tax once customers have paid. An invoice keeps the way it began with, so
+	// none counts twice or never when that changes (§ 20 UStG).
+	billed := func(cash bool, k vat.Key) bool { return !cash || k == vat.EUGoods || k == vat.EUService }
 	add := func(t taxed, k vat.Key, net, tax amount.Cents) {
 		t.Amount = vat.Amount{Box: vat.SoldAs(k), Net: net, Tax: tax}
 		out = append(out, t)
 	}
+	// What a small business wrote ahead for work after its end counts with the work, not with the paper.
+	ahead, paidAhead := "", ""
+	for _, s := range c.Tax.smallSpans() {
+		if end, _ := sales.ParseDay(s[1]); s[1] != "" && s[1] < to && months(end, 24).String() >= from {
+			ahead += fmt.Sprintf(` OR day BETWEEN '%s' AND '%s' AND `+workedOn+`>'%[2]s' AND `+workedOn+` BETWEEN ?1 AND ?2`, months(end, -24), end)
+			paidAhead += fmt.Sprintf(` OR y.day BETWEEN '%s' AND '%s' AND d.worked>'%[2]s' AND d.worked BETWEEN ?2 AND ?3`, months(end, -24), end)
+		}
+	}
 	docs, err := store.All[struct {
 		ID     int64     `json:"id"`
+		State  string    `json:"state"`
 		Day    string    `json:"day"`
 		On     string    `json:"on"`
+		Worked string    `json:"worked"`
 		Refers int64     `json:"refers"`
+		First  string    `json:"first"`
 		Doc    sales.Doc `json:"doc" db:"doc,json"`
-	}](ctx, b.DB, `SELECT id, day, `+taxedOn+` AS "on", coalesce(refers,0) AS refers, doc FROM document WHERE issued_at<>'' AND brought=0 AND kind<>'quote' AND step<>'part' AND `+taxedOn+` BETWEEN ? AND ?`, from, to)
+	}](ctx, b.DB, `SELECT id, state, day, `+taxedOn+` AS "on", `+workedOn+` AS worked, coalesce(refers,0) AS refers, doc,
+		CASE WHEN kind='cancellation' THEN coalesce((SELECT `+taxedOn+` FROM document o WHERE o.id=document.refers),'') ELSE '' END AS first
+		FROM document WHERE issued_at<>'' AND brought=0 AND kind<>'quote' AND step<>'part' AND (`+taxedOn+` BETWEEN ?1 AND ?2`+ahead+`)`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range docs {
+		if d.Worked > d.Day && c.Tax.smallOn(d.Day) && !c.Tax.smallOn(d.Worked) {
+			d.On = d.Worked
+		}
+		began := cmp.Or(d.First, d.On) // what is taken back goes the way it came
+		if d.On < from || d.On > to {
+			continue
+		}
+		if c.Tax.smallOn(began) {
+			// Free of tax by § 19 UStG. It stands on a return that is needed for something else, and what is
+			// taken back once there is VAT was never on one.
+			for _, g := range d.Doc.Totals().Groups {
+				if g.Vat == vat.SmallTrade && c.Tax.smallOn(d.On) {
+					add(taxed{Day: d.On, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Name}, g.Vat, g.Net, 0)
+				}
+			}
+			continue
+		}
+		cash := c.Tax.paidOn(began)
 		t := taxed{Day: d.On, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Name, VatID: d.Doc.Buyer.VatID}
 		if d.On != d.Day {
 			t.Written = d.Day
 		}
+		t.Number = d.Doc.Number
 		// What was paid on a part had its tax then. Without a tax it counts only now, and all of it.
 		for _, g := range d.Doc.Own() {
-			if g.Tax != 0 && billed(g.Vat) {
+			if g.Tax != 0 && billed(cash, g.Vat) {
 				add(t, g.Vat, g.Net, g.Tax)
 			}
 		}
 		for _, g := range d.Doc.Totals().Groups {
-			if g.Tax == 0 && billed(g.Vat) {
+			switch {
+			case g.Vat == vat.SmallTrade:
+				if t.Bare = true; d.State == open || d.State == paid {
+					add(t, g.Vat, g.Net, 0)
+				}
+				t.Bare = false
+			case g.Tax == 0 && billed(cash, g.Vat):
 				add(t, g.Vat, g.Net, 0)
 			}
 		}
@@ -98,8 +140,9 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 		if err != nil {
 			return nil, err
 		}
+		t.What = "early"
 		for _, g := range partly(early, d.Doc.Own()) {
-			if billed(g.Vat) {
+			if billed(cash, g.Vat) {
 				add(t, g.Vat, g.Net, g.Tax)
 			}
 		}
@@ -111,17 +154,28 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 		Early    amount.Cents `json:"early"`
 		Before   amount.Cents `json:"before"`
 		Part     bool         `json:"part"`
+		On       string       `json:"on"`
+		Worked   string       `json:"worked"`
 		Doc      sales.Doc    `json:"doc" db:"doc,json"`
-	}](ctx, b.DB, `SELECT y.document, y.day, y.sum, y.early, (SELECT coalesce(sum(sum),0) FROM payment WHERE document=y.document AND id<y.id) AS before, d.step='part' AS part, d.doc
-		FROM payment y JOIN document d ON d.id=y.document WHERE (? OR d.step='part' OR y.early>0) AND y.day BETWEEN ? AND ?`, c.Tax.Paid, from, to)
+	}](ctx, b.DB, `SELECT y.document, y.day, y.sum, y.early, (SELECT coalesce(sum(sum),0) FROM payment WHERE document=y.document AND id<y.id) AS before, d.step='part' AS part, d.doc, d."on", d.worked
+		FROM payment y JOIN (SELECT id, step, doc, `+workedOn+` AS worked, CASE WHEN kind='cancellation' THEN coalesce((SELECT `+taxedOn+` FROM document o WHERE o.id=document.refers),day) ELSE `+taxedOn+` END AS "on" FROM document) d ON d.id=y.document
+		WHERE (?1 OR d.step='part' OR y.early>0) AND (y.day BETWEEN ?2 AND ?3`+paidAhead+`)`, c.Tax.everPaid(), from, to)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range paid {
-		t := taxed{Day: p.Day, Ref: ref("document", p.Document), Name: p.Doc.Buyer.Name, VatID: p.Doc.Buyer.VatID}
-		if c.Tax.Paid || p.Part {
+		if p.Worked > p.On && c.Tax.smallOn(p.On) && !c.Tax.smallOn(p.Worked) {
+			if p.On = p.Worked; c.Tax.smallOn(p.Day) {
+				p.Day = p.Worked
+			}
+		}
+		if p.Day < from || p.Day > to || c.Tax.smallOn(p.On) {
+			continue
+		}
+		t, cash := taxed{Day: p.Day, Ref: ref("document", p.Document), Name: p.Doc.Buyer.Name, VatID: p.Doc.Buyer.VatID, Number: p.Doc.Number, What: "paid"}, c.Tax.paidOn(p.On)
+		if cash || p.Part {
 			for _, g := range receivedOf(p.Doc, p.Before, p.Sum) {
-				if c.Tax.Paid && !billed(g.Vat) || !c.Tax.Paid && g.Tax != 0 {
+				if cash && !billed(true, g.Vat) || !cash && g.Tax != 0 {
 					add(t, g.Vat, g.Net, g.Tax)
 				}
 			}
@@ -129,8 +183,9 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 		if p.Part {
 			continue
 		}
+		t.What = "early"
 		for _, g := range partly(p.Early, p.Doc.Own()) {
-			if billed(g.Vat) {
+			if billed(cash, g.Vat) {
 				add(t, g.Vat, -g.Net, -g.Tax)
 			}
 		}
@@ -139,12 +194,13 @@ func (b *Books) taxedSales(ctx context.Context, c Company, from, to string) ([]t
 		Document int64        `json:"document"`
 		Day      string       `json:"day"`
 		Sum      amount.Cents `json:"sum"`
+		On       string       `json:"on"`
 		Doc      sales.Doc    `json:"doc" db:"doc,json"`
-	}](ctx, b.DB, `SELECT l.document, l.day, l.sum, d.doc FROM loss l JOIN document d ON d.id=l.document WHERE d.step<>'part' AND l.day BETWEEN ? AND ?`, from, to)
+	}](ctx, b.DB, `SELECT l.document, l.day, l.sum, d.doc, d."on" FROM loss l JOIN (SELECT id, step, doc, `+taxedOn+` AS "on" FROM document) d ON d.id=l.document WHERE d.step<>'part' AND l.day BETWEEN ? AND ?`, from, to)
 	for _, l := range lost {
-		t := taxed{Day: l.Day, Ref: ref("document", l.Document), Name: l.Doc.Buyer.Name, VatID: l.Doc.Buyer.VatID}
+		t := taxed{Day: l.Day, Ref: ref("document", l.Document), Name: l.Doc.Buyer.Name, VatID: l.Doc.Buyer.VatID, Number: l.Doc.Number, What: "lost"}
 		for _, g := range l.Doc.Received(l.Sum) {
-			if !billed(g.Vat) {
+			if !billed(c.Tax.paidOn(l.On), g.Vat) {
 				continue
 			}
 			add(t, g.Vat, -g.Net, -g.Tax)
@@ -192,7 +248,10 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		Written string `json:"-"`
 	}
 	add := func(x bill, s expense.Split, sign amount.Cents) {
-		t := taxed{Day: x.Day, Ref: ref("expense", x.ID), Name: x.Doc.Supplier.Name, Written: x.Written}
+		t := taxed{Day: x.Day, Ref: ref("expense", x.ID), Name: x.Doc.Supplier.Name, Written: x.Written, Number: x.Doc.Number}
+		if x.Early > 0 {
+			t.What = "early"
+		}
 		small := c.Tax.smallOn(cmp.Or(x.Written, x.Day)) // what was bought then brings no tax back later
 		put := func(box vat.Box, net, tax amount.Cents) {
 			t.Amount = vat.Amount{Box: box, Net: sign * net, Tax: sign * tax}
@@ -224,11 +283,11 @@ func (b *Books) taxedBills(ctx context.Context, c Company, from, to string) ([]t
 		First string `json:"first"`
 		Last  string `json:"last"`
 		At    string `json:"at"`
-	}](ctx, b.DB, `SELECT first, last, at FROM vat_return WHERE period NOT LIKE '%-advance'`)
+	}](ctx, b.DB, `SELECT first, last, told AS at FROM vat_return WHERE period NOT LIKE '%-advance'`)
 	if err != nil {
 		return nil, err
 	}
-	bills, err := store.All[bill](ctx, b.DB, `SELECT id, day, at, 0 AS early, doc FROM expense WHERE state='ok' AND (day BETWEEN ?1 AND ?2 OR ?3 AND at>=?1 AND substr(at,1,10)<=?2)`, from, to, len(done) > 0)
+	bills, err := store.All[bill](ctx, b.DB, `SELECT id, day, at, 0 AS early, doc FROM expense WHERE state='ok' AND (day BETWEEN ?1 AND ?2 OR ?3 AND at>=date(?1,'-1 day') AND substr(at,1,10)<=date(?2,'+1 day'))`, from, to, len(done) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -316,11 +375,19 @@ type taxPeriod struct {
 	Ahead    bool // it is the special advance for a year
 }
 
+// taxPeriod is the stretch a day falls into. How a quarter ends says how all of it is reported.
 func (c Company) taxPeriod(day sales.Day) taxPeriod {
-	c = c.on(day)
-	if c.taxStep() != 3 {
-		return taxPeriod{Key: day.Format("2006-01"), From: sales.On(day.Year(), day.Month(), 1), To: endOfMonth(day.Year(), day.Month())}
+	if q := quarterOf(day); c.on(q.To).taxStep() == 3 {
+		return q
 	}
+	return monthOf(day)
+}
+
+func monthOf(day sales.Day) taxPeriod {
+	return taxPeriod{Key: day.Format("2006-01"), From: sales.On(day.Year(), day.Month(), 1), To: endOfMonth(day.Year(), day.Month())}
+}
+
+func quarterOf(day sales.Day) taxPeriod {
 	q := (int(day.Month()) - 1) / 3
 	from := sales.On(day.Year(), time.Month(q*3+1), 1)
 	return taxPeriod{Key: fmt.Sprintf("%d-Q%d", day.Year(), q+1), From: from, To: months(from, 3).Plus(-1)}
@@ -389,21 +456,23 @@ func workday(d sales.Day) sales.Day {
 type VatView struct {
 	Period string       `json:"period" jsonschema:"such as 2026-11, or 2026-Q4 for a company that reports every quarter"`
 	Name   string       `json:"name"`
-	State  string       `json:"state" jsonschema:"running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: a small business that owes nothing here; yearly: only the return for the year"`
+	State  string       `json:"state" jsonschema:"running: not over yet; open: to be reported; filed: somebody reported it; changed: something came in after it was reported; nothing: there is nothing to report; yearly: only the return for the year; offer (special advance only): the company reports every month and could have a month longer for it. This is what it costs, and filing it switches the longer time on"`
 	Until  string       `json:"until,omitempty" jsonschema:"the last day for the return and the money"`
 	Lines  []vat.Line   `json:"lines" jsonschema:"the fields of the form in its order; what is not here stays empty"`
 	Due    amount.Cents `json:"due" jsonschema:"what is to be paid (field 83); below zero: it comes back"`
 	// Self: there is no tax advisor who does it.
-	Self    bool       `json:"self" jsonschema:"nobody else reports it: the company has named no tax advisor"`
-	Missing int        `json:"missing" jsonschema:"what is still open in these months and may change the numbers"`
-	Notes   []string   `json:"notes" jsonschema:"what to know about these numbers"`
-	Filed   *VatFiled  `json:"filed,omitempty" jsonschema:"what was reported"`
-	Behind  []VatPaper `json:"behind,omitempty" jsonschema:"the papers behind one field, when box was named"`
+	Self    bool     `json:"self" jsonschema:"nobody else reports it: the company has named no tax advisor"`
+	Missing int      `json:"missing" jsonschema:"what is still open in these months and may change the numbers"`
+	Notes   []string `json:"notes" jsonschema:"what to know about these numbers"`
+	// Handed says that somebody else had these months, so they reported them most likely.
+	Handed bool       `json:"handed,omitempty" jsonschema:"these months went to a tax advisor, who has reported them most likely: ask there first"`
+	Filed  *VatFiled  `json:"filed,omitempty" jsonschema:"what was reported"`
+	Behind []VatPaper `json:"behind,omitempty" jsonschema:"the papers behind one field, when box was named"`
 	// Site is where it is reported.
-	Site string    `json:"site,omitempty" jsonschema:"the page of the tax office where it is typed in or uploaded"`
-	File *VatFile  `json:"file,omitempty" jsonschema:"what writeVatFile needs to know"`
-	EU   *EUReport `json:"eu,omitempty" jsonschema:"the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any"`
-	Pay  *VatPay   `json:"pay,omitempty" jsonschema:"how the money gets to the tax office, and whether it did"`
+	Site string     `json:"site,omitempty" jsonschema:"the page of the tax office where it is typed in or uploaded"`
+	File *VatFile   `json:"file,omitempty" jsonschema:"what writeVatFile needs to know"`
+	EU   []EUReport `json:"eu,omitempty" jsonschema:"the second report, on sales to companies in the EU (Zusammenfassende Meldung), when there were any: mostly one, or one for each month"`
+	Pay  *VatPay    `json:"pay,omitempty" jsonschema:"how the money gets to the tax office, and whether it did"`
 	// Ahead is there for the special advance only.
 	Ahead *VatAhead `json:"ahead,omitempty" jsonschema:"this is the special advance (Sondervorauszahlung), not a return: how it is worked out"`
 }
@@ -429,6 +498,9 @@ type VatPaper struct {
 	Day  string       `json:"day" jsonschema:"when it counts"`
 	Net  amount.Cents `json:"net,omitempty"`
 	Tax  amount.Cents `json:"tax,omitempty"`
+	// Number is the one on the paper.
+	Number string `json:"number,omitempty"`
+	What   string `json:"what,omitempty" jsonschema:"why it counts, when that is not the paper itself. paid: money that came in for it; early: a discount for paying soon; lost: it was given up"`
 }
 
 // EUReport goes to another office than the return: to the Bundeszentralamt für Steuern.
@@ -449,6 +521,7 @@ type EUSold struct {
 
 type filedRow struct {
 	ID    int64          `json:"id"`
+	Days  []string       `json:"days" db:"days,json"`
 	Lines []vat.Line     `json:"lines" db:"lines,json"`
 	Due   amount.Cents   `json:"due" db:"sum"`
 	At    string         `json:"at"`
@@ -456,7 +529,7 @@ type filedRow struct {
 }
 
 func (b *Books) filed(ctx context.Context, period string) (*filedRow, error) {
-	l, err := store.All[filedRow](ctx, b.DB, `SELECT id, lines, sum, at, asked FROM vat_return WHERE period=?`, period)
+	l, err := store.All[filedRow](ctx, b.DB, `SELECT id, lines, sum, at, asked, days FROM vat_return WHERE period=?`, period)
 	if err != nil || len(l) == 0 {
 		return nil, err
 	}
@@ -466,7 +539,7 @@ func (b *Books) filed(ctx context.Context, period string) (*filedRow, error) {
 // vatView writes the return for a stretch.
 func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box) (VatView, error) {
 	if p.Ahead {
-		return b.aheadView(ctx, c, p, nil)
+		return b.aheadView(ctx, c, p, before{})
 	}
 	lang := b.lang(ctx)
 	c = c.on(p.To)
@@ -478,6 +551,9 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	list, err := b.inReturn(ctx, c, p)
 	if err != nil {
 		return v, err
+	}
+	if c.Tax.Small && !slices.ContainsFunc(list, func(t taxed) bool { return t.Box != vat.SoldExempt }) {
+		list = nil // a small business reports only when it owes the tax for something it bought (§ 18 Abs. 4a UStG)
 	}
 	amounts := amountsOf(list)
 	v.Lines, v.Due = vat.Fill(amounts, lang)
@@ -503,9 +579,17 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	default:
 		v.State = "open"
 	}
-	if c.Tax.Small && len(v.Lines) > 0 {
-		note(text("Diese Steuer schuldet ihr auch als Kleinunternehmer: Wer Leistungen oder Waren von Firmen im Ausland kauft, zahlt die Umsatzsteuer dafür selbst. Zurück bekommt ihr sie nicht.",
-			"You owe this tax as a small business too: whoever buys services or goods from companies abroad pays the VAT on them. You do not get it back."))
+	if c.Tax.Small {
+		if who := buyers(list); who != "" {
+			note(text("Auch als Kleinunternehmer: Ihr habt etwas bei einer Firma im Ausland gekauft ("+who+"), dafür zahlt ihr die Umsatzsteuer selbst. Zurück bekommt ihr sie nicht.",
+				"Even as a small business: you bought something from a company abroad ("+who+"), and you pay the VAT on it yourselves. You do not get it back."))
+		}
+	}
+	if from, ok, err := b.leftSmall(ctx, c, p); err != nil {
+		return v, err
+	} else if ok {
+		note(text("In dieser Zeit seid ihr keine Kleinunternehmer mehr geworden. Das Formular fragt danach: Tragt bei Kennzahl 70 den "+from.Text("de")+" ein, den ersten Tag mit Umsatzsteuer.",
+			"In this time you stopped being a small business. The form asks about it: enter "+from.Text("en")+" in field 70, the first day with VAT."))
 	}
 	if c.Tax.Later && c.taxStep() == 1 && p.To.Month() == time.December && !slices.ContainsFunc(v.Lines, func(l vat.Line) bool { return l.Box == vat.Ahead }) {
 		note(text("Zieht die Sondervorauszahlung ab, die ihr für dieses Jahr gezahlt habt. Sie kommt in Kennzahl 39.", "Take off the special advance you paid for this year. It goes into field 39."))
@@ -530,14 +614,42 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 			return v, err
 		}
 	}
+	bare := []string{}
+	for _, t := range list {
+		if t.Bare && !slices.Contains(bare, t.Name) {
+			bare = append(bare, t.Name)
+		}
+	}
+	if v.Missing += len(bare); len(bare) > 0 {
+		note(text("Ohne Umsatzsteuer hinausgegangen, obwohl sie für diese Arbeit schon fällig ist: "+strings.Join(bare, ", ")+". Schreibt die Rechnung neu, dann zählt sie hier mit.",
+			"This went out without VAT, though the work needs it already: "+strings.Join(bare, ", ")+". Write the invoice again, then it counts here."))
+	}
+	if v.State == "open" && v.Self {
+		if v.Handed, err = b.handedOver(ctx, p); err != nil {
+			return v, err
+		}
+		if v.Handed {
+			note(text("Das hat eure Steuerberatung wahrscheinlich schon gemeldet. Frag dort kurz nach, bevor du etwas schickst.", "Your tax advisor has probably reported this already. Ask them before you send anything."))
+		}
+		_, moved, err := b.taxReported(ctx)
+		if err != nil {
+			return v, err
+		}
+		for _, m := range moved {
+			if m.named.Key == p.Key && m.Sum > 0 {
+				day, _ := sales.ParseDay(m.Day)
+				note(text("Am "+day.Text("de")+" gingen dafür schon "+m.Sum.Text("de", "EUR")+" ans Finanzamt.", "On "+day.Text("en")+" "+m.Sum.Text("en", "EUR")+" went to the tax office for it already."))
+			}
+		}
+	}
 	if box != "" {
 		v.Behind = []VatPaper{}
 		for _, t := range list {
-			if t.Box == box {
-				v.Behind = append(v.Behind, VatPaper{t.Ref, t.Name, t.Day, t.Net, t.Tax.Abs()})
+			if t.Box == box && !t.Bare {
+				v.Behind = append(v.Behind, VatPaper{t.Ref, t.Name, t.Day, t.Net, t.Tax.Abs(), t.Number, t.What})
 			}
 		}
-		slices.SortStableFunc(v.Behind, func(x, y VatPaper) int { return cmp.Compare(y.Net.Abs()+y.Tax, x.Net.Abs()+x.Tax) })
+		slices.SortStableFunc(v.Behind, func(x, y VatPaper) int { return cmp.Compare(x.Day, y.Day) })
 	}
 	if v.State == "open" || v.State == "filed" || v.State == "changed" {
 		v.Site, v.File = elster.Form, vatFile(c)
@@ -545,8 +657,43 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	if v.Pay, err = b.vatPay(ctx, c, v); err != nil {
 		return v, err
 	}
-	v.EU, err = b.soldToEU(ctx, c, p.To)
+	v.EU, err = b.soldToEU(ctx, c, p)
 	return v, err
+}
+
+// handedOver says whether all months of a stretch went to a tax advisor.
+func (b *Books) handedOver(ctx context.Context, p taxPeriod) (bool, error) {
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM month WHERE handed_at<>'' AND month BETWEEN ? AND ?`, p.From.Format("2006-01"), p.To.Format("2006-01"))
+	return n > 0 && n == int(p.To.Month())-int(p.From.Month())+1, err
+}
+
+// buyers are the names behind what we owe the tax for because we bought it.
+func buyers(list []taxed) string {
+	var out []string
+	for _, t := range list {
+		if (t.Box == vat.BoughtEU || t.Box == vat.BoughtEUGoods || t.Box == vat.BoughtReverse) && !slices.Contains(out, t.Name) {
+			out = append(out, t.Name)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// leftSmall is the first day with VAT where the form asks for it (field 70): when that came in the middle of a
+// year, or of one's own accord on 1 January, but not when last year brought in too much.
+func (b *Books) leftSmall(ctx context.Context, c Company, p taxPeriod) (sales.Day, bool, error) {
+	for _, s := range c.Tax.smallSpans() {
+		end, _ := sales.ParseDay(s[1])
+		first := end.Plus(1)
+		if end.IsZero() || first.Before(p.From.Time) || first.After(p.To.Time) {
+			continue
+		}
+		if first.YearDay() > 1 {
+			return first, true, nil
+		}
+		v, err := b.smallView(ctx, c, first.Year()-1)
+		return first, err == nil && v.Came <= smallYear, err
+	}
+	return sales.Day{}, false, nil
 }
 
 func vatFile(c Company) *VatFile {
@@ -604,26 +751,47 @@ func (b *Books) missingIn(ctx context.Context, p taxPeriod) (int, error) {
 // (§ 18a Abs. 1 UStG).
 const euMonthly amount.Cents = 5000000
 
-// soldToEU is the report about sales to companies in the EU for the quarter a return ends, or for the month
-// where there were many goods. It is due on the 25th, and no extension moves that.
-func (b *Books) soldToEU(ctx context.Context, c Company, to sales.Day) (*EUReport, error) {
+// soldToEU are the reports about sales to companies in the EU that are due after a return's months: one for the
+// quarter, or one for each month once there are many goods, now or in one of the four quarters before (§ 18a UStG).
+// The month that brings them there asks for the ones before it in the quarter too. They are due on the 25th, and
+// no extension moves that.
+func (b *Books) soldToEU(ctx context.Context, c Company, p taxPeriod) ([]EUReport, error) {
 	if c.Tax.Small {
 		return nil, nil
 	}
-	whole := c
-	whole.Tax.Every = "quarter"
-	p := whole.taxPeriod(to)
-	of := func(from, to sales.Day) ([]EUSold, amount.Cents, error) {
-		list, err := b.taxedSales(ctx, c, from.String(), to.String())
-		var rows []EUSold
-		var goods amount.Cents
-		for _, t := range list {
-			kind := map[vat.Box]string{vat.SoldEUGoods: "L", vat.SoldEUService: "S"}[t.Box]
-			if kind == "" {
-				continue
+	q := quarterOf(p.To)
+	all, err := b.taxedSales(ctx, c, q.From.String(), p.To.String())
+	if err != nil || !slices.ContainsFunc(all, func(t taxed) bool { return t.Box == vat.SoldEUGoods || t.Box == vat.SoldEUService }) {
+		return nil, err
+	}
+	earlier, err := b.taxedSales(ctx, c, months(q.From, -12).String(), q.From.Plus(-1).String())
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, earlier...)
+	goods := func(from, to sales.Day) (sum amount.Cents) {
+		for _, t := range all {
+			if t.Box == vat.SoldEUGoods && t.Day >= from.String() && t.Day <= to.String() {
+				sum += t.Net
 			}
-			if kind == "L" {
-				goods += t.Net
+		}
+		return sum
+	}
+	var out []EUReport
+	add := func(over taxPeriod, services bool, due sales.Day) {
+		var rows []EUSold
+		for _, t := range all {
+			kind, from := "", over.From
+			switch t.Box {
+			case vat.SoldEUGoods:
+				kind = "L"
+			case vat.SoldEUService:
+				if kind, from = "S", q.From; !services { // those come with the end of the quarter
+					continue
+				}
+			}
+			if kind == "" || t.Day < from.String() || t.Day > over.To.String() {
+				continue
 			}
 			i := slices.IndexFunc(rows, func(x EUSold) bool { return x.VatID == t.VatID && x.Kind == kind })
 			if i < 0 {
@@ -634,22 +802,32 @@ func (b *Books) soldToEU(ctx context.Context, c Company, to sales.Day) (*EURepor
 		for i := range rows {
 			rows[i].Sum = rows[i].Sum / 100 * 100
 		}
-		slices.SortFunc(rows, func(x, y EUSold) int { return cmp.Or(cmp.Compare(x.VatID, y.VatID), cmp.Compare(x.Kind, y.Kind)) })
-		return rows, goods, err
-	}
-	rows, goods, err := of(p.From, p.To)
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	if goods > euMonthly {
-		p = taxPeriod{Key: to.Format("2006-01"), From: sales.On(to.Year(), to.Month(), 1), To: endOfMonth(to.Year(), to.Month())}
-		if rows, _, err = of(p.From, p.To); err != nil || len(rows) == 0 {
-			return nil, err
+		if len(rows) == 0 {
+			return
 		}
-	} else if to.Before(p.To.Time) {
-		return nil, nil // it comes with the last month of the quarter
+		slices.SortFunc(rows, func(x, y EUSold) int { return cmp.Or(cmp.Compare(x.VatID, y.VatID), cmp.Compare(x.Kind, y.Kind)) })
+		out = append(out, EUReport{Period: over.Key, Name: over.name(b.lang(ctx)), Until: workday(due.Plus(25)).String(), Rows: rows})
 	}
-	return &EUReport{Period: p.Key, Name: p.name(b.lang(ctx)), Until: workday(p.To.Plus(25)).String(), Rows: rows}, nil
+	monthly := false
+	for i := 1; i <= 4; i++ {
+		before := quarterOf(months(q.From, -3*i))
+		monthly = monthly || goods(before.From, before.To) > euMonthly
+	}
+	for m := monthOf(p.From); !m.From.After(p.To.Time); m = monthOf(m.To.Plus(1)) {
+		last := m.To.Equal(q.To.Time)
+		switch {
+		case monthly:
+			add(m, last, m.To)
+		case goods(q.From, m.To) > euMonthly:
+			for x := monthOf(q.From); !x.From.After(m.From.Time); x = monthOf(x.To.Plus(1)) {
+				add(x, last && x.Key == m.Key, m.To)
+			}
+			monthly = true
+		case last:
+			add(q, true, q.To)
+		}
+	}
+	return out, nil
 }
 
 type vatIn struct {
@@ -661,6 +839,7 @@ type vatIn struct {
 // before is only for the special advance.
 type before struct {
 	Before *amount.Cents `json:"before,omitempty" jsonschema:"only for the special advance (such as 2027-advance), and only when ahead says that it is not known: what the person says they paid in advance in the year before, altogether. In the first year of a company: what they expect for this one"`
+	Since  string        `json:"since,omitempty" jsonschema:"only together with before, and only when the business began in the course of the year before: its first month, such as 2026-06"`
 }
 
 type periodIn struct {
@@ -676,7 +855,7 @@ type fileIn struct {
 // viewOf is vatView with what a person said about the year before.
 func (b *Books) viewOf(ctx context.Context, c Company, p taxPeriod, box vat.Box, said before) (VatView, error) {
 	if p.Ahead {
-		return b.aheadView(ctx, c, p, said.Before)
+		return b.aheadView(ctx, c, p, said)
 	}
 	return b.vatView(ctx, c, p, box)
 }
@@ -729,11 +908,20 @@ func (b *Books) taxOps() {
 				return v, fault.New(409, "year-before-unknown", fmt.Sprintf("Wie viel Umsatzsteuer habt ihr %d vorausgezahlt? | Davon ist ein Elftel fällig, und meine Bücher reichen nicht so weit zurück. | Trag die Summe ein. Sie steht im Umsatzsteuerbescheid oder bei ELSTER in euren Meldungen.", v.Ahead.Year-1), fmt.Sprintf("How much VAT did you pay in advance in %d? | An eleventh of it is due, and my books do not go back that far. | Enter the sum. It stands in the VAT assessment, or at ELSTER with your returns.", v.Ahead.Year-1)).Then("getVat")
 			case v.State == "yearly" || v.State == "nothing" || v.State == "running":
 				return v, nothingToReport(v)
+			case v.State == "filed":
+				return v, nil // it is noted already, just like that
 			case in.Due != nil && *in.Due != v.Due:
 				return v, fault.New(409, "numbers-changed", "Die Zahlen haben sich gerade geändert. | Inzwischen kam etwas dazu, jetzt sind es "+v.Due.Text("de", "EUR")+". | Schau sie dir noch einmal an und vergleich sie mit dem, was du gemeldet hast.", "The numbers have just changed. | Something came in meanwhile, now it is "+v.Due.Text("en", "EUR")+". | Look at them once more and compare them with what you reported.").Then("getVat")
 			}
 			if v.Ahead != nil {
-				err = b.keepReturn(ctx, p, v.Lines, v.Due)
+				err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+					if !c.Tax.Later { // it was asked for with the same form
+						if _, err := b.changeCompany(ctx, Patch[Company]{raw: map[string]any{"tax": map[string]any{"later": true}}}); err != nil {
+							return err
+						}
+					}
+					return b.keepReturn(ctx, p, v.Lines, v.Due)
+				})
 			} else {
 				err = b.fileVat(ctx, c, p)
 			}
@@ -756,16 +944,21 @@ func (b *Books) fileVat(ctx context.Context, c Company, p taxPeriod) error {
 // keepReturn notes what was reported, and what is to be paid for it now.
 func (b *Books) keepReturn(ctx context.Context, p taxPeriod, lines []vat.Line, due amount.Cents) error {
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-		s := store.Set{"first": p.From.String(), "last": p.To.String(), "lines": lines, "sum": due, "at": b.stamp(), "asked": []amount.Cents{due}}
+		now := b.stamp()
+		s := store.Set{"first": p.From.String(), "last": p.To.String(), "lines": lines, "sum": due, "at": now, "asked": []amount.Cents{due}, "days": []string{b.Today().String()}}
 		row, err := b.filed(ctx, p.Key)
 		if err != nil {
 			return err
 		}
 		if row != nil {
-			s["asked"] = append(row.Asked, due-row.Due)
+			if s["asked"], s["days"] = append(row.Asked, due-row.Due), append(row.Days, b.Today().String()); due != row.Due { // nobody sends the old sum any more
+				if err := b.dropTransfers(ctx, p, "ready"); err != nil {
+					return err
+				}
+			}
 			err = b.DB.Update(ctx, "vat_return", row.ID, s)
 		} else {
-			s["period"] = p.Key
+			s["period"], s["told"] = p.Key, now
 			_, err = b.DB.Insert(ctx, "vat_return", s)
 		}
 		if err != nil {
@@ -789,26 +982,64 @@ func (b *Books) remindVat(ctx context.Context) error {
 	if c.taxStep() == 0 || c.Advisor.Email != "" { // only once a year, or not our work
 		return b.dropAll(ctx, "vat")
 	}
-	now, _ := b.taxPeriod(c, "")
-	turns := []taxPeriod{now}
-	done, err := store.All[string](ctx, b.DB, `SELECT first FROM vat_return WHERE period<>? AND first>=? AND period NOT LIKE '%-advance'`, now.Key, months(now.From, -12).String())
+	turns, err := b.taxTurns(ctx, c)
 	if err != nil {
 		return err
 	}
-	for _, first := range done {
-		if day, err := sales.ParseDay(first); err == nil {
-			turns = append(turns, c.taxPeriod(day))
-		}
-	}
-	if y := b.Today().Year(); c.paysAhead(y) && b.Today().Before(sales.On(y, time.April, 1).Time) {
-		turns = append(turns, aheadOf(y))
-	}
+	keep := []string{}
 	for _, p := range turns {
+		keep = append(keep, "vat/"+p.Key)
 		if err := b.remindOf(ctx, c, p); err != nil {
 			return err
 		}
 	}
-	return nil
+	// What was asked for another stretch, such as a month before it became quarters, is no question any more.
+	old, err := store.All[string](ctx, b.DB, `SELECT DISTINCT ref FROM proposal WHERE kind='vat' AND state IN ('open','later','failed') AND ref NOT IN (`+marks(len(keep))+`)`, anys(keep)...)
+	for _, r := range old {
+		if err := b.Desk.Drop(ctx, r, "vat"); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// taxTurns are the stretches somebody has to look at: the one that ended last, earlier ones that nobody reported
+// since the books are kept here, and what was reported in the last year, which may have changed.
+func (b *Books) taxTurns(ctx context.Context, c Company) ([]taxPeriod, error) {
+	today := b.Today()
+	now := c.taxPeriod(c.taxPeriod(today).From.Plus(-1))
+	turns := []taxPeriod{now}
+	done, err := store.All[reported](ctx, b.DB, `SELECT id, period, first, last, asked, days, settled FROM vat_return WHERE first>=?`, months(now.From, -12).String())
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range done {
+		if p := r.period(); p.Key != now.Key && !p.Ahead {
+			turns = append(turns, p)
+		}
+	}
+	began, err := store.One[string](ctx, b.DB, `SELECT coalesce(min(at),'') FROM (SELECT min(at) AS at FROM document UNION ALL SELECT min(at) FROM expense UNION ALL SELECT min(at) FROM entry)`)
+	if err != nil {
+		return nil, err
+	}
+	if began != "" {
+		// Whoever starts here has reported the time before that elsewhere, all but the stretch that had just ended.
+		first := c.taxPeriod(c.taxPeriod(b.dayOf(began)).From.Plus(-1))
+		for p, open := c.taxPeriod(now.From.Plus(-1)), 0; open < 2 && !p.From.Before(first.From.Time) && !p.From.Before(months(today, -12).Time); p = c.taxPeriod(p.From.Plus(-1)) {
+			if slices.ContainsFunc(turns, func(x taxPeriod) bool { return x.Key == p.Key }) || c.on(p.To).taxStep() == 0 {
+				continue
+			}
+			if handed, err := b.handedOver(ctx, p); err != nil {
+				return nil, err
+			} else if !handed {
+				turns, open = append(turns, p), open+1
+			}
+		}
+	}
+	if y := today.Year(); c.paysAhead(y) && today.Before(sales.On(y, time.April, 1).Time) {
+		turns = append(turns, aheadOf(y))
+	}
+	return turns, nil
 }
 
 // whoReports puts the right things on the stack once it is somebody else who reports the tax: the tax advisor
@@ -862,7 +1093,14 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(moved, func(m taxMove) bool { return m.Sum == v.Due && m.Sum != 0 && m.Day > p.To.String() }) {
+		from, to := c.moneyFor(p)
+		undone, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM kit_act a JOIN kit_act u ON u.undo_of=a.id WHERE a.op='fileVat' AND a.ref=? AND a.via='rule' AND NOT EXISTS (SELECT 1 FROM kit_act r WHERE r.undo_of=u.id)`, about)
+		if err != nil {
+			return err
+		}
+		if undone == 0 && slices.ContainsFunc(moved, func(m taxMove) bool {
+			return m.Sum == v.Due && m.Sum != 0 && (m.named.Key == p.Key || m.named.Key == "" && m.Day >= from && m.Day <= to)
+		}) {
 			ctx := store.Begin(ctx, &store.Act{Op: "fileVat", Title: text("Umsatzsteuer als gemeldet notiert, weil das Geld geflossen ist", "Noted the VAT as reported, because the money has moved")})
 			if p.Ahead {
 				return b.keepReturn(ctx, p, v.Lines, v.Due)
@@ -870,7 +1108,12 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 			return b.fileVat(ctx, c, p)
 		}
 	}
-	no, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM proposal WHERE ref=? AND state='no'`, about)
+	// A no holds for what was asked then: for the report, or for what had changed since it.
+	after := ""
+	if v.Filed != nil {
+		after = v.Filed.At
+	}
+	no, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM proposal WHERE ref=? AND state='no' AND decided_at>?`, about, after)
 	if err != nil || no > 0 {
 		return err
 	}
@@ -879,6 +1122,9 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 		return b.drop(ctx, about)
 	}
 	if v.Ahead != nil {
+		if v.State != "open" {
+			return b.drop(ctx, about) // what went out once is enough for the year
+		}
 		title, why, without := b.aheadWords(v, until)
 		in, rank := map[string]any{"period": p.Key}, 40
 		if v.Ahead.Known {
@@ -897,6 +1143,8 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 	}
 	rank := 45
 	switch {
+	case v.Handed:
+		why = text("Das hat eure Steuerberatung wahrscheinlich schon gemeldet. Frag dort kurz nach. Wenn ja, bestätige es hier, dann ist es erledigt.", "Your tax advisor has probably reported this already. Ask them. If so, say yes here and it is done.")
 	case v.State == "changed":
 		title = text("Umsatzsteuer für "+p.name("de")+" berichtigen: "+money("de"), "Correct the VAT for "+p.name("en")+": "+money("en"))
 		why = text("Gemeldet waren "+v.Filed.Due.Text("de", "EUR")+". Seitdem kam etwas dazu, das in diese Zeit gehört.", "You reported "+v.Filed.Due.Text("en", "EUR")+". Something that belongs into this time has come in since.")

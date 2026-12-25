@@ -116,6 +116,8 @@ who book their hours and hand in receipts without seeing everybody's money.
    among what we have to pay and goes to the bank like a bill, unless the tax office takes it itself; the account of
    the tax office and the way are learned from the last time (`internal/books/taxpay.go`). Whoever has a month longer
    pays an eleventh of last year ahead (§ 47 UStDV): it is worked out, asked for in time, and taken off in December.
+   How a company stands to the tax office changes from a day on, and every look at a month sees it as it was then
+   (`internal/books/taxset.go`): what is reported stays, and nothing is reported twice or never.
    A small business without VAT (§ 19 UStG) is told in time when it is none any more: from January after a year with
    more than 25,000 euros, at once with 100,000. One yes settles the day, also ahead of time. From then on it is the
    day the work was done that decides about the tax on a paper, and an invoice that went out without it is written

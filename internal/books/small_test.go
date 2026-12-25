@@ -87,9 +87,20 @@ func TestASmallBusinessGrows(t *testing.T) {
 	if y := do[Year](o, "getYear", `{"year":2027}`); y.Out != 10000 || y.Small != nil {
 		t.Fatalf("2027 counts without: %+v", y)
 	}
-	// Saying it anew by hand is for now and from now on.
-	if c := do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":true}}}`).Company; !c.Tax.Small || c.Tax.Until != "" {
-		t.Fatalf("by hand: %+v", c.Tax)
+	// Going back takes a first day, and what was before stays.
+	o.refused("updateCompany", `{"change":{"tax":{"small":true}}}`, "small-from-when")
+	back := do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":true,"from":"2028-01-01"}}}`)
+	if back.Company.Tax.Small || back.Soon == nil || *back.Soon != (TaxNext{From: "2028-01-01", Small: true, Every: "never"}) {
+		t.Fatalf("small again from 2028: %+v %+v", back.Company.Tax, back.Soon)
+	}
+	if got := usual(`{"kind":"invoice","from":"2028-01-20",` + line + `}`); got != vat.SmallTrade {
+		t.Fatalf("work of 2028: %q", got)
+	}
+	if v := do[VatView](o, "getVat", `{"period":"2027-Q1"}`); v.Due != -1900 {
+		t.Fatalf("2027 stays with VAT: %+v", v)
+	}
+	if c := do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":false}}}`); c.Soon != nil || c.Company.Tax.Every != "quarter" {
+		t.Fatalf("after all not: %+v %+v", c.Company.Tax, c.Soon)
 	}
 }
 
@@ -124,6 +135,5 @@ func TestASmallBusinessGrowsFast(t *testing.T) {
 		}
 	}
 	o.refused("leaveSmallBusiness", `{"from":"2019-01-01"}`, "input")
-	do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":false}}}`)
-	o.refused("leaveSmallBusiness", `{"from":"2026-08-01"}`, "not-small")
+	newOffice(t).refused("leaveSmallBusiness", `{"from":"2026-08-01"}`, "not-small")
 }

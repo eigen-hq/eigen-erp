@@ -44,7 +44,7 @@ func (c Company) delicate(n Company) bool {
 		n.Advisor.Email != c.Advisor.Email && (c.Advisor.Email != "" || a.Months) ||
 		c.Seller.Email != "" && n.Seller.Email != c.Seller.Email ||
 		a.Contracts && !o.Contracts || a.Reminders && !o.Reminders || a.Quotes && !o.Quotes || a.Months && !o.Months ||
-		n.Online != c.Online || n.Tax.Office.IBAN != c.Tax.Office.IBAN && n.Tax.Office.IBAN != "" ||
+		n.Online != c.Online || n.Tax.Office.IBAN != c.Tax.Office.IBAN && n.Tax.Office.IBAN != "" || n.Tax.Office.Debit && !c.Tax.Office.Debit ||
 		a != (Alone{}) && (n.Greeting != c.Greeting || n.Seller != c.Seller || !reflect.DeepEqual(n.Tax, c.Tax) || !reflect.DeepEqual(n.Terms, c.Terms) || !reflect.DeepEqual(n.Reminders, c.Reminders))
 }
 
@@ -104,7 +104,7 @@ func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
 	if e.Op == "setNextNumber" || e.Op == "learnCompany" {
 		return who.From(ctx).Admin
 	}
-	now, err := b.company(ctx)
+	now, err := b.settings(ctx)
 	if err != nil {
 		return false
 	}
@@ -282,7 +282,7 @@ func (b *Books) trustOps() {
 		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in change) (CompanyView, error) { return b.changeCompany(ctx, in.Change) }),
 		op.Card(func(ctx context.Context, in change) (string, string) {
-			old, err := b.company(ctx)
+			old, err := b.settings(ctx)
 			if err != nil {
 				return "", ""
 			}
@@ -300,6 +300,10 @@ func (b *Books) trustOps() {
 				t = text("Sollen fertige Monate künftig an eine andere Adresse gehen?", "Should finished months go to another address from now on?")
 			case n.Alone != old.Alone:
 				t = text("Soll ich das künftig ohne Rückfrage verschicken?", "Should I send this without asking from now on?")
+			case n.Tax.Office.Debit && !old.Tax.Office.Debit:
+				t = text("Bucht das Finanzamt die Umsatzsteuer selbst ab?", "Does the tax office take the VAT from the account by itself?")
+			case n.Tax.Office.IBAN != old.Tax.Office.IBAN:
+				t = text("Soll die Umsatzsteuer künftig auf dieses Konto gehen?", "Should the VAT go to this account from now on?")
 			case n.Online != old.Online:
 				t = text("Ändern, was Kunden auf ihrer Seite tun können?", "Change what customers can do on their page?")
 			}

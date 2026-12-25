@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ type Look struct {
 // Tax is how the company stands to the tax office.
 type Tax struct {
 	Small bool `json:"small,omitempty" jsonschema:"a small business that adds no tax (§ 19 UStG); with until it follows from the day"`
+	// From is only said, never kept.
+	From string `json:"from,omitempty" jsonschema:"only together with a change of small, every or paid: the first day it counts, such as 2027-01-01. Left out, it counts from the first day that is not reported yet"`
 	// Until settles when that ends, also ahead of time.
 	Until string  `json:"until,omitempty" jsonschema:"the last day as a small business, such as 2026-12-31; set it with leaveSmallBusiness"`
 	Usual vat.Key `json:"usual,omitempty" jsonschema:"the tax most sales have"`
@@ -58,6 +61,10 @@ type Tax struct {
 	Land string `json:"land,omitempty" jsonschema:"the Land the tax office is in, such as BE or NW; only when it is another one than that of the address"`
 	// Office is where the tax is paid to.
 	Office TaxOffice `json:"office,omitzero" jsonschema:"how the VAT gets paid. Left empty it follows the last payment on the account"`
+	// Past is how it was before, the oldest first.
+	Past []TaxWas `json:"past,omitempty" jsonschema:"how it was up to a day; the app keeps it by itself"`
+
+	all *Tax // everything, where the rest shows one day
 }
 
 // TaxOffice is where the tax is paid to, and who moves the money.
@@ -125,8 +132,14 @@ func usual() Company {
 	return c
 }
 
-// company reads how the company wants it, with what is usual where nobody said.
+// company is the company as it stands today.
 func (b *Books) company(ctx context.Context) (Company, error) {
+	c, err := b.settings(ctx)
+	return c.on(b.Today()), err
+}
+
+// settings reads how the company wants it, with what is usual where nobody said.
+func (b *Books) settings(ctx context.Context) (Company, error) {
 	c := usual()
 	rows, err := store.All[struct {
 		Name  string          `json:"name"`
@@ -146,7 +159,7 @@ func (b *Books) company(ctx context.Context) (Company, error) {
 	if c, err = p.On(c); err == nil && c.Seller.Name == "" {
 		c.Seller.Name = b.Company(ctx)
 	}
-	return c.on(b.Today()), err
+	return c, err
 }
 
 // CompanyView is the company with what it still has to say before its first invoice.
@@ -164,6 +177,10 @@ type CompanyView struct {
 	Admins []string `json:"admins,omitempty" jsonschema:"only these people change the bank account, the tax advisor's address, what goes out without asking and the numbers; missing: the person asking may"`
 	// Page is an example of a letter, when asked for.
 	Page *paper.Page `json:"page,omitempty"`
+	// Soon is a change to the tax that is settled and has not begun.
+	Soon *TaxNext `json:"soon,omitempty" jsonschema:"what changes about the tax on a day to come"`
+	// Billed says that a change about being a small business needs its first day.
+	Billed bool `json:"billed,omitempty" jsonschema:"invoices went out already"`
 }
 
 // sample is an invoice as it would look today, to see the letterhead on it.
@@ -255,7 +272,7 @@ type nextNumber struct {
 
 // changeCompany keeps what is new about the company.
 func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (CompanyView, error) {
-	c, err := b.company(ctx)
+	c, err := b.settings(ctx)
 	if err != nil {
 		return CompanyView{}, err
 	}
@@ -263,12 +280,14 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 	if c, err = change.On(c); err != nil {
 		return CompanyView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
 	}
-	if tax, _ := change.raw["tax"].(map[string]any); tax["until"] == nil && tax["small"] != nil {
-		c.Tax.Until = "" // said for now and from now on
-	} else if to, _ := tax["office"].(map[string]any); to["iban"] != nil && to["debit"] == nil && c.Tax.Office.IBAN != "" {
+	tax, _ := change.raw["tax"].(map[string]any)
+	if to, _ := tax["office"].(map[string]any); to["iban"] != nil && to["debit"] == nil && c.Tax.Office.IBAN != "" {
 		c.Tax.Office.Debit = false // whoever names an account transfers to it
 	}
 	if err := c.check(); err != nil {
+		return CompanyView{}, err
+	}
+	if err := b.keepPast(ctx, old, &c, tax); err != nil {
 		return CompanyView{}, err
 	}
 	if why, only := old.reserved(c); only && !who.From(ctx).Admin {
@@ -293,7 +312,7 @@ func (b *Books) changeCompany(ctx context.Context, change Patch[Company]) (Compa
 				return err
 			}
 		}
-		if old.Advisor.Email != c.Advisor.Email || old.Tax != c.Tax {
+		if old.Advisor.Email != c.Advisor.Email || !reflect.DeepEqual(old.Tax, c.Tax) {
 			return b.Jobs.Add(ctx, "who-reports", "", struct{}{}, time.Time{})
 		}
 		return nil
@@ -340,9 +359,6 @@ func (c *Company) check() error {
 	if _, err := sales.ParseDay(c.Tax.Until); err != nil {
 		c.Tax.Until = ""
 	}
-	if c.Tax.Small && c.Tax.Until == "" {
-		c.Tax.Every = "never"
-	}
 	if c.Tax.Land != "" && !elster.Known(c.Tax.Land) {
 		c.Tax.Land = ""
 	}
@@ -376,7 +392,10 @@ func (b *Books) companyView(ctx context.Context) (CompanyView, error) {
 	if err != nil {
 		return CompanyView{}, err
 	}
-	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c)}
+	v := CompanyView{Company: c, Mail: b.Cell.Post != nil || b.Demo, Links: b.online(ctx, c), Soon: c.taxNext(b.Today())}
+	if v.Billed, err = store.One[bool](ctx, b.DB, `SELECT EXISTS(SELECT 1 FROM document WHERE kind='invoice' AND issued_at<>'' AND brought=0)`); err != nil {
+		return v, err
+	}
 	if !who.From(ctx).Admin {
 		if v.Admins = b.admins(ctx); len(v.Admins) == 0 {
 			v.Admins = []string{text("Verwaltung", "admins").In(b.lang(ctx))}

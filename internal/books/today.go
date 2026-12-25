@@ -365,7 +365,7 @@ func (b *Books) taxDue(ctx context.Context, c Company, today, end sales.Day) ([]
 				continue
 			}
 		} else if p.Ahead {
-			v, err := b.aheadView(ctx, c, p, nil)
+			v, err := b.aheadView(ctx, c, p, before{})
 			if err != nil {
 				return nil, err
 			}

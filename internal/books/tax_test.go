@@ -78,7 +78,7 @@ func TestVatReturn(t *testing.T) {
 		t.Errorf("%q", v.Notes)
 	}
 	o.vat("2026-05", "", 0)
-	if b := do[VatView](o, "getVat", `{"period":"2026-04","box":"81"}`).Behind; len(b) != 3 || b[0].Net != 200000 {
+	if b := do[VatView](o, "getVat", `{"period":"2026-04","box":"81"}`).Behind; len(b) != 3 || b[2].Net != 200000 || b[2].Number == "" || b[0].What != "early" || b[1].What != "lost" {
 		t.Errorf("%+v", b)
 	}
 	if m := do[MonthView](o, "getMonth", `{"month":"2026-04"}`); m.Tax != 28120 {
@@ -108,7 +108,7 @@ func TestVatOnceItIsPaid(t *testing.T) {
 	do[Paid](o, "recordPayment", `{"ref":"document/`+num(eu.ID)+`","day":"2026-04-02","how":"cash"}`)
 	v := o.vat("2026-Q1", "81=500 21=700", 9500)
 	o.vat("2026-Q2", "81=500", 9500)
-	if v.EU == nil || len(v.EU.Rows) != 1 || v.EU.Rows[0].Sum != 70000 || v.EU.Rows[0].Kind != "S" || v.EU.Until != "2026-04-27" {
+	if len(v.EU) != 1 || len(v.EU[0].Rows) != 1 || v.EU[0].Rows[0].Sum != 70000 || v.EU[0].Rows[0].Kind != "S" || v.EU[0].Until != "2026-04-27" {
 		t.Errorf("%+v", v.EU)
 	}
 }
@@ -151,7 +151,7 @@ func TestVatOfASmallBusiness(t *testing.T) {
 	if c := o.card("vat"); noNBSP(c.Title) != "Umsatzsteuer für Januar bis März 2026 melden: 19,00 €" {
 		t.Error(c.Title)
 	}
-	if v := o.vat("2026-Q1", "46=100/19.00", 1900); len(v.Notes) != 1 {
+	if v := o.vat("2026-Q1", "48=1000 46=100/19.00", 1900); len(v.Notes) != 1 || !strings.Contains(v.Notes[0], "Cloud Dublin") {
 		t.Errorf("%q", v.Notes)
 	}
 }

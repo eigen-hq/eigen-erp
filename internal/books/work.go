@@ -41,7 +41,7 @@ func (b *Books) work() {
 	r.Daily("small", 8, -1, b.watchSmall)
 	jobs.Handle(r, "who-reports", 1, 3, func(ctx context.Context, _ struct{}) error { return b.whoReports(ctx) })
 	r.Every("mailboxes", 5*time.Minute, b.collect)
-	b.Desk.Decided = b.learn
+	b.Desk.Decided = b.decided
 	b.DB.OnChange(b.settleBack)
 }
 
@@ -93,7 +93,15 @@ func (b *Books) billMonth(ctx context.Context) error {
 	return nil
 }
 
-// learn hears every decision. After three times the same yes, unchanged, it offers to do it alone.
+// decided hears every decision.
+func (b *Books) decided(ctx context.Context, p desk.Proposal) error {
+	if p.Kind == "payments" { // what somebody left out of it comes back tomorrow, not at once
+		return b.Desk.Drop(ctx, p.Ref, p.Kind)
+	}
+	return b.learn(ctx, p)
+}
+
+// learn offers to do something alone after three times the same yes, unchanged.
 func (b *Books) learn(ctx context.Context, p desk.Proposal) error {
 	if p.State != "done" || !who.From(ctx).Admin { // what goes out alone is an admin's to say
 		return nil

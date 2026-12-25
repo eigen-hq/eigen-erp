@@ -20,8 +20,9 @@
   titled(() => name);
   const top = $derived(Math.max(1, m?.in ?? 0, m?.out ?? 0));
   const papers = $derived(m ? [m.papers && plural(m.papers, ["Rechnung", "Rechnungen"], ["invoice", "invoices"]), m.bills && plural(m.bills, ["Beleg", "Belege"], ["bill", "bills"]), m.entries && plural(m.entries, ["Bewegung", "Bewegungen"], ["movement", "movements"])].filter(Boolean).join(", ") : "");
-  /** Nobody else reports it, so it is what this page is about. */
-  const first = $derived(!!vat?.self && vat.state !== "filed");
+  /** Nobody else reports it, so it is what this page is about. It stays where it is once it is reported. */
+  const first = $derived(!!vat?.self);
+  const pass = $derived(!!m && m.state !== "running" && (m.state !== "handed" || m.fresh > 0));
   let sheet = $state(false);
   const doing = new Doing();
   const self = () => doing.do(async () => (await api.handOverMonth({ month, self: true }), tell(t("Die Dateien liegen unten bereit.", "The files are ready below."), { undo: true })));
@@ -46,8 +47,8 @@
           {:else}{papers}.{/if}
         </p>
         <div class="acts">
-          {#if m.state !== "running" && (m.state !== "handed" || m.fresh > 0)}<button class={["b l", !m.gaps.length && !vat?.self && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
-          {#if m.state !== "handed" && m.state !== "running"}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Nur die Dateien erstellen", "Only make the files"), hint: t("Wenn du sie selbst übergeben willst.", "If you want to hand them over yourself."), press: () => void self() }]}><Icon name="dots" size={16} /></Menu>{/if}
+          {#if pass && !first}<button class={["b l", !m.gaps.length && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
+          {#if pass && (first || m.state !== "handed")}<Menu label={t("Mehr", "More")} class="b l round" items={[...(first ? [{ label: t("An eine Steuerberatung schicken", "Send it to a tax advisor"), hint: t("Buchungen, Belege und eine Übersicht.", "Bookings, bills and an overview."), press: () => void (sheet = true) }] : []), { label: t("Nur die Dateien erstellen", "Only make the files"), hint: t("Wenn du sie selbst übergeben willst.", "If you want to hand them over yourself."), press: () => void self() }]}><Icon name="dots" size={16} /></Menu>{/if}
         </div>
       </div>
     </section>

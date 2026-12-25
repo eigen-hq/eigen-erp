@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -931,6 +932,9 @@ func (b *Books) matchAll(ctx context.Context) (int, error) {
 	return found, nil
 }
 
+// ofBill are the words of a payment for a bill.
+var ofBill = regexp.MustCompile(`(?i)\b(rechnung\w*|rechn|rg|re|r-?nr|kunden\w*|kd|invoice|bill|inkl|incl|einschl|zzgl|plus|netto|brutto|net|gross)\b`)
+
 // purposeOf explains a movement without a paper: by what a person said about the same sender before, or by its words.
 func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, err error) {
 	if e.IBAN != "" || e.Name != "" {
@@ -950,10 +954,11 @@ func (b *Books) purposeOf(ctx context.Context, e Entry) (purpose, why string, er
 		}
 		return "transfer", "words", nil
 	}
-	if p, ok := accounts.GuessPurpose(e.Sum > 0, e.Name, e.Text, e.Reason); ok {
-		return p, "words", nil
+	p, ok := accounts.GuessPurpose(e.Sum > 0, e.Name, e.Text, e.Reason)
+	if !ok || (p == "vat" || p == "vat-ahead") && !taxCollector.MatchString(e.Name) && ofBill.MatchString(e.Text+" "+e.Reason) {
+		return "", "", nil // a bill that names its tax goes to no tax office
 	}
-	return "", "", nil
+	return p, "words", nil
 }
 
 // askEntry asks a person whether a payment belongs to what it looks like.

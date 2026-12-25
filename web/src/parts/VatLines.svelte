@@ -36,7 +36,7 @@
 {#if open}
   <Sheet title={open.name} onclose={() => (open = undefined)}>
     {#if !papers}<div class="wait" style:height="200px"></div>
-    {:else}<div class="rows">{#each papers as p, i (i)}<a class="row" href={pageOf(p.ref)} onclick={() => (open = undefined)}><span class="mute small d">{shortDay(p.day)}</span><span class="mid cut">{p.name}</span><b>{exact(p.net || p.tax || 0)}</b></a>{/each}</div>{/if}
+    {:else}<div class="rows">{#each papers as p, i (i)}<a class="row" href={pageOf(p.ref)} onclick={() => (open = undefined)}><span class="mute small d">{shortDay(p.day)}</span><span class="mid">{p.name}<small>{[p.number, p.what === "early" ? t("Skonto abgezogen", "discount taken") : p.what === "paid" ? t("Geld dafür gekommen", "money came in for it") : p.what === "lost" ? t("aufgegeben", "given up") : ""].filter(Boolean).join(", ")}</small></span><b>{exact(p.net || p.tax || 0)}</b></a>{/each}</div>{/if}
   </Sheet>
 {/if}
 
@@ -109,6 +109,9 @@
   }
   .v :global(svg) {
     color: var(--mute);
+  }
+  .rows small {
+    overflow-wrap: anywhere;
   }
   .d {
     flex: none;

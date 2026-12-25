@@ -23,20 +23,6 @@ const (
 	smallTop  amount.Cents = 100_000_00
 )
 
-// smallOn says whether a sale of a day is one without VAT.
-func (t Tax) smallOn(day string) bool {
-	if t.Until != "" {
-		return day <= t.Until
-	}
-	return t.Small
-}
-
-// on is the company as it stood, or will stand, to the tax office on a day.
-func (c Company) on(day sales.Day) Company {
-	c.Tax.Small = c.Tax.smallOn(day.String())
-	return c
-}
-
 // forSale is the company as it stands when what a paper is about is done: that decides about its VAT, not the
 // day it is written. A quote without days counts by the last one it is good for, the work comes after that.
 func (b *Books) forSale(c Company, d sales.Doc) Company {
@@ -82,13 +68,15 @@ func (b *Books) smallView(ctx context.Context, c Company, year int) (SmallView, 
 	came, err := store.All[struct {
 		Document int64        `json:"document"`
 		Day      string       `json:"day"`
+		Sum      amount.Cents `json:"sum"`
 		Net      amount.Cents `json:"net"`
-	}](ctx, b.DB, `SELECT y.document, y.day, CAST(round(1.0*y.sum*d.net/nullif(d.gross,0)) AS INTEGER) AS net FROM payment y JOIN document d ON d.id=y.document
-		WHERE d.gross<>0 AND y.day BETWEEN ? AND ? ORDER BY y.day, y.id`, from, to)
+		Doc      sales.Doc    `json:"doc" db:"doc,json"`
+	}](ctx, b.DB, `SELECT y.document, y.day, y.sum, d.doc FROM payment y JOIN document d ON d.id=y.document WHERE d.gross<>0 AND y.day BETWEEN ? AND ? ORDER BY y.day, y.id`, from, to)
 	if err != nil {
 		return v, err
 	}
 	for _, p := range came {
+		p.Net = smallNet(p.Doc, p.Sum)
 		if v.Came += p.Net; v.Came <= smallYear {
 			v.past, v.Passed = 0, ""
 		} else if v.past == 0 {
@@ -103,8 +91,15 @@ func (b *Books) smallView(ctx context.Context, c Company, year int) (SmallView, 
 	if v.over != 0 {
 		v.Over = ref("document", v.over)
 	}
-	if v.Open, err = store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(CAST(round(1.0*(gross-paid)*net/nullif(gross,0)) AS INTEGER)),0) FROM document WHERE kind='invoice' AND state='open' AND day<=?`, to); err != nil {
+	open, err := store.All[struct {
+		Rest amount.Cents `json:"rest"`
+		Doc  sales.Doc    `json:"doc" db:"doc,json"`
+	}](ctx, b.DB, `SELECT gross-paid AS rest, doc FROM document WHERE kind='invoice' AND state='open' AND day<=?`, to)
+	if err != nil {
 		return v, err
+	}
+	for _, d := range open {
+		v.Open += smallNet(d.Doc, d.Rest)
 	}
 	first, err := b.firstDay(ctx)
 	if err != nil {
@@ -115,6 +110,25 @@ func (b *Books) smallView(ctx context.Context, c Company, year int) (SmallView, 
 	}
 	v.Says = v.words().In(b.lang(ctx))
 	return v, nil
+}
+
+// smallNet is what of a payment counts for the limits: without tax, and without what is taxed in another
+// country or free of tax by its nature, such as teaching, healing and letting (§ 19 Abs. 2 UStG). Money that goes
+// back counts down.
+func smallNet(d sales.Doc, sum amount.Cents) (net amount.Cents) {
+	if _, gross := d.Totals().Own(); gross < 0 {
+		sum = -sum
+	} else if gross == 0 {
+		return 0
+	}
+	for _, g := range partly(sum, d.Own()) {
+		switch g.Vat {
+		case vat.EUService, vat.Abroad, vat.Exempt:
+		default:
+			net += g.Net
+		}
+	}
+	return net
 }
 
 func (v SmallView) words() words.T {
@@ -186,12 +200,8 @@ func (b *Books) leaveSmall(ctx context.Context, in leaveSmall) (LeftSmall, error
 		return out, fault.New(409, "not-small", "Ihr berechnet schon Umsatzsteuer. | Als Kleinunternehmer seid ihr hier nicht eingetragen. | Es ist nichts zu tun.", "You already charge VAT. | You are not entered as a small business here. | There is nothing to do.")
 	}
 	out.Until = from.Plus(-1).String()
-	every := c.Tax.Every
-	if every != "month" {
-		every = "quarter" // what the law starts with (§ 18 Abs. 2 UStG); the tax office says when it wants another
-	}
 	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-		if _, err := b.changeCompany(ctx, Patch[Company]{raw: map[string]any{"tax": map[string]any{"until": out.Until, "every": every}}}); err != nil {
+		if _, err := b.changeCompany(ctx, Patch[Company]{raw: map[string]any{"tax": map[string]any{"until": out.Until}}}); err != nil {
 			return err
 		}
 		if err := b.dropAll(ctx, "small"); err != nil {
@@ -219,7 +229,7 @@ func (b *Books) untaxed(ctx context.Context, from sales.Day) ([]int64, error) {
 	case v.Passed:
 		first = v.past
 	}
-	l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND issued_at<>'' AND brought=0 AND merged IS NULL AND state IN ('open','paid') AND (day>=? OR id=?) ORDER BY day, id`, from.String(), first)
+	l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND issued_at<>'' AND brought=0 AND merged IS NULL AND state IN ('open','paid') AND (`+workedOn+`>=? OR id=?) ORDER BY day, id`, from.String(), first)
 	if err != nil {
 		return out, err
 	}

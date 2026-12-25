@@ -710,10 +710,8 @@ func (b *Books) spending(ctx context.Context, y int, category string) (Spending,
 	v.Name = costName(category).Name[lang]
 	from, to := yearSpan(y)
 	cost := splitSum("net")
-	if until := c.Tax.Until; until != "" { // by the month, like the sums of the year
-		cost += "+CASE WHEN substr(e.day,1,7)||'-31'<='" + until + "' THEN " + splitSum("vat") + " ELSE 0 END"
-	} else if c.Tax.Small {
-		cost += "+" + splitSum("vat")
+	for _, s := range c.Tax.smallSpans() { // by the month, like the sums of the year
+		cost += "+CASE WHEN substr(e.day,1,7)||'-01'>='" + s[0] + "' AND ('" + s[1] + "'='' OR substr(e.day,1,7)||'-31'<='" + s[1] + "') THEN " + splitSum("vat") + " ELSE 0 END"
 	}
 	type item struct {
 		SpendingItem

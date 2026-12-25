@@ -7,7 +7,10 @@ CREATE TABLE vat_return (
   lines TEXT NOT NULL,                         -- the fields as they were
   sum INTEGER NOT NULL,                        -- what was to be paid, below zero what came back
   asked TEXT NOT NULL DEFAULT '[]',            -- what was to be paid each time it was reported: the sum, after that the difference
-  at TEXT NOT NULL
+  days TEXT NOT NULL DEFAULT '[]',             -- and on which day each time
+  settled INTEGER NOT NULL DEFAULT 0,          -- how many of those a person said are paid
+  told TEXT NOT NULL,                          -- when it was reported the first time
+  at TEXT NOT NULL                             -- and the last time
 );
 ALTER TABLE transfer ADD COLUMN vat TEXT NOT NULL DEFAULT ''; -- the stretch it pays the VAT for: 2026-11, 2026-Q4, 2027-advance
 
