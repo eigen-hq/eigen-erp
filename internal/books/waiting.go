@@ -84,7 +84,7 @@ func (p Payable) by() string { return cmp.Or(p.Early, p.Due) }
 // page, so it only counts what is there.
 func (b *Books) Waiting(ctx context.Context) ([]app.Waiting, error) {
 	var out []app.Waiting
-	for _, f := range []func(context.Context) ([]app.Waiting, error){b.atTheBankToDo, b.payByHand, b.wantPapers, b.mealsToTell, b.lettersToFill} {
+	for _, f := range []func(context.Context) ([]app.Waiting, error){b.atTheBankToDo, b.payByHand, b.wantPapers, b.mealsToTell, b.lettersToFill, b.yearToTell} {
 		l, err := f(ctx)
 		if err != nil {
 			return nil, err
@@ -140,7 +140,11 @@ func (b *Books) atTheBankToDo(ctx context.Context) ([]app.Waiting, error) {
 		title = text(fmt.Sprintf("Überweisung an %s bei der Bank abschicken: %s", names[0], sum.Text("de", "EUR")), fmt.Sprintf("Send the transfer to %s at the bank: %s", names[0], sum.Text("en", "EUR")))
 	}
 	day, _ := sales.ParseDay(at[:10])
-	why := text("Seit dem "+day.Text("de")+" vorbereitet. Den letzten Schritt machst du bei deiner Bank, mit der Datei oder dem Code fürs Handy.", "Prepared since "+day.Text("en")+". The last step is yours at your bank, with the file or the code for your phone.")
+	why := text("Seit dem "+day.Long("de")+" vorbereitet.", "Prepared since "+day.Text("en")+".")
+	if at[:10] == today {
+		why = text("Heute vorbereitet.", "Prepared today.")
+	}
+	why.De, why.En = why.De+" Den letzten Schritt machst du bei deiner Bank, mit der Datei oder dem Code fürs Handy.", why.En+" The last step is yours at your bank, with the file or the code for your phone."
 	w := app.Waiting{Ref: "transfers", Title: title.In(lang), Why: why.In(lang), Due: due, Urgent: due != "" && due <= today, At: at}
 	if len(batches) == 1 {
 		w.Actions = []app.Action{{Title: text("Ist abgeschickt", "It is sent").In(lang), Tool: "sentPayments", Arguments: map[string]any{"batch": batches[0]}}}
@@ -162,13 +166,13 @@ func (b *Books) payByHand(ctx context.Context) ([]app.Waiting, error) {
 		}
 		day, _ := sales.ParseDay(p.by())
 		title := text(p.Name+" bezahlen: "+p.Sum.Text("de", "EUR"), "Pay "+p.Name+": "+p.Sum.Text("en", "EUR"))
-		why := text("Fällig am "+day.Text("de")+". Das Konto von "+p.Name+" kenne ich nicht. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+". I do not know the account of "+p.Name+". Enter it, and I prepare the transfer.")
+		why := text("Fällig am "+day.Long("de")+". Das Konto von "+p.Name+" kenne ich nicht. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+". I do not know the account of "+p.Name+". Enter it, and I prepare the transfer.")
 		if strings.HasPrefix(p.Ref, "vat/") {
-			why = text("Fällig am "+day.Text("de")+", "+p.What+". Das Konto des Finanzamts kenne ich noch nicht. Es steht auf jedem Brief von dort. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+", "+p.What+". I do not know the account of the tax office yet. It stands on every letter from there. Enter it, and I prepare the transfer.")
+			why = text("Fällig am "+day.Long("de")+", "+p.What+". Das Konto des Finanzamts kenne ich noch nicht. Es steht auf jedem Brief von dort. Trag es ein, dann bereite ich die Überweisung vor.", "Due on "+day.Text("en")+", "+p.What+". I do not know the account of the tax office yet. It stands on every letter from there. Enter it, and I prepare the transfer.")
 		}
 		if p.Printed != "" {
 			title = text(p.Name+" bezahlen: "+p.Printed, "Pay "+p.Name+": "+p.Printed)
-			why = text("Fällig am "+day.Text("de")+". Der Betrag ist nicht in Euro, deshalb überweist du ihn selbst bei deiner Bank. Die Zahlung erkenne ich dann.", "Due on "+day.Text("en")+". The sum is not in euros, so you transfer it yourself at your bank. I recognize the payment then.")
+			why = text("Fällig am "+day.Long("de")+". Der Betrag ist nicht in Euro, deshalb überweist du ihn selbst bei deiner Bank. Die Zahlung erkenne ich dann.", "Due on "+day.Text("en")+". The sum is not in euros, so you transfer it yourself at your bank. I recognize the payment then.")
 		}
 		out = append(out, app.Waiting{Ref: p.Ref, Title: title.In(lang), Why: why.In(lang), Due: p.by(), Urgent: p.by() <= today, At: since(p.by())})
 	}
@@ -244,8 +248,8 @@ func (b *Books) lateStatement(ctx context.Context) ([]app.Waiting, error) {
 	}
 	lang := b.lang(ctx)
 	return []app.Waiting{{Ref: "account/statement", At: since(end.String()),
-		Title: text("Kontoauszug bis "+end.Text("de")+" hereingeben", "Hand in the bank statement up to "+end.Text("en")).In(lang),
-		Why:   text("Mein letzter ist vom "+known.Text("de")+". Danach weiß ich, wer bezahlt hat, und kann den Monat abschließen.", "My last one is of "+known.Text("en")+". After that I know who has paid, and I can close the month.").In(lang)}}, nil
+		Title: text("Kontoauszug bis "+end.Long("de")+" hereingeben", "Hand in the bank statement up to "+end.Text("en")).In(lang),
+		Why:   text("Mein letzter ist vom "+known.Long("de")+". Danach weiß ich, wer bezahlt hat, und kann den Monat abschließen.", "My last one is of "+known.Text("en")+". After that I know who has paid, and I can close the month.").In(lang)}}, nil
 }
 
 // mealsToTell are business meals nobody has said enough about for the tax office.
@@ -262,10 +266,29 @@ func (b *Books) mealsToTell(ctx context.Context) ([]app.Waiting, error) {
 		}
 		day, _ := sales.ParseDay(e.Day)
 		out = append(out, app.Waiting{Ref: ref("expense", e.ID), At: since(e.Day),
-			Title: text("Essen bei "+e.Doc.Supplier.Name+" am "+day.Text("de")+": Wer war dabei, und worum ging es?", "Meal at "+e.Doc.Supplier.Name+" on "+day.Text("en")+": who was there, and what was it about?").In(lang),
+			Title: text("Essen bei "+e.Doc.Supplier.Name+" am "+day.Long("de")+": Wer war dabei, und worum ging es?", "Meal at "+e.Doc.Supplier.Name+" on "+day.Text("en")+": who was there, and what was it about?").In(lang),
 			Why:   text("Ohne Anlass und Namen erkennt das Finanzamt die Bewirtung nicht an.", "Without the occasion and the names the tax office does not accept a business meal.").In(lang)})
 	}
 	return out, nil
+}
+
+// yearToTell asks a small business that starts here within a year for what came in before: the limits count
+// the whole year, and nobody else will notice.
+func (b *Books) yearToTell(ctx context.Context) ([]app.Waiting, error) {
+	c, err := b.company(ctx)
+	if err != nil || !c.Tax.Small {
+		return nil, err
+	}
+	v, err := b.smallView(ctx, c, b.Today().Year())
+	if err != nil || v.Since == "" || v.Earlier != nil || v.Came > smallYear {
+		return nil, err // over the limit it changes nothing any more
+	}
+	lang, year := b.lang(ctx), itoa(v.Year)
+	first, _ := sales.ParseDay(v.Since)
+	since := text(strings.TrimSuffix(first.Long("de"), " "+year), strings.TrimSuffix(first.Long("en"), " "+year))
+	return []app.Waiting{{Ref: "year/" + year, At: v.Since + "T00:00:00Z",
+		Title: text("Was habt ihr "+year+" vor dem "+since.De+" eingenommen?", "What did you take in during "+year+" before "+since.En+"?").In(lang),
+		Why:   text("Für die Grenze als Kleinunternehmer zählt das ganze Jahr, und ich kenne nur, was seitdem kam. War es nichts, trag eine Null ein.", "The limit of a small business counts the whole year, and I only know what came since. If it was nothing, enter a zero.").In(lang)}}, nil
 }
 
 // lettersToFill is what is missing on our papers while a first one waits to go out, or someone is to be reminded.

@@ -927,7 +927,7 @@ func (b *Books) letter(c Company, p Partner, d Document) Mail {
 	switch d.Kind {
 	case sales.Quote:
 		body = pick(fmt.Sprintf("anbei unser Angebot %s%s über %s. Es gilt bis %s.\n\nPasst es so? Eine kurze Antwort genügt, dann legen wir los. Wenn etwas anders sein soll, schreiben Sie uns einfach.", number, about, money, d.Doc.Due.Text(l)),
-			fmt.Sprintf("please find attached our quote %s%s over %s. It is good until %s.\n\nDoes it suit you? A short reply is enough and we start. If something should be different, just write to us.", number, about, money, d.Doc.Due.Text(l)))
+			fmt.Sprintf("please find attached our quote %s%s. It comes to %s and is good until %s.\n\nDoes it suit you? A short reply is enough and we start. If something should be different, just write to us.", number, about, money, d.Doc.Due.Text(l)))
 	case sales.Cancellation:
 		body = pick(fmt.Sprintf("anbei die Stornorechnung %s. Sie hebt unsere Rechnung %s vollständig auf, zu zahlen ist dafür nichts mehr.", number, d.Doc.Refers),
 			fmt.Sprintf("please find attached cancellation %s. It takes back our invoice %s in full, nothing is left to pay for it.", number, d.Doc.Refers))
@@ -942,7 +942,7 @@ func (b *Books) letter(c Company, p Partner, d Document) Mail {
 func (b *Books) owed(d Document, money string) string {
 	l, t := d.Doc.Lang, d.Doc.Totals()
 	until := d.Doc.Due.Text(l)
-	s := text(" über "+money+", zahlbar bis "+until+".", " over "+money+", due by "+until+".")
+	s := text(" über "+money+", zahlbar bis "+until+".", ". It comes to "+money+", due by "+until+".")
 	thanks := text("Vielen Dank für die gute Zusammenarbeit.", "Thank you for working with us.")
 	off := t.Before + d.Doc.Paid
 	switch {

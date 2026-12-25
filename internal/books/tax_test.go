@@ -186,7 +186,7 @@ func TestVatIsRemembered(t *testing.T) {
 		}
 	}
 	n, title, why := about("März")
-	if n != 1 || title != "Umsatzsteuer für März 2026 melden: 190,00 €" || !strings.Contains(why, "10.04.2026") {
+	if n != 1 || title != "Umsatzsteuer für März 2026 melden: 190,00 €" || !strings.Contains(why, "10. April 2026") {
 		t.Fatal(n, title, why)
 	}
 	// Something came in before the yes: the card must not note a sum nobody saw.

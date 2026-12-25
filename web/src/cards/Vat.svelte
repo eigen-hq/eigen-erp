@@ -22,6 +22,7 @@
     {#if v.file || v.ahead}<VatWays {v} {last} before={input.before} {since} {ask} />{/if}
     {#if v.ahead?.known && input.before !== undefined}<p>{v.ahead.since ? t(`Auf ein ganzes Jahr gerechnet und davon ein Elftel: ${exact(v.due)}.`, `Scaled up to a whole year, and an eleventh of that: ${exact(v.due)}.`) : t(`Ein Elftel davon sind ${exact(v.due)}.`, `An eleventh of it is ${exact(v.due)}.`)}</p>{/if}
     {#if v.lines.length && !v.ahead}<details><summary>{t("Die Zahlen im Einzelnen, auch zum Abtippen", "The numbers one by one, also for typing")}</summary><VatLines {v} /></details>{/if}
+    {#each v.ahead ? [] : v.notes as n (n)}<p class="t2">{n}</p>{/each}
     {#if v.eu?.length}<p class="t2"><a class="lk" href="/months/{lastMonth(v.period)}">{t("Dazu gehört diesmal eine zweite Meldung über eure Verkäufe in andere EU-Länder.", "This time a second report goes with it, about your sales to other EU countries.")}</a></p>{/if}
   {/if}
 {:else if !read.fault}<div class="wait" style:height="180px"></div>{/if}

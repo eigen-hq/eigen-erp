@@ -781,7 +781,7 @@ func readInvoices(l table.List, head []string, u Usual) []Invoice {
 			i.Due = i.Day.Plus(n)
 		} else if !i.Day.IsZero() {
 			i.Due = i.Day.Plus(u.Days)
-			i.say("Wann sie fällig war, steht nicht da. Ich nehme "+i.Due.Text("de")+", nach eurer üblichen Frist.", "It does not say when it was due. I take "+i.Due.Text("en")+", by your usual terms.")
+			i.say("Wann sie fällig war, steht nicht da. Ich nehme "+i.Due.Long("de")+", nach eurer üblichen Frist.", "It does not say when it was due. I take "+i.Due.Text("en")+", by your usual terms.")
 		}
 		i.sums(x, u)
 		i.stays(x)

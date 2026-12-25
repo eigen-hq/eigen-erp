@@ -87,7 +87,7 @@ func parseMonth(s string) (from, to sales.Day, err error) {
 func monthName(m, lang string) string {
 	from, _, _ := parseMonth(m)
 	if lang == "de" {
-		return []string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}[from.Month()-1] + " " + itoa(from.Year())
+		return sales.MonthDE(from.Month()) + " " + itoa(from.Year())
 	}
 	return from.Format("January 2006")
 }
@@ -224,7 +224,7 @@ func (b *Books) monthGaps(ctx context.Context, name string, from, to sales.Day) 
 		}
 		for _, a := range l {
 			if a.BalanceDay < to.String() {
-				add("statement", ref("account", a.ID), a.Name, a.BalanceDay, 0, text("Der Kontoauszug bis "+to.Text("de")+" fehlt noch.", "The bank statement up to "+to.Text("en")+" is still missing."))
+				add("statement", ref("account", a.ID), a.Name, a.BalanceDay, 0, text("Der Kontoauszug bis "+to.Long("de")+" fehlt noch.", "The bank statement up to "+to.Text("en")+" is still missing."))
 			}
 		}
 	}

@@ -1022,7 +1022,7 @@ func (b *Books) askEntry(ctx context.Context, e Entry, hit match.Hit) error {
 	if hit.Why == "cash" {
 		title = text("Ging "+what+" doch über das Konto?", "Did "+what+" go through the account after all?")
 		why = text("Eingetragen ist: bar bezahlt. Auf dem Konto steht aber genau dieser Betrag, "+e.what("de")+".", "It is down as paid in cash. But the account shows exactly this sum, "+e.what("en")+".")
-		without = text("Dann bleibt die Bewegung auf dem Konto ungeklärt.", "Then the movement on the account stays unexplained.")
+		without = text("Die Bewegung auf dem Konto bleibt ungeklärt.", "The movement on the account stays unexplained.")
 	}
 	return b.propose(ctx, desk.Proposal{Op: "assignEntry", Kind: "entry", Ref: ref("entry", e.ID), Rank: 40}, in, title, why, without)
 }

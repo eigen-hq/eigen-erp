@@ -663,7 +663,7 @@ func (b *Books) taxPayOps() {
 func (b *Books) aheadWords(v VatView, until sales.Day) (title, why, without words.T) {
 	year := strconv.Itoa(v.Ahead.Year)
 	title = text("Sondervorauszahlung für "+year+" melden", "Report the special advance for "+year)
-	why = text("Bis "+until.Text("de")+" muss sie beim Finanzamt sein, damit ihr weiter einen Monat länger Zeit für die Umsatzsteuer habt.", "It has to be with the tax office by "+until.Text("en")+", so that you keep the month more time for the VAT.")
+	why = text("Bis "+until.Long("de")+" muss sie beim Finanzamt sein, damit ihr weiter einen Monat länger Zeit für die Umsatzsteuer habt.", "It has to be with the tax office by "+until.Text("en")+", so that you keep the month more time for the VAT.")
 	if v.Ahead.Known {
 		title.De += ": " + v.Due.Text("de", "EUR")
 		title.En += ": " + v.Due.Text("en", "EUR")
@@ -673,5 +673,5 @@ func (b *Books) aheadWords(v VatView, until sales.Day) (title, why, without word
 		why.De += " Dafür brauche ich eine Zahl von dir: was ihr im Vorjahr vorausgezahlt habt."
 		why.En += " I need one number from you for it: what you paid in advance last year."
 	}
-	return title, why, text("Ohne sie kann das Finanzamt die längere Frist zurücknehmen.", "Without it the tax office may take the longer time back.")
+	return title, why, text("Das Finanzamt kann die längere Frist zurücknehmen.", "The tax office may take the longer time back.")
 }

@@ -408,10 +408,10 @@ func (v Today) words() words.T {
 	if v.Known {
 		switch {
 		case low.Sum < 0 && v.Owed.Sum > 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Text("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Long("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
 				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
 		case low.Sum < 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Text("de"), round(-low.Sum, "de")),
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Long("de"), round(-low.Sum, "de")),
 				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
 		case low.Sum < v.Balance*9/10:
 			say(text(fmt.Sprintf("Das Geld reicht. In den nächsten zwei Monaten werden es nie weniger als etwa %s.", round(low.Sum, "de")),
@@ -422,7 +422,7 @@ func (v Today) words() words.T {
 	}
 	switch {
 	case v.Late.Count == 1:
-		say(text(fmt.Sprintf("Eine Rechnung über %s ist überfällig.", round(v.Late.Sum, "de")), fmt.Sprintf("One invoice over %s is overdue.", round(v.Late.Sum, "en"))))
+		say(text(fmt.Sprintf("Eine Rechnung über %s ist überfällig.", round(v.Late.Sum, "de")), fmt.Sprintf("One invoice for %s is overdue.", round(v.Late.Sum, "en"))))
 	case v.Late.Count > 1:
 		say(text(fmt.Sprintf("%d Rechnungen sind überfällig, zusammen %s.", v.Late.Count, round(v.Late.Sum, "de")), fmt.Sprintf("%d invoices are overdue, %s together.", v.Late.Count, round(v.Late.Sum, "en"))))
 	case v.Owed.Count > 0:

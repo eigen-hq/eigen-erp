@@ -822,8 +822,11 @@ func (b *Books) askAbout(ctx context.Context, e Expense) error {
 			break
 		}
 	}
-	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, in, title, why,
-		text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it, and nothing else happens."))
+	without := text("Ich zahle ihn nicht und frage nicht weiter danach.", "I do not pay it and do not ask about it again.")
+	if kind == "account" {
+		without = text("Diese Rechnung bleibt liegen.", "This bill stays unpaid.")
+	}
+	return b.propose(ctx, desk.Proposal{Op: oper, Kind: kind, Ref: ref("expense", e.ID), Rank: 60}, in, title, why, without)
 }
 
 // onlyEuros says whether nothing else keeps a paper than what it cost in euros.
@@ -942,5 +945,5 @@ func spaced(iban string) string {
 	for part := range slices.Chunk([]byte(iban), 4) {
 		out = append(out, string(part))
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, "\u00a0") // one number, so it stays on one line
 }

@@ -519,5 +519,5 @@ func (b *Books) payDue(ctx context.Context) error {
 		why.En += " Paying now saves " + saves.Text("en", "EUR") + "."
 	}
 	return b.propose(ctx, desk.Proposal{Op: "preparePayments", Kind: "payments", Ref: "payments", Rank: 55}, map[string]any{"refs": refs}, text(de, en), why,
-		text("Dann kommen bald die ersten Mahnungen.", "Then the first reminders will come soon."))
+		text("Bald kommen die ersten Mahnungen.", "The first reminders will come soon."))
 }

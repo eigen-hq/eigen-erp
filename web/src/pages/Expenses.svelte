@@ -78,7 +78,7 @@
     <h1 class="headline">
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
-    {#if due.length && told.length}<p class="lead">{t(`Dazu warten ${about(sum(told))} fertig vorbereitet auf das Abschicken bei der Bank.`, `Another ${about(sum(told))} are prepared and wait to be sent at the bank.`)}</p>
+    {#if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
     {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>{/if}
     <div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>
   </header>
@@ -135,6 +135,11 @@
   }
   .none {
     padding: 24px 0;
+  }
+  @container (max-width: 34rem) {
+    .bar .in {
+      max-width: none;
+    }
   }
   section {
     scroll-margin-top: 20px;

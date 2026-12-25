@@ -7730,6 +7730,12 @@ export interface operations {
                                 /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                 debit?: boolean;
                             };
+                            /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                            earlier?: {
+                                year?: number;
+                                /** @description what customers paid in that year before the first paper here, without tax */
+                                sum?: number;
+                            };
                             /** @description how it was up to a day; the app keeps it by itself */
                             past?: {
                                 to: string;
@@ -7880,6 +7886,12 @@ export interface operations {
                                     iban?: string;
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
                                 };
                                 /** @description how it was up to a day; the app keeps it by itself */
                                 past?: {
@@ -11257,6 +11269,12 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
                                 /** @description how it was up to a day; the app keeps it by itself */
                                 past?: {
                                     to: string;
@@ -13624,8 +13642,10 @@ export interface operations {
                         limit: number;
                         /** @description above it VAT is due at once, with the very invoice that brings it there */
                         top: number;
-                        /** @description what came in before this day is not known here and counts on top; missing: the year is here whole */
+                        /** @description the books here begin on this day of the year; missing: the year is here whole */
                         since?: string;
+                        /** @description what came in before since, counted in came; missing with a since: nobody said it yet, so ask and set it with updateCompany (tax.earlier) */
+                        earlier?: null | number;
                         /** @description the last day as a small business, when that is settled */
                         until?: string;
                         /** @description the day the money went over the limit */
@@ -14147,8 +14167,10 @@ export interface operations {
                             limit: number;
                             /** @description above it VAT is due at once, with the very invoice that brings it there */
                             top: number;
-                            /** @description what came in before this day is not known here and counts on top; missing: the year is here whole */
+                            /** @description the books here begin on this day of the year; missing: the year is here whole */
                             since?: string;
+                            /** @description what came in before since, counted in came; missing with a since: nobody said it yet, so ask and set it with updateCompany (tax.earlier) */
+                            earlier?: null | number;
                             /** @description the last day as a small business, when that is settled */
                             until?: string;
                             /** @description the day the money went over the limit */
@@ -14852,6 +14874,12 @@ export interface operations {
                                     iban?: string;
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
                                 };
                                 /** @description how it was up to a day; the app keeps it by itself */
                                 past?: {
@@ -20059,6 +20087,12 @@ export interface operations {
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
                                 };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
+                                };
                                 /** @description how it was up to a day; the app keeps it by itself */
                                 past?: {
                                     to: string;
@@ -20773,6 +20807,12 @@ export interface operations {
                                 /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                 debit?: boolean;
                             };
+                            /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                            earlier?: {
+                                year?: number;
+                                /** @description what customers paid in that year before the first paper here, without tax */
+                                sum?: number;
+                            };
                             /** @description how it was up to a day; the app keeps it by itself */
                             past?: {
                                 to: string;
@@ -20923,6 +20963,12 @@ export interface operations {
                                     iban?: string;
                                     /** @description the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred */
                                     debit?: boolean;
+                                };
+                                /** @description for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year */
+                                earlier?: {
+                                    year: number;
+                                    /** @description what customers paid in that year before the first paper here, without tax */
+                                    sum: number;
                                 };
                                 /** @description how it was up to a day; the app keeps it by itself */
                                 past?: {

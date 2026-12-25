@@ -129,15 +129,15 @@ func TestInvoices(t *testing.T) {
 		note       string
 	}{
 		{"with what is open", "Kunde;Belegnummer;Datum;Fälligkeit;Rechnungsbetrag;Zahlungen;Offen\nMüller GmbH;RE-17;03.11.2026;17.11.2026;1.190,00;500,00;690,00\n;RE-18;05.11.2026;;119,00;;119,00\nVogt;RE-19;06.11.2026;20.11.2026;50,00;50,00;0,00\nSumme;;;;1.359,00;550,00;809,00\n",
-			[]string{"RE-17 Müller GmbH 2026-11-03 2026-11-17 1190.00 690.00 19:579.83+110.17", "RE-18 Müller GmbH 2026-11-05 2026-11-19 119.00 119.00 19:100.00+19.00 | Wann sie fällig war, steht nicht da. Ich nehme 19.11.2026, nach eurer üblichen Frist.",
+			[]string{"RE-17 Müller GmbH 2026-11-03 2026-11-17 1190.00 690.00 19:579.83+110.17", "RE-18 Müller GmbH 2026-11-05 2026-11-19 119.00 119.00 19:100.00+19.00 | Wann sie fällig war, steht nicht da. Ich nehme 19. November 2026, nach eurer üblichen Frist.",
 				"RE-19 Vogt 2026-11-06 2026-11-20 50.00 0.00 19:42.02+7.98 | OUT Schon bezahlt."}, ""},
 		{"with a state, net and gross", "Rechnungsnummer,Status,Rechnungsdatum,Fällig am,Kunde,Betrag netto,Betrag brutto\nR1,Überfällig,2026-10-01,2026-10-15,A,100.00,107.00\nR2,Bezahlt,2026-10-01,2026-10-15,B,100.00,119.00\nR3,Entwurf,2026-10-01,2026-10-15,C,100.00,119.00\nR4,Offen,2026-10-01,2026-10-15,D,200.00,226.00\nR5,Offen,2026-10-01,2026-10-15,E,80.00,80.00\nR6,Storniert,2026-10-01,2026-10-15,E,80.00,80.00\n",
 			[]string{"R1 A 2026-10-01 2026-10-15 107.00 107.00 7:100.00+7.00", "R2 B 2026-10-01 2026-10-15 119.00 119.00 19:100.00+19.00 | OUT Schon bezahlt.", "R3 C 2026-10-01 2026-10-15 119.00 119.00 19:100.00+19.00 | OUT Das ist noch ein Entwurf.",
 				"R4 D 2026-10-01 2026-10-15 226.00 226.00 19:100.00+19.00 7:100.00+7.00", "R5 E 2026-10-01 2026-10-15 80.00 80.00 :80.00+0.00", "R6 E 2026-10-01 2026-10-15 80.00 80.00 :80.00+0.00 | OUT Sie ist storniert."}, ""},
 		{"only sums", "Rechnung;Firma;Datum;Betrag\n2026-04;Weber;24.12.2026;-20,00\n2026-05;Weber;24.12.2026;12,34\n2026-06;;24.12.2026;bald\n",
-			[]string{"2026-04 Weber 2026-12-24 2027-01-07 -20.00 -20.00 19:-16.81+-3.19 | Wann sie fällig war, steht nicht da. Ich nehme 07.01.2027, nach eurer üblichen Frist. | OUT Hier bekommt der Kunde Geld. Das nehme ich nicht mit.",
-				"2026-05 Weber 2026-12-24 2027-01-07 12.34 12.34 19:10.37+1.97 | Wann sie fällig war, steht nicht da. Ich nehme 07.01.2027, nach eurer üblichen Frist.",
-				"2026-06 Weber 2026-12-24 2027-01-07 0.00 0.00 19:0.00+0.00 | Bei „Betrag“ steht „bald“, das verstehe ich nicht. | Wann sie fällig war, steht nicht da. Ich nehme 07.01.2027, nach eurer üblichen Frist. | OUT Hier fehlt der Betrag."}, "nicht, welche Rechnungen schon bezahlt sind"},
+			[]string{"2026-04 Weber 2026-12-24 2027-01-07 -20.00 -20.00 19:-16.81+-3.19 | Wann sie fällig war, steht nicht da. Ich nehme 7. Januar 2027, nach eurer üblichen Frist. | OUT Hier bekommt der Kunde Geld. Das nehme ich nicht mit.",
+				"2026-05 Weber 2026-12-24 2027-01-07 12.34 12.34 19:10.37+1.97 | Wann sie fällig war, steht nicht da. Ich nehme 7. Januar 2027, nach eurer üblichen Frist.",
+				"2026-06 Weber 2026-12-24 2027-01-07 0.00 0.00 19:0.00+0.00 | Bei „Betrag“ steht „bald“, das verstehe ich nicht. | Wann sie fällig war, steht nicht da. Ich nehme 7. Januar 2027, nach eurer üblichen Frist. | OUT Hier fehlt der Betrag."}, "nicht, welche Rechnungen schon bezahlt sind"},
 		{"paid or not", "Invoice number;Customer;Invoice date;Total;Paid\n1;A;2026-01-02;10,00;yes\n2;A;2026-01-02;10,00;no\n3;A;2026-01-02;10,00;4,00\n4;A;2026-01-02;10,00;03.02.2026\n",
 			[]string{"1 OUT", "2 A 2026-01-02 2026-01-16 10.00 10.00", "3 A 2026-01-02 2026-01-16 10.00 6.00", "4 OUT"}, ""},
 	} {

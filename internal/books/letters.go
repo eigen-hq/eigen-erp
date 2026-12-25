@@ -127,7 +127,7 @@ func (b *Books) order(ctx context.Context, in sendIn) (d Document, o paper.Order
 	money := d.Doc.Totals().Gross.Text(l, "EUR")
 	m = Mail{To: cmp.Or(strings.TrimSpace(in.To), d.SentTo, p.Party.Email), Subject: o.Name(), Text: text("Guten Tag", "Hello").In(l) + who + ",\n\n" +
 		text(fmt.Sprintf("vielen Dank für Ihren Auftrag%s über %s. Anbei bestätigen wir ihn Ihnen schriftlich.\n\nWenn etwas nicht so ist, wie wir es besprochen haben, sagen Sie uns bitte gleich Bescheid.", about.De, money),
-			fmt.Sprintf("thank you for your order%s over %s. Please find our written confirmation attached.\n\nIf anything is not as we agreed, please let us know right away.", about.En, money)).In(l) + "\n\n" + b.goodbye(c, l)}
+			fmt.Sprintf("thank you for your order%s. It comes to %s. Please find our written confirmation attached.\n\nIf anything is not as we agreed, please let us know right away.", about.En, money)).In(l) + "\n\n" + b.goodbye(c, l)}
 	m.Subject, m.Text = cmp.Or(strings.TrimSpace(in.Subject), m.Subject), cmp.Or(strings.TrimSpace(in.Text), m.Text)
 	return
 }

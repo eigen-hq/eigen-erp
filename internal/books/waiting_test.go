@@ -63,7 +63,7 @@ func TestWaitingAwayFromTheApp(t *testing.T) {
 	if x := l["account/unclear"]; noNBSP(x.Title) != "Wofür sind die 333,00 € von Unbekannt GmbH?" {
 		t.Errorf("what a card asks about is not asked twice: %+v", x)
 	}
-	if x := l["account/statement"]; !strings.Contains(x.Title, "28.02.2026") {
+	if x := l["account/statement"]; !strings.Contains(x.Title, "28. Februar 2026") {
 		t.Errorf("%+v", x)
 	}
 	if x := l["expense/2"]; !strings.HasPrefix(x.Title, "Glas Kern bezahlen") || x.Due != "2026-03-05T00:00:00" || x.Priority == 1 {

@@ -11,7 +11,7 @@
 </script>
 
 <div class="limit">
-  <p class="now"><b class="t-num">{about(s.came)}</b><span class="t2">{t(`${s.year} eingenommen`, `taken in ${s.year}`)}{#if s.open}, {t(`${about(s.open)} noch offen`, `${about(s.open)} still open`)}{/if}</span></p>
+  <p class="now"><b class="t-num">{about(s.came)}</b><span class="t2">{t(`sind ${s.year} bei euch angekommen`, `has reached you in ${s.year}`)}{#if s.open}, {t(`${about(s.open)} noch offen`, `${about(s.open)} still open`)}{/if}</span></p>
   <div class="bar" class:over={s.came > s.limit} aria-hidden="true">
     <i class="open" style:width={at(all)}></i>
     <i style:width={at(s.came)}></i>

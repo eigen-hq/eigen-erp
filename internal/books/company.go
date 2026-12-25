@@ -62,6 +62,8 @@ type Tax struct {
 	Land string `json:"land,omitempty" jsonschema:"the Land the tax office is in, such as BE or NW; only when it is another one than that of the address"`
 	// Office is where the tax is paid to.
 	Office TaxOffice `json:"office,omitzero" jsonschema:"how the VAT gets paid. Left empty it follows the last payment on the account"`
+	// Earlier counts for the limits of a small business in the year our books begin.
+	Earlier TaxEarlier `json:"earlier,omitzero" jsonschema:"for a small business whose books here begin within a year: what customers paid before that, so the limits count the whole year"`
 	// Past is how it was before, the oldest first.
 	Past []TaxWas `json:"past,omitempty" jsonschema:"how it was up to a day; the app keeps it by itself"`
 
@@ -73,6 +75,12 @@ type TaxOffice struct {
 	Name  string `json:"name,omitempty" jsonschema:"who the money goes to, as their letters say, such as Finanzamt Mitte"`
 	IBAN  string `json:"iban,omitempty" jsonschema:"the account of the tax office, from one of its letters"`
 	Debit bool   `json:"debit,omitempty" jsonschema:"the tax office takes the money from our account by itself (SEPA-Lastschriftmandat), so nothing is transferred"`
+}
+
+// TaxEarlier is what came in somewhere else before our books began.
+type TaxEarlier struct {
+	Year int          `json:"year"`
+	Sum  amount.Cents `json:"sum" jsonschema:"what customers paid in that year before the first paper here, without tax"`
 }
 
 // Terms is what is agreed about paying.

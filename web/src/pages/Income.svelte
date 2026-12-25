@@ -4,6 +4,7 @@
   import { data, daysTo, Doing, go, shortDay, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
+  import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
   import { about, api, days, plural, type Row } from "../lib.ts";
@@ -69,6 +70,7 @@
     <div class="acts">
       <button class="b p l" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button>
       <button class="b l" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>
+      {#if all.length}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Offene Rechnungen mitbringen", "Bring open invoices along"), hint: t("Eine Liste aus dem Programm von vorher.", "A list from the program before."), press: () => void go("/bring") }]}><Icon name="dots" size={16} /></Menu>{/if}
     </div>
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
@@ -107,5 +109,10 @@
   }
   .none {
     padding: 24px 0;
+  }
+  @container (max-width: 34rem) {
+    .bar .in {
+      max-width: none;
+    }
   }
 </style>

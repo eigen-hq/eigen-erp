@@ -183,9 +183,9 @@ func (b *Books) askAll(ctx context.Context) error {
 			}
 		}
 		name, money := d.Doc.Buyer.Name, d.Doc.Totals().Due
-		why := text(fmt.Sprintf("Das Angebot über %s liegt seit %d Tagen dort, und es kam noch nichts zurück.", money.Text("de", "EUR"), quiet), fmt.Sprintf("The quote over %s has been there for %d days, and nothing came back yet.", money.Text("en", "EUR"), quiet))
+		why := text(fmt.Sprintf("Das Angebot über %s liegt seit %d Tagen dort, und es kam noch nichts zurück.", money.Text("de", "EUR"), quiet), fmt.Sprintf("The quote for %s has been there for %d days, and nothing came back yet.", money.Text("en", "EUR"), quiet))
 		if left <= askBefore {
-			why = text(fmt.Sprintf("Das Angebot über %s gilt nur noch bis %s, und es kam noch nichts zurück.", money.Text("de", "EUR"), d.Doc.Due.Text("de")), fmt.Sprintf("The quote over %s is only good until %s, and nothing came back yet.", money.Text("en", "EUR"), d.Doc.Due.Text("en")))
+			why = text(fmt.Sprintf("Das Angebot über %s gilt nur noch bis %s, und es kam noch nichts zurück.", money.Text("de", "EUR"), d.Doc.Due.Long("de")), fmt.Sprintf("The quote for %s is only good until %s, and nothing came back yet.", money.Text("en", "EUR"), d.Doc.Due.Text("en")))
 		}
 		what := cmp.Or(d.Title, text(paper.NameOf(sales.Quote, "", "de"), paper.NameOf(sales.Quote, "", "en")).Both()+" "+d.Number)
 		if err := b.propose(ctx, desk.Proposal{Op: "sendFollowUp", Kind: "quote", Ref: ref("document", d.ID), Rank: 30}, in,

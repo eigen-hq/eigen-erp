@@ -47,6 +47,12 @@ func (r Reminder) Total() amount.Cents {
 // Name is what the letter is called: a friendly word is no "Mahnung".
 func (r Reminder) Name() string { return r.words().Name }
 
+// NameIn is what it is called for someone who reads another language than its reader.
+func (r Reminder) NameIn(lang string) string {
+	r.Lang = lang
+	return r.words().Name
+}
+
 // Text is its first sentence, which also opens the mail it goes with.
 func (r Reminder) Text() string {
 	if r.Intro != "" {

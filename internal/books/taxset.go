@@ -154,7 +154,7 @@ func (t Tax) begins() string {
 func (b *Books) keepPast(ctx context.Context, old Company, c *Company, said map[string]any) error {
 	was, now := old.Tax, c.Tax
 	c.Tax = was
-	c.Tax.Usual, c.Tax.Later, c.Tax.Land, c.Tax.Office, c.Tax.From = now.Usual, now.Later, now.Land, now.Office, ""
+	c.Tax.Usual, c.Tax.Later, c.Tax.Land, c.Tax.Office, c.Tax.Earlier, c.Tax.From = now.Usual, now.Later, now.Land, now.Office, now.Earlier, ""
 	if said["small"] == nil && said["until"] == nil && now.Every == was.Every && now.Paid == was.Paid {
 		return nil
 	}
@@ -164,7 +164,7 @@ func (b *Books) keepPast(ctx context.Context, old Company, c *Company, said map[
 	}
 	end, _ := sales.ParseDay(last)
 	if d, err := sales.ParseDay(now.From); err != nil || last != "" && !d.IsZero() && !d.After(end.Time) {
-		return fault.New(409, "reported-already", "Bis zum "+end.Text("de")+" ist die Umsatzsteuer schon gemeldet. | Was gemeldet ist, bleibt, wie es war. | Nimm einen Tag danach.", "The VAT is reported up to "+end.Text("en")+" already. | What is reported stays as it was. | Take a day after that.")
+		return fault.New(409, "reported-already", "Bis zum "+end.Long("de")+" ist die Umsatzsteuer schon gemeldet. | Was gemeldet ist, bleibt, wie es war. | Nimm einen Tag danach.", "The VAT is reported up to "+end.Text("en")+" already. | What is reported stays as it was. | Take a day after that.")
 	}
 	next := after(last)
 	year := next

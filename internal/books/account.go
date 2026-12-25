@@ -152,7 +152,7 @@ func (b *Books) whichAccount(p Payable, bills []string, stale bool) (title, why 
 	why = text(counted(len(bills), "Die Rechnung "+list+" nennt", "Die Rechnungen "+list+" nennen")+" ein anderes Konto, als beim Kontakt steht.",
 		counted(len(bills), "The bill "+list+" names", "The bills "+list+" name")+" another account than the contact has.")
 	if since, err := sales.ParseDay(a.Since); a.Best != "" && err == nil {
-		why.De += " Das beim Kontakt hat zuletzt jemand von euch bestätigt, am " + since.Text("de") + ". Ich empfehle dieses."
+		why.De += " Das beim Kontakt hat zuletzt jemand von euch bestätigt, am " + since.Long("de") + ". Ich empfehle dieses."
 		why.En += " One of you confirmed the contact's last, on " + since.Text("en") + ". I recommend that one."
 	} else {
 		why.De += " Bestätigt hat noch niemand eins davon. Ruf dort am besten kurz an, unter einer Nummer, die du schon kennst."

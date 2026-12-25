@@ -6,6 +6,7 @@ package sales
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -440,6 +441,19 @@ func (d Day) Text(lang string) string {
 		return d.Format("2 January 2006")
 	}
 	return d.Format("02.01.2006")
+}
+
+// Long writes the day as people say it, with the name of the month: papers have the short one.
+func (d Day) Long(lang string) string {
+	if d.IsZero() || lang == "en" {
+		return d.Text(lang)
+	}
+	return strconv.Itoa(d.Day()) + ". " + MonthDE(d.Month()) + d.Format(" 2006")
+}
+
+// MonthDE is the German name of a month.
+func MonthDE(m time.Month) string {
+	return [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}[m-1]
 }
 
 // TextTo writes a span of days, naming the month or the year once when they are the same.

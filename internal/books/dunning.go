@@ -57,7 +57,7 @@ func (b *Books) dunningOps() {
 			if err != nil {
 				return "", ""
 			}
-			return v.Name + text(" an ", " to ").Both() + v.Letter.Buyer.Name, ref("document", docs[0].ID)
+			return text(v.Letter.NameIn("de")+" an "+v.Letter.Buyer.Name, v.Letter.NameIn("en")+" to "+v.Letter.Buyer.Name).Both(), ref("document", docs[0].ID)
 		}))
 	op.Add(b.R, op.Op{Name: "waitWithReminder", Kind: op.Write, Title: text("Mit der Erinnerung gewartet", "Held a reminder back"),
 		About: "Sends no reminder about an invoice before a day, for example because the customer promised to pay then."},
@@ -103,7 +103,7 @@ func (b *Books) reminder(ctx context.Context, in remindIn) (ReminderView, []Docu
 			return v, nil, notOpen()
 		}
 		if d.Doc.Due.Until(today) <= 0 {
-			return v, nil, fault.New(409, "not-due", "Diese Rechnung ist noch nicht fällig. | Bis "+d.Doc.Due.Text("de")+" hat der Kunde Zeit. | Warte so lange.", "This invoice is not due yet. | The customer has time until "+d.Doc.Due.Text("en")+". | Wait until then.")
+			return v, nil, fault.New(409, "not-due", "Diese Rechnung ist noch nicht fällig. | Bis "+d.Doc.Due.Long("de")+" hat der Kunde Zeit. | Warte so lange.", "This invoice is not due yet. | The customer has time until "+d.Doc.Due.Text("en")+". | Wait until then.")
 		}
 		n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM reminder WHERE document=?`, id)
 		if err != nil {
@@ -368,7 +368,7 @@ func (b *Books) chase(ctx context.Context) error {
 		wde, wen := one(fmt.Sprintf("Die Rechnung %s ist seit %d Tagen fällig.", g.docs[0].Number, late), fmt.Sprintf("Invoice %s is %d days overdue.", g.docs[0].Number, late),
 			fmt.Sprintf("%d Rechnungen sind fällig, die älteste seit %d Tagen.", len(g.docs), late), fmt.Sprintf("%d invoices are due, the oldest for %d days.", len(g.docs), late))
 		if err := b.propose(ctx, desk.Proposal{Op: "sendReminder", Kind: "reminder", Ref: ref("document", g.docs[0].ID), Rank: 50 + g.level}, in,
-			text(fmt.Sprintf("%s an %s über %s", v.Name, name, v.Total.Text("de", "EUR")), fmt.Sprintf("%s to %s over %s", v.Name, name, v.Total.Text("en", "EUR"))),
+			text(fmt.Sprintf("%s an %s über %s", v.Letter.NameIn("de"), name, v.Total.Text("de", "EUR")), fmt.Sprintf("%s to %s for %s", v.Letter.NameIn("en"), name, v.Total.Text("en", "EUR"))),
 			text(wde+noMail.De, wen+noMail.En), text("Das Geld fehlt weiter, und mit der Zeit wird es schwerer, es zu bekommen.", "The money stays away, and with time it gets harder to get.")); err != nil {
 			return err
 		}
@@ -420,7 +420,7 @@ func (b *Books) stale(ctx context.Context, days int) (bool, string, error) {
 
 func (b *Books) wantStatement(ctx context.Context, day string) error {
 	d, _ := sales.ParseDay(day)
-	last := text("Mein letzter ist vom "+d.Text("de")+". ", "My last one is of "+d.Text("en")+". ")
+	last := text("Mein letzter ist vom "+d.Long("de")+". ", "My last one is of "+d.Text("en")+". ")
 	if d.IsZero() {
 		last = words.T{}
 	}

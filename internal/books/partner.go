@@ -124,7 +124,7 @@ type PartnerView struct {
 const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city, coalesce(p.party->>'email','') AS email, p.staff, p.crm,
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind<>'quote' AND state='open'),0) AS owes,
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind='invoice' AND state='open' AND due<?1),0) AS late,
-  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state='ok' AND how IN ('transfer','person')),0) AS owed,
+  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state IN ('ok','look') AND how IN ('transfer','person')),0) AS owed,
   coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND issued_at<>'' AND brought=0 AND day>=?2),0) AS sold,
   coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent
   FROM partner p `

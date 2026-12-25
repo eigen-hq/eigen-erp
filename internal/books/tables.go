@@ -85,13 +85,18 @@ var stands = map[string]words.T{
 func (b *Books) salesTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
 	s := columns(lang, "Angebote und Rechnungen", "Quotes and invoices", "Nummer", "Number", "Art", "Kind", "Datum", "Date", "Kunde", "Customer", "Titel", "Title", "Netto", "Net", "Umsatzsteuer", "VAT", "Brutto", "Gross",
-		"Bezahlt", "Paid", "Offen", "Open", "Fällig", "Due", "Bezahlt am", "Paid on", "Stand", "State")
+		"Bezahlt", "Paid", "Offen", "Open", "Fällig", "Due", "Bezahlt am", "Paid on", "Gültig bis", "Valid until", "Status", "Status")
 	l, _, err := b.findDocuments(ctx, wholeList, documentQuery{Kind: in.Kind, State: in.State, Partner: in.Partner, Project: in.Project, From: in.From, To: in.To})
 	for _, d := range l {
 		if !finds(in.Text, d.Gross, d.Name, d.Title, d.Number) { // in what the table shows, unlike the search for a line
 			continue
 		}
-		var got, rest, paidOn any
+		var got, rest, paidOn, due, until any
+		if d.Kind == sales.Quote {
+			until = dayCell(d.Due)
+		} else {
+			due = dayCell(d.Due)
+		}
 		if d.Kind != sales.Quote && d.State != draft {
 			got = money(d.Paid)
 			if rest = money(0); d.State == open {
@@ -104,7 +109,7 @@ func (b *Books) salesTable(ctx context.Context, in exportListIn) (table.Sheet, e
 		if d.Late > 0 {
 			state = text("Überfällig", "Overdue").In(lang)
 		}
-		s.Rows = append(s.Rows, []any{d.Number, paper.NameOf(d.Kind, d.Step, lang), dayCell(d.Day), d.Name, d.Title, money(d.Net), money(d.Gross - d.Net), money(d.Gross), got, rest, dayCell(d.Due), paidOn, state})
+		s.Rows = append(s.Rows, []any{d.Number, paper.NameOf(d.Kind, d.Step, lang), dayCell(d.Day), d.Name, d.Title, money(d.Net), money(d.Gross - d.Net), money(d.Gross), got, rest, due, paidOn, until, state})
 	}
 	return s, err
 }
@@ -112,7 +117,7 @@ func (b *Books) salesTable(ctx context.Context, in exportListIn) (table.Sheet, e
 func (b *Books) expensesTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
 	s := columns(lang, "Ausgaben", "Expenses", "Datum", "Date", "Von", "From", "Nummer", "Number", "Wofür", "What for", "Art", "Kind", "Netto", "Net", "Umsatzsteuer", "VAT", "Brutto", "Gross", "Bezahlt", "Paid", "Offen", "Open",
-		"Fällig", "Due", "Ausgelegt von", "Paid by", "Stand", "State")
+		"Fällig", "Due", "Ausgelegt von", "Paid by", "Status", "Status")
 	state := in.State
 	if state == "look" {
 		state = "" // what is still being read is about to be looked at
@@ -160,7 +165,7 @@ func (b *Books) expensesTable(ctx context.Context, in exportListIn) (table.Sheet
 
 func (b *Books) accountTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
-	s := columns(lang, "Kontobewegungen", "Movements on the account", "Datum", "Date", "Name", "Name", "Verwendungszweck", "Text", "Betrag", "Sum", "Gehört zu", "Belongs to", "Konto", "Account")
+	s := columns(lang, "Kontobewegungen", "Bank transactions", "Datum", "Date", "Name", "Name", "Verwendungszweck", "Text", "Betrag", "Amount", "Gehört zu", "Belongs to", "Konto", "Account")
 	l, _, err := b.findEntries(ctx, wholeList, entryQuery{Account: in.Account, State: in.State, From: in.From, To: in.To, Text: in.Text})
 	if err != nil {
 		return s, err

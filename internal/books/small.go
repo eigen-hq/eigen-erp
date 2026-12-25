@@ -51,11 +51,13 @@ type SmallView struct {
 	Limit amount.Cents `json:"limit" jsonschema:"above it the company adds VAT from the next January on; in its very first year at once"`
 	Top   amount.Cents `json:"top" jsonschema:"above it VAT is due at once, with the very invoice that brings it there"`
 	// Since says that the year began before our books.
-	Since  string `json:"since,omitempty" jsonschema:"what came in before this day is not known here and counts on top; missing: the year is here whole"`
-	Until  string `json:"until,omitempty" jsonschema:"the last day as a small business, when that is settled"`
-	Passed string `json:"passed,omitempty" jsonschema:"the day the money went over the limit"`
-	Over   string `json:"over,omitempty" jsonschema:"the invoice whose money went over the top"`
-	Says   string `json:"says" jsonschema:"where this leaves the company"`
+	Since string `json:"since,omitempty" jsonschema:"the books here begin on this day of the year; missing: the year is here whole"`
+	// Earlier is what someone said about the time before.
+	Earlier *amount.Cents `json:"earlier,omitempty" jsonschema:"what came in before since, counted in came; missing with a since: nobody said it yet, so ask and set it with updateCompany (tax.earlier)"`
+	Until   string        `json:"until,omitempty" jsonschema:"the last day as a small business, when that is settled"`
+	Passed  string        `json:"passed,omitempty" jsonschema:"the day the money went over the limit"`
+	Over    string        `json:"over,omitempty" jsonschema:"the invoice whose money went over the top"`
+	Says    string        `json:"says" jsonschema:"where this leaves the company"`
 
 	past int64 // the invoice whose money went over the limit
 	over int64
@@ -74,6 +76,16 @@ func (b *Books) smallView(ctx context.Context, c Company, year int) (SmallView, 
 	}](ctx, b.DB, `SELECT y.document, y.day, y.sum, d.doc FROM payment y JOIN document d ON d.id=y.document WHERE d.gross<>0 AND y.day BETWEEN ? AND ? ORDER BY y.day, y.id`, from, to)
 	if err != nil {
 		return v, err
+	}
+	first, err := b.firstDay(ctx)
+	if err != nil {
+		return v, err
+	}
+	if !first.IsZero() && first.Year() == year && first.After(sales.On(year, time.January, 31).Time) {
+		v.Since = first.String()
+	}
+	if e := c.Tax.Earlier; e.Year == year {
+		v.Earlier, v.Came = &e.Sum, e.Sum
 	}
 	for _, p := range came {
 		p.Net = smallNet(p.Doc, p.Sum)
@@ -100,13 +112,6 @@ func (b *Books) smallView(ctx context.Context, c Company, year int) (SmallView, 
 	}
 	for _, d := range open {
 		v.Open += smallNet(d.Doc, d.Rest)
-	}
-	first, err := b.firstDay(ctx)
-	if err != nil {
-		return v, err
-	}
-	if !first.IsZero() && first.Year() == year && first.After(sales.On(year, time.January, 31).Time) {
-		v.Since = first.String()
 	}
 	v.Says = v.words().In(b.lang(ctx))
 	return v, nil
@@ -137,7 +142,7 @@ func (v SmallView) words() words.T {
 	switch {
 	case v.Until != "":
 		last, _ := sales.ParseDay(v.Until)
-		return text("Bis zum "+last.Text("de")+" seid ihr Kleinunternehmer. Was ihr danach leistet, berechnet ihr mit Umsatzsteuer.", "Up to "+last.Text("en")+" you are a small business. What you do after that is billed with VAT.")
+		return text("Bis zum "+last.Long("de")+" seid ihr Kleinunternehmer. Was ihr danach leistet, berechnet ihr mit Umsatzsteuer.", "Up to "+last.Text("en")+" you are a small business. What you do after that is billed with VAT.")
 	case v.over != 0:
 		return text("Das sind mehr als "+whole(v.Top, "de")+". Schon die Rechnung, die euch darüber gebracht hat, braucht Umsatzsteuer.", "That is more than "+whole(v.Top, "en")+". The very invoice that brought you there needs VAT.")
 	case v.Came > v.Limit:
@@ -217,7 +222,11 @@ func (b *Books) leaveSmall(ctx context.Context, in leaveSmall) (LeftSmall, error
 // business. An issued invoice never changes, so each is taken back and written again.
 func (b *Books) untaxed(ctx context.Context, from sales.Day) ([]int64, error) {
 	out := []int64{}
-	v, err := b.smallView(ctx, Company{}, from.Year())
+	c, err := b.company(ctx)
+	if err != nil {
+		return out, err
+	}
+	v, err := b.smallView(ctx, c, from.Year())
 	if err != nil {
 		return out, err
 	}
@@ -248,7 +257,7 @@ func (b *Books) untaxed(ctx context.Context, from sales.Day) ([]int64, error) {
 		title := text(b.nameIn(d, "de")+" mit Umsatzsteuer neu schreiben", "Write "+b.nameIn(d, "en")+" again with VAT")
 		why := text("Sie ging ohne Umsatzsteuer hinaus, gehört aber schon in die Zeit danach. Ich storniere sie und lege einen neuen Entwurf an. Den siehst du dir an, bevor er zum Kunden geht.", "It went out without VAT, but it belongs to the time after that. I cancel it and write a new draft. You look at that before it goes to the customer.")
 		if err := b.propose(ctx, desk.Proposal{Op: "cancelInvoice", Kind: "untaxed", Ref: ref("document", d.ID), Rank: 65}, cancelIn{ID: d.ID, Again: true, Taxed: true}, title, why,
-			text("Ohne das schuldet ihr dem Finanzamt die Steuer trotzdem und zahlt sie selbst.", "Without this you still owe the tax office the VAT and pay it yourselves.")); err != nil {
+			text("Ihr schuldet dem Finanzamt die Steuer trotzdem und zahlt sie selbst.", "You still owe the tax office the VAT and pay it yourselves.")); err != nil {
 			return out, err
 		}
 	}
@@ -276,7 +285,7 @@ func (b *Books) watchSmall(ctx context.Context) error {
 	}
 	ask := func(about string, rank int, from sales.Day, title, why words.T) error {
 		return b.propose(ctx, desk.Proposal{Op: "leaveSmallBusiness", Kind: "small", Ref: "small/" + about, Rank: rank}, leaveSmall{From: from.String()}, title, why,
-			text("Ohne die Umstellung fehlt die Steuer auf euren Rechnungen. Das Finanzamt will sie trotzdem, dann zahlt ihr sie selbst.", "Without the change the tax is missing on your invoices. The tax office wants it all the same, and you pay it yourselves."))
+			text("Auf euren Rechnungen fehlt die Steuer. Das Finanzamt will sie trotzdem, und ihr zahlt sie selbst.", "The tax is missing on your invoices. The tax office wants it all the same, and you pay it yourselves."))
 	}
 	year := itoa(today.Year())
 	switch {
@@ -287,7 +296,7 @@ func (b *Books) watchSmall(ctx context.Context) error {
 		}
 		from, _ := sales.ParseDay(now.day)
 		return ask(year+"/top", 75, from, text("Ab sofort Umsatzsteuer berechnen?", "Charge VAT from now on?"),
-			text("Mit der Zahlung zu "+b.nameIn(d, "de")+" habt ihr "+year+" mehr als "+whole(smallTop, "de")+" eingenommen. Damit seid ihr seit dem "+from.Text("de")+" keine Kleinunternehmer mehr.", "With the payment for "+b.nameIn(d, "en")+" you have taken in more than "+whole(smallTop, "en")+" in "+year+". So you are no small business any more since "+from.Text("en")+"."))
+			text("Mit der Zahlung zu "+b.nameIn(d, "de")+" habt ihr "+year+" mehr als "+whole(smallTop, "de")+" eingenommen. Damit seid ihr seit dem "+from.Long("de")+" keine Kleinunternehmer mehr.", "With the payment for "+b.nameIn(d, "en")+" you have taken in more than "+whole(smallTop, "en")+" in "+year+". So you are no small business any more since "+from.Text("en")+"."))
 	case c.Tax.Until != "":
 		return b.dropAll(ctx, "small")
 	case last.Came > smallYear:
@@ -295,7 +304,7 @@ func (b *Books) watchSmall(ctx context.Context) error {
 			text("Ihr habt "+itoa(last.Year)+" "+whole(last.Came, "de")+" eingenommen, und ab "+whole(smallYear, "de")+" ist man im nächsten Jahr kein Kleinunternehmer mehr.", "You took in "+whole(last.Came, "en")+" in "+itoa(last.Year)+", and above "+whole(smallYear, "en")+" one is no small business any more in the next year."))
 	case now.Came > smallYear:
 		next := itoa(today.Year() + 1)
-		return ask(next, 50, sales.On(today.Year()+1, time.January, 1), text("Ab 1. Januar "+next+" mit Umsatzsteuer?", "With VAT from 1 January "+next+"?"),
+		return ask(next, 50, sales.On(today.Year()+1, time.January, 1), text("Bald braucht ihr Umsatzsteuer", "You will need VAT soon"),
 			text("Ihr habt "+year+" schon mehr als "+whole(smallYear, "de")+" eingenommen, Glückwunsch! Im nächsten Jahr seid ihr damit keine Kleinunternehmer mehr. Bis dahin bleibt alles, wie es ist, danach rechne ich die Steuer von selbst dazu.", "You have taken in more than "+whole(smallYear, "en")+" in "+year+", congratulations! That makes you no small business any more next year. Until then everything stays as it is, after that I add the tax by myself."))
 	}
 	return b.dropAll(ctx, "small")

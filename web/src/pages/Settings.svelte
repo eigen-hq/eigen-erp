@@ -209,7 +209,7 @@
         <form class="first" onsubmit={(e) => (e.preventDefault(), turn())}>
           <label class="field"><span>{first === "small" ? t("Erster Tag ohne Umsatzsteuer", "First day without VAT") : t("Erster Tag mit Umsatzsteuer", "First day with VAT")}</span><input type="date" bind:value={since} required /></label>
           <p>{t("Meist ist es der 1. Januar. Was vorher hinausging, bleibt, wie es ist.", "Mostly it is 1 January. What went out before stays as it is.")}</p>
-          <div class="acts"><button class="b p" disabled={doing.now}>{t("Ab dann umstellen", "Switch from then on")}</button><button type="button" class="b q" onclick={() => (first = undefined)}>{t("Doch nicht", "Never mind")}</button></div>
+          <div class="acts"><button class="b p" disabled={doing.now}>{since ? t(`Ab ${fullDay(since)} umstellen`, `Switch from ${fullDay(since)}`) : t("Umstellen", "Switch")}</button><button type="button" class="b q" onclick={() => (first = undefined)}>{t("Doch nicht", "Never mind")}</button></div>
           {#if doing.fault}<Fault fault={doing.fault} small />{/if}
         </form>
       {/if}

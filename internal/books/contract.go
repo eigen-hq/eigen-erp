@@ -229,7 +229,7 @@ func (b *Books) offer(ctx context.Context, id int64, why words.T, rank int) erro
 }
 
 func (b *Books) offered(d Document) words.T {
-	return text(b.nameIn(d, "de")+" über "+d.Gross.Text("de", "EUR"), b.nameIn(d, "en")+" over "+d.Gross.Text("en", "EUR"))
+	return text(b.nameIn(d, "de")+" über "+d.Gross.Text("de", "EUR"), b.nameIn(d, "en")+" for "+d.Gross.Text("en", "EUR"))
 }
 
 // retitle keeps the sum on a card true: the draft under it was changed, or the tax on it.

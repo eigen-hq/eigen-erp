@@ -103,7 +103,7 @@ func TestOpenInvoicesComeAlong(t *testing.T) {
 	rows := "Rechnungsnummer;Kunde;Datum;Fällig am;Rechnungsbetrag;Offen\n" +
 		"RE-2026-0011;Café Krume;12.01.2026;26.01.2026;1.190,00;690,00\nRE-2026-0014;Neu & Co;20.02.2026;06.03.2026;238,00;238,00\nRE-2026-0016;Neu & Co;21.02.2026;;50,00;0,00\nRE-2019-0003;Neu & Co;21.02.2019;07.03.2019;50,00;50,00\n"
 	r := do[Brought](o, "readList", list(rows))
-	want := "invoices 2+0=0-2: new RE-2026-0011; new RE-2026-0014; out RE-2026-0016 (Wann sie fällig war, steht nicht da. Ich nehme 07.03.2026, nach eurer üblichen Frist.) (Schon bezahlt.); out RE-2019-0003 (Sie ist seit mehr als vier Jahren fällig und vermutlich verjährt.)"
+	want := "invoices 2+0=0-2: new RE-2026-0011; new RE-2026-0014; out RE-2026-0016 (Wann sie fällig war, steht nicht da. Ich nehme 7. März 2026, nach eurer üblichen Frist.) (Schon bezahlt.); out RE-2019-0003 (Sie ist seit mehr als vier Jahren fällig und vermutlich verjährt.)"
 	if r.String() != want || r.Sum != 92800 || r.Late != 69000 || r.Next != "RE-2026-0017" {
 		t.Errorf("%v %v %s\n got %s\nwant %s", r.Sum, r.Late, r.Next, r, want)
 	}

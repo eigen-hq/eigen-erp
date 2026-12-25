@@ -588,7 +588,7 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 	if from, ok, err := b.leftSmall(ctx, c, p); err != nil {
 		return v, err
 	} else if ok {
-		note(text("In dieser Zeit seid ihr keine Kleinunternehmer mehr geworden. Das Formular fragt danach: Tragt bei Kennzahl 70 den "+from.Text("de")+" ein, den ersten Tag mit Umsatzsteuer.",
+		note(text("In dieser Zeit seid ihr keine Kleinunternehmer mehr geworden. Das Formular fragt danach: Tragt bei Kennzahl 70 den "+from.Long("de")+" ein, den ersten Tag mit Umsatzsteuer.",
 			"In this time you stopped being a small business. The form asks about it: enter "+from.Text("en")+" in field 70, the first day with VAT."))
 	}
 	if c.Tax.Later && c.taxStep() == 1 && p.To.Month() == time.December && !slices.ContainsFunc(v.Lines, func(l vat.Line) bool { return l.Box == vat.Ahead }) {
@@ -638,7 +638,7 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 		for _, m := range moved {
 			if m.named.Key == p.Key && m.Sum > 0 {
 				day, _ := sales.ParseDay(m.Day)
-				note(text("Am "+day.Text("de")+" gingen dafür schon "+m.Sum.Text("de", "EUR")+" ans Finanzamt.", "On "+day.Text("en")+" "+m.Sum.Text("en", "EUR")+" went to the tax office for it already."))
+				note(text("Am "+day.Long("de")+" gingen dafür schon "+m.Sum.Text("de", "EUR")+" ans Finanzamt.", "On "+day.Text("en")+" "+m.Sum.Text("en", "EUR")+" went to the tax office for it already."))
 			}
 		}
 	}
@@ -1137,9 +1137,9 @@ func (b *Books) remindOf(ctx context.Context, c Company, p taxPeriod) error {
 	}
 	money := func(lang string) string { return v.Due.Abs().Text(lang, "EUR") }
 	title := text("Umsatzsteuer für "+p.name("de")+" melden: "+money("de"), "Report the VAT for "+p.name("en")+": "+money("en"))
-	why := text("Bis "+until.Text("de")+" muss es beim Finanzamt sein. Alle Zahlen stehen bereit, auch als Datei, die du bei ELSTER nur noch hochlädst.", "It has to be with the tax office by "+until.Text("en")+". All numbers are ready, also as a file that you only upload at ELSTER.")
+	why := text("Bis "+until.Long("de")+" muss es beim Finanzamt sein. Alle Zahlen stehen bereit, auch als Datei, die du bei ELSTER nur noch hochlädst.", "It has to be with the tax office by "+until.Text("en")+". All numbers are ready, also as a file that you only upload at ELSTER.")
 	if left < 0 {
-		why = text("Das war am "+until.Text("de")+" fällig. Alle Zahlen stehen bereit, auch als Datei, die du bei ELSTER nur noch hochlädst.", "This was due on "+until.Text("en")+". All numbers are ready, also as a file that you only upload at ELSTER.")
+		why = text("Das war am "+until.Long("de")+" fällig. Alle Zahlen stehen bereit, auch als Datei, die du bei ELSTER nur noch hochlädst.", "This was due on "+until.Text("en")+". All numbers are ready, also as a file that you only upload at ELSTER.")
 	}
 	rank := 45
 	switch {

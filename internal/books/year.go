@@ -613,7 +613,7 @@ func (b *Books) yearNotes(ctx context.Context, c Company, from, to string, sums 
 	}
 	if x.Unclear > 0 {
 		say("unclear", text(counted(x.Unclear, "Eine Zahlung", "%d Zahlungen")+" über "+whole(x.Gone, "de")+counted(x.Unclear, " hat", " haben")+" noch keinen Beleg und "+counted(x.Unclear, "fehlt", "fehlen")+" deshalb in den Ausgaben.",
-			counted(x.Unclear, "One payment", "%d payments")+" over "+whole(x.Gone, "en")+counted(x.Unclear, " has", " have")+" no receipt yet and "+counted(x.Unclear, "is", "are")+" therefore missing in what was spent."))
+			counted(x.Unclear, "One payment", "%d payments")+" of "+whole(x.Gone, "en")+counted(x.Unclear, " has", " have")+" no receipt yet and "+counted(x.Unclear, "is", "are")+" therefore missing in what was spent."))
 	}
 	if x.Look > 0 {
 		say("look", text(counted(x.Look, "Ein Beleg wartet noch darauf, dass jemand ihn ansieht. Er zählt", "%d Belege warten noch darauf, dass jemand sie ansieht. Sie zählen")+" erst danach.",
@@ -659,13 +659,13 @@ func (v Year) words() words.T {
 	left := func(l string) string { return whole(v.Left.Abs(), l) }
 	switch {
 	case v.Left >= 0 && v.Running:
-		out = text(y+" bleiben bisher "+left("de")+" übrig", y+" leaves "+left("en")+" so far")
+		out = text(y+" bleiben bisher "+left("de")+" übrig", "You have "+left("en")+" left so far in "+y)
 	case v.Left >= 0:
-		out = text(y+" blieben "+left("de")+" übrig", y+" left "+left("en")+" over")
+		out = text(y+" blieben "+left("de")+" übrig", "You had "+left("en")+" left in "+y)
 	case v.Running:
-		out = text(y+" fehlen bisher "+left("de"), y+" is "+left("en")+" short so far")
+		out = text(y+" fehlen bisher "+left("de"), "You are "+left("en")+" short so far in "+y)
 	default:
-		out = text(y+" fehlten am Ende "+left("de"), y+" was "+left("en")+" short in the end")
+		out = text(y+" fehlten am Ende "+left("de"), "You were "+left("en")+" short at the end of "+y)
 	}
 	if b := v.Before; b != nil {
 		diff := v.Left - b.Left

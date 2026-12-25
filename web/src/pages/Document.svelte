@@ -117,11 +117,14 @@
     }
     if (d.state === "cancelled") return [...first, { label: t("Storniert", "Cancelled"), state: "done" }];
     if (d.state === "merged") return [...first, { label: t("In der Schlussrechnung enthalten", "Part of the final invoice"), sub: d.paid > 0 ? t(`${exact(d.paid)} waren schon da`, `${exact(d.paid)} had come`) : undefined, state: "done" }];
+    // Reminders come after the day it was due, in the order it happened.
+    const due: Step[] = [{ label: d.late || d.reminders.length ? t("War fällig", "Was due") : t("Fällig", "Due"), sub: d.due ? day(d.due) : undefined, state: d.late ? "warn" : d.state === "paid" ? "done" : open ? "now" : "next" }];
     if (d.state === "lost") return [...first, { label: t("Aufgegeben", "Given up"), sub: d.given ? t(`${exact(d.given)}, die Steuer daraus holt ihr euch zurück`, `${exact(d.given)}, you get the tax in it back`) : undefined, state: "done" }];
     return [
       ...first,
+      ...(d.reminders.length ? due : []),
       ...d.reminders.map((r): Step => ({ label: r.level === 1 ? t("Erinnert", "Reminded") : t(`Zum ${r.level}. Mal erinnert`, `Reminded ${r.level} times`), sub: day(r.day), state: "done" })),
-      ...(d.state === "paid" ? [] : [{ label: d.late ? t("War fällig", "Was due") : t("Fällig", "Due"), sub: d.due ? day(d.due) : undefined, state: d.late ? ("warn" as const) : open ? ("now" as const) : ("next" as const) }]),
+      ...(d.reminders.length || d.state === "paid" ? [] : due),
       { label: t("Bezahlt", "Paid"), sub: d.state === "paid" && paidOn ? day(paidOn) : d.paid > 0 ? t(`${eur(d.paid)} sind da`, `${eur(d.paid)} have come`) : undefined, state: d.state === "paid" ? "done" : "next" },
     ];
   });
@@ -202,7 +205,8 @@
               {:else}<button class="b p l" disabled={doing.now} onclick={() => act(async () => go("/income/" + (await api.billQuote({ id })).id))}><Icon name="files" size={14} />{bills.length ? t("Schlussrechnung schreiben", "Write the final invoice") : t("Rechnung daraus machen", "Turn it into an invoice")}</button>{/if}
               {#if !bills.length && left > 0.01}<button class="b l" onclick={() => (sheet = "part")}>{t("Abschlag verlangen", "Ask for a part")}</button>{/if}
             {:else if open && d.late}
-              <button class="b l" class:p={!ready.length} onclick={() => (sheet = "remind")}><Icon name="bell" size={14} />{t("An die Zahlung erinnern", "Remind them")}</button>
+              {#if d.reminders.some((r) => r.day === today())}<button class="b l" disabled><Icon name="check" size={14} />{t("Heute erinnert", "Reminded today")}</button>
+              {:else}<button class="b l" class:p={!ready.length} onclick={() => (sheet = "remind")}><Icon name="bell" size={14} />{t("An die Zahlung erinnern", "Remind them")}</button>{/if}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Ist bezahlt", "It is paid")}</button>
             {:else if open}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Schon bezahlt", "Already paid")}</button>
@@ -288,7 +292,7 @@
                 await go("/income/" + (out.draft ?? out.cancellation.id));
               })}>{t("Stornieren", "Cancel it")}</button
           >
-          <button class="b l" onclick={() => (sheet = "")}>{t("Lieber nicht", "Rather not")}</button>
+          <button class="b l" onclick={() => (sheet = "")}>{t("Lieber nicht", "Not now")}</button>
         {/snippet}
       </Sheet>
     {/if}

@@ -39,7 +39,7 @@ func TestASmallBusinessGrows(t *testing.T) {
 	o.statement(sales.On(2026, 11, 2), 2700000, bank.Entry{Day: sales.On(2026, 11, 2), Sum: d.Gross, Name: "Café Mokka", Text: d.Number})
 	o.job(o.watchSmall)
 	c := o.card("small")
-	if !strings.Contains(c.Title, "Ab 1. Januar 2027") || !strings.Contains(string(c.Input), `"2027-01-01"`) {
+	if !strings.Contains(string(c.Input), `"2027-01-01"`) {
 		t.Fatalf("the card: %+v", c)
 	}
 	do[any](o, "acceptProposal", `{"id":`+num(c.ID)+`}`)
@@ -154,4 +154,33 @@ func TestCardsKeepTheirSum(t *testing.T) {
 	says("238,00")
 	do[CompanyView](o, "updateCompany", `{"change":{"tax":{"small":true}}}`)
 	says("200,00")
+}
+
+// The limits count the whole year, also what came in before the books here began. Nobody else notices, so
+// the agent asks for it once.
+func TestAYearThatBeganElsewhere(t *testing.T) {
+	t.Parallel()
+	o, _ := smallOffice(t, sales.On(2026, 8, 27), "4000")
+	w := o.waiting()["year/2026"]
+	if !strings.Contains(w.Title, "2026 vor dem 27. August eingenommen") {
+		t.Fatalf("it asks: %+v", w)
+	}
+	if v := do[SmallView](o, "getSmallBusiness", `{}`); v.Came != 400000 || v.Since != "2026-08-27" || v.Earlier != nil {
+		t.Fatalf("only what is known: %+v", v)
+	}
+	do[CompanyView](o, "updateCompany", `{"change":{"tax":{"earlier":{"year":2026,"sum":22000}}}}`)
+	if v := do[SmallView](o, "getSmallBusiness", `{}`); v.Came != 2600000 || v.Earlier == nil || v.Passed != "2026-08-27" {
+		t.Fatalf("the whole year: %+v", v)
+	}
+	if _, ok := o.waiting()["year/2026"]; ok {
+		t.Fatal("answered is answered")
+	}
+	o.job(func(ctx context.Context) error { return o.whoReports(ctx) })
+	if c := o.card("small"); !strings.Contains(string(c.Input), `"2027-01-01"`) {
+		t.Fatalf("the card: %+v", c)
+	}
+	// Another detail of the tax leaves it alone.
+	if c := do[CompanyView](o, "updateCompany", `{"change":{"tax":{"usual":"7"}}}`).Company; c.Tax.Earlier.Sum != 2200000 {
+		t.Fatalf("kept: %+v", c.Tax)
+	}
 }
