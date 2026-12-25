@@ -354,6 +354,8 @@ type companyChange struct {
 type accountChange struct {
 	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
 	IBAN string `json:"iban" jsonschema:"their new account"`
+	// Bills go along with the same yes.
+	Bills []int64 `json:"bills,omitempty" jsonschema:"open bills that name the old account and are to be paid to the new one as well, by number: only when the person said so"`
 }
 
 func (b *Books) trustOps() {
@@ -365,8 +367,8 @@ func (b *Books) trustOps() {
 		asks(b.askCompany))
 
 	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
-		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account."},
-		func(ctx context.Context, in accountChange) (Partner, error) {
+		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. The accounts so far stay noted, so that old payments are recognised: several are no mistake. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts. Did the person say that they go to the new one too, name them in bills, then this one yes is enough; otherwise each asks afterwards (chooseAccount), and you never say that they go to the new account."},
+		edit(b, func(ctx context.Context, in accountChange) (Partner, error) {
 			clean, err := pay.IBAN(in.IBAN)
 			if err != nil {
 				return Partner{}, badIBAN(err)
@@ -376,14 +378,21 @@ func (b *Books) trustOps() {
 				return p, err
 			}
 			store.Note(ctx, ref("partner", p.ID), p.Name)
-			if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
-				return p, err
-			}
-			if err := b.dueAnew(ctx); err != nil {
+			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+				if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
+					return err
+				}
+				if len(in.Bills) == 0 {
+					return b.dueAnew(ctx)
+				}
+				_, err := b.chooseAccount(ctx, chooseIn{Bills: in.Bills, IBAN: clean})
+				return err
+			})
+			if err != nil {
 				return p, err
 			}
 			return b.partner(ctx, p.ID)
-		},
+		}),
 		asks(b.askAccount))
 
 	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),

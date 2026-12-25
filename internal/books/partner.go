@@ -50,7 +50,7 @@ type PartnerInfo struct {
 	Lang      string      `json:"lang,omitempty" jsonschema:"the language of papers for them: de or en"`
 	Terms     Terms       `json:"terms,omitzero" jsonschema:"only what differs from the company's usual terms"`
 	TaxNumber string      `json:"taxNumber,omitempty"`
-	IBANs     []string    `json:"ibans,omitempty" jsonschema:"their accounts, the one to pay to first"`
+	IBANs     []string    `json:"ibans,omitempty" jsonschema:"their accounts, the one to pay to first; the others are older or used beside it, which is fine"`
 	Category  Category    `json:"category,omitempty" jsonschema:"what their bills are usually for"`
 	CRM       string      `json:"crm,omitempty" jsonschema:"where the CRM has them, such as company/12"`
 	Note      string      `json:"note,omitempty"`

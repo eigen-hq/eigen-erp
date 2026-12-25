@@ -122,6 +122,9 @@ func (b *Books) contractOps() {
 				if c.Name == "" || len(c.Lines) == 0 {
 					return fault.Bad("Was wird jedes Mal berechnet? | Es steht noch keine Leistung darin. | Nenn mindestens eine mit ihrem Preis.", "What is billed each time? | Nothing is listed in it yet. | Name at least one thing and its price.")
 				}
+				if err := units(c.Lines); err != nil {
+					return err
+				}
 				for i := range c.Lines {
 					c.Lines[i].Bill = 0 // what is bought once is not billed again and again
 				}

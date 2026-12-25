@@ -56,6 +56,15 @@ func TestPrices(t *testing.T) {
 		t.Errorf("%d and %d make %d", len(r.Prices), r.Once, len(all.Prices))
 	}
 	o.refused("raisePrices", `{"percent":-100}`, "input")
+	// Counted in anybody's words for it, and never by the piece because a word is not known.
+	d := do[DocumentView](o, "createDocument", `{"customer":{"name":"Weber GmbH"},"lines":[{"title":"Tür einbauen","qty":1},{"title":"Fräsen","qty":2.5,"unit":"h","price":60},{"title":"Boden","qty":8,"unit":"qm","price":40}]}`)
+	if l := d.Doc.Lines; l[0].Unit != "piece" || l[0].Price == 0 || l[1].Unit != "hour" || l[2].Unit != "m2" {
+		t.Errorf("%+v", l)
+	}
+	for op, in := range map[string]string{"createDocument": `{"customer":{"name":"Weber GmbH"},"lines":[{"title":"Holz","unit":"Palette","price":60}]}`, "savePrices": `{"prices":[{"title":"Holz","unit":"Palette","price":60}]}`,
+		"saveContract": `{"change":{"partner":` + num(weber) + `,"lines":[{"title":"Holz","unit":"Palette","price":60}],"months":1}}`} {
+		o.refused(op, in, "unknown-unit")
+	}
 	o.refused("savePrices", `{"prices":[{"title":"Anfahrt","unit":"flat"}]}`, "input")
 
 	// The new price is for everyone, until someone gets another one after that.

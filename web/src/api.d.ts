@@ -295,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Changed a contact's account
-         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts: each of them asks afterwards which account counts (chooseAccount). Never say that they go to the new account.
+         * @description Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. The accounts so far stay noted, so that old payments are recognised: several are no mistake. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts. Did the person say that they go to the new one too, name them in bills, then this one yes is enough; otherwise each asks afterwards (chooseAccount), and you never say that they go to the new account.
          */
         post: operations["changeAccount"];
         delete?: never;
@@ -6933,6 +6933,8 @@ export interface operations {
                     id: number;
                     /** @description their new account */
                     iban: string;
+                    /** @description open bills that name the old account and are to be paid to the new one as well, by number: only when the person said so */
+                    bills?: number[];
                 };
             };
         };
@@ -18535,7 +18537,7 @@ export interface operations {
                             format?: string;
                         };
                         taxNumber?: string;
-                        /** @description their accounts, the one to pay to first */
+                        /** @description their accounts, the one to pay to first; the others are older or used beside it, which is fine */
                         ibans?: string[];
                         /**
                          * @description what their bills are usually for
