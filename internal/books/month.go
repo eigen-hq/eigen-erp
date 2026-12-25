@@ -594,7 +594,7 @@ func (b *Books) bundle(ctx context.Context, c Company, name string) ([]files.Fil
 		for _, s := range e.Doc.Splits {
 			if c.Tax.smallOn(e.Day) { // no tax comes back, so it is a cost like the rest
 				s.Net, s.Vat = s.Gross(), 0
-				if s.Tax == expense.Full || s.Tax == expense.Reduced {
+				if s.Tax == expense.Full || s.Tax == expense.Reduced || s.Tax == expense.Import {
 					s.Tax = expense.None
 				}
 			}

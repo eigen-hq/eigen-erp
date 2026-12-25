@@ -411,6 +411,7 @@ func TestMonth(t *testing.T) {
 	do[DocumentView](o, "sendDocument", `{"id":`+num(i.Document.ID)+`}`)
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Shell"},"date":"2026-03-03","gross":71.40,"category":"car","tax":"19","how":"cash"}`)
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Trattoria"},"date":"2026-03-04","gross":119,"category":"entertainment","tax":"19","how":"card","occasion":"Neue Theke","guests":"Anna Lindgren, Mia Sommer"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Hauptzollamt"},"date":"2026-03-05","gross":20,"category":"goods","tax":"import","how":"cash"}`)
 	o.statement(sales.On(2026, 3, 31), 1000000,
 		bank.Entry{Day: sales.On(2026, 3, 6), Sum: 116620, Name: "Café Lindgren", Text: "2026-001"},
 		bank.Entry{Day: sales.On(2026, 3, 5), Sum: -11900, Name: "Trattoria", Text: "Kartenzahlung"},
@@ -419,7 +420,7 @@ func TestMonth(t *testing.T) {
 	o.refused("handOverMonth", `{"month":"2026-03"}`, "month-running")
 	o.day(2026, 4, 3)
 	v := do[MonthView](o, "getMonth", `{"month":"2026-03"}`)
-	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-380-3040 { // less the tax on the discount
+	if v.State != "gaps" || len(v.Gaps) != 1 || v.Gaps[0].Kind != "paper" || v.In != 100000 || v.Out != 16990 || v.Tax != 19000-380-3040-2000 { // less the tax on the discount
 		t.Fatalf("%+v", v)
 	}
 	id, _ := refID(v.Gaps[0].Ref, "entry")
@@ -442,6 +443,7 @@ func TestMonth(t *testing.T) {
 		`23,80;"S";"EUR";;;;8736;10001`,     // and took the discount
 		`83,30;"S";"EUR";;;;4650;70002;"9"`, // 70 % of the dinner
 		`119,00;"H";"EUR";;;;1200;70002`,
+		`20,00;"S";"EUR";;;;1588;70003;`, // what customs took is no cost
 		`9,90;"H";"EUR";;;;1200;4970`,
 		`49,90;"H";"EUR";;;;1200;4806`, // the lost paper
 	} {

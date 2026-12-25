@@ -207,6 +207,19 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   const own = (await row.getAttribute("href"))!;
   await page.goto(`/to/expense/${own.split("/").pop()}`);
   await expect(page).toHaveURL(new RegExp(`${own}$`));
+  // It was for two things: the first keeps what is left of the sum.
+  const parts = page.getByRole("group", { name: "Aufgeteilt" });
+  await page.getByRole("button", { name: "Auf mehrere Teile aufteilen" }).click();
+  await parts.getByLabel("Steuer in Teil 2").selectOption({ label: "ohne" });
+  await parts.getByLabel("Betrag von Teil 2").fill("23,50");
+  await page.keyboard.press("Tab");
+  await expect(parts.getByRole("alert")).toHaveText("So viel ist nicht übrig. Unter 23,50 € passt es.");
+  await parts.getByLabel("Betrag von Teil 2").fill("3,50");
+  await page.keyboard.press("Tab");
+  await expect(parts).toContainText("20,00 €");
+  await parts.getByRole("button", { name: "Teil 2 entfernen" }).click();
+  await expect(parts).toHaveCount(0);
+  await expect(page.getByLabel("Steuer darin")).toHaveValue("7");
 });
 
 test("who does not keep the books hands in what they paid, and the money comes back with one yes", async ({ page, browser }) => {

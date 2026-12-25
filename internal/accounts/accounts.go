@@ -152,6 +152,9 @@ func Cost(c Chart, s expense.Split) []Posting {
 	if p, ok := owner[cat.Key]; ok && s.Owner {
 		return one(p, key)
 	}
+	if s.Tax == expense.Import {
+		return one(Pair{1588, 1433}, "")
+	}
 	switch cat.Key {
 	case "goods":
 		switch s.Tax {

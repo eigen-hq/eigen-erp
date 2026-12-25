@@ -101,7 +101,7 @@ type billsOut struct {
 	More     bool          `json:"more,omitempty" jsonschema:"there are older ones: narrow it to see them"`
 }
 
-const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), f.name, '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
+const expenseLines = `SELECT e.id, e.state, e.partner, coalesce(p.name, nullif(e.doc->>'$.supplier.name',''), iif(coalesce(e.doc->>'$.text','')='', f.name, NULL), '') AS name, e.project, e.number, coalesce(e.doc->>'$.text','') AS text,
   coalesce(e.doc->>'$.splits[0].category','') AS category, (SELECT json_group_array(DISTINCT s.value->>'$.category') FROM json_each(e.doc,'$.splits') s) AS kinds, e.day, e.due, e.gross, e.paid, e.how, coalesce(w.name,'') AS person, coalesce(e.pages->>'$[0]',0) AS page,
   (SELECT count(*) FROM json_each(e.findings) x WHERE x.value->>'$.fine' IS NULL) AS findings, e.handed, e.billed, e.at,
   CASE WHEN e.asked<>'' THEN coalesce((SELECT name FROM kit_person WHERE sub=e.giver),'') ELSE '' END AS asked,
@@ -164,9 +164,9 @@ type ExpenseInfo struct {
 	Currency string          `json:"currency,omitempty" jsonschema:"three letters, when the paper is not in euros; gross and splits are then in it"`
 	Euros    amount.Cents    `json:"euros,omitempty" jsonschema:"only for another currency: what it really cost in euros, when someone knows. Never work it out: paid by card or transfer it comes by itself with the payment on the account"`
 	Rate     amount.Course   `json:"rate,omitempty" jsonschema:"only for another currency, when the paper or a person says it: how much of the currency one euro is. It makes an estimate until the payment is found; left out there is a rough one"`
-	Splits   []expense.Split `json:"splits,omitempty" jsonschema:"its parts by kind of cost and tax; left out with one category and tax the sum is split by itself"`
+	Splits   []expense.Split `json:"splits,omitempty" jsonschema:"its parts by kind of cost and tax, each with net and vat or with gross; left out with one category and tax the sum is split by itself"`
 	Category Category        `json:"category,omitempty" jsonschema:"what it is for, when it is one thing"`
-	Tax      expense.Tax     `json:"tax,omitempty" jsonschema:"19, 7, none, reverse (a service from abroad, we owe the tax) or eu-goods; left out, a new expense gets what is usual for its kind: say it when the paper or the person says it"`
+	Tax      expense.Tax     `json:"tax,omitempty" jsonschema:"19, 7, none, reverse (a service from abroad, we owe the tax), eu-goods or import (the import VAT customs took, Einfuhrumsatzsteuer: all of the sum is tax and comes back; duty is none); left out, a new expense gets what is usual for its kind: say it when the paper or the person says it"`
 	Credit   bool            `json:"credit,omitempty" jsonschema:"money comes back to us"`
 	IBAN     string          `json:"iban,omitempty"`
 	How      string          `json:"how,omitempty" jsonschema:"transfer, card (card or direct debit), cash, or person (someone paid for the company)"`
@@ -289,11 +289,14 @@ func (b *Books) expenseOps() {
 			}
 			old := e.info()
 			if !in.Change.Has("splits") && (in.Change.Has("gross") || in.Change.Has("category") || in.Change.Has("tax")) {
-				// One thing changed: the split follows. With several parts a new sum needs new parts.
+				// One thing changed: the split follows. With several parts the first one takes up a new sum.
 				if len(old.Splits) > 0 {
 					old.Category, old.Tax = Category(old.Splits[0].Category), old.Splits[0].Tax
 				}
-				if in.Change.Has("gross") || in.Change.Has("tax") || len(old.Splits) < 2 {
+				if n := len(old.Splits); n > 1 && in.Change.Has("gross") && !in.Change.Has("tax") {
+					old.Splits = slices.Clone(old.Splits)
+					old.Splits[0].Net, old.Splits[0].Vat = 0, 0 // it gets what the others leave
+				} else if n < 2 || in.Change.Has("tax") {
 					old.Splits = nil
 				}
 			}
@@ -620,6 +623,7 @@ func (b *Books) said(ctx context.Context, e Expense, in ExpenseInfo) error {
 		s.Category = string(in.Category)
 		d.Splits = []expense.Split{s}
 	}
+	d = d.Parted()
 	if d.NoReceipt {
 		d = d.Untaxed()
 		if s := &d.Splits[0]; s.Category == "" { // no model sees it, so what is named first says what it is

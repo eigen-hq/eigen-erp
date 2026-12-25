@@ -3,6 +3,7 @@
 package expense
 
 import (
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -26,10 +27,13 @@ const (
 	Reverse Tax = "reverse"
 	// EUGoods: goods from another EU country, we owe the tax as well.
 	EUGoods Tax = "eu-goods"
+	// Import: what customs took for goods from outside the EU. All of the sum is tax, and it comes back
+	// (§ 15 Abs. 1 Nr. 2 UStG). It stands on the paper from customs or on the bill of whoever brought the parcel.
+	Import Tax = "import"
 )
 
 // Taxes is every way, the most common first.
-var Taxes = []Tax{Full, Reduced, None, Reverse, EUGoods}
+var Taxes = []Tax{Full, Reduced, None, Reverse, EUGoods, Import}
 
 // Rate is the tax printed on the paper.
 func (t Tax) Rate() amount.Rate {
@@ -49,6 +53,8 @@ type Split struct {
 	Tax      Tax          `json:"tax"`
 	Net      amount.Cents `json:"net"`
 	Vat      amount.Cents `json:"vat"`
+	// With is said in place of Net and Vat, and never kept: Parted works the two out.
+	With amount.Cents `json:"gross,omitzero" jsonschema:"in place of net and vat: the part with its tax, and the two are worked out. The one part that says no sum at all gets what is left of the whole"`
 	// Owner: the owner of the company drove or was away, who has accounts apart from the people who
 	// work there.
 	Owner bool `json:"owner,omitempty"`
@@ -175,9 +181,76 @@ func (d Doc) Vat() (n amount.Cents) {
 
 // SplitGross takes the tax out of a gross sum.
 func SplitGross(gross amount.Cents, t Tax) Split {
+	if t == Import {
+		return Split{Tax: t, Vat: gross}
+	}
 	net := gross.Net(t.Rate())
 	return Split{Tax: t, Net: net, Vat: gross - net}
 }
+
+// Parted works out the parts of which only the sum with tax was said, and gives what is left of the whole to
+// the one that says nothing.
+func (d Doc) Parted() Doc {
+	var out []Split
+	left, open := d.Gross, -1
+	for _, s := range d.Splits {
+		if s.With != 0 && s.Net == 0 && s.Vat == 0 {
+			x := SplitGross(s.With, s.Tax)
+			s.Net, s.Vat = x.Net, x.Vat
+		} else if s.Gross() == 0 && open < 0 {
+			open = len(out)
+		}
+		s.With = 0
+		left -= s.Gross()
+		out = append(out, s)
+	}
+	if open >= 0 {
+		if left > 0 {
+			x := SplitGross(left, out[open].Tax)
+			out[open].Net, out[open].Vat = x.Net, x.Vat
+		} else if len(out) > 1 {
+			out = slices.Delete(out, open, open+1)
+		}
+	}
+	d.Splits = out
+	return d
+}
+
+// ByLines takes the tax of customs out of what stands among the untaxed sums, where a line of the paper names
+// it: a carrier lays it out and writes it on its bill without tax of its own, and it would be a cost for good.
+// A line that has the duty in it as well is left alone, nobody can tell the two apart.
+func (d Doc) ByLines() Doc {
+	var tax amount.Cents
+	for _, x := range d.Items {
+		if name := strings.ToLower(x.Title); importTax.MatchString(name) && !besideTax.MatchString(name) {
+			tax += x.Net
+		}
+	}
+	if tax <= 0 || slices.ContainsFunc(d.Splits, func(s Split) bool { return s.Tax == Import }) {
+		return d
+	}
+	one := Split{Tax: Import, Vat: tax}
+	for i, s := range d.Splits {
+		if s.Tax == None && s.Net >= tax && s.Vat == 0 {
+			d.Splits = slices.Clone(d.Splits)
+			if d.Splits[i].Net -= tax; d.Splits[i].Net == 0 {
+				d.Splits[i] = one
+			} else {
+				d.Splits = append(d.Splits, one)
+			}
+			return d
+		}
+	}
+	if (d.Net() + d.Vat() + tax - d.Gross).Abs() <= 2 {
+		d.Splits = append(slices.Clone(d.Splits), one)
+	}
+	return d
+}
+
+var (
+	importTax = regexp.MustCompile(`einfuhr-?\s?umsatzsteuer|einfuhr-?\s?ust\b|\be-?ust\b|\bimport vat\b`)
+	besideTax = regexp.MustCompile(`provision|gebühr|pauschale|entgelt|\bzoll\b|zölle|\bfee\b|\bduty\b|\bduties\b|commission|charge`)
+)
 
 // Less takes off what was asked for earlier, from every part by its share: a final invoice repeats
 // the whole job, but what the earlier ones asked for is in the books with them.
@@ -312,7 +385,16 @@ func Check(d Doc, k Known) []Finding {
 	if sum := paper.Net() + paper.Vat(); (sum - paper.Gross).Abs() > 2 {
 		add(SumOff, true, money(sum), money(paper.Gross))
 	}
+	var customs amount.Cents // its proof is the paper of customs, not an invoice with everything on it
+	for _, s := range d.Splits {
+		if s.Tax == Import {
+			customs += s.Vat
+		}
+	}
 	for _, s := range paper.Splits {
+		if s.Tax == Import {
+			continue
+		}
 		want := s.Net.Percent(s.Tax.Rate())
 		if (want - s.Vat).Abs() > max(2, amount.Cents(2*len(d.Items))) {
 			add(TaxOff, false, money(s.Vat), money(want))
@@ -328,7 +410,7 @@ func Check(d Doc, k Known) []Finding {
 	} else if k.Today.Until(d.Date) > 0 && !k.Today.IsZero() {
 		add(Future, false, d.Date.String(), "")
 	}
-	if d.Vat() > 0 && !small {
+	if d.Vat() > customs && !small {
 		if d.Number == "" {
 			add(NoNumber, false, "", "")
 		}

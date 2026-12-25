@@ -26,6 +26,7 @@ const (
 	SoldAbroad    Box = "45"
 	Back          Box = "66"
 	BackEUGoods   Box = "61"
+	BackImport    Box = "62"
 	BackReverse   Box = "67"
 	// GivenUp repeats what is taken off above because it will never be paid.
 	GivenUp Box = "50"
@@ -71,6 +72,7 @@ var fields = []field{
 	{SoldAbroad, base, 0, "", both("Übrige Umsätze mit Leistungsort im Ausland", "Other sales that are taxed abroad")},
 	{Back, taxOnly, 0, "", both("Vorsteuer aus Rechnungen", "Input tax from bills")},
 	{BackEUGoods, taxOnly, 0, "", both("Vorsteuer aus Waren aus der EU", "Input tax on goods from the EU")},
+	{BackImport, taxOnly, 0, "", both("Einfuhrumsatzsteuer, die der Zoll genommen hat", "Import VAT that customs took")},
 	{BackReverse, taxOnly, 0, "", both("Vorsteuer aus Leistungen, für die ihr die Steuer schuldet", "Input tax on services that you owe the tax for")},
 	{GivenUp, base, 0, "", both("Davon weniger, weil Rechnungen nie bezahlt werden", "Of that, less because invoices will never be paid")},
 	{Ahead, taxOnly, 0, "", both("Sondervorauszahlung, die ihr schon gezahlt habt", "Special advance that you have paid already")},

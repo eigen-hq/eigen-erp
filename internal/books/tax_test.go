@@ -56,7 +56,8 @@ func TestVatReturn(t *testing.T) {
 	buy("Cloud Dublin", "IE", "reverse", "50")
 	buy("Tools Inc.", "US", "reverse", "20.50")
 	buy("Bois SARL", "FR", "eu-goods", "300")
-	o.vat("2026-03", "81=1500 89=300 46=50/9.50 84=20/3.90 66=19.00 61=57.00 67=13.40", 28500-1900)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Express Fracht"},"date":"2026-03-05","gross":41.90,"splits":[{"tax":"none","category":"goods"},{"tax":"19","gross":11.90},{"tax":"import","gross":20}],"how":"transfer"}`)
+	o.vat("2026-03", "81=1500 89=300 46=50/9.50 84=20/3.90 66=20.90 61=57.00 62=20.00 67=13.40", 28500-1900-190-2000)
 
 	// The customer takes 2 per cent off, which takes tax back; the other one will never pay.
 	o.statement(sales.On(2026, 4, 8), 0, bank.Entry{Day: sales.On(2026, 4, 8), Sum: 116620, Name: "Café Lindgren", IBAN: "DE75512108001245126199", Text: o.paper(d.Document.ID).Document.Number})
@@ -146,6 +147,7 @@ func TestVatOfASmallBusiness(t *testing.T) {
 		t.Error(v.State)
 	}
 	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Cloud Dublin","country":"IE"},"date":"2026-03-05","gross":100,"tax":"reverse","category":"software","how":"transfer"}`)
+	do[ExpenseView](o, "createExpense", `{"supplier":{"name":"Hauptzollamt"},"date":"2026-03-05","gross":20,"tax":"import","category":"goods","how":"cash"}`)
 	o.day(2026, 4, 7)
 	o.job(o.remindVat)
 	if c := o.card("vat"); noNBSP(c.Title) != "Umsatzsteuer für Januar bis März 2026 melden: 19,00 €" {
