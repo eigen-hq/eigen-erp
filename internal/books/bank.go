@@ -215,7 +215,7 @@ func (b *Books) bankOps() {
 			c, err := b.candidates(ctx, e)
 			return entryOut{e, c}, err
 		})
-	op.Add(b.R, op.Op{Name: "assignEntry", Kind: op.Write, Title: text("Zahlung zugeordnet", "Matched a payment"),
+	op.Add(b.R, op.Op{Name: "assignEntry", Kind: op.Write, Title: text("Zahlung zugeordnet", "Matched a payment"), Does: text("Zahlung zuordnen", "Match a payment"),
 		About: "Says which invoices or bills a movement on the account pays. Several papers for one payment and several payments for one paper are fine."},
 		func(ctx context.Context, in assignIn) (Entry, error) {
 			e, err := b.entry(ctx, in.Entry)
@@ -229,6 +229,9 @@ func (b *Books) bankOps() {
 				left := e.Sum.Abs()
 				var parts []match.Part
 				for _, p := range in.Papers {
+					if p.Ref, err = b.refOf(ctx, p.Ref); err != nil {
+						return err
+					}
 					if slices.ContainsFunc(parts, func(x match.Part) bool { return x.ID == p.Ref && (p.Sum <= 0 || p.Sum == x.Sum) }) {
 						continue // each paper once
 					}
@@ -278,7 +281,7 @@ func (b *Books) bankOps() {
 			}
 			return b.entry(ctx, e.ID)
 		})
-	op.Add(b.R, op.Op{Name: "setPurpose", Kind: op.Write, Title: text("Bewegung erklärt", "Explained a movement"),
+	op.Add(b.R, op.Op{Name: "setPurpose", Kind: op.Write, Rare: true, Title: text("Bewegung erklärt", "Explained a movement"), Does: text("Bewegung erklären", "Explain a movement"),
 		About: "Says what a movement without a paper is for, such as wages, tax, private or between own accounts, or a cost with a contract behind it instead of a bill, such as rent or insurance (keys from listCategories). The next one from the same sender is recognized."},
 		func(ctx context.Context, in struct {
 			Entry   int64  `json:"entry"`
@@ -311,7 +314,7 @@ func (b *Books) bankOps() {
 			b.matchSoon(ctx)
 			return b.entry(ctx, e.ID)
 		})
-	op.Add(b.R, op.Op{Name: "releaseEntry", Kind: op.Write, Title: text("Zuordnung gelöst", "Released a payment"),
+	op.Add(b.R, op.Op{Name: "releaseEntry", Kind: op.Write, Rare: true, Title: text("Zuordnung gelöst", "Released a payment"), Does: text("Zuordnung lösen", "Release a payment"),
 		About: "Takes back what a movement was matched with, so it is open again. It is not matched by itself again."},
 		func(ctx context.Context, in struct {
 			Entry int64 `json:"entry"`
@@ -335,7 +338,7 @@ func (b *Books) bankOps() {
 			}
 			return b.entry(ctx, e.ID)
 		})
-	op.Add(b.R, op.Op{Name: "noPaper", Kind: op.Write, Title: text("Beleg fehlt endgültig", "No paper to be had"),
+	op.Add(b.R, op.Op{Name: "noPaper", Kind: op.Write, Title: text("Beleg fehlt endgültig", "No paper to be had"), Does: text("Festhalten, dass ein Beleg fehlt", "Note that there is no paper to be had"),
 		About: "Says that there is no paper for a payment and none will come, so nobody asks again. It costs the tax in it."},
 		func(ctx context.Context, in struct {
 			Entry    int64    `json:"entry"`
@@ -352,16 +355,21 @@ func (b *Books) bankOps() {
 			}
 			return b.entry(ctx, e.ID)
 		})
-	op.Add(b.R, op.Op{Name: "recordPayment", Kind: op.Write, Title: text("Zahlung eingetragen", "Recorded a payment"),
+	op.Add(b.R, op.Op{Name: "recordPayment", Kind: op.Write, Title: text("Zahlung eingetragen", "Recorded a payment"), Does: text("Zahlung eintragen", "Record a payment"),
 		About: "Notes that a paper was paid without a movement on a known account: in cash, or because someone says so. With a bank statement this happens by itself."},
 		func(ctx context.Context, in struct {
-			Ref string       `json:"ref" jsonschema:"the paper, such as document/12 or expense/3"`
+			Ref string       `json:"ref" jsonschema:"the paper, such as document/12 or expense/3, or the number written on it"`
 			Sum amount.Cents `json:"sum,omitempty" jsonschema:"left out: all that is open; for a paper in another currency what it cost in euros"`
 			Day sales.Day    `json:"day,omitzero" jsonschema:"left out: today"`
 			How string       `json:"how,omitempty" jsonschema:"cash, or word (someone says so); word when left out"`
 		}) (Paid, error) {
 			b.once.Lock()
 			defer b.once.Unlock()
+			ref, err := b.refOf(ctx, in.Ref)
+			if err != nil {
+				return Paid{}, err
+			}
+			in.Ref = ref
 			o, err := b.openPaper(ctx, in.Ref)
 			if err != nil {
 				return Paid{}, err
@@ -390,7 +398,7 @@ func (b *Books) bankOps() {
 				return b.addPayment(ctx, in.Ref, 0, in.Day.String(), in.Sum, 0, in.How)
 			})
 		})
-	op.Add(b.R, op.Op{Name: "saveAccount", Kind: op.Write, Title: text("Konto gespeichert", "Saved an account"),
+	op.Add(b.R, op.Op{Name: "saveAccount", Kind: op.Write, Title: text("Konto gespeichert", "Saved an account"), Does: text("Konto speichern", "Save an account"),
 		About: "Adds a bank account of the company or changes its name. Accounts also appear by themselves with their first statement."},
 		func(ctx context.Context, in struct {
 			ID   int64  `json:"id,omitempty"`
@@ -418,7 +426,7 @@ func (b *Books) bankOps() {
 			store.Note(ctx, "account", in.Name)
 			return store.One[Account](ctx, b.DB, `SELECT id, name, iban, balance, balance_day, at FROM account WHERE id=?`, in.ID)
 		})
-	op.Add(b.R, op.Op{Name: "matchPayments", Kind: op.Write, Title: text("Zahlungen zugeordnet", "Matched payments"),
+	op.Add(b.R, op.Op{Name: "matchPayments", Kind: op.Write, Title: text("Zahlungen zugeordnet", "Matched payments"), Does: text("Zahlungen zuordnen", "Match payments"),
 		About: "Looks through all unexplained movements once more and matches what is certain. It also happens by itself whenever a statement or a paper comes in."},
 		func(ctx context.Context, _ app.None) (struct {
 			Found int `json:"found"`

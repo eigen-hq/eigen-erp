@@ -21,7 +21,7 @@ func (b *Books) learnOps() {
 	type oldPaper struct {
 		File int64 `json:"file" jsonschema:"the uploaded invoice"`
 	}
-	op.Add(b.R, op.Op{Name: "learnCompany", Kind: op.Write, Title: text("Eine alte Rechnung gelesen", "Read an old invoice"),
+	op.Add(b.R, op.Op{Name: "learnCompany", Kind: op.Write, Rare: true, Title: text("Eine alte Rechnung gelesen", "Read an old invoice"), Does: text("Eine alte Rechnung lesen", "Read an old invoice"),
 		About: "Reads an invoice the company itself wrote before and takes from it what was still missing: name, address, tax numbers, bank account, days to pay, and how its invoices are numbered, so the next one carries on. What is already known stays. The account and the numbers only when an admin asks."},
 		func(ctx context.Context, in oldPaper) (CompanyView, error) {
 			f, raw, err := b.Files.Read(ctx, in.File)

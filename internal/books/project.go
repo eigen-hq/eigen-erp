@@ -274,14 +274,14 @@ func (b *Books) projectOps() {
 		})
 	op.Add(b.R, op.Op{Name: "getProject", Kind: op.Read, Title: text("Projekt ansehen", "See a project"),
 		About: "One project with its booked time, invoices and what was bought for it."},
-		func(ctx context.Context, in documentID) (ProjectView, error) {
+		func(ctx context.Context, in projectID) (ProjectView, error) {
 			b.fresh(ctx, in.ID)
 			return b.projectView(ctx, in.ID)
 		})
-	op.Add(b.R, op.Op{Name: "saveProject", Kind: op.Write, Title: text("Projekt gespeichert", "Saved a project"),
+	op.Add(b.R, op.Op{Name: "saveProject", Kind: op.Write, Title: text("Projekt gespeichert", "Saved a project"), Does: text("Projekt speichern", "Save a project"),
 		About: "Adds a project or changes one: customer, price by the hour or fixed, planned time, who leads it, whether it is done. Where the cell has an app for working time, people can book on it there right away."},
 		edit(b, func(ctx context.Context, in struct {
-			ID     int64              `json:"id,omitempty"`
+			ID     int64              `json:"id,omitempty" named:"project"`
 			Change Patch[ProjectInfo] `json:"change"`
 		}) (ProjectView, error) {
 			old := ProjectInfo{State: "open"}
@@ -361,7 +361,7 @@ func (b *Books) projectOps() {
 			return b.projectView(ctx, in.ID)
 		}))
 
-	op.Add(b.R, op.Op{Name: "bookTime", Kind: op.Write, Later: true, Title: text("Zeit gebucht", "Booked time"),
+	op.Add(b.R, op.Op{Name: "bookTime", Kind: op.Write, Later: true, Title: text("Zeit gebucht", "Booked time"), Does: text("Zeit buchen", "Book time"),
 		About: "Books time someone worked on a project, or changes a booking when its id is given. Where the cell has an app for working time, people book there and it arrives here by itself."},
 		func(ctx context.Context, in struct {
 			ID       int64     `json:"id,omitempty"`
@@ -409,7 +409,7 @@ func (b *Books) projectOps() {
 			}
 			return store.One[Worked](ctx, b.DB, workedCols+`WHERE id=?`, in.ID)
 		})
-	op.Add(b.R, op.Op{Name: "deleteTime", Kind: op.Write, Title: text("Zeitbuchung gelöscht", "Deleted booked time"),
+	op.Add(b.R, op.Op{Name: "deleteTime", Kind: op.Write, Rare: true, Title: text("Zeitbuchung gelöscht", "Deleted booked time"), Does: text("Zeitbuchung löschen", "Delete booked time"),
 		About: "Takes booked time away."},
 		func(ctx context.Context, in documentID) (struct{}, error) {
 			w, err := b.booking(ctx, in.ID)
@@ -421,7 +421,7 @@ func (b *Books) projectOps() {
 			}
 			return struct{}{}, b.DB.Delete(ctx, "worked", w.ID)
 		})
-	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Title: text("Projekt abgerechnet", "Billed a project"),
+	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Rare: true, Title: text("Projekt abgerechnet", "Billed a project"), Does: text("Projekt abrechnen", "Bill a project"),
 		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it."},
 		func(ctx context.Context, in billIn) (DocumentView, error) {
 			away := b.syncProject(ctx, in.Project)
@@ -434,7 +434,7 @@ func (b *Books) projectOps() {
 			}
 			return b.view(ctx, id)
 		})
-	op.Add(b.R, op.Op{Name: "fetchTime", Kind: op.Write, Title: text("Zeiten abgeholt", "Fetched time"),
+	op.Add(b.R, op.Op{Name: "fetchTime", Kind: op.Write, Rare: true, Title: text("Zeiten abgeholt", "Fetched time"), Does: text("Zeiten abholen", "Fetch time"),
 		About: "Fetches the time people booked on projects in the cell's app for working time. It happens by itself every morning and whenever someone looks at projects, so nobody has to ask for it."},
 		func(ctx context.Context, in struct {
 			Project int64 `json:"project,omitempty" jsonschema:"left out: all open ones"`

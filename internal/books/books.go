@@ -88,6 +88,7 @@ func New(k *app.Kit) *Books {
 		b.Post = func(context.Context, mail.Who, mail.Out) error { return nil }
 	}
 	b.shapes()
+	b.names()
 	b.companyOps()
 	b.trustOps()
 	b.accountOps()

@@ -278,7 +278,7 @@ func (b *Books) aboutCosts(ctx context.Context, project, doc int64) (words.T, er
 }
 
 type costsIn struct {
-	ID     int64        `json:"id" jsonschema:"the draft"`
+	ID     int64        `json:"id" jsonschema:"the draft" named:"paper"`
 	Bills  []int64      `json:"bills,omitempty" jsonschema:"which, by the number of the bill; left out: all that are not billed on yet"`
 	Markup *amount.Rate `json:"markup,omitempty" jsonschema:"per cent on top; left out: as the last time for this project"`
 }

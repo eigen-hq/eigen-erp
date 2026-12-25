@@ -18,7 +18,7 @@
   <ul>
     {#each rows as r (r.ref)}<li><a class="lk" href="/{r.ref.replace('expense', 'expenses')}">{r.text}</a><span class="when">{r.due ? t(`fällig ${shortDay(r.due)}`, `due ${shortDay(r.due)}`) : ""}</span><b>{exact(r.sum)}</b></li>{/each}
   </ul>
-  {#if input.prepare}<p>{t("Mit deinem Ja liegt die Überweisung bereit. Abschicken tust du sie bei deiner Bank.", "With your yes the transfer is ready. You send it at your bank.")}</p>{/if}
+  {#if input.prepare !== false}<p>{t("Mit deinem Ja liegt die Überweisung bereit. Abschicken tust du sie bei deiner Bank.", "With your yes the transfer is ready. You send it at your bank.")}</p>{/if}
   <p class="t2">{t("Ein neues Konto ist ein beliebter Trick von Betrügern. Ruf im Zweifel kurz an, unter einer Nummer, die du schon kennst.", "A new account is a favourite trick of fraudsters. If in doubt give them a short call, at a number you already know.")}</p>
 {:else if !d.fault}<div class="wait" style:height="140px"></div>{/if}
 

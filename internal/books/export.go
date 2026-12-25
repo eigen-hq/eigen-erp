@@ -76,10 +76,10 @@ func (b *Books) exportOps() {
 	jobs.Handle(b.Jobs, "export", 1, 1, func(ctx context.Context, in documentID) error { return b.pack(ctx, in.ID) })
 	b.Jobs.Every("exports", time.Hour, b.sweep)
 
-	op.Add(b.R, op.Op{Name: "getExport", Kind: op.Read, Title: text("Daten fürs Finanzamt ansehen", "See the data for the tax office"),
+	op.Add(b.R, op.Op{Name: "getExport", Kind: op.Read, Rare: true, Title: text("Daten fürs Finanzamt ansehen", "See the data for the tax office"),
 		About: "The file with everything for the tax office: whether one is there, how far it is, and where to download it."},
 		func(ctx context.Context, _ app.None) (ExportView, error) { return b.exportView(ctx) })
-	op.Add(b.R, op.Op{Name: "startExport", Kind: op.Write, Admin: true, Counter: "deleteExport", Title: text("Daten fürs Finanzamt zusammengestellt", "Put the data for the tax office together"),
+	op.Add(b.R, op.Op{Name: "startExport", Kind: op.Write, Rare: true, Admin: true, Counter: "deleteExport", Title: text("Daten fürs Finanzamt zusammengestellt", "Put the data for the tax office together"), Does: text("Daten fürs Finanzamt zusammenstellen", "Put the data for the tax office together"),
 		About: "Packs everything of one or more years into one ZIP that can be read without this app: tables of invoices, quotes, bills, payments, bank movements, contacts, contracts, projects, hours, reminders and the log, an index.xml for the auditor's program, and every paper as the file it is. For a tax audit, or when a company wants all its data. It takes seconds to minutes: getExport says when it is ready. Nothing leaves by itself: an admin downloads it and hands it on. An older one is replaced."},
 		func(ctx context.Context, in exportIn) (ExportView, error) {
 			if err := b.startExport(ctx, in); err != nil {
@@ -87,7 +87,7 @@ func (b *Books) exportOps() {
 			}
 			return b.exportView(ctx)
 		})
-	op.Add(b.R, op.Op{Name: "deleteExport", Kind: op.Write, Admin: true, Counter: "startExport", Title: text("Daten fürs Finanzamt gelöscht", "Deleted the file for the tax office"),
+	op.Add(b.R, op.Op{Name: "deleteExport", Kind: op.Write, Rare: true, Admin: true, Counter: "startExport", Title: text("Daten fürs Finanzamt gelöscht", "Deleted the file for the tax office"), Does: text("Daten fürs Finanzamt löschen", "Delete the file for the tax office"),
 		About: "Deletes the file that startExport made, or stops it while it is being made. Only the copy goes, nothing in the app. It also happens by itself after three days."},
 		func(ctx context.Context, _ app.None) (ExportView, error) {
 			l, err := store.All[Export](ctx, b.DB, exportCols)

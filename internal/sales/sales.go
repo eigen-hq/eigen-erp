@@ -5,6 +5,8 @@ package sales
 
 import (
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/vat"
+	"github.com/eigen-hq/eigen-kit/table"
 )
 
 // Kind is what a document is.
@@ -496,8 +499,28 @@ func (d *Day) UnmarshalJSON(b []byte) error {
 		s = s[1 : len(s)-1]
 	}
 	v, err := ParseDay(s)
+	if err != nil {
+		v, err = saidDay(s)
+	}
 	*d = v
 	return err
+}
+
+// twoWays is a day that is another one here than elsewhere: 3/4/2026.
+var twoWays = regexp.MustCompile(`^(0?[1-9]|1[0-2])/(0?[1-9]|1[0-2])/`)
+
+// saidDay reads a day as people and their AIs write it, 29.12.2026 or 29 December 2026, where it can mean only one.
+func saidDay(s string) (Day, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return Day{time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)}, nil
+	}
+	_, number := strconv.Atoi(s)
+	if g := twoWays.FindStringSubmatch(s); number != nil && (g == nil || g[1] == g[2]) {
+		if day, ok := (table.Writing{}).Day(s); ok {
+			return ParseDay(day)
+		}
+	}
+	return Day{}, fmt.Errorf("%q is no exact day, write it as 2026-12-29", s)
 }
 
 // MarshalText and UnmarshalText let a day be a key or a query value.

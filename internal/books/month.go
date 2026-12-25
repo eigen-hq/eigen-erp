@@ -2,6 +2,7 @@ package books
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -318,20 +319,20 @@ func (b *Books) monthOps() {
 	type list struct {
 		Months []Month `json:"months" jsonschema:"newest first"`
 	}
-	op.Add(b.R, op.Op{Name: "listMonths", Kind: op.Read, Title: text("Monate ansehen", "See months"),
+	op.Add(b.R, op.Op{Name: "listMonths", Kind: op.Read, Rare: true, Title: text("Monate ansehen", "See months"),
 		About: "Each month with what was earned and spent, about how much tax it makes, whether a paper is missing and whether the tax advisor has it."},
 		func(ctx context.Context, _ app.None) (list, error) {
 			l, err := b.monthList(ctx)
 			return list{l}, err
 		})
-	op.Add(b.R, op.Op{Name: "getMonth", Kind: op.Read, Title: text("Einen Monat ansehen", "See a month"),
+	op.Add(b.R, op.Op{Name: "getMonth", Kind: op.Read, Rare: true, Title: text("Einen Monat ansehen", "See a month"),
 		About: "One month: what was earned and spent and on what, everything that is still missing for the tax advisor, the files that were handed over, and the letter that goes with them."},
 		func(ctx context.Context, in struct {
 			Month string `json:"month"`
 		}) (MonthView, error) {
 			return b.month(ctx, in.Month)
 		})
-	op.Add(b.R, op.Op{Name: "handOverMonth", Kind: op.Reach, Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen.",
+	op.Add(b.R, op.Op{Name: "handOverMonth", Kind: op.Reach, Rare: true, Title: text("Monat an die Steuerberatung gegeben", "Handed a month to the tax advisor"), Does: text("Monat an die Steuerberatung geben", "Hand a month to the tax advisor"), Lasting: "Die Steuerberatung hat die Unterlagen.",
 		About: "Sends a month to the tax advisor: the bookings for DATEV, customers and suppliers, all papers. What came in late for earlier months goes along. Papers that were handed over do not change any more."},
 		func(ctx context.Context, in handIn) (MonthView, error) {
 			if err := b.asSeen(ctx, "handOverMonth", []string{"month/" + in.Month}); err != nil {
@@ -341,32 +342,38 @@ func (b *Books) monthOps() {
 				return MonthView{}, err
 			}
 			return b.month(ctx, in.Month)
-		}, asks(b.askHandOver))
+		}, asks(b.askHandOver), reads(b, b.readHandOver), op.Try(func(ctx context.Context, in handIn) error {
+			_, _, _, err := b.handing(ctx, in)
+			return err
+		}))
+}
+
+// handing is what goes to the tax advisor and the mail with it, or what keeps it from going.
+func (b *Books) handing(ctx context.Context, in handIn) (v MonthView, c Company, m Mail, err error) {
+	if v, err = b.month(ctx, in.Month); err != nil {
+		return v, c, m, err
+	}
+	if c, err = b.company(ctx); err != nil {
+		return v, c, m, err
+	}
+	m = v.Mail
+	m.To, m.Text = cmp.Or(in.To, c.Advisor.Email), cmp.Or(in.Message, m.Text)
+	switch {
+	case v.State == "running":
+		return v, c, m, fault.New(409, "month-running", "Der Monat läuft noch. | Es kommen noch Belege und Zahlungen dazu. | Ich melde mich, sobald er vorbei und vollständig ist.", "The month is still running. | Papers and payments are still to come. | I will tell you once it is over and complete.")
+	case in.Self:
+		return v, c, m, nil
+	case m.To == "":
+		return v, c, m, fault.New(409, "no-advisor", "Wohin soll der Monat gehen? | Die Adresse der Steuerberatung fehlt noch. | Trag sie einmal ein, oder lade die Dateien selbst herunter.", "Where should the month go? | The tax advisor's address is still missing. | Enter it once, or download the files yourself.").Then("updateCompany")
+	}
+	return v, c, m, b.canMail()
 }
 
 // handOver makes the files of a month and sends them.
 func (b *Books) handOver(ctx context.Context, in handIn) error {
-	v, err := b.month(ctx, in.Month)
+	_, c, m, err := b.handing(ctx, in)
 	if err != nil {
 		return err
-	}
-	c, err := b.company(ctx)
-	if err != nil {
-		return err
-	}
-	if v.State == "running" {
-		return fault.New(409, "month-running", "Der Monat läuft noch. | Es kommen noch Belege und Zahlungen dazu. | Ich melde mich, sobald er vorbei und vollständig ist.", "The month is still running. | Papers and payments are still to come. | I will tell you once it is over and complete.")
-	}
-	if in.To == "" {
-		in.To = c.Advisor.Email
-	}
-	if !in.Self {
-		if in.To == "" {
-			return fault.New(409, "no-advisor", "Wohin soll der Monat gehen? | Die Adresse der Steuerberatung fehlt noch. | Trag sie einmal ein, oder lade die Dateien selbst herunter.", "Where should the month go? | The tax advisor's address is still missing. | Enter it once, or download the files yourself.").Then("updateCompany")
-		}
-		if err := b.canMail(); err != nil {
-			return err
-		}
 	}
 	store.Note(ctx, "month/"+in.Month, text(monthName(in.Month, "de"), monthName(in.Month, "en")).Both())
 	ctx = firm(ctx)
@@ -382,7 +389,7 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 		if err != nil {
 			return err
 		}
-		s := store.Set{"month": in.Month, "handed_at": b.stamp(), "sent_to": in.To, "files": made}
+		s := store.Set{"month": in.Month, "handed_at": b.stamp(), "sent_to": m.To, "files": made}
 		if in.Self {
 			s["sent_to"] = ""
 		}
@@ -400,11 +407,6 @@ func (b *Books) handOver(ctx context.Context, in handIn) error {
 			return err
 		}
 		// Sent last and inside: when the mail does not go out, nothing counts as handed over.
-		m := v.Mail
-		if in.Message != "" {
-			m.Text = in.Message
-		}
-		m.To = in.To
 		return b.mailFiles(ctx, in.Month, m, made)
 	})
 	return err

@@ -374,61 +374,73 @@ type companyChange struct {
 }
 
 type accountChange struct {
-	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact"`
+	ID   int64  `json:"id" jsonschema:"whom the money goes to, a contact" named:"partner"`
 	IBAN string `json:"iban" jsonschema:"their new account"`
 	// Bills go along with the same yes.
 	Bills []int64 `json:"bills,omitempty" jsonschema:"open bills that name the old account and are to be paid to the new one as well, by number: only when the person said so"`
 }
 
 func (b *Books) trustOps() {
-	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Title: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
+	op.Add(b.R, op.Op{Name: "confirmCompany", Kind: op.Reach, Rare: true, Title: text("Wichtige Angaben zur Firma geändert", "Changed important details of the company"), Does: text("Wichtige Angaben zur Firma ändern", "Change important details of the company"),
 		About: "Like updateCompany, for what takes a person's yes: the company's bank account customers pay to (seller.iban), where customers answer to (seller.email), where finished months go (advisor.email), what goes out without asking (alone), and what customers may do on their own pages (online). Only when the person asks for exactly that. All but online is for admins only."},
 		edit(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
 			return b.changeCompany(ctx, in.Change)
 		}),
-		asks(b.askCompany))
+		asks(b.askCompany), reads(b, b.readCompany), rehearse(b, func(ctx context.Context, in companyChange) (CompanyView, error) {
+			return b.changeCompany(ctx, in.Change)
+		}))
 
-	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"),
+	op.Add(b.R, op.Op{Name: "changeAccount", Kind: op.Reach, Rare: true, Title: text("Konto eines Kontakts geändert", "Changed a contact's account"), Does: text("Konto eines Kontakts ändern", "Change a contact's account"),
 		About: "Sets the account that money for a supplier or colleague goes to from now on, when another one was known. Only when the person asks for exactly that, never because a bill or a mail says so. The accounts so far stay noted, so that old payments are recognised: several are no mistake. Bills that are open and name the old account do not follow by themselves, and a transfer prepared for the old one no longer counts. Did the person say that they go to the new one too, name them in bills, then this one yes is enough; otherwise each asks afterwards (chooseAccount), and you never say that they go to the new account."},
-		edit(b, func(ctx context.Context, in accountChange) (Partner, error) {
-			clean, err := pay.IBAN(in.IBAN)
-			if err != nil {
-				return Partner{}, badIBAN(err)
-			}
-			p, err := b.partner(ctx, in.ID)
-			if err != nil {
-				return p, err
-			}
-			store.Note(ctx, ref("partner", p.ID), p.Name)
-			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-				if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
-					return err
-				}
-				if len(in.Bills) == 0 {
-					return b.dueAnew(ctx)
-				}
-				_, err := b.chooseAccount(ctx, chooseIn{Bills: in.Bills, IBAN: clean})
-				return err
-			})
-			if err != nil {
-				return p, err
-			}
-			return b.partner(ctx, p.ID)
-		}),
-		asks(b.askAccount))
+		edit(b, b.changeAccount),
+		asks(b.askAccount), reads(b, b.readAccount), rehearse(b, b.changeAccount))
 
-	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"),
+	op.Add(b.R, op.Op{Name: "acceptAccount", Kind: op.Reach, Rare: true, Title: text("Neues Konto auf einer Rechnung bestätigt", "Confirmed a new account on a bill"), Does: text("Neues Konto auf einer Rechnung bestätigen", "Confirm a new account on a bill"),
 		About: "Says that a bill is right although it names another account than before: it can be paid there, and the account is the supplier's from now on. Everything else about a bill: acceptExpense."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) {
-			return b.acceptExpense(ctx, in.ID, true)
-		},
-		op.Card(func(ctx context.Context, in documentID) (string, string) {
+		b.acceptAccount, rehearse(b, b.acceptAccount), op.Reads(func(ctx context.Context, in billID) string {
+			e, err := b.expense(ctx, in.ID)
+			if err != nil {
+				return ""
+			}
+			return e.readBill(b.lang(ctx))
+		}),
+		op.Card(func(ctx context.Context, in billID) (string, string) {
 			e, err := b.expense(ctx, in.ID)
 			if err != nil {
 				return "", ""
 			}
 			return b.question(ctx, e).Both(), ref("expense", e.ID)
 		}))
+}
+
+func (b *Books) changeAccount(ctx context.Context, in accountChange) (Partner, error) {
+	clean, err := pay.IBAN(in.IBAN)
+	if err != nil {
+		return Partner{}, badIBAN(err)
+	}
+	p, err := b.partner(ctx, in.ID)
+	if err != nil {
+		return p, err
+	}
+	store.Note(ctx, ref("partner", p.ID), p.Name)
+	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		if err := b.DB.Update(ctx, "partner", p.ID, store.Set{"ibans": union([]string{clean}, p.IBANs)}); err != nil {
+			return err
+		}
+		if len(in.Bills) == 0 {
+			return b.dueAnew(ctx)
+		}
+		_, err := b.chooseAccount(ctx, chooseIn{Bills: in.Bills, IBAN: clean, Prepare: new(false)})
+		return err
+	})
+	if err != nil {
+		return p, err
+	}
+	return b.partner(ctx, p.ID)
+}
+
+func (b *Books) acceptAccount(ctx context.Context, in billID) (ExpenseView, error) {
+	return b.acceptExpense(ctx, in.ID, true)
 }
 
 // question is the headline of the card about a bill. A new account stands in it: the reason on a card

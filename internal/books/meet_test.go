@@ -30,6 +30,7 @@ func TestWhoGetsThePaper(t *testing.T) {
 		{`{"name":"E2E-Kunde Nils","email":"NILS@kunde.example"}`, nils, "E2E Kunde Nils, Köln"},
 		{`{"name":"Adler"}`, koeln, "Hotel Adler Köln GmbH, Köln"},
 		{`{"name":"Hotel Adler","street":"Domplatz 1","zip":"50667","city":"Köln"}`, koeln, "Hotel Adler Köln GmbH, Köln"},
+		{`{"name":"Hotel Adler Kiel"}`, 0, "Hotel Adler Kiel, "},
 		{`{"name":"Hotel Adler Bonn GmbH","street":"Markt 2","zip":"53111","city":"Bonn"}`, 0, "Hotel Adler Bonn GmbH, Bonn"},
 		{`{"name":"peter mueller","street":"Ring 5","zip":"50667","city":"Köln"}`, peter, "Peter Müller, Köln"},
 		{`{"name":"Peter Müller","street":"Seestraße 3","zip":"80331","city":"München"}`, 0, "Peter Müller, München"},

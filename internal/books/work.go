@@ -319,6 +319,12 @@ func (b *Books) fromMail(ctx context.Context, address string, m mail.Mail) error
 	return b.saw(ctx, m)
 }
 
+// Guide tells people's own assistants where to begin.
+const Guide = `- This is the company's office: quotes, invoices, bills that came in, payments, VAT, trips and projects. Amounts here are euros (1200.50), not cents.
+- getToday says how things stand. createDocument writes a draft and its gaps say what is missing; sendDocument gives it its number and mails it. A bill or receipt goes in with takeIn or createExpense.
+- Papers, projects and contacts go by the number written on them or by name, everywhere. Sums, tax and due days come from the answers, never from your head.
+- An invoice that went out never changes: cancelInvoice with again takes it back and writes a new draft.`
+
 // Prompt tells the agent who it is here.
 const Prompt = `You run the office of this company: quotes, invoices, bills, payments, projects, and the papers for the tax advisor. You do the work; people decide and look it over.
 

@@ -335,13 +335,13 @@ func (b *Books) job(ctx context.Context, d Document) (*Job, error) {
 }
 
 type billQuoteIn struct {
-	ID    int64        `json:"id"`
+	ID    int64        `json:"id" named:"paper"`
 	Share amount.Rate  `json:"share,omitempty" jsonschema:"per cent of the whole to ask for now, before the work is done; left out: all that is left"`
 	Sum   amount.Cents `json:"sum,omitempty" jsonschema:"instead of share: how much to ask for now, without tax"`
 }
 
 func (b *Books) stepOps() {
-	op.Add(b.R, op.Op{Name: "billQuote", Kind: op.Write, Title: text("Angebot abgerechnet", "Billed a quote"),
+	op.Add(b.R, op.Op{Name: "billQuote", Kind: op.Write, Title: text("Angebot abgerechnet", "Billed a quote"), Does: text("Angebot abrechnen", "Bill a quote"),
 		About: "Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft."},
 		func(ctx context.Context, in billQuoteIn) (DocumentView, error) {
 			id, err := b.billQuote(ctx, in)

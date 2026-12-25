@@ -48,6 +48,7 @@ func main() {
 		Name: "erp", Title: about.Name, Version: version, Migrations: books.Migrations(), UI: ui,
 		Setup:     func(k *app.Kit) error { b = books.New(k); return nil },
 		Prompt:    func(context.Context, *app.Kit) string { return books.Prompt },
+		Guide:     books.Guide,
 		Features:  func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },
 		Public:    func(_ *app.Kit, mux *http.ServeMux) { b.Public(mux); b.Download(mux); b.Sheet(mux) },
 		Demo:      func(ctx context.Context, _ *app.Kit) error { return b.Play(ctx) },

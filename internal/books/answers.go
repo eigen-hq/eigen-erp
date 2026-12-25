@@ -56,7 +56,7 @@ type Answers struct {
 
 func (b *Books) answerOps() {
 	jobs.Handle(b.Jobs, "answer", 1, 4, b.readAnswer)
-	op.Add(b.R, op.Op{Name: "openAnswers", Kind: op.Write, Admin: true, Counter: "closeAnswers", Title: text("Antworten von Kunden werden gelesen", "Reads what customers answer"),
+	op.Add(b.R, op.Op{Name: "openAnswers", Kind: op.Write, Rare: true, Admin: true, Counter: "closeAnswers", Title: text("Antworten von Kunden werden gelesen", "Reads what customers answer"), Does: text("Antworten von Kunden lesen", "Read what customers answer"),
 		About: "Lets the app write from the company's own mail address, such as office@, and read what customers answer to its mails: a yes to a quote, a question, a word about a payment. It leaves all other mail there alone. The address has to be on the company's own mail server."},
 		func(ctx context.Context, _ app.None) (Inbox, error) {
 			if err := b.letWrite(ctx, true); err != nil {
@@ -64,7 +64,7 @@ func (b *Books) answerOps() {
 			}
 			return b.inbox(ctx)
 		})
-	op.Add(b.R, op.Op{Name: "closeAnswers", Kind: op.Write, Admin: true, Counter: "openAnswers", Title: text("Antworten von Kunden werden nicht mehr gelesen", "No longer reads what customers answer"),
+	op.Add(b.R, op.Op{Name: "closeAnswers", Kind: op.Write, Rare: true, Admin: true, Counter: "openAnswers", Title: text("Antworten von Kunden werden nicht mehr gelesen", "No longer reads what customers answer"), Does: text("Antworten von Kunden nicht mehr lesen", "Stop reading what customers answer"),
 		About: "The app stops writing from the company's mail address and reading what customers answer. Answers go on arriving there, for people to read."},
 		func(ctx context.Context, _ app.None) (Inbox, error) {
 			if err := b.letWrite(ctx, false); err != nil {

@@ -67,7 +67,7 @@
       if (e) {
         // Who it was goes along only when it changed: it decides on more than the name.
         const { person: p, name: who, ...rest } = input;
-        const x = await api.updateTrip({ id: e.id, change: { ...rest, ...(p !== old.person ? (p ? { person: p } : { name: who }) : {}) } });
+        const x = await api.updateTrip({ id: e.id, change: { ...rest, project: rest.project as number | undefined, ...(p !== old.person ? (p ? { person: p } : { name: who }) : {}) } });
         saved?.(x);
         tell(t("Neu ausgerechnet.", "Worked out again."), { undo: true });
       } else {

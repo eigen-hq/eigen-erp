@@ -40,10 +40,10 @@ var billName = regexp.MustCompile(`(?i)^(rechnung|buchhaltung|beleg|invoice|bill
 
 func (b *Books) inboxOps() {
 	jobs.Handle(b.Jobs, "mailbox", 1, 3, func(ctx context.Context, _ struct{}) error { return b.collect(ctx) })
-	op.Add(b.R, op.Op{Name: "getInbox", Kind: op.Read, Title: text("Adresse für Rechnungen ansehen", "See the address for bills"),
+	op.Add(b.R, op.Op{Name: "getInbox", Kind: op.Read, Rare: true, Title: text("Adresse für Rechnungen ansehen", "See the address for bills"),
 		About: "The mail addresses suppliers send their bills to, such as invoices@: what arrives there is read by itself. Says too whether one can be set up."},
 		func(ctx context.Context, _ app.None) (Inbox, error) { return b.inbox(ctx) })
-	op.Add(b.R, op.Op{Name: "openInbox", Kind: op.Write, Admin: true, Counter: "closeInbox", Title: text("Rechnungen per Mail angenommen", "Took in bills by mail"),
+	op.Add(b.R, op.Op{Name: "openInbox", Kind: op.Write, Rare: true, Admin: true, Counter: "closeInbox", Title: text("Rechnungen per Mail angenommen", "Took in bills by mail"), Does: text("Rechnungen per Mail annehmen", "Take in bills by mail"),
 		About: "Sets up a mail address for bills on the company's own mail server, such as invoices@, or takes one that is there, and reads what suppliers send to it from then on. People who read it go on doing so."},
 		func(ctx context.Context, in struct {
 			Name string `json:"name" jsonschema:"what stands before the @, such as invoices"`
@@ -57,7 +57,7 @@ func (b *Books) inboxOps() {
 			}
 			return b.inbox(ctx)
 		})
-	op.Add(b.R, op.Op{Name: "closeInbox", Kind: op.Write, Admin: true, Counter: "openInbox", Title: text("Rechnungen per Mail abbestellt", "Stopped taking bills by mail"),
+	op.Add(b.R, op.Op{Name: "closeInbox", Kind: op.Write, Rare: true, Admin: true, Counter: "openInbox", Title: text("Rechnungen per Mail abbestellt", "Stopped taking bills by mail"), Does: text("Rechnungen per Mail abbestellen", "Stop taking bills by mail"),
 		About: "Stops reading an address for bills. The mailbox and the mail in it stay, and so does every bill that came from it."},
 		func(ctx context.Context, in struct {
 			Address string `json:"address"`

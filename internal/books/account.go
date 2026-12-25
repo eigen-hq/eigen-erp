@@ -129,7 +129,7 @@ func (b *Books) askAccounts(ctx context.Context) error {
 			continue
 		}
 		title, why := b.whichAccount(first, names, stale)
-		if err := b.propose(ctx, desk.Proposal{Op: "chooseAccount", Kind: "chooseAccount", Ref: about, Rank: 65}, chooseIn{Bills: bills, IBAN: first.Accounts.Best}, title, why,
+		if err := b.propose(ctx, desk.Proposal{Op: "chooseAccount", Kind: "chooseAccount", Ref: about, Rank: 65}, chooseIn{Bills: bills, IBAN: first.Accounts.Best, Prepare: new(false)}, title, why,
 			text("Ich überweise nichts, solange das offen ist.", "I transfer nothing while this is open.")); err != nil {
 			return err
 		}
@@ -168,8 +168,10 @@ func (b *Books) whichAccount(p Payable, bills []string, stale bool) (title, why 
 type chooseIn struct {
 	Bills   []int64 `json:"bills" jsonschema:"the bills it is for, by number: expenses of one contact that name the same account"`
 	IBAN    string  `json:"iban" jsonschema:"the account the money goes to: the one on the bill or the one the contact has, from listPayables"`
-	Prepare bool    `json:"prepare,omitempty" jsonschema:"true when the person asked for the transfer: it is prepared with the same yes"`
+	Prepare *bool   `json:"prepare,omitempty" jsonschema:"left out: the transfer is prepared with the same yes. false: only the account is settled, and it is prepared when it is due"`
 }
+
+func (in chooseIn) prepares() bool { return in.Prepare == nil || *in.Prepare }
 
 type chosen struct {
 	Payables []Payable `json:"payables" jsonschema:"the bills, as they are to be paid now"`
@@ -225,7 +227,7 @@ func (b *Books) chooseAccount(ctx context.Context, in chooseIn) (chosen, error) 
 		if len(refs) == 0 {
 			return fault.Bad("Um welche Rechnung geht es? | Es ist keine genannt. | Wähl mindestens eine.", "Which bill is it about? | None is named. | Pick at least one.")
 		}
-		if in.Prepare {
+		if in.prepares() {
 			batch, err := b.prepare(ctx, refs, sales.Day{})
 			if err != nil {
 				return err
@@ -241,7 +243,7 @@ func (b *Books) chooseAccount(ctx context.Context, in chooseIn) (chosen, error) 
 				out.Payables = append(out.Payables, p)
 			}
 		}
-		if in.Prepare {
+		if in.prepares() {
 			return b.askAccounts(ctx)
 		}
 		return b.payDue(ctx) // it can be paid now, so it goes to the others that are due
@@ -250,10 +252,10 @@ func (b *Books) chooseAccount(ctx context.Context, in chooseIn) (chosen, error) 
 }
 
 func (b *Books) accountOps() {
-	op.Add(b.R, op.Op{Name: "chooseAccount", Kind: op.Reach, Title: text("Konto für eine Zahlung gewählt", "Picked the account for a payment"),
-		About: "For bills whose payable has accounts: the bill names another account than the contact has, and only the person says which one counts. Show both, recommend the one a person confirmed last, never decide it yourself. It holds for these bills only and for everything about them: card, QR code and the file for the bank. Did they ask for the transfer, say prepare, and the same yes prepares it."},
+	op.Add(b.R, op.Op{Name: "chooseAccount", Kind: op.Reach, Rare: true, Title: text("Konto für eine Zahlung gewählt", "Picked the account for a payment"), Does: text("Konto für eine Zahlung wählen", "Pick the account for a payment"),
+		About: "For bills whose payable has accounts: the bill names another account than the contact has, and only the person says which one counts. Show both, recommend the one a person confirmed last, never decide it yourself. It holds for these bills only and for everything about them: card, QR code and the file for the bank. The same yes prepares the transfer."},
 		edit(b, b.chooseAccount),
-		asks(b.askChoice))
+		asks(b.askChoice), reads(b, b.readChoice), rehearse(b, b.chooseAccount))
 }
 
 // atTheBank keeps a transfer that is on its way from being made out once more.

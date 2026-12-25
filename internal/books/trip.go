@@ -38,10 +38,10 @@ type TripView struct {
 }
 
 func (b *Books) tripOps() {
-	op.Add(b.R, op.Op{Name: "createTrip", Kind: op.Write, Title: text("Reise eingetragen", "Entered a trip"),
+	op.Add(b.R, op.Op{Name: "createTrip", Kind: op.Write, Rare: true, Title: text("Reise eingetragen", "Entered a trip"), Does: text("Reise eintragen", "Enter a trip"),
 		About: "Someone was on the road for the company, such as \"Tuesday with my own car to Weber in Bonn, 64 km there and back\" or \"Monday 7 to Wednesday 18 in Munich\". It works out the money for kilometres in their own vehicle and for meals away from home by the German tax rules, writes a slip for the tax advisor and enters it as money that person gets back. Receipts of the trip, such as train, hotel or parking, are handed in on their own with takeIn. For a trip of one day ask for the hours: over eight there is money for meals."},
 		func(ctx context.Context, in TripInfo) (ExpenseView, error) { return b.saveTrip(ctx, Expense{}, in) })
-	op.Add(b.R, op.Op{Name: "updateTrip", Kind: op.Write, Title: text("Reise geändert", "Changed a trip"),
+	op.Add(b.R, op.Op{Name: "updateTrip", Kind: op.Write, Rare: true, Title: text("Reise geändert", "Changed a trip"), Does: text("Reise ändern", "Change a trip"),
 		About: "Corrects a trip: days, hours, kilometres, meals somebody else paid, who it was. Only what you name changes; the money is worked out again and the slip written anew. To take a trip out, use discardExpense."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64           `json:"id" jsonschema:"the expense it became"`
@@ -70,7 +70,7 @@ func (b *Books) tripOps() {
 			}
 			return b.saveTrip(ctx, e, info)
 		}))
-	op.Add(b.R, op.Op{Name: "previewTrip", Kind: op.Read, Title: text("Reise ausgerechnet", "Worked out a trip"),
+	op.Add(b.R, op.Op{Name: "previewTrip", Kind: op.Read, Rare: true, Title: text("Reise ausgerechnet", "Worked out a trip"),
 		About: "Works out what someone would get back for a trip, line by line, without entering it."},
 		func(ctx context.Context, in struct {
 			TripInfo

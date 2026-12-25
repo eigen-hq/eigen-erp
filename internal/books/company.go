@@ -233,7 +233,7 @@ func (b *Books) companyOps() {
 			}
 			return v, err
 		})
-	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Title: text("Angaben zur Firma geändert", "Changed the company's details"),
+	op.Add(b.R, op.Op{Name: "updateCompany", Kind: op.Write, Rare: true, Title: text("Angaben zur Firma geändert", "Changed the company's details"), Does: text("Angaben zur Firma ändern", "Change the company's details"),
 		About: "Changes what is said about the company or how it wants things done. Only what you name changes. Another bank account of the company, another address for finished months, what goes out without asking and what customers may do online take a person's yes: use confirmCompany for those. The bank account, that address, what goes out without asking and the number patterns are for admins only."},
 		edit(b, func(ctx context.Context, in struct {
 			Change Patch[Company] `json:"change"`
@@ -241,35 +241,37 @@ func (b *Books) companyOps() {
 			return b.changeCompany(ctx, in.Change)
 		}))
 
-	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Reach, Admin: true, Title: text("Nächste Nummer festgelegt", "Set the next number"),
+	op.Add(b.R, op.Op{Name: "setNextNumber", Kind: op.Reach, Rare: true, Admin: true, Title: text("Nächste Nummer festgelegt", "Set the next number"), Does: text("Nächste Nummer festlegen", "Set the next number"),
 		About: "Sets the count the next invoice, quote or project gets, for a company that wrote papers elsewhere before. It never goes back behind a number already given."},
-		func(ctx context.Context, in nextNumber) (CompanyView, error) {
-			c, err := b.company(ctx)
-			if err != nil {
-				return CompanyView{}, err
-			}
-			name, _ := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
-			last, err := b.last(ctx, name)
-			if err != nil {
-				return CompanyView{}, err
-			}
-			if in.Next <= last {
-				return CompanyView{}, fault.New(409, "number-used",
-					"Diese Nummer ist schon vergeben. | Rechnungsnummern dürfen nie zweimal vorkommen. | Nimm eine höhere.",
-					"This number is already taken. | Invoice numbers may never come up twice. | Pick a higher one.")
-			}
-			_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
-			store.Note(ctx, "company", write(in.Next))
-			if _, _, err := b.DB.Exec(ctx, `INSERT INTO counter (name, last) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET last=excluded.last`, name, in.Next-1); err != nil {
-				return CompanyView{}, err
-			}
-			return b.companyView(ctx)
-		}, asks(b.askNumber))
+		b.setNextNumber, asks(b.askNumber), rehearse(b, b.setNextNumber))
 }
 
 type nextNumber struct {
 	Kind string `json:"kind" jsonschema:"invoice, quote or project"`
 	Next int    `json:"next" jsonschema:"the count only, such as 118"`
+}
+
+func (b *Books) setNextNumber(ctx context.Context, in nextNumber) (CompanyView, error) {
+	c, err := b.company(ctx)
+	if err != nil {
+		return CompanyView{}, err
+	}
+	name, _ := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
+	last, err := b.last(ctx, name)
+	if err != nil {
+		return CompanyView{}, err
+	}
+	if in.Next <= last {
+		return CompanyView{}, fault.New(409, "number-used",
+			"Diese Nummer ist schon vergeben. | Rechnungsnummern dürfen nie zweimal vorkommen. | Nimm eine höhere.",
+			"This number is already taken. | Invoice numbers may never come up twice. | Pick a higher one.")
+	}
+	_, write := counterOf(c.Numbers.of(in.Kind), in.Kind, b.Today())
+	store.Note(ctx, "company", write(in.Next))
+	if _, _, err := b.DB.Exec(ctx, `INSERT INTO counter (name, last) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET last=excluded.last`, name, in.Next-1); err != nil {
+		return CompanyView{}, err
+	}
+	return b.companyView(ctx)
 }
 
 // changeCompany keeps what is new about the company.

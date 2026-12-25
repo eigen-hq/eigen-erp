@@ -254,7 +254,7 @@ func (b *Books) priceOps() {
 			l = slices.DeleteFunc(l, func(p Price) bool { return !p.has(in.Text) })
 			return list{l[:min(len(l), 500)]}, nil
 		})
-	op.Add(b.R, op.Op{Name: "savePrices", Kind: op.Write, Title: text("Preise geändert", "Changed prices"),
+	op.Add(b.R, op.Op{Name: "savePrices", Kind: op.Write, Rare: true, Title: text("Preise geändert", "Changed prices"), Does: text("Preise ändern", "Change prices"),
 		About: "Sets what the company takes for something from now on: one price or a whole price list at once. The same name and unit replaces the price there is. Papers that are out and contracts stay as they are."},
 		edit(b, func(ctx context.Context, in struct {
 			Prices []PriceInfo `json:"prices"`
@@ -273,7 +273,7 @@ func (b *Books) priceOps() {
 			l, err := b.prices(ctx, 0)
 			return list{l}, err
 		}))
-	op.Add(b.R, op.Op{Name: "dropPrice", Kind: op.Write, Title: text("Von der Preisliste genommen", "Took off the price list"),
+	op.Add(b.R, op.Op{Name: "dropPrice", Kind: op.Write, Rare: true, Title: text("Von der Preisliste genommen", "Took off the price list"), Does: text("Von der Preisliste nehmen", "Take off the price list"),
 		About: "Takes something off the price list, so it is not suggested any more. Setting its price brings it back."},
 		edit(b, func(ctx context.Context, in struct {
 			Title string `json:"title"`
@@ -289,7 +289,7 @@ func (b *Books) priceOps() {
 		Prices []Raised `json:"prices" jsonschema:"each before and after"`
 		Once   int      `json:"once,omitempty" jsonschema:"how many prices stay as they were because they stood on one paper only: say so"`
 	}
-	op.Add(b.R, op.Op{Name: "raisePrices", Kind: op.Write, Title: text("Preise angepasst", "Adjusted the prices"),
+	op.Add(b.R, op.Op{Name: "raisePrices", Kind: op.Write, Rare: true, Title: text("Preise angepasst", "Adjusted the prices"), Does: text("Preise anpassen", "Adjust the prices"),
 		About: "Raises or lowers all prices of the list by so many per cent, or only those with certain words. What stood on one paper only stays as it was unless once is set, and so do papers that are out and contracts. The price of an hour is with the company's terms (updateCompany). Use look first to see what would come out."},
 		edit(b, func(ctx context.Context, in struct {
 			Percent amount.Rate  `json:"percent" jsonschema:"3 is three per cent more, -5 five per cent less"`

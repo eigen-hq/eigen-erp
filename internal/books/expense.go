@@ -200,7 +200,7 @@ func (b *Books) expenseOps() {
 		Person  int64   `json:"person,omitempty" jsonschema:"who paid it for the company, a contact with staff set"`
 		Note    string  `json:"note,omitempty"`
 	}
-	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"),
+	op.Add(b.R, op.Op{Name: "takeIn", Kind: op.Write, Later: true, Title: text("Papiere angenommen", "Took in papers"), Does: text("Papiere annehmen", "Take in papers"),
 		About: "Takes files that were uploaded: bills, receipts, photos of them, e-invoices and bank statements. It sees by itself what each one is, reads, checks and sorts it, which takes a few seconds; getExpense then shows the result."},
 		func(ctx context.Context, in takeIn) (taken, error) {
 			var out taken
@@ -225,8 +225,8 @@ func (b *Books) expenseOps() {
 		})
 	op.Add(b.R, op.Op{Name: "getExpense", Kind: op.Read, Title: text("Ausgabe ansehen", "See an expense"),
 		About: "One bill or receipt: what it says, what we noticed about it, how it was or will be paid."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) { return b.expenseView(ctx, in.ID) })
-	op.Add(b.R, op.Op{Name: "createExpense", Kind: op.Write, Title: text("Ausgabe eingetragen", "Entered an expense"),
+		func(ctx context.Context, in billID) (ExpenseView, error) { return b.expenseView(ctx, in.ID) })
+	op.Add(b.R, op.Op{Name: "createExpense", Kind: op.Write, Title: text("Ausgabe eingetragen", "Entered an expense"), Does: text("Ausgabe eintragen", "Enter an expense"),
 		About: "Enters an expense there is no file for, such as a parking meter that gave no receipt. With a file use takeIn, for kilometres and days on the road createTrip."},
 		func(ctx context.Context, in ExpenseInfo) (ExpenseView, error) {
 			if err := badCoin(in.Currency); err != nil {
@@ -253,10 +253,10 @@ func (b *Books) expenseOps() {
 			b.matchSoon(ctx)
 			return b.expenseView(ctx, id)
 		})
-	op.Add(b.R, op.Op{Name: "updateExpense", Kind: op.Write, Title: text("Ausgabe geändert", "Changed an expense"),
+	op.Add(b.R, op.Op{Name: "updateExpense", Kind: op.Write, Title: text("Ausgabe geändert", "Changed an expense"), Does: text("Ausgabe ändern", "Change an expense"),
 		About: "Corrects what was read from a bill or receipt, or says what it was for, how it was paid, for which project. Only what you name changes. What is said about a supplier's category is remembered for the next one. A business meal needs occasion and guests: ask for them when they are missing. A trip is changed with updateTrip."},
 		edit(b, func(ctx context.Context, in struct {
-			ID     int64              `json:"id"`
+			ID     int64              `json:"id" named:"bill"`
 			Change Patch[ExpenseInfo] `json:"change"`
 		}) (ExpenseView, error) {
 			e, err := b.expense(ctx, in.ID)
@@ -311,15 +311,15 @@ func (b *Books) expenseOps() {
 			return b.expenseView(ctx, in.ID)
 		}))
 
-	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Title: text("Ausgabe geprüft", "Checked an expense"),
-		About: "Says that what was noticed about a bill is all right after all, so it can be paid. When it names another account than before, use acceptAccount."},
-		func(ctx context.Context, in documentID) (ExpenseView, error) {
+	op.Add(b.R, op.Op{Name: "acceptExpense", Kind: op.Write, Decides: true, Title: text("Ausgabe geprüft", "Checked an expense"), Does: text("Sagen, dass ein Beleg stimmt", "Say that a bill is right"),
+		About: "Says that what was noticed about a bill is all right after all, so it can be paid. The person decides that: they are asked, or the card about it waits on the stack. When it names another account than before, use acceptAccount."},
+		func(ctx context.Context, in billID) (ExpenseView, error) {
 			return b.acceptExpense(ctx, in.ID, false)
 		})
-	op.Add(b.R, op.Op{Name: "discardExpense", Kind: op.Write, Title: text("Beleg aussortiert", "Set a paper aside"),
+	op.Add(b.R, op.Op{Name: "discardExpense", Kind: op.Write, Title: text("Beleg aussortiert", "Set a paper aside"), Does: text("Beleg aussortieren", "Set a paper aside"),
 		About: "The paper is not ours, came twice or is no bill: it leaves the books. The file stays."},
 		func(ctx context.Context, in struct {
-			ID     int64  `json:"id"`
+			ID     int64  `json:"id" named:"bill"`
 			Reason string `json:"reason,omitempty"`
 		}) (struct{}, error) {
 			e, err := b.expense(ctx, in.ID)
@@ -344,7 +344,7 @@ func (b *Books) expenseOps() {
 				return b.drop(ctx, ref("expense", e.ID))
 			})
 		})
-	op.Add(b.R, op.Op{Name: "listCategories", Kind: op.Read, Title: text("Arten von Ausgaben", "Kinds of expenses"),
+	op.Add(b.R, op.Op{Name: "listCategories", Kind: op.Read, Rare: true, Title: text("Arten von Ausgaben", "Kinds of expenses"),
 		About: "The kinds of cost an expense can be, and what money without a paper can be for."},
 		func(ctx context.Context, _ struct{}) (Kinds, error) {
 			var k Kinds
@@ -522,16 +522,27 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 	if !account && e.newAccount() != "" {
 		return ExpenseView{}, needsYes("acceptAccount")
 	}
-	if byAI(ctx) {
-		return ExpenseView{}, fault.New(403, "needs-yes",
-			"Das sieht sich ein Mensch an. | An dem Beleg stimmt etwas nicht. | Die Karte dazu liegt schon auf dem Stapel.",
-			"A person looks at this. | Something about this bill is off. | The card about it is on the stack already: show it.")
+	if e.ReadBy == "" {
+		return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
 	}
-	if e.Doc.Abroad() && e.ReadBy != "" && !e.ours() && !e.Doc.Foreign.Final() {
-		// Nobody will tell us better what it cost, so the estimate a person agreed to stands.
-		if e.Doc.Gross == 0 {
-			return ExpenseView{}, needEuros(e.Doc, "updateExpense")
+	guess := e.Doc.Abroad() && !e.ours() && !e.Doc.Foreign.Final()
+	if guess && e.Doc.Gross == 0 {
+		return ExpenseView{}, needEuros(e.Doc, "updateExpense")
+	}
+	if byAI(ctx) {
+		if !op.CanAsk(ctx) {
+			return ExpenseView{}, fault.New(403, "needs-yes",
+				"Das sieht sich ein Mensch an. | An dem Beleg stimmt etwas nicht. | Die Karte dazu liegt schon auf dem Stapel.",
+				"A person looks at this. | Something about this bill is off. | The card about it is on the stack already: show it.")
 		}
+		l := b.lang(ctx)
+		if err := op.Asked(ctx, op.Question{Title: words.Read(b.question(ctx, e).Both(), l), Text: e.readBill(l)}); err != nil {
+			return ExpenseView{}, err
+		}
+		ctx = op.Granted(who.As(ctx, who.Page))
+	}
+	if guess {
+		// Nobody will tell us better what it cost, so the estimate a person agreed to stands.
 		e.Doc.Foreign.Euros = e.Doc.Gross
 		e.Doc = e.Doc.Euros(expense.Said, e.Doc.Gross, 0)
 	}
@@ -549,9 +560,6 @@ func (b *Books) acceptExpense(ctx context.Context, id int64, account bool) (Expe
 		}
 	}
 	store.Note(ctx, ref("expense", e.ID), b.billName(ctx, e))
-	if e.ReadBy == "" {
-		return ExpenseView{}, fault.New(409, "unread", "Das hat noch niemand gelesen. | Betrag und Datum fehlen. | Trag sie ein, dann ist es erledigt.", "Nobody has read this yet. | Sum and date are missing. | Enter them, then it is done.").Then("updateExpense")
-	}
 	if err := b.DB.Update(ctx, "expense", e.ID, store.Set{"state": fine, "findings": e.Findings, "doc": e.Doc}); err != nil {
 		return ExpenseView{}, err
 	}

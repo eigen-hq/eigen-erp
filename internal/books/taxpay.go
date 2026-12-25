@@ -639,7 +639,7 @@ func (b *Books) dropTransfers(ctx context.Context, p taxPeriod, states ...string
 }
 
 func (b *Books) taxPayOps() {
-	op.Add(b.R, op.Op{Name: "settleVat", Kind: op.Write, Title: text("Umsatzsteuer als bezahlt notiert", "Noted the VAT as paid"),
+	op.Add(b.R, op.Op{Name: "settleVat", Kind: op.Write, Rare: true, Title: text("Umsatzsteuer als bezahlt notiert", "Noted the VAT as paid"), Does: text("Umsatzsteuer als bezahlt notieren", "Note the VAT as paid"),
 		About: "Notes that the VAT of a month, a quarter or the special advance is paid, for when it did not go through an account the app sees. Only when the person said so. Usually it is not needed: the app sees it on the statement."},
 		edit(b, func(ctx context.Context, in struct {
 			Period string `json:"period" jsonschema:"such as 2026-11, 2026-Q4 or 2027-advance"`

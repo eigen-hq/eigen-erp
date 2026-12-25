@@ -113,10 +113,10 @@ func howtoWords(keys []string, lang string) []string {
 
 func (b *Books) howtoOps() {
 	b.Jobs.Daily("howto", 5, -1, b.keepHowto)
-	op.Add(b.R, op.Op{Name: "getHowto", Kind: op.Read, Title: text("Verfahrensdokumentation ansehen", "See how papers are handled"),
+	op.Add(b.R, op.Op{Name: "getHowto", Kind: op.Read, Rare: true, Title: text("Verfahrensdokumentation ansehen", "See how papers are handled"),
 		About: "The paper the tax office wants from every company (Verfahrensdokumentation, GoBD): how invoices and bills come in, are read, checked, kept and handed over. The app writes it by itself from the company's settings. Answers its versions as PDF files, what changed in each, and what the company still has to settle itself."},
 		func(ctx context.Context, _ app.None) (HowtoView, error) { return b.howto(ctx) })
-	op.Add(b.R, op.Op{Name: "writeHowto", Kind: op.Write, Lasting: "Jede Fassung bleibt liegen, weil sie zeigt, wie es damals war.", Title: text("Verfahrensdokumentation geschrieben", "Wrote down how papers are handled"),
+	op.Add(b.R, op.Op{Name: "writeHowto", Kind: op.Write, Rare: true, Lasting: "Jede Fassung bleibt liegen, weil sie zeigt, wie es damals war.", Title: text("Verfahrensdokumentation geschrieben", "Wrote down how papers are handled"), Does: text("Verfahrensdokumentation schreiben", "Write down how papers are handled"),
 		About: "Writes a new version of the Verfahrensdokumentation right away, when something in it changed. Nothing changed: the newest one stays as it is. It also happens by itself every morning."},
 		func(ctx context.Context, _ app.None) (HowtoView, error) {
 			c, err := b.company(ctx)

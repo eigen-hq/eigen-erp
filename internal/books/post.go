@@ -179,9 +179,12 @@ const fullTries, fullWait = 3, 24 * time.Hour
 
 func (b *Books) postOps() {
 	jobs.Handle(b.Jobs, "once-more", 1, 5, b.onceMore)
-	op.Add(b.R, op.Op{Name: "sendAgain", Kind: op.Reach, Lasting: "Die Mail ist unterwegs.", Title: text("Mail noch einmal verschickt", "Sent a mail again"),
+	op.Add(b.R, op.Op{Name: "sendAgain", Kind: op.Reach, Rare: true, Lasting: "Die Mail ist unterwegs.", Title: text("Mail noch einmal verschickt", "Sent a mail again"), Does: text("Mail noch einmal schicken", "Send a mail again"),
 		About: "Sends a mail that did not arrive once more, word for word: a paper, a reminder, or a month for the tax advisor. With another address it goes there, and the customer keeps the new one instead of the wrong one; without one it goes where it went before. getDocument lists the mails and why one came back."},
-		b.sendAgain, asks(b.askAgain))
+		b.sendAgain, asks(b.askAgain), reads(b, b.readAgain), op.Try(func(ctx context.Context, in againIn) error {
+			_, _, _, err := b.canRepeat(ctx, in)
+			return err
+		}))
 }
 
 type againIn struct {
@@ -281,48 +284,55 @@ func (b *Books) talking(ctx context.Context) (quiet, lost map[string]bool, err e
 	return quiet, lost, err
 }
 
-// sendAgain is a person's way out of a mail that came back.
-func (b *Books) sendAgain(ctx context.Context, in againIn) (Sent, error) {
-	b.once.Lock()
-	defer b.once.Unlock()
-	p, err := b.sent(ctx, in.ID)
-	if err != nil {
-		return p, err
+// canRepeat is a mail that did not arrive, whose it is and where it goes now, or what keeps it from going.
+func (b *Books) canRepeat(ctx context.Context, in againIn) (p Sent, customer Partner, to string, err error) {
+	if p, err = b.sent(ctx, in.ID); err != nil {
+		return p, customer, to, err
 	}
 	if p.Again {
-		return p, fault.New(409, "sent-already", "Diese Mail ging schon noch einmal hinaus. | | Du musst nichts weiter tun.", "This mail went out once more already. | | There is nothing left to do.")
+		return p, customer, to, fault.New(409, "sent-already", "Diese Mail ging schon noch einmal hinaus. | | Du musst nichts weiter tun.", "This mail went out once more already. | | There is nothing left to do.")
 	}
 	if err := b.canMail(); err != nil {
-		return p, err
+		return p, customer, to, err
 	}
-	to := strings.ToLower(strings.TrimSpace(in.To))
-	var customer Partner
+	to = strings.ToLower(strings.TrimSpace(in.To))
 	if id, ok := refID(p.Ref, "document"); ok {
 		d, err := b.document(ctx, id)
 		if err != nil {
-			return p, err
+			return p, customer, to, err
 		}
 		if d.Partner != 0 {
 			if customer, err = b.partner(ctx, d.Partner); err != nil {
-				return p, err
+				return p, customer, to, err
 			}
 		}
 		to = cmp.Or(to, p.To)
 	} else { // a month goes to the tax advisor and nowhere else
 		c, err := b.company(ctx)
 		if err != nil {
-			return p, err
+			return p, customer, to, err
 		}
 		to = strings.ToLower(c.Advisor.Email)
 	}
 	if !address(to) {
-		return p, fault.Bad("Das ist keine Mailadresse. | | Prüf sie bitte noch einmal.", "This is not a mail address. | | Please check it once more.")
+		return p, customer, to, fault.Bad("Das ist keine Mailadresse. | | Prüf sie bitte noch einmal.", "This is not a mail address. | | Please check it once more.")
 	}
 	if now := strings.ToLower(customer.Party.Email); p.Back == "gone" && to == p.To && now != "" && now != to {
-		return p, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. Beim Kunden steht inzwischen "+now+". | Nimm die.", "It will not arrive there either. | There is no address "+to+". The customer has "+now+" by now. | Take that one.").Then("sendAgain")
+		return p, customer, to, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. Beim Kunden steht inzwischen "+now+". | Nimm die.", "It will not arrive there either. | There is no address "+to+". The customer has "+now+" by now. | Take that one.").Then("sendAgain")
 	}
 	if p.Back == "gone" && to == p.To {
-		return p, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. | Trag eine andere ein.", "It will not arrive there either. | There is no address "+to+". | Enter another one.").Then("savePartner")
+		return p, customer, to, fault.New(409, "same-address", "Dort kommt sie wieder nicht an. | Die Adresse "+to+" gibt es nicht. | Trag eine andere ein.", "It will not arrive there either. | There is no address "+to+". | Enter another one.").Then("savePartner")
+	}
+	return p, customer, to, nil
+}
+
+// sendAgain is a person's way out of a mail that came back.
+func (b *Books) sendAgain(ctx context.Context, in againIn) (Sent, error) {
+	b.once.Lock()
+	defer b.once.Unlock()
+	p, customer, to, err := b.canRepeat(ctx, in)
+	if err != nil {
+		return p, err
 	}
 	all := []Sent{p}
 	if p.Kind == mailMonth { // a big month goes in several mails: all that did not arrive, which is each of them where nobody lives

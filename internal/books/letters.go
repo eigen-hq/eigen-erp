@@ -67,7 +67,7 @@ type OrderView struct {
 }
 
 type deliveryIn struct {
-	ID    int64             `json:"id" jsonschema:"the accepted quote or the invoice"`
+	ID    int64             `json:"id" jsonschema:"the accepted quote or the invoice" named:"paper"`
 	Day   sales.Day         `json:"day,omitzero" jsonschema:"the day it is delivered; today when left out"`
 	Lines []paper.Delivered `json:"lines,omitempty" jsonschema:"what is delivered, when it is not everything; left out: all lines but time and travel"`
 }
@@ -75,17 +75,20 @@ type deliveryIn struct {
 func (b *Books) letterOps() {
 	op.Add(b.R, op.Op{Name: "getOrder", Kind: op.Read, Title: text("Auftragsbestätigung ansehen", "See an order confirmation"),
 		About: "The written confirmation of an accepted quote (Auftragsbestätigung) and its mail, as they would go out now."},
-		func(ctx context.Context, in documentID) (OrderView, error) {
+		func(ctx context.Context, in paperID) (OrderView, error) {
 			_, o, c, m, err := b.order(ctx, sendIn{ID: in.ID})
 			if err != nil {
 				return OrderView{}, err
 			}
 			return OrderView{Page: b.page(c, o.Read), Mail: m}, nil
 		})
-	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"),
+	op.Add(b.R, op.Op{Name: "confirmOrder", Kind: op.Reach, Rare: true, Lasting: "Die Bestätigung ist beim Kunden.", Title: text("Auftrag bestätigt", "Confirmed an order"), Does: text("Auftrag bestätigen", "Confirm an order"),
 		About: "Mails a customer the written confirmation of their order (Auftragsbestätigung): what they took of an accepted quote, with prices, as a PDF. Whoever accepted on their own page got one already. Leave out subject and text for the usual ones."},
-		b.confirmOrder, asks(b.askOrder))
-	op.Add(b.R, op.Op{Name: "writeDelivery", Kind: op.Write, Title: text("Lieferschein geschrieben", "Wrote a delivery note"),
+		b.confirmOrder, asks(b.askOrder), reads(b, b.readOrder), op.Try(func(ctx context.Context, in sendIn) error {
+			_, _, _, _, err := b.canConfirm(ctx, in)
+			return err
+		}))
+	op.Add(b.R, op.Op{Name: "writeDelivery", Kind: op.Write, Rare: true, Title: text("Lieferschein geschrieben", "Wrote a delivery note"), Does: text("Lieferschein schreiben", "Write a delivery note"),
 		About: "Writes a delivery note (Lieferschein) for an accepted quote or an invoice: what is handed over, without prices, with a place to sign. It is kept with the paper as a PDF to print; nothing is sent."},
 		b.writeDelivery)
 }
@@ -126,27 +129,33 @@ func (b *Books) order(ctx context.Context, in sendIn) (d Document, o paper.Order
 	return
 }
 
+// canConfirm is the confirmation, or what keeps it from going out.
+func (b *Books) canConfirm(ctx context.Context, in sendIn) (Document, paper.Order, Company, Mail, error) {
+	d, o, c, m, err := b.order(ctx, in)
+	if err != nil {
+		return d, o, c, m, err
+	}
+	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM letter WHERE document=? AND kind=? AND day=? AND sent_to=?`, d.ID, letterOrder, o.Day.String(), m.To)
+	if err != nil {
+		return d, o, c, m, err
+	}
+	if n > 0 {
+		return d, o, c, m, fault.New(409, "confirmed-today", "Dieser Auftrag ist heute schon bestätigt worden. | Eine zweite Bestätigung würde nur verwirren. | Beim Angebot liegt die, die hinausging.", "This order was confirmed today already. | A second confirmation would only confuse. | The one that went out is with the quote.")
+	}
+	if m.To == "" {
+		return d, o, c, m, noAddress(d.Doc.Buyer.Name)
+	}
+	return d, o, c, m, b.canMail()
+}
+
 func (b *Books) confirmOrder(ctx context.Context, in sendIn) (DocumentView, error) {
 	b.once.Lock()
 	defer b.once.Unlock()
 	if err := b.asSeen(ctx, "confirmOrder", []string{ref("document", in.ID)}, in.ID); err != nil {
 		return DocumentView{}, err
 	}
-	d, o, c, m, err := b.order(ctx, in)
+	d, o, c, m, err := b.canConfirm(ctx, in)
 	if err != nil {
-		return DocumentView{}, err
-	}
-	n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM letter WHERE document=? AND kind=? AND day=? AND sent_to=?`, d.ID, letterOrder, o.Day.String(), m.To)
-	if err != nil {
-		return DocumentView{}, err
-	}
-	if n > 0 {
-		return DocumentView{}, fault.New(409, "confirmed-today", "Dieser Auftrag ist heute schon bestätigt worden. | Eine zweite Bestätigung würde nur verwirren. | Beim Angebot liegt die, die hinausging.", "This order was confirmed today already. | A second confirmation would only confuse. | The one that went out is with the quote.")
-	}
-	if m.To == "" {
-		return DocumentView{}, noAddress(d.Doc.Buyer.Name)
-	}
-	if err := b.canMail(); err != nil {
 		return DocumentView{}, err
 	}
 	pdf, err := o.PDF(b.look(ctx, c))
