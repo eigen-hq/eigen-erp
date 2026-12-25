@@ -36,6 +36,7 @@ func (b *Books) work() {
 	r.Daily("unbilled", 7, -1, b.billMonth)
 	r.Daily("reminders", 8, -1, b.chase)
 	r.Daily("quotes", 9, -1, b.askAll)
+	r.Daily("drafts", 9, -1, b.wakeDrafts)
 	r.Daily("payments", 8, -1, b.payDue)
 	r.Daily("months", 8, -1, b.closeMonths)
 	r.Daily("vat", 8, -1, b.remindVat)

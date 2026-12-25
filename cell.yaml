@@ -107,6 +107,7 @@ spec:
       - { app: hr }
   mcp:
     path: /mcp
+    waiting: listWaiting
   health:
     path: /healthz
     timeoutSeconds: 120

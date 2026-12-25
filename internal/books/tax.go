@@ -624,6 +624,14 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 		note(text("Ohne Umsatzsteuer hinausgegangen, obwohl sie für diese Arbeit schon fällig ist: "+strings.Join(bare, ", ")+". Schreibt die Rechnung neu, dann zählt sie hier mit.",
 			"This went out without VAT, though the work needs it already: "+strings.Join(bare, ", ")+". Write the invoice again, then it counts here."))
 	}
+	if v.State == "open" {
+		if first, err := b.firstDay(ctx); err != nil {
+			return v, err
+		} else if first.IsZero() || first.After(p.To.Time) {
+			note(text("Aus dieser Zeit steht hier noch nichts. Habt ihr sie schon anderswo gemeldet, ist nichts zu tun. Sonst fehlen hier noch eure Rechnungen und Belege.",
+				"There is nothing here from this time yet. If you reported it elsewhere, nothing is left to do. Otherwise your invoices and bills are still missing here."))
+		}
+	}
 	if v.State == "open" && v.Self {
 		if v.Handed, err = b.handedOver(ctx, p); err != nil {
 			return v, err
@@ -652,7 +660,7 @@ func (b *Books) vatView(ctx context.Context, c Company, p taxPeriod, box vat.Box
 		slices.SortStableFunc(v.Behind, func(x, y VatPaper) int { return cmp.Compare(x.Day, y.Day) })
 	}
 	if v.State == "open" || v.State == "filed" || v.State == "changed" {
-		v.Site, v.File = elster.Form, vatFile(c)
+		v.Site, v.File = elster.Form, vatFile(ctx, c)
 	}
 	if v.Pay, err = b.vatPay(ctx, c, v); err != nil {
 		return v, err
@@ -700,9 +708,12 @@ func (b *Books) leftSmall(ctx context.Context, c Company, p taxPeriod) (sales.Da
 	return sales.Day{}, false, nil
 }
 
-func vatFile(c Company) *VatFile {
+func vatFile(ctx context.Context, c Company) *VatFile {
 	f := &VatFile{Land: cmp.Or(c.Tax.Land, elster.LandOf(c.Seller.Zip)), Missing: strings.TrimSpace(c.Seller.TaxNumber) == "", Lands: elster.Lands}
 	f.Number, _ = elster.Number(c.Seller.TaxNumber, f.Land)
+	if f.Number != "" && byAI(ctx) {
+		f.Lands = []elster.Land{} // nothing to choose, so it need not read all sixteen
+	}
 	return f
 }
 

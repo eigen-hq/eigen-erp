@@ -90,9 +90,17 @@
     const order = Object.keys(names); // where money and papers go stands first
     return out.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   });
+  /** What to be sure of before a yes: money or papers go somewhere else from then on. */
+  const sure = $derived(
+    [
+      rows.some((r) => r.key === "seller.iban") && t("Ab deinem Ja zahlen Kunden auf dieses Konto. Vergleich die Nummer mit eurer Bank, wenn du die Änderung nicht selbst angestoßen hast.", "From your yes on, customers pay to this account. If the change was not your idea, compare the number with your bank."),
+      rows.some((r) => r.key === "tax.office.iban") && t("An dieses Konto geht eure Umsatzsteuer. Es steht auf jedem Brief vom Finanzamt.", "Your VAT goes to this account. It stands on every letter from the tax office."),
+      rows.some((r) => r.key === "advisor.email") && t("An diese Adresse gehen alle Rechnungen und Belege eines Monats.", "All invoices and bills of a month go to this address."),
+    ].filter((x) => typeof x === "string"),
+  );
 </script>
 
-{#if !done}{#each rows as r (r.key)}<Change label={r.label} from={r.from} to={r.to} />{/each}{/if}
+{#if !done}{#each rows as r (r.key)}<Change label={r.label} from={r.from} to={r.to} />{/each}{#each sure as x (x)}<p class="sure"><Icon name="info" size={14} />{x}</p>{/each}{/if}
 {#if to.alone}
   {#if p.kind !== "alone"}<ul>
       {#each alone as [k, name] (k)}{#if to.alone[k]}<li><Icon name="check" size={14} />{name}</li>{:else if to.alone[k] === false}<li><Icon name="x" size={14} />{t(`${name}: künftig wieder mit Rückfrage`, `${name}: I ask again from now on`)}</li>{/if}{/each}

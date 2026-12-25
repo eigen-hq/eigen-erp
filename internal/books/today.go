@@ -429,7 +429,15 @@ func (v Today) words() words.T {
 		say(text("Niemand ist mit einer Zahlung zu spät.", "Nobody is late with a payment."))
 	}
 	if out.De == "" {
-		return text("Hier ist alles erledigt. Gib mir einen Kontoauszug, dann sage ich dir auch, ob das Geld reicht.", "Everything is done here. Give me a bank statement, and I can tell you whether the money lasts, too.")
+		switch {
+		case v.Drafts == 1:
+			say(text("Ein Entwurf ist noch nicht verschickt.", "One draft has not been sent yet."))
+		case v.Drafts > 1:
+			say(text(fmt.Sprintf("%d Entwürfe sind noch nicht verschickt.", v.Drafts), fmt.Sprintf("%d drafts have not been sent yet.", v.Drafts)))
+		default:
+			say(text("Wie viel Geld da ist, weiß ich noch nicht.", "I do not know yet how much money there is."))
+		}
+		say(text("Gib mir einen Kontoauszug, dann sage ich dir, ob es reicht.", "Give me a bank statement, and I tell you whether it lasts."))
 	}
 	return out
 }

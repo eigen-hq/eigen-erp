@@ -224,8 +224,11 @@ func (b *Books) offer(ctx context.Context, id int64, why words.T, rank int) erro
 	if d, _, _, err = b.whole(ctx, d); err != nil {
 		return err
 	}
-	return b.propose(ctx, desk.Proposal{Op: "sendDocument", Kind: "document", Ref: ref("document", id), Rank: rank}, documentID{id}, b.offered(d), why,
-		text("Sie bleibt ein Entwurf, und wir bekommen dafür kein Geld.", "It stays a draft, and we get no money for it."))
+	without := text("Sie bleibt ein Entwurf, und wir bekommen dafür kein Geld.", "It stays a draft, and we get no money for it.")
+	if d.Kind == sales.Quote {
+		without = text("Es bleibt ein Entwurf, und der Kunde bekommt kein Angebot.", "It stays a draft, and the customer gets no quote.")
+	}
+	return b.propose(ctx, desk.Proposal{Op: "sendDocument", Kind: "document", Ref: ref("document", id), Rank: rank}, documentID{id}, b.offered(d), why, without)
 }
 
 func (b *Books) offered(d Document) words.T {
