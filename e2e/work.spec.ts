@@ -5,10 +5,18 @@ import { finds } from "../web/src/find.ts";
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
 const undo = (page: Page) => page.locator("[aria-live=polite]").getByRole("button", { name: "Rückgängig" });
+const pile = (page: Page) => page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: /alle zeigen/ });
+/** Whether a card lies on the pile, on top or beneath. */
+const lies = async (page: Page, title: RegExp, there: boolean) => {
+  await pile(page).click();
+  await expect(page.getByRole("menuitem", { name: title })).toHaveCount(there ? 1 : 0);
+  await page.keyboard.press("Escape");
+};
 /** Lays the card on top whose title fits. */
 const card = async (page: Page, title: RegExp) => {
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: title }).click();
+  await pile(page).click();
+  await page.getByRole("menuitem", { name: title }).click();
   await expect(page.getByRole("region", { name: "Braucht dein Ja" }).getByRole("heading", { name: title })).toBeVisible();
 };
 
@@ -36,9 +44,10 @@ test("a bill that asks for money on another account waits, and a yes can be take
   await card(page, /^Neues Konto für Holzhandel Krüger/);
   await expect(page.getByText("So arbeiten auch Betrüger")).toBeVisible();
   await page.getByRole("button", { name: "Konto stimmt" }).click();
-  await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Neues Konto für Holzhandel Krüger/ })).toHaveCount(0);
+  await lies(page, /^Neues Konto für Holzhandel Krüger/, false);
   await undo(page).click();
-  await expect(page.getByRole("button", { name: /^Neues Konto für Holzhandel Krüger/ })).toBeVisible();
+  await lies(page, /^Neues Konto für Holzhandel Krüger/, true);
 });
 
 test("bills get paid: one yes, then a file for the bank or a code for the phone", async ({ page }) => {
@@ -80,9 +89,10 @@ test("money that nearly fits is matched with one yes", async ({ page }) => {
 });
 
 test("an e-invoice without a picture reads like a paper", async ({ page }) => {
-  await page.goto("/expenses");
+  await page.goto("/");
   const xml = `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID><cbc:ID>L-77</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:DueDate>2027-01-15</cbc:DueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Am Hafen 2</cbc:StreetName><cbc:CityName>Bremen</cbc:CityName><cbc:PostalZone>28195</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyLegalEntity><cbc:RegistrationName>Lichtwerk Bremen GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Tischlerei Sommer GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty><cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>DE02120300000000202051</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:TaxTotal><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">100.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">119.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Werkstattlampe</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>`;
-  await page.locator("main input[type=file]").first().setInputFiles({ name: "L-77.xml", mimeType: "application/xml", buffer: Buffer.from(xml) });
+  const [files] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Beleg abgeben" }).click()]);
+  await files.setFiles({ name: "L-77.xml", mimeType: "application/xml", buffer: Buffer.from(xml) });
   await page.getByRole("button", { name: "Ansehen" }).click();
   await expect(page.locator(".told").getByText("Werkstattlampe")).toBeVisible();
   await expect(page.locator(".told").getByText("119,00 €")).toBeVisible();
@@ -112,12 +122,25 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
   const old = (await number.innerText()).replace("Rechnung ", "");
   await page.getByRole("button", { name: "Korrigieren" }).click();
   await expect(page.getByText(`Korrektur zu ${old}`)).toBeVisible();
+  // Nothing is different yet: it says so, and stands where one changes it.
+  await page.getByRole("button", { name: "Korrektur senden" }).click();
+  await expect(page.getByRole("alert")).toContainText("noch dasselbe wie vorher");
+  await expect(page.getByLabel("Zeile 1: Menge")).toBeFocused();
   await page.getByLabel("Zeile 1: Menge").fill("8");
   await page.keyboard.press("Tab");
   await expect(page.locator("aside").getByText("647,36 €")).toBeVisible();
-  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await expect(page.locator("aside").getByText("statt 809,20 €")).toBeVisible();
+  await page.getByRole("button", { name: "Mail ansehen" }).click();
   await expect(page.getByRole("dialog").getByText(`Storno zu ${old}.pdf`)).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
+  await page.getByRole("button", { name: "Noch nicht" }).click();
+  // Ten times as much is a slip of the finger more often than a correction.
+  await page.getByLabel("Zeile 1: Menge").fill("80");
+  await page.getByRole("button", { name: "Korrektur senden" }).click();
+  await expect(page.getByRole("alert")).toContainText("Das sind jetzt 6.473,60 € statt 809,20 €.");
+  // Changed once more and sent in the same move: what was typed last goes out.
+  await page.getByLabel("Zeile 1: Menge").fill("7");
+  await page.getByRole("button", { name: "Korrektur senden" }).click();
+  await expect(page.getByText(/^Die Rechnung über 566,44 € ist unterwegs an /)).toBeVisible();
   await expect(page.getByRole("link", { name: /Storniert 809,20 €$/ })).toBeVisible();
 });
 
@@ -312,7 +335,8 @@ test("a customer answers a mail, and what I do not know keeps the answer here", 
   await expect(page.getByText("In der Antwort ist noch eine Lücke.")).toBeVisible();
   await answer.fill((await answer.inputValue()).replace(/\[\?.*\?\]/, "um 900 Euro"));
   await page.locator(".ready").getByRole("button", { name: "Senden", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Café Lindgren schreibt/ })).toHaveCount(0);
+  await lies(page, /^Café Lindgren schreibt/, false);
   await page.goto("/income/18");
   await page.locator("aside summary").filter({ hasText: "Antwort" }).click();
   await expect(page.locator("aside").getByText("ändert sich dadurch um 900 Euro")).toBeVisible();

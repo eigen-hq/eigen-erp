@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The start: how the company stands in one sentence, what needs a yes, the
-  // money as a curve, and what the agent did meanwhile.
+  // The start, in the order people ask: how do we stand, in one sentence; what I
+  // came to do; what needs my yes; the money as a curve; what happened meanwhile.
   import { at, first, t, type Data, type Me, type Proposal } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Log from "@cell/app/Log.svelte";
@@ -9,6 +9,7 @@
   import Drop from "../parts/Drop.svelte";
   import Stack from "../parts/Stack.svelte";
   import Todo from "../parts/Todo.svelte";
+  import Wishes from "../parts/Wishes.svelte";
   import Hello from "./Hello.svelte";
 
   let { me, now, open }: { me: Me; now: Data<Today>; open: Data<{ proposals: Proposal[] }> } = $props();
@@ -19,12 +20,13 @@
   const parts = $derived(/^(.+?(?<!\d)[.!?])(?:\s+(?=[A-ZÄÖÜ0-9])(.*))?$/s.exec(d?.says ?? ""));
 
   const todo = $derived(d?.todo.filter((x) => x.ref !== "start") ?? []);
+  // With nothing on the pile the next step names it already.
+  const named = $derived(!!d?.next?.project && d.unbilled.count === 1 && open.value?.proposals.length === 0);
   const heaps = $derived(
     d
       ? [
-          { href: "/income", n: d.late, label: t("überfällig", "overdue"), tone: "warn" },
-          { href: "/income", n: { count: d.owed.count - d.late.count, sum: d.owed.sum - d.late.sum }, label: t("noch nicht fällig", "not due yet") },
-          { href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet", "not billed yet") },
+          { href: "/income", n: d.owed, label: t("offen bei Kunden", "owed by customers") },
+          ...(named ? [] : [{ href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet", "not billed yet") }]),
           { href: "/income", n: d.offered, label: t("angeboten", "offered") },
           { href: "/expenses", n: d.toPay, label: t("zu zahlen", "to pay") },
           { href: "/expenses?pay", n: d.prepared, label: t("bei der Bank abzuschicken", "to send at the bank") },
@@ -43,6 +45,7 @@
       <p class="eyebrow">{greeting()}, {first(me.person.name)}.</p>
       <h1 class="headline long">{parts?.[1] ?? d.says}</h1>
       {#if parts?.[2]}<p class="lead">{parts[2]}</p>{/if}
+      <Wishes statement={d.known} />
     </header>
 
     <Stack read={open} name={me.person.name} next={d.next} rest={todo.length > 0 || d.gaps.length > 0} />
@@ -62,7 +65,7 @@
           {#if old > 3}<small>{t(`Stand vor ${days(old).replace("Tage", "Tagen")}`, `As of ${days(old)} ago`)}. <a class="lk" href="/account">{t("Neuer Auszug", "New statement")}</a></small>{/if}
         </div>
         <ul>
-          {#each heaps as h (h.label)}<li><a href={h.href}><b class={h.tone}>{about(h.n.sum)}</b><span>{h.label}</span></a></li>{/each}
+          {#each heaps as h (h.label)}<li><a href={h.href}><b>{about(h.n.sum)}</b><span>{h.label}</span></a></li>{/each}
         </ul>
       </div>
       {#if d.known}<Curve past={d.past} outlook={d.outlook} balance={d.balance} />
@@ -71,7 +74,7 @@
 
     <section class="card">
       <p class="ct">{t("Was zuletzt passiert ist", "What happened lately")}</p>
-      <Log limit={8} tables={["document", "payment", "expense", "reminder", "month"]} />
+      <Log limit={4} tables={["document", "payment", "expense", "reminder", "month"]} />
     </section>
     {#if d.reading}<p class="mute small">{t(`Ich lese gerade ${plural(d.reading, ["Beleg", "Belege"], ["bill", "bills"])}.`, `I am reading ${plural(d.reading, ["Beleg", "Belege"], ["bill", "bills"])}.`)}</p>{/if}
   {/if}
@@ -122,8 +125,5 @@
     color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 3px;
-  }
-  .warn {
-    color: var(--warn-ink);
   }
 </style>

@@ -8,7 +8,8 @@
   import Proposal from "@cell/app/Proposal.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, called, eur, exact, kindOf, plural, plus, stands, today, unbroken } from "../lib.ts";
+  import { here } from "../here.svelte.ts";
+  import { about, api, called, eur, exact, kindOf, plural, plus, stands, today, unbroken } from "../lib.ts";
   import Along from "../parts/Along.svelte";
   import Brought from "../parts/Brought.svelte";
   import Asked from "../parts/Asked.svelte";
@@ -47,17 +48,27 @@
     clearTimeout(timer);
     timer = setTimeout(save, "lines" in c || "title" in c || "intro" in c || "outro" in c ? 700 : 0);
   }
-  async function save() {
+  // One after the other. True once all that was typed is stored, also what was on its way already.
+  let under: Promise<boolean> | undefined;
+  function save() {
     clearTimeout(timer);
+    const mine = (under ?? Promise.resolve(true)).then(async (ok) => (await put()) && ok);
+    under = mine;
+    void mine.then(() => under === mine && (under = undefined));
+    return mine;
+  }
+  async function put() {
     const c = pending;
-    if (!Object.keys(c).length) return;
+    if (!Object.keys(c).length) return true;
     pending = {};
     try {
       await api.updateDocument({ id, change: c });
       await read.again();
+      return true;
     } catch (e) {
       wrong(e);
       await read.again();
+      return false;
     } finally {
       if (!Object.keys(pending).length) saving = false;
     }
@@ -99,6 +110,34 @@
   // Wrong, and with the customer already: the right one is written as a draft, and with the yes that sends it the old one is cancelled.
   const wrongOne = $derived(!!d && d.kind === "invoice" && (d.state === "open" || d.state === "paid") && !d.merged && !d.brought);
   const correct = () => (d!.step === "final" ? ((again = true), (sheet = "cancel")) : void act(async () => go("/income/" + (await api.correctInvoice({ id })).id)));
+  // The right one goes to whoever got the wrong one: nothing is left to look up, so the yes stands beside the paper.
+  const fix = $derived(draft && !!d?.takes?.along && !!d.takes.to && d.takes.to === d.mail.to);
+  // They pressed, and it says what the old one said; or it comes to so much else that a slip of the finger is likelier.
+  let still = $state(false), far = $state(0);
+  const mail = () => void save().then(() => (sheet = "send"));
+  const send = () =>
+    fix
+      ? act(async () => {
+          if (!(await save())) return;
+          const { gross, takes } = d!;
+          if ((still = !!takes?.same)) return document.querySelector<HTMLElement>(".sheet .qty input")?.focus();
+          if (far !== gross && (gross > takes!.gross * 2 || gross < takes!.gross / 2)) return void (far = gross);
+          const out = await api.sendDocument({ id });
+          // They may have pressed before the new sum was there to see.
+          tell(t(`Die Rechnung über ${exact(out.gross)} ist unterwegs an ${out.sentTo}.`, `The invoice for ${exact(out.gross)} is on its way to ${out.sentTo}.`));
+        })
+      : mail();
+  // What one could say about it. One sentence is enough: the agent changes it and lays the mail out for the yes.
+  const idea = $derived.by(() => {
+    const { unit, qty = 0, price = 0 } = (wrongOne || fix) && d ? (d.doc.lines[0] ?? {}) : {};
+    const less = (n: number) => Number((n * 0.8).toPrecision(1)); // a round number that could be true
+    if (unit === "hour" && qty > 2) return t(`Es waren nur ${plural(less(qty), ["Stunde", "Stunden"], ["", ""])}`, `It was only ${plural(less(qty), ["", ""], ["hour", "hours"])}`);
+    return price > 0 ? t(`Vereinbart waren ${about(less(price))}`, `We agreed on ${about(less(price))}`) : "";
+  });
+  $effect(() => {
+    if (idea) here.ideas = [idea];
+    return () => (here.ideas = []);
+  });
   const st = $derived(d && stands({ ...d, paidOn, reminded: d.reminders.length || undefined }));
 
   const steps = $derived.by((): Step[] => {
@@ -188,7 +227,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), void save().then(() => (sheet = "send")))} />
+<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), void send())} />
 
 <div class="page">
   <a class="lk back" href="/income"><Icon name="back" size={14} />{t("Einnahmen", "Income")}</a>
@@ -203,6 +242,7 @@
           <div class="sum">
             <h1>{d.number ? called(d) : draft && d.takes ? t(`Korrektur zu ${d.takes.number}`, `Correction of ${d.takes.number}`) : kindOf(d)}</h1>
             <p class="t-num">{exact(open && d.paid > 0 ? rest : (d.agreed?.gross ?? d.gross))}</p>
+            {#if draft && d.takes && Math.abs(d.takes.gross - d.gross) > 0.004}<p class="t2 small">{t(`statt ${exact(d.takes.gross)}`, `instead of ${exact(d.takes.gross)}`)}</p>{/if}
             <Dot tone={st!.tone} text={saving ? t("Wird gespeichert …", "Saving …") : st!.text} />
           </div>
           {#if draft && d.gaps.length}
@@ -219,12 +259,16 @@
             </div>
           {/if}
           {#if short.length}<p class="t2 small">{t(`Auf ${short.join(", ")} ist noch Geld offen. Kommt es, bevor diese Rechnung rausgeht, ziehe ich es ab. Sonst ist es hier enthalten.`, `Money is still open on ${short.join(", ")}. If it comes before this invoice goes out, I take it off. Otherwise it is included here.`)}</p>{/if}
-          {#if draft && d.takes}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}
+          {#if fix}<p class="t2 small">{t(`Ändere auf dem Papier, was nicht stimmt. Dann bekommt ${d.takes!.to} die neue Rechnung und das Storno zu ${d.takes!.number} in einer Mail. Bis dahin gilt die alte.`, `Change on the paper what is wrong. Then ${d.takes!.to} gets the new invoice and the cancellation of ${d.takes!.number} in one mail. Until then the old one holds.`)}</p>
+          {:else if draft && d.takes}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}
+          {#if fix && still && d.takes!.same}<p class="gaps" role="alert">{t("Auf dem Papier steht noch dasselbe wie vorher. Ändere zuerst, was nicht stimmt.", "The paper still says what it said before. Change first what is wrong.")}</p>
+          {:else if fix && far === d.gross}<p class="gaps" role="alert">{t(`Das sind jetzt ${exact(d.gross)} statt ${exact(d.takes!.gross)}. Wenn das stimmt, drück noch einmal auf Senden.`, `That is ${exact(d.gross)} now instead of ${exact(d.takes!.gross)}. If it is right, press send once more.`)}</p>{/if}
           {#if d.correction}<p class="t2 small">{t("Sie wird gerade korrigiert. Solange die neue nicht verschickt ist, gilt diese hier.", "It is being corrected. As long as the new one has not been sent, this one holds.")}</p>{/if}
           <div class="acts">
             {#if d.correction}<a class="b p l" href="/income/{d.correction}"><Icon name="files" size={14} />{t("Korrektur ansehen", "See the correction")}</a>{/if}
             {#if draft}
-              <button class="b p l" disabled={d.gaps.length > 0} onclick={() => save().then(() => (sheet = "send"))}><Icon name="mail" size={14} />{t("Ansehen und senden", "Review and send")}</button>
+              <button class="b p l" disabled={d.gaps.length > 0 || doing.now} onclick={() => void send()}><Icon name="mail" size={14} />{fix ? t("Korrektur senden", "Send the correction") : t("Ansehen und senden", "Review and send")}</button>
+              {#if fix}<button class="b l" disabled={d.gaps.length > 0 || doing.now} onclick={mail}>{t("Mail ansehen", "See the mail")}</button>{/if}
             {:else if d.kind === "quote" && d.state === "sent"}
               <button class="b l" class:p={!ready.length} disabled={doing.now} onclick={() => (d!.doc.lines.some((l) => l.optional) ? (sheet = "yes") : act(() => api.answerQuote({ id, yes: true }), t("Glückwunsch! Der Auftrag gehört euch.", "Congratulations! The job is yours.")))}><Icon name="check" size={14} />{t("Hat zugesagt", "They said yes")}</button>
               <button class="b l" disabled={doing.now} onclick={() => act(() => api.answerQuote({ id, yes: false }), t("Schade. Notiert.", "A pity. Noted."))}>{t("Hat abgesagt", "They said no")}</button>

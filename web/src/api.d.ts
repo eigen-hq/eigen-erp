@@ -3856,6 +3856,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -4498,6 +4504,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -5010,6 +5022,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -5620,6 +5638,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -6131,6 +6155,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -6965,6 +6995,12 @@ export interface operations {
                                 number: string;
                                 /** @description the cancellation goes to the customer in the same mail */
                                 along?: boolean;
+                                /** @description euros, such as 1200.50 */
+                                gross: number;
+                                /** @description who got it */
+                                to?: string;
+                                /** @description the draft still says what the old one said: nothing was corrected yet */
+                                same?: boolean;
                             };
                             title?: string;
                             day: string;
@@ -7942,6 +7978,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -8887,6 +8929,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -9396,6 +9444,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -9903,6 +9957,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -10489,6 +10549,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -13121,6 +13187,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -16188,6 +16260,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -19029,6 +19107,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -21610,6 +21694,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -22122,6 +22212,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -24093,6 +24189,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -25562,6 +25664,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -26114,6 +26222,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -26681,6 +26795,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;

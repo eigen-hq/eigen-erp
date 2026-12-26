@@ -408,17 +408,13 @@ func (v Today) words() words.T {
 	low := v.Outlook.Low
 	if v.Known {
 		switch {
-		case low.Sum < 0 && v.Owed.Sum > 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", dayOnly(low.Day, "de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
-				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", dayOnly(low.Day, "en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
 		case low.Sum < 0:
 			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", dayOnly(low.Day, "de"), round(-low.Sum, "de")),
 				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", dayOnly(low.Day, "en"), round(-low.Sum, "en"))))
 		case low.Sum < v.Balance*9/10:
-			say(text(fmt.Sprintf("Das Geld reicht. In den nächsten zwei Monaten werden es nie weniger als etwa %s.", round(low.Sum, "de")),
-				fmt.Sprintf("The money lasts. It will not drop below about %s in the next two months.", round(low.Sum, "en"))))
+			say(text("Das Geld reicht für die nächsten zwei Monate.", "The money lasts for the next two months."))
 		default:
-			say(text("Auf dem Konto sieht es gut aus. In den nächsten zwei Monaten wird es eher mehr.", "The account looks good. It is more likely to grow over the next two months."))
+			say(text("Auf dem Konto sieht es gut aus, auch in den nächsten zwei Monaten.", "The account looks good, also for the next two months."))
 		}
 	}
 	switch {
