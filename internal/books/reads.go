@@ -70,12 +70,7 @@ func onPaper(d Document, l string) string {
 		}
 		s := "• " + cmp.Or(x.Title, firstLine(x.Text)) + ": "
 		if x.Qty != amount.One || x.Unit != "piece" && x.Unit != "flat" {
-			u := sales.UnitOf(x.Unit)
-			unit := u.Many[l]
-			if x.Qty == amount.One {
-				unit = u.One[l]
-			}
-			s += amount.Group(x.Qty.Decimal(), l) + " " + unit + " × " + x.Price.Text(l, "EUR") + " = "
+			s += amountOf(x, l) + " × " + x.Price.Text(l, "EUR") + " = "
 		}
 		s += x.Net().Text(l, "EUR")
 		if x.Optional {
@@ -98,6 +93,16 @@ func onPaper(d Document, l string) string {
 		sum += text(". Zahlbar bis "+d.Doc.Due.Text(l), ". Due by "+d.Doc.Due.Text(l)).In(l)
 	}
 	return strings.Join(append(out, sum+"."), "\n")
+}
+
+// amountOf is the quantity of a line in words: 12 hours.
+func amountOf(x sales.Line, l string) string {
+	u := sales.UnitOf(x.Unit)
+	unit := u.Many[l]
+	if x.Qty == amount.One {
+		unit = u.One[l]
+	}
+	return amount.Group(x.Qty.Decimal(), l) + " " + unit
 }
 
 func firstLine(s string) string {
@@ -138,7 +143,7 @@ func (b *Books) readIssue(ctx context.Context, in sendIn, l string) (string, err
 	if err == nil {
 		d, _, _, err = b.whole(ctx, d)
 	}
-	return onPaper(d, l) + d.Takes.reads(l), err
+	return onPaper(d, l) + d.assumes(l) + d.Takes.reads(l), err
 }
 
 func (b *Books) readRemind(ctx context.Context, in remindIn, l string) (string, error) {

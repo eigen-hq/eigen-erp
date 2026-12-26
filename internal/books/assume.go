@@ -1,8 +1,8 @@
 package books
 
 import (
+	"cmp"
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -25,49 +25,43 @@ const (
 )
 
 // assume fills in what an agent was not told. People who write a paper themselves see what is still empty.
-func (b *Books) assume(ctx context.Context, in *Draft) ([]string, error) {
+func (b *Books) assume(ctx context.Context, in *Draft) error {
 	if !byAI(ctx) {
-		return nil, nil
+		return nil
 	}
-	var a []string
 	if in.Kind != sales.Quote && in.Step != sales.Part && in.From.IsZero() {
 		if in.From = in.To; in.From.IsZero() {
 			in.From = b.Today()
-			a = append(a, assumedWhen)
+			in.assumed = append(in.assumed, assumedWhen)
 		}
 	}
 	if in.Sum <= 0 || len(in.Lines) > 1 {
-		return a, nil
-	}
-	c, p, err := b.sides(ctx, in.Partner)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	if len(in.Lines) == 0 {
-		in.Lines = []sales.Line{{Title: in.Title}}
+		in.Lines = []sales.Line{{}}
 	}
 	l := &in.Lines[0]
-	if strings.TrimSpace(l.Title) == "" {
-		title, said, err := b.whatFor(ctx, *in)
-		switch {
-		case err != nil:
-			return nil, err
-		case title == "":
-			title = text("Leistung nach Absprache", "Work as agreed").In(b.fill(c, p, sales.Doc{Lang: in.Lang}).Lang)
-			a = append(a, assumedVague)
-		case !said:
-			a = append(a, assumedWhat)
-		}
-		l.Title = title
+	if l.Title = cmp.Or(strings.TrimSpace(l.Title), strings.TrimSpace(in.Title)); l.Title != "" {
+		return nil
 	}
-	if in.SumIs == "" && b.taxOn(c, p, sales.Doc{Kind: in.Kind, Date: in.Date, From: in.From, To: in.To}, *l) > 0 {
-		if p.Private {
-			a = append(a, assumedGross)
-		} else {
-			a = append(a, assumedNet)
-		}
+	title, said, err := b.whatFor(ctx, *in)
+	if err != nil {
+		return err
 	}
-	return a, nil
+	switch {
+	case title == "":
+		c, p, err := b.sides(ctx, in.Partner)
+		if err != nil {
+			return err
+		}
+		title = text("Leistung nach Absprache", "Work as agreed").In(b.fill(c, p, sales.Doc{Lang: in.Lang}).Lang)
+		in.assumed = append(in.assumed, assumedVague)
+	case !said:
+		in.assumed = append(in.assumed, assumedWhat)
+	}
+	l.Title = title
+	return nil
 }
 
 // whatFor finds what a sum is likely for: the project they named, the only one that runs for this customer,
@@ -118,11 +112,31 @@ func (b *Books) allOf(c Company, p Partner, d *sales.Doc, in Draft) error {
 		d.Lines = []sales.Line{{Title: d.Title}}
 	}
 	l := &d.Lines[0]
-	l.Qty, l.Unit, l.Price = amount.One, "flat", in.Sum
-	if in.SumIs == assumedGross || in.SumIs == "" && p.Private {
-		l.Price = without(in.Sum, b.taxOn(c, p, *d, *l))
+	if l.Vat == "" {
+		l.Vat = b.auto(b.forSale(c, *d), p, *l) // a thing counts as goods by its unit, which may go below
 	}
+	price := in.Sum
+	if b.inSum(p, in) {
+		price = without(in.Sum, b.taxOn(c, p, *d, *l))
+	}
+	l.Discount, l.Optional = 0, false // the sum is what it comes to
+	if l.Qty > 0 && l.Qty != amount.One {
+		// Twelve hours for 480 euros are 40 each. Where it does not come out even, the hours are named and the sum holds.
+		each := amount.Cents(amount.MulDiv(int64(price), int64(amount.One), int64(l.Qty)))
+		if l.Price = each; l.Net() == price {
+			return nil
+		}
+		if l.Text == "" {
+			l.Text = amountOf(*l, cmp.Or(d.Lang, p.Lang, "de"))
+		}
+	}
+	l.Qty, l.Unit, l.Price = amount.One, "flat", price
 	return nil
+}
+
+// inSum says whether tax is in the sum they named.
+func (b *Books) inSum(p Partner, in Draft) bool {
+	return in.SumIs == assumedGross || in.SumIs == "" && p.Private
 }
 
 // without takes the tax out of a sum. Not every sum can be met to the cent; then it is one cent less.
@@ -139,29 +153,58 @@ func with(net amount.Cents, r amount.Rate) amount.Cents {
 	return net + (net*amount.Cents(r)+5000)/10000
 }
 
-// still are the assumptions that hold after a change: what somebody changed is assumed no more.
-func still(a []string, was, now sales.Doc, sumIs string) []string {
+// assumedNow is what counts as assumed after a draft was saved: what somebody changed is assumed no more,
+// and a sum an agent passes on without a word about the tax is assumed again.
+func (b *Books) assumedNow(ctx context.Context, c Company, p Partner, d, was sales.Doc, now Document, in Draft) ([]string, amount.Cents) {
 	first := func(d sales.Doc) sales.Line {
 		if len(d.Lines) == 0 {
 			return sales.Line{}
 		}
 		return d.Lines[0]
 	}
-	return slices.DeleteFunc(slices.Clone(a), func(x string) bool {
+	other := first(was).Price != first(d).Price || first(was).Qty != first(d).Qty || len(d.Lines) > 1
+	a := append([]string{}, in.assumed...)
+	for _, x := range now.Assumed {
+		var gone bool
 		switch x {
 		case assumedWhen:
-			return was.From != now.From || was.To != now.To
+			gone = was.From != d.From || was.To != d.To
 		case assumedWhat, assumedVague:
-			return first(was).Title != first(now).Title
+			gone = first(was).Title != first(d).Title
+		default:
+			gone = other || in.Sum > 0
 		}
-		return sumIs != "" || first(was).Price != first(now).Price
-	})
+		if !gone {
+			a = append(a, x)
+		}
+	}
+	if in.Sum <= 0 {
+		if other {
+			return a, 0
+		}
+		return a, now.Said
+	}
+	if byAI(ctx) && in.SumIs == "" && b.taxOn(c, p, d, first(d)) > 0 {
+		if b.inSum(p, in) {
+			a = append(a, assumedGross)
+		} else {
+			a = append(a, assumedNet)
+		}
+	}
+	return a, in.Sum
 }
 
 // assumes says it where a yes is given in words.
 func (d Document) assumes(l string) string {
-	if d.State != draft || len(d.Assumed) == 0 {
+	if d.State != draft {
 		return ""
+	}
+	cent := ""
+	if d.Said-d.Gross == 1 {
+		cent = "\n\n" + text("Genau "+d.Said.Text(l, "EUR")+" gehen mit der Umsatzsteuer nicht auf, es ist ein Cent weniger.", "With VAT it cannot come to exactly "+d.Said.Text(l, "EUR")+", it is one cent less.").In(l)
+	}
+	if len(d.Assumed) == 0 {
+		return cent
 	}
 	var out []string
 	for _, a := range d.Assumed {
@@ -177,5 +220,5 @@ func (d Document) assumes(l string) string {
 			out = append(out, text(t.Net.Text(l, "EUR")+" ohne Umsatzsteuer, "+t.Gross.Text(l, "EUR")+" mit ihr.", t.Net.Text(l, "EUR")+" without VAT, "+t.Gross.Text(l, "EUR")+" with it.").In(l))
 		}
 	}
-	return "\n\n" + text("Das hat niemand gesagt, ich habe es angenommen: ", "Nobody said this, I assumed it: ").In(l) + strings.Join(out, " ")
+	return "\n\n" + text("Das hat niemand gesagt, ich habe es angenommen: ", "Nobody said this, I assumed it: ").In(l) + strings.Join(out, " ") + cent
 }

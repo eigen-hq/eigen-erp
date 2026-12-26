@@ -6,21 +6,34 @@
 
 <script lang="ts">
   // What nobody said about a paper and was assumed, there to be put right before the one yes.
-  import { Doing, t } from "@cell/app";
+  import { asFault, t } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import { untrack } from "svelte";
   import { api, exact, type Doc, type In } from "../lib.ts";
   let { d }: { d: Doc } = $props();
   // What was assumed at first stays here to be changed, and changed back, for as long as one looks at it.
-  const { asked, sum, vague } = untrack(() => ({ asked: d.assumed ?? [], sum: d.assumed?.includes("gross") ? d.gross : d.net, vague: d.assumed?.includes("vague") ? d.doc.lines[0]?.title : "" }));
+  const { asked, sum, vague } = untrack(() => ({ asked: d.assumed ?? [], sum: d.said ?? d.net, vague: d.assumed?.includes("vague") ? d.doc.lines[0]?.title : "" }));
   const has = (...x: string[]) => x.some((k) => asked.includes(k));
   const title = $derived(d.doc.lines[0]?.title ?? "");
   const inIt = $derived(d.net !== sum);
-  const doing = new Doing();
-  const put = (change: In<"updateDocument">["change"]) => {
+  // One after the other: who types what for and presses at once means both.
+  let fault = $state.raw<ReturnType<typeof asFault>>(), under: Promise<unknown> = Promise.resolve();
+  type Change = In<"updateDocument">["change"];
+  const put = (change: Change | (() => Promise<Change>)) => {
     way.n++;
-    void doing.do(() => api.updateDocument({ id: d.id, change })).finally(() => way.n--);
+    under = under.then(async () => {
+      try {
+        await api.updateDocument({ id: d.id, change: typeof change === "function" ? await change() : change });
+        fault = undefined;
+      } catch (e) {
+        fault = asFault(e);
+      } finally {
+        way.n--;
+      }
+    });
   };
+  // The lines go as a whole, so they are read when it is their turn: the price may have just changed.
+  const name = (said: string) => said && said !== title && put(async () => ({ lines: (await api.getDocument({ id: d.id })).doc.lines.map((l, i) => (i ? l : { ...l, title: said })) }));
   const id = $props.id();
 </script>
 
@@ -29,7 +42,7 @@
     <p id="{id}-h">{t("Das habe ich angenommen. Stimmt es nicht, ändere es hier.", "This is what I assumed. If it is not right, change it here.")}</p>
     {#if has("what", "vague")}
       <label class="field"><span>{t("Wofür", "What for")}</span><input value={title === vague ? "" : title} placeholder={vague} autocomplete="off" aria-describedby={title === vague ? `${id}-w` : undefined}
-          onchange={(e) => { const said = e.currentTarget.value.trim() || vague; if (said && said !== title) put({ lines: d.doc.lines.map((l, i) => (i ? l : { ...l, title: said })) }); }} /></label>
+          onchange={(e) => name(e.currentTarget.value.trim() || vague || "")} /></label>
       {#if title === vague}<small id="{id}-w">{t("Auf eine Rechnung gehört, was du gemacht hast. Ein paar Worte reichen.", "An invoice has to say what you did. A few words are enough.")}</small>{/if}
     {/if}
     {#if has("when")}<label class="field"><span>{t("Gemacht am", "Done on")}</span><input type="date" value={d.doc.from} onchange={(e) => e.currentTarget.value && put({ from: e.currentTarget.value, to: "" })} /></label>{/if}
@@ -40,9 +53,9 @@
           <button type="button" role="radio" aria-checked={inIt} onclick={() => inIt || put({ sum, sumIs: "gross" })}>{t("ist drin", "is included")}</button>
         </div>
       </div>
-      <small aria-live="polite">{d.kind === "quote" ? t(`Zu zahlen wären ${exact(d.gross)}.`, `They would pay ${exact(d.gross)}.`) : t(`Zu zahlen sind ${exact(d.gross)}.`, `They pay ${exact(d.gross)}.`)}</small>
+      <small aria-live="polite">{d.kind === "quote" ? t(`Zu zahlen wären ${exact(d.gross)}.`, `They would pay ${exact(d.gross)}.`) : t(`Zu zahlen sind ${exact(d.gross)}.`, `They pay ${exact(d.gross)}.`)}{#if inIt && d.gross !== sum}{" "}{t("Mit der Steuer geht es nicht genau auf.", "With the tax it does not come out even.")}{/if}</small>
     {/if}
-    {#if doing.fault}<Fault fault={doing.fault} small />{/if}
+    {#if fault}<Fault {fault} small />{/if}
   </div>
 {/if}
 

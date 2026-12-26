@@ -1,12 +1,14 @@
 package books
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
+	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/who"
 )
 
@@ -78,6 +80,53 @@ func TestOneSentenceIsAnInvoice(t *testing.T) {
 	if d = do[DocumentView](o, "createDocument", `{"customer":`+cafe+`,"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":10}]}`); len(d.Assumed) > 0 || len(d.Gaps) != 1 {
 		t.Fatal(d.Assumed, d.Gaps)
 	}
+
+	// An agent that passes on another sum has not been told about the tax either, and what a person said is no guess.
+	change := func(d DocumentView, in string) DocumentView {
+		t.Helper()
+		o.ctx = ai
+		defer func() { o.ctx = me }()
+		return do[DocumentView](o, "updateDocument", `{"id":`+num(d.ID)+`,"change":`+in+`}`)
+	}
+	if d = change(write(`{"customer":`+cafe+`,"title":"Tresen","from":"2026-03-01","sum":480}`), `{"sum":500}`); d.Gross != 59500 || !slices.Equal(d.Assumed, []string{"net"}) {
+		t.Fatal(d.Gross, d.Assumed)
+	}
+	if d = change(write(`{"customer":`+cafe+`,"title":"Tresen","from":"2026-03-01"}`), `{"sum":500}`); d.Doc.Lines[0].Title != "Tresen" || !slices.Equal(d.Assumed, []string{"net"}) {
+		t.Fatal(d.Doc.Lines, d.Assumed)
+	}
+	if d = change(write(`{"customer":`+cafe+`}`), `{"from":"2026-02-27"}`); len(d.Assumed) > 0 {
+		t.Fatal("a day they said counts as assumed", d.Assumed)
+	}
+	if d = change(d, `{"lines":[{"title":"Tresen","qty":1,"price":500}]}`); len(d.Assumed) > 0 {
+		t.Fatal(d.Assumed)
+	}
+
+	// The sum is what it comes to, whatever else stands on the line, and nothing that was said gets lost.
+	for in, want := range map[string]string{
+		`"lines":[{"title":"Beratung","qty":12,"unit":"Stunden"}]`:   "12 hour 40,00 €",
+		`"lines":[{"title":"Beratung","qty":7,"unit":"hour"}]`:       "1 flat 480,00 € 7 Stunden",
+		`"lines":[{"title":"Tisch","discount":10}]`:                  "1 flat 480,00 €",
+		`"kind":"quote","lines":[{"title":"Tisch","optional":true}]`: "1 flat 480,00 €",
+	} {
+		d = write(`{"customer":` + cafe + `,"sum":480,"sumIs":"net",` + in + `}`)
+		l := d.Doc.Lines[0]
+		if got := strings.TrimSpace(l.Qty.Decimal() + " " + l.Unit + " " + noNBSP(l.Price.Text("de", "EUR")) + " " + l.Text); got != want || d.Net != 48000 {
+			t.Errorf("%s: %s, %d", in, got, d.Net)
+		}
+	}
+	paris := `{"name":"Atelier Paris","street":"Rue 1","zip":"75001","city":"Paris","country":"FR","vatId":"FR40303265045","email":"a@paris.example"}`
+	if d = write(`{"customer":` + paris + `,"sum":480,"lines":[{"title":"Tisch","unit":"piece"}]}`); d.Doc.Lines[0].Vat != vat.EUGoods || d.Gross != 48000 {
+		t.Fatal("a table became a service", d.Doc.Lines)
+	}
+
+	// Not every sum can be met with tax in it. It says so, and keeps what was said.
+	d = write(`{"partner":` + num(jo.ID) + `,"title":"Knauf","sum":13}`)
+	for _, read := range []func(context.Context, sendIn, string) (string, error){o.readSend, o.readIssue} {
+		if s, err := read(me, sendIn{ID: d.ID}, "de"); err != nil || d.Said != 1300 || d.Gross != 1299 || !strings.Contains(noNBSP(s), "Genau 13,00 € gehen mit der Umsatzsteuer nicht auf") || !strings.Contains(s, "angenommen") {
+			t.Fatal(d.Said, d.Gross, s, err)
+		}
+	}
+
 	// Without tax there is nothing to ask about it.
 	o = newOffice(t)
 	me, ai = o.ctx, who.As(o.ctx, who.Chat)

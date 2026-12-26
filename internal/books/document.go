@@ -62,6 +62,7 @@ type Document struct {
 	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
 	Chosen    []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
 	Assumed   []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
+	Said      amount.Cents `json:"said,omitempty" jsonschema:"on a draft: the one sum they named for all of it"`
 	AskedAt   string       `json:"askedAt,omitempty" db:"asked_at" jsonschema:"when the customer was asked about a quote they had not answered"`
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
@@ -71,7 +72,7 @@ type Document struct {
 	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, assumed, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, assumed, said, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
 
 // first are the drafts: they wait for us.
 func (d DocumentLine) first() int {
@@ -251,6 +252,8 @@ type Draft struct {
 	// Sum is all that was said: "an invoice for 480 euros".
 	Sum   amount.Cents `json:"sum,omitempty" jsonschema:"when one sum was said for all of it, such as an invoice for 480 euros: that sum, with no price in lines. lines may stay empty, or hold one with a title that says what for"`
 	SumIs string       `json:"sumIs,omitempty" jsonschema:"net or gross, only when they said whether tax is in the sum; left out: gross for a private person, net for a company"`
+	// What was filled in because nobody said it (assume.go).
+	assumed []string
 }
 
 func (d Document) draft() Draft {
@@ -593,11 +596,10 @@ func (b *Books) create(ctx context.Context, in Draft, more store.Set) (id int64,
 			}
 			in.Partner = p.Partner
 		}
-		a, err := b.assume(ctx, &in)
-		if err != nil {
+		if err := b.assume(ctx, &in); err != nil {
 			return err
 		}
-		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "assumed": append([]string{}, a...), "at": b.stamp()}); err != nil {
+		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "at": b.stamp()}); err != nil {
 			return err
 		}
 		return b.save(ctx, id, in, more)
@@ -695,10 +697,10 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	if d.Lines == nil {
 		d.Lines = []sales.Line{}
 	}
-	if err := b.allOf(c, p, &d, in); err != nil {
+	if err := units(d.Lines); err != nil {
 		return err
 	}
-	if err := units(d.Lines); err != nil {
+	if err := b.allOf(c, p, &d, in); err != nil {
 		return err
 	}
 	for i := range d.Lines {
@@ -734,9 +736,7 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	full := now.Doc
 	net, gross := full.Totals().Own()
 	s := store.Set{"kind": d.Kind, "step": d.Step, "doc": d, "partner": null(in.Partner), "project": null(in.Project), "title": d.Title, "net": net, "gross": gross, "day": full.Date.String(), "due": full.Due.String()}
-	if len(was.Lines) > 0 && len(now.Assumed) > 0 {
-		s["assumed"] = still(now.Assumed, was, d, in.SumIs)
-	}
+	s["assumed"], s["said"] = b.assumedNow(ctx, c, p, d, was, now, in)
 	for k, v := range more {
 		s[k] = v
 	}
@@ -1307,7 +1307,7 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 		st = sent
 	}
 	err = b.DB.Update(ctx, "document", id, store.Set{"number": d.Number, "doc": d.Doc, "day": d.Doc.Date.String(), "due": d.Doc.Due.String(), "net": d.Net, "gross": d.Gross,
-		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st, "assumed": []string{}}) // the yes was to all of it
+		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st, "assumed": []string{}, "said": 0}) // the yes was to all of it
 	if err != nil {
 		return err
 	}

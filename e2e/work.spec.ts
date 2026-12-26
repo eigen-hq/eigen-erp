@@ -99,6 +99,13 @@ test("an e-invoice without a picture reads like a paper", async ({ page }) => {
   await expect(page.locator(".told").getByText("119,00 €")).toBeVisible();
 });
 
+/** An operation that takes its time, as in a train. */
+const slow = (page: Page, op: string) =>
+  page.route(`**/api/${op}`, async (r) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await r.continue();
+  });
+
 test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }) => {
   await page.goto("/");
   const line = page.locator("textarea").last();
@@ -138,10 +145,15 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
   await page.getByLabel("Zeile 1: Menge").fill("80");
   await page.getByRole("button", { name: "Korrektur senden" }).click();
   await expect(page.getByRole("alert")).toContainText("Das sind jetzt 6.473,60 € statt 809,20 €.");
-  // Changed once more and sent in the same move: what was typed last goes out.
+  // Changed once more and sent in the same move: what was typed last goes out, however slow the network is.
+  await slow(page, "savePartner");
   await page.getByLabel("Zeile 1: Menge").fill("7");
-  await page.getByRole("button", { name: "Korrektur senden" }).click();
+  await page.getByLabel("Straße und Nummer").fill("Neuer Weg 9");
+  await page.getByLabel("Bestellnummer des Kunden").fill("B-77");
+  await page.keyboard.press("Control+Enter");
   await expect(page.getByText(/^Die Rechnung über 566,44 € ist unterwegs an /)).toBeVisible();
+  await expect(page.getByText("Neuer Weg 9")).toBeVisible();
+  await expect(page.getByText("B-77")).toBeVisible();
   await expect(page.getByRole("link", { name: /Storniert 809,20 €$/ })).toBeVisible();
 });
 
@@ -247,13 +259,14 @@ test("a customer and a sum are an invoice, and one yes sends it", async ({ page 
   expect(box.x + box.width).toBeLessThan(390);
   expect(box.y).toBeLessThan(pic.y); // before the paper, or it goes out unseen
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Two changes and the yes in one move: all of it goes out.
+  await slow(page, "updateDocument");
   await c.getByLabel("Wofür").fill("Lesesessel aufgearbeitet");
-  await page.keyboard.press("Tab");
-  await expect(c.locator(".pic").getByText("Lesesessel aufgearbeitet")).toBeVisible();
+  await c.getByRole("radio", { name: "ist drin" }).click();
   await c.getByRole("button", { name: "Senden", exact: true }).click();
   await expect(c).toBeHidden(); // it is out, and there is nothing left to change
   await page.goto("/income");
-  await page.getByRole("link", { name: /Klee/ }).filter({ hasText: "571,20" }).first().click();
+  await page.getByRole("link", { name: /Klee/ }).filter({ hasText: "480,00" }).first().click();
   await expect(page.getByText("Lesesessel aufgearbeitet").first()).toBeVisible();
   await expect(page.getByText(/^Rechnung 20\d\d-\d+$/).first()).toBeVisible();
 });

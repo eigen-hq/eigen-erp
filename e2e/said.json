@@ -19,6 +19,17 @@
   ["$12.40 for coffee on Dec 3", 12.4, "2026-12-03", "Coffee", "USD"],
   ["I paid €4.50 for the parking meter yesterday, no receipt", 4.5, "2026-12-25", "Parking meter"],
   ["15 CHF Vignette", 15, "2026-12-26", "Vignette", "CHF"],
+  ["Am 23.12. 45 Euro für Taxi", 45, "2026-12-23", "Taxi"],
+  ["23.12. 12 € Parken", 12, "2026-12-23", "Parken"],
+  ["Am 23.12. 45 Euro Hotel Zimmer 12", 45, "2026-12-23", "Hotel Zimmer 12"],
+  ["23.12.26 Porto 3,20", 3.2, "2026-12-23", "Porto"],
+  ["23.12. 2025 Porto 3,20", 3.2, "2025-12-23", "Porto"],
+  ["23.12. 2000 Euro Hobelbank", 2000, "2026-12-23", "Hobelbank"],
+  ["23.12.2027 Porto 3,20", 3.2, "2026-12-26", "23.12.2027 Porto"],
+  ["3 Euro 30 Minuten Parken", 3, "2026-12-26", "30 Minuten Parken"],
+  ["Parken 3 Euro 30", 3.3, "2026-12-26", "Parken"],
+  ["3 Pfund Kaffee 24,90", 24.9, "2026-12-26", "3 Pfund Kaffee"],
+  ["3 pounds for coffee", 3, "2026-12-26", "Coffee", "GBP"],
   ["8,50", 8.5, "2026-12-26", ""],
   ["", null, "2026-12-26", ""]
 ]

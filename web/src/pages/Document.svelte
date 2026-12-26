@@ -52,7 +52,10 @@
   let under: Promise<boolean> | undefined;
   function save() {
     clearTimeout(timer);
-    const mine = (under ?? Promise.resolve(true)).then(async (ok) => (await put()) && ok);
+    return after(put);
+  }
+  function after(step: () => Promise<boolean>) {
+    const mine = (under ?? Promise.resolve(true)).then(async (ok) => (await step()) && ok);
     under = mine;
     void mine.then(() => under === mine && (under = undefined));
     return mine;
@@ -74,13 +77,18 @@
     }
   }
   $effect(() => () => void save());
-  const address = async (party: object) => {
-    try {
-      await api.savePartner({ id: d!.partner, change: { party } });
-    } catch (e) {
-      wrong(e);
-    }
-  };
+  // Stands in the same line: an invoice that is sent right after it carries the new address.
+  const address = (party: object) =>
+    void after(async () => {
+      try {
+        await api.savePartner({ id: d!.partner, change: { party } });
+        await read.again();
+        return true;
+      } catch (e) {
+        wrong(e);
+        return false;
+      }
+    });
 
   let sheet = $state<"" | "send" | "paid" | "remind" | "ask" | "yes" | "order" | "delivery" | "cancel" | "part">("");
   let again = $state(false), quiet = $state(false);
@@ -227,7 +235,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), void send())} />
+<!-- Leaving the field first: what was just typed in it goes along. -->
+<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), document.activeElement instanceof HTMLElement && document.activeElement.blur(), void send())} />
 
 <div class="page">
   <a class="lk back" href="/income"><Icon name="back" size={14} />{t("Einnahmen", "Income")}</a>
