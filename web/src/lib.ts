@@ -1,6 +1,6 @@
 // What every page here needs: the operations with their types, and the words
 // for money, papers and states.
-import { at, day, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
+import { at, day, here, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
 import type { IconName } from "@cell/ui/icons";
 import type { paths } from "./api";
 
@@ -30,6 +30,13 @@ export type Reminder = Out<"getReminder">;
 /** What somebody paid for the company themselves, as they see it. */
 export type Mine = Out<"listMine">;
 export type Own = Mine["receipts"][number];
+
+/** Who may only look gets the same pages, without what changes something. */
+export const may = {
+  get change() {
+    return here.me?.more.keeps === true;
+  },
+};
 
 /** The API speaks in euros, the kit's money() in cents. */
 export const cents = (n: number) => Math.round(n * 100);

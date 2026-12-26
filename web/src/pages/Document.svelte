@@ -9,7 +9,7 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { here } from "../here.svelte.ts";
-  import { about, api, called, eur, exact, kindOf, plural, plus, stands, today, unbroken } from "../lib.ts";
+  import { about, api, called, eur, exact, kindOf, may, plural, plus, stands, today, unbroken } from "../lib.ts";
   import Along from "../parts/Along.svelte";
   import Brought from "../parts/Brought.svelte";
   import Asked from "../parts/Asked.svelte";
@@ -30,9 +30,9 @@
   let { id }: { id: number } = $props();
   const read = data(() => api.getDocument({ id, page: true }), ["document", "payment", "reminder", "partner", "setting", "link", "reply", "post"]);
   // What came back from the customer waits here too, not only on the desk.
-  const desk = data(async () => (await api.listProposals({})) as { proposals: P[] }, ["proposal"]);
+  const desk = data(async () => (may.change ? await api.listProposals({}) : { proposals: [] }) as { proposals: P[] }, ["proposal"]);
   // Said yes to, and not on its way yet: it can still be stopped here.
-  const timed = data(async () => (await api.listProposals({ ref: `document/${id}`, state: "timed" })) as { proposals: P[] }, ["proposal"]);
+  const timed = data(async () => (may.change ? await api.listProposals({ ref: `document/${id}`, state: "timed" }) : { proposals: [] }) as { proposals: P[] }, ["proposal"]);
   const d = $derived(read.value?.id === id ? read.value : undefined);
   titled(() => d && [d.number ? called(d) : kindOf(d), d.doc.buyer?.name].filter(Boolean).join(", "));
   $effect(() => {
@@ -116,10 +116,10 @@
       tell(t("Kopiert. Wer den Link hat, kann das Papier öffnen.", "Copied. Whoever has the link can open the paper."));
     });
   // Wrong, and with the customer already: the right one is written as a draft, and with the yes that sends it the old one is cancelled.
-  const wrongOne = $derived(!!d && d.kind === "invoice" && (d.state === "open" || d.state === "paid") && !d.merged && !d.brought);
+  const wrongOne = $derived(may.change && !!d && d.kind === "invoice" && (d.state === "open" || d.state === "paid") && !d.merged && !d.brought);
   const correct = () => (d!.step === "final" ? ((again = true), (sheet = "cancel")) : void act(async () => go("/income/" + (await api.correctInvoice({ id })).id)));
   // The right one goes to whoever got the wrong one: nothing is left to look up, so the yes stands beside the paper.
-  const fix = $derived(draft && !!d?.takes?.along && !!d.takes.to && d.takes.to === d.mail.to);
+  const fix = $derived(may.change && draft && !!d?.takes?.along && !!d.takes.to && d.takes.to === d.mail.to);
   // They pressed, and it says what the old one said; or it comes to so much else that a slip of the finger is likelier.
   let still = $state(false), far = $state(0);
   const mail = () => void save().then(() => (sheet = "send"));
@@ -236,7 +236,7 @@
 </script>
 
 <!-- Leaving the field first: what was just typed in it goes along. -->
-<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && !d?.gaps.length && !sheet && (e.preventDefault(), document.activeElement instanceof HTMLElement && document.activeElement.blur(), void send())} />
+<svelte:window onkeydown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft && may.change && !d?.gaps.length && !sheet && (e.preventDefault(), document.activeElement instanceof HTMLElement && document.activeElement.blur(), void send())} />
 
 <div class="page">
   <a class="lk back" href="/income"><Icon name="back" size={14} />{t("Einnahmen", "Income")}</a>
@@ -245,7 +245,7 @@
   {:else}
     <div class="desk">
       {#if d.brought}<Brought {d} />
-      {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} edit={draft} wait={saving} {change} {address} />{/if}
+      {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} edit={draft && may.change} wait={saving} {change} {address} />{/if}
       <aside>
         <div class="card now">
           <div class="sum">
@@ -254,7 +254,7 @@
             {#if draft && d.takes && Math.abs(d.takes.gross - d.gross) > 0.004}<p class="t2 small">{t(`statt ${exact(d.takes.gross)}`, `instead of ${exact(d.takes.gross)}`)}</p>{/if}
             <Dot tone={st!.tone} text={saving ? t("Wird gespeichert …", "Saving …") : st!.text} />
           </div>
-          {#if draft && d.gaps.length}
+          {#if draft && d.gaps.length && may.change}
             <div class="gaps">
               <b>{t("Bevor sie rausgeht", "Before it goes out")}</b>
               <ul>
@@ -269,13 +269,14 @@
           {/if}
           {#if short.length}<p class="t2 small">{t(`Auf ${short.join(", ")} ist noch Geld offen. Kommt es, bevor diese Rechnung rausgeht, ziehe ich es ab. Sonst ist es hier enthalten.`, `Money is still open on ${short.join(", ")}. If it comes before this invoice goes out, I take it off. Otherwise it is included here.`)}</p>{/if}
           {#if fix}<p class="t2 small">{t(`Ändere auf dem Papier, was nicht stimmt. Dann bekommt ${d.takes!.to} die neue Rechnung und das Storno zu ${d.takes!.number} in einer Mail. Bis dahin gilt die alte.`, `Change on the paper what is wrong. Then ${d.takes!.to} gets the new invoice and the cancellation of ${d.takes!.number} in one mail. Until then the old one holds.`)}</p>
-          {:else if draft && d.takes}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}
+          {:else if draft && d.takes && may.change}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}
           {#if fix && still && d.takes!.same}<p class="gaps" role="alert">{t("Auf dem Papier steht noch dasselbe wie vorher. Ändere zuerst, was nicht stimmt.", "The paper still says what it said before. Change first what is wrong.")}</p>
           {:else if fix && far === d.gross}<p class="gaps" role="alert">{t(`Das sind jetzt ${exact(d.gross)} statt ${exact(d.takes!.gross)}. Wenn das stimmt, drück noch einmal auf Senden.`, `That is ${exact(d.gross)} now instead of ${exact(d.takes!.gross)}. If it is right, press send once more.`)}</p>{/if}
           {#if d.correction}<p class="t2 small">{t("Sie wird gerade korrigiert. Solange die neue nicht verschickt ist, gilt diese hier.", "It is being corrected. As long as the new one has not been sent, this one holds.")}</p>{/if}
           <div class="acts">
             {#if d.correction}<a class="b p l" href="/income/{d.correction}"><Icon name="files" size={14} />{t("Korrektur ansehen", "See the correction")}</a>{/if}
-            {#if draft}
+            {#if !may.change}<!-- only to look at -->
+            {:else if draft}
               <button class="b p l" disabled={d.gaps.length > 0 || doing.now} onclick={() => void send()}><Icon name="mail" size={14} />{fix ? t("Korrektur senden", "Send the correction") : t("Ansehen und senden", "Review and send")}</button>
               {#if fix}<button class="b l" disabled={d.gaps.length > 0 || doing.now} onclick={mail}>{t("Mail ansehen", "See the mail")}</button>{/if}
             {:else if d.kind === "quote" && d.state === "sent"}
@@ -292,21 +293,21 @@
             {:else if open}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Schon bezahlt", "Already paid")}</button>
             {/if}
-            {#if d.pdf && !job && !d.brought}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
+            {#if d.pdf && (!job || !may.change) && !d.brought}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
             {#if wrongOne && !d.correction}<button class="b l" disabled={doing.now} onclick={correct}>{t("Korrigieren", "Correct it")}</button>{/if}
-            {#if more.length}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
+            {#if more.length && may.change}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
           </div>
         </div>
         {#each ready as p (p.id)}<section class="card ready"><Proposal {p} again={() => (desk.again(), read.again())} /></section>{/each}
         {#each timed.value?.proposals ?? [] as p (p.id)}<section class="card"><Proposal {p} again={() => (timed.again(), desk.again(), read.again())} /></section>{/each}
         {#if d.job}<div class="card"><Job j={d.job} /></div>{/if}
         <div class="card"><Life {steps} /></div>
-        {#if draft}<div class="card"><Along {d} {change} /></div>{/if}
+        {#if draft && may.change}<div class="card"><Along {d} {change} /></div>{/if}
         {#each asked as r (r.id)}
           <div class="card ask">
             <b>{r.kind === "withdrawn" ? t("Der Kunde widerruft", "The customer withdraws") : r.kind === "mail" ? t("Der Kunde schreibt", "The customer writes") : t("Der Kunde fragt", "The customer asks")}</b>
             <Asked reply={r} />
-            {#if r.kind !== "withdrawn" && !r.answeredAt && r.means !== "nothing"}
+            {#if r.kind !== "withdrawn" && !r.answeredAt && r.means !== "nothing" && may.change}
               <form onsubmit={(e) => (e.preventDefault(), act(() => api.answerQuestion({ reply: r.id, text: answers[r.id] }).then(() => tell(t("Die Antwort ist unterwegs.", "The answer is on its way.")))))}>
                 <textarea class="in" rows="2" required aria-label={t("Deine Antwort", "Your answer")} placeholder={t("Deine Antwort", "Your answer")} bind:value={answers[r.id]}></textarea>
                 <button class="b" disabled={doing.now}>{t("Antworten", "Answer")}</button>

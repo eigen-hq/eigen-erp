@@ -1,6 +1,7 @@
 // How prepared steps look, one card for each thing the agent prepares.
 import { cards } from "@cell/app";
 import { settled } from "../parts/Assumed.svelte";
+import Access from "./Access.svelte";
 import Account from "./Account.svelte";
 import Ask from "./Ask.svelte";
 import Choose from "./Choose.svelte";
@@ -52,5 +53,7 @@ cards({
   saidNo: { card: Reply, yes: { de: "Absage notieren", en: "Note their no" }, did: { de: "Schade. Notiert.", en: "A pity. Noted." } },
   pays: { card: Reply, yes: { de: "So lange warten", en: "Wait until then" }, did: { de: "Gut, ich warte noch.", en: "All right, I will wait." } },
   sendAgain: { card: Returned, yes: { de: "Erneut senden", en: "Send again" }, did: sent, later: true },
+  access: { card: Access, yes: { de: "Ansehen lassen", en: "Let them look" }, did: { de: "Gut, dort sind die Bücher jetzt zu sehen.", en: "Good, they can see the books now." } },
+  setAccess: { card: Access, yes: { de: "Ja, so festlegen", en: "Yes, set it so" }, did: { de: "Ist festgelegt.", en: "It is set." } },
   confirmCompany: { card: Company, yes: { de: "Ja, so ändern", en: "Yes, change it" }, did: { de: "Ist geändert.", en: "It is changed." } },
 });

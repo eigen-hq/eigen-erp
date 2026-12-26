@@ -100,7 +100,7 @@ const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SE
 // MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
 // of the books is the company's: whoever may open the app sees it.
 func (b *Books) MayFile(ctx context.Context, f files.File) error {
-	if !b.Keeps(ctx) {
+	if !b.Sees(ctx) {
 		return b.mayStaffOpen(ctx, f)
 	}
 	me := who.From(ctx).Sub
@@ -194,6 +194,13 @@ func (b *Books) companyBack(ctx context.Context, act int64) error {
 			if name = was.Name; name == "" {
 				continue
 			}
+		}
+		if name == keepersKey || name == othersKey {
+			if byAI(ctx) {
+				return fault.New(403, "person-undoes", "Das nimmt nur ein Mensch zurück. | Danach sieht jemand anderes die Bücher als jetzt. | Stell es in den Einstellungen unter „Wer was sieht“ um.",
+					"Only a person takes this back. | Somebody else would see the books than now. | Change it in the settings, under “Who sees what”.")
+			}
+			continue
 		}
 		var v any
 		if x.Kind == "i" { // before it there was only what is usual

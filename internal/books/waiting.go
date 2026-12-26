@@ -84,6 +84,9 @@ func (p Payable) by() string { return cmp.Or(p.Early, p.Due) }
 // page, so it only counts what is there.
 func (b *Books) Waiting(ctx context.Context) ([]app.Waiting, error) {
 	if !b.Keeps(ctx) {
+		if b.Looks(ctx) {
+			return nil, nil // what there is to do is done by those who keep the books
+		}
 		return b.ownWaiting(ctx)
 	}
 	var out []app.Waiting

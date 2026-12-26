@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	netmail "net/mail"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -288,6 +289,23 @@ func (b *Books) withLink(ctx context.Context, c Company, p Partner, v *DocumentV
 	}
 	return nil
 }
+
+// unlinked is the paper without the address of the customer's page, for who may only look: whoever has it says
+// yes to a quote in the customer's name.
+func (v DocumentView) unlinked() DocumentView {
+	v.Link, v.Mail = nil, Mail{}
+	v.Mails, v.Replies = slices.Clone(v.Mails), slices.Clone(v.Replies)
+	for i := range v.Mails {
+		v.Mails[i].Text = guestAt.ReplaceAllString(v.Mails[i].Text, "…")
+	}
+	for i := range v.Replies {
+		v.Replies[i].Text = guestAt.ReplaceAllString(v.Replies[i].Text, "…")
+	}
+	return v
+}
+
+// guestAt is such an address in a text.
+var guestAt = regexp.MustCompile(`\S*/p/[a-zA-Z2-7]{8,}\S*`)
 
 var errNoLink = errors.New("no page behind this address")
 

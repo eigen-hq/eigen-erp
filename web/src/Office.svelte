@@ -1,32 +1,18 @@
 <script lang="ts">
   // The office, for who keeps the books: where things stand, what came in, what went out.
-  import { at, data, lazy, pages, t, type Hit, type Me, type Proposal, type Uploaded } from "@cell/app";
+  import { data, lazy, pages, t, type Hit, type Me, type Proposal, type Uploaded } from "@cell/app";
   import Frame from "@cell/app/Frame.svelte";
   import Pages from "@cell/app/Pages.svelte";
+  import { areas, books, find, on, tabs } from "./books.ts";
   import { name } from "./brand.ts";
   import { here } from "./here.svelte.ts";
-  import { api, iconOf, monthOf, pageOf } from "./lib.ts";
+  import { api, monthOf } from "./lib.ts";
   import Today from "./pages/Today.svelte";
 
   let { me }: { me: Me } = $props();
-  const People = lazy(() => import("./pages/People.svelte"));
   pages({
     "/": Today,
-    "/income": lazy(() => import("./pages/Income.svelte")),
-    "/income/:id": lazy(() => import("./pages/Document.svelte")),
-    "/regular": lazy(() => import("./pages/Regular.svelte")),
-    "/customers": People,
-    "/suppliers": People,
-    "/people/:id": lazy(() => import("./pages/Partner.svelte")),
-    "/expenses": lazy(() => import("./pages/Expenses.svelte")),
-    "/expenses/:id": lazy(() => import("./pages/Expense.svelte")),
-    "/running": lazy(() => import("./pages/Running.svelte")),
-    "/projects": lazy(() => import("./pages/Projects.svelte")),
-    "/projects/:id": lazy(() => import("./pages/Project.svelte")),
-    "/account": lazy(() => import("./pages/Account.svelte")),
-    "/months": lazy(() => import("./pages/Months.svelte")),
-    "/months/*": lazy(() => import("./pages/Period.svelte")),
-    "/years/:id": lazy(() => import("./pages/Year.svelte")),
+    ...books,
     "/bring": lazy(() => import("./pages/Bring.svelte")),
     "/settings*": lazy(() => import("./pages/Settings.svelte")),
   });
@@ -36,27 +22,8 @@
   const waiting = $derived(open.value?.proposals.length ?? 0);
   const mood = $derived(!now.value?.known ? "ok" : now.value.outlook.low.sum < 0 ? "bad" : now.value.late.count || now.value.look ? "warn" : "ok");
 
-  const areas = $derived([
-    { href: "/", label: t("Heute", "Today"), icon: "sun" as const, count: waiting },
-    { href: "/income", label: t("Einnahmen", "Income"), icon: "files" as const },
-    { href: "/expenses", label: t("Ausgaben", "Expenses"), icon: "clip" as const, count: now.value?.look },
-    { href: "/projects", label: t("Projekte", "Projects"), icon: "todo" as const },
-    { href: "/account", label: t("Konto", "Account"), icon: "card" as const, count: now.value?.unclear },
-    { href: "/months", label: t("Monate", "Months"), icon: "calendar" as const },
-  ]);
-  const income = [
-    { href: "/income", label: t("Rechnungen und Angebote", "Invoices and quotes") },
-    { href: "/regular", label: t("Regelmäßig", "Regular") },
-    { href: "/customers", label: t("Kunden", "Customers") },
-  ];
-  const expenses = [
-    { href: "/expenses", label: t("Belege", "Bills") },
-    { href: "/running", label: t("Laufend", "Recurring") },
-    { href: "/suppliers", label: t("Lieferanten", "Suppliers") },
-  ];
-  const tabs = $derived(income.some((x) => x.href === at.path) ? income : expenses.some((x) => x.href === at.path) ? expenses : []);
-  const under: Record<string, string[]> = { "/income": ["/income", "/regular", "/customers"], "/expenses": ["/expenses", "/running", "/suppliers"], "/months": ["/months", "/years"] };
-  const on = (a: { href: string }) => (a.href === "/" ? at.path === "/" : (under[a.href] ?? [a.href]).some((p) => at.path === p || at.path.startsWith(p + "/")));
+  const counts = $derived<Record<string, number | undefined>>({ "/expenses": now.value?.look, "/account": now.value?.unclear });
+  const all = $derived([{ href: "/", label: t("Heute", "Today"), icon: "sun" as const, count: waiting }, ...areas.map((a) => ({ ...a, count: counts[a.href] }))]);
 
   // What one could say, with a customer of their own once there is one.
   const best = data(() => api.listPartners({ kind: "customer", limit: 1 }));
@@ -73,12 +40,6 @@
     t("Welche Abos haben wir, und was wurde teurer?", "Which subscriptions do we have, and what became dearer?"),
   ]);
 
-  async function find(q: string): Promise<Hit[]> {
-    return (await api.search({ text: q, limit: 6 })).found.map((h) => {
-      const kind = h.ref.split("/")[0]!;
-      return { href: pageOf(h.ref)!, title: h.title, sub: h.text, ...(kind === "partner" ? { company: true } : { icon: iconOf[kind] }) };
-    });
-  }
   /** What a file given to the line is good for here, before anyone has to say so. */
   const offer = (f: Uploaded): Hit | undefined =>
     /\.(xlsx|xls|ods|csv|tsv|vcf)$/i.test(f.name) ? { href: `/bring?file=${f.id}`, title: t("Als Liste übernehmen", "Import it as a list"), sub: t("Kunden, Preise oder offene Rechnungen. Du siehst vorher, was daraus wird.", "Customers, prices or open invoices. You see first what becomes of it."), icon: "team" }
@@ -86,6 +47,6 @@
     : undefined;
 </script>
 
-<Frame title={name} {areas} {tabs} {on} {me} {mood} {ideas} {find} {offer}>
+<Frame title={name} areas={all} tabs={tabs()} {on} {me} {mood} {ideas} {find} {offer}>
   <Pages {me} {now} {open} />
 </Frame>

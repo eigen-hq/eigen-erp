@@ -5,7 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, onDay, type Contract } from "../lib.ts";
+  import { about, api, days, exact, may, onDay, type Contract } from "../lib.ts";
   import ContractSheet from "../parts/ContractSheet.svelte";
   import Switch from "../parts/Switch.svelte";
   const read = data(() => api.listContracts(), ["contract", "document"]);
@@ -18,7 +18,7 @@
   const asked = $derived(Number(at.query.get("contract")) || 0);
   $effect(() => {
     const c = all.find((x) => x.id === asked);
-    if (c) sheet = c;
+    if (c && may.change) sheet = c;
   });
   const shut = () => ((sheet = undefined), asked ? void go("/regular", true) : undefined);
   const part = (c: Contract) => Math.max(0.02, Math.min(1, 1 - daysTo(c.next) / (c.months * 30.44)));
@@ -30,7 +30,7 @@
 <div class="page">
   <header class="head">
     <h1 class="headline">{#if !read.value}&nbsp;{:else if on.length}{t(`${about(monthly)} im Monat kommen von selbst.`, `${about(monthly)} a month come by themselves.`)}{:else}{t("Was sich wiederholt, schreibe ich von selbst.", "What repeats, I write by myself.")}{/if}</h1>
-    <div class="acts top"><button class="b p l" onclick={() => (sheet = "new")}><Icon name="plus" size={14} />{t("Regelmäßige Rechnung", "Regular invoice")}</button></div>
+    {#if may.change}<div class="acts top"><button class="b p l" onclick={() => (sheet = "new")}><Icon name="plus" size={14} />{t("Regelmäßige Rechnung", "Regular invoice")}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="200px"></div>
@@ -39,16 +39,17 @@
     <div class="ring">
       {#each on as c (c.id)}
         <article class="card" class:off={c.state !== "on"}>
-          <button class="open" onclick={() => (sheet = c)}>
+          <svelte:element this={may.change ? "button" : "div"} class="open" role={may.change ? "button" : undefined} onclick={() => may.change && (sheet = c)}>
             <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle class="v" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="{c.state === 'on' ? part(c) * 100 : 0} 100" /><text x="32" y="33">{c.state === "on" ? Math.max(0, daysTo(c.next)) : "–"}</text><text class="u" x="32" y="44">{t("Tage", "days")}</text></svg>
             <span class="mid"><b>{c.name}</b><span class="t2">{c.who}</span><span class="sum">{exact(c.net)} <span class="mute">{often(c.months)}</span></span></span>
-          </button>
-          <Switch on={c.state === "on"} change={() => turn(c)} disabled={doing.now} label={c.state === "on" ? t(`Nächste ${onDay(c.next)}`, `Next one ${onDay(c.next)}`) : t("Pausiert", "Paused")} hint={c.until ? t(`Läuft bis ${day(c.until)}`, `Runs until ${day(c.until)}`) : ""} />
+          </svelte:element>
+          {#if may.change}<Switch on={c.state === "on"} change={() => turn(c)} disabled={doing.now} label={c.state === "on" ? t(`Nächste ${onDay(c.next)}`, `Next one ${onDay(c.next)}`) : t("Pausiert", "Paused")} hint={c.until ? t(`Läuft bis ${day(c.until)}`, `Runs until ${day(c.until)}`) : ""} />
+          {:else}<p class="t2">{c.state === "on" ? t(`Nächste ${onDay(c.next)}`, `Next one ${onDay(c.next)}`) : t("Pausiert", "Paused")}</p>{/if}
         </article>
       {/each}
     </div>
-    {#if firm.value}<section class="card"><Switch on={!!firm.value.company.alone.contracts} change={(v) => doing.do(async () => firm.set(await api.updateCompany({ change: { alone: { contracts: v } } })))} label={t("Gleich verschicken", "Send them right away")} hint={t("Sonst lege ich dir jede Rechnung vorher hin.", "Otherwise I show you every invoice first.")} /></section>{/if}
-    {#if over.length}<details class="card"><summary>{t("Beendet", "Ended")} <span class="mute">{over.length}</span></summary><div class="rows">{#each over as c (c.id)}<button class="row" onclick={() => (sheet = c)}><span class="mid">{c.name}<small>{c.who}</small></span><b>{exact(c.net)}</b></button>{/each}</div></details>{/if}
+    {#if firm.value && may.change}<section class="card"><Switch on={!!firm.value.company.alone.contracts} change={(v) => doing.do(async () => firm.set(await api.updateCompany({ change: { alone: { contracts: v } } })))} label={t("Gleich verschicken", "Send them right away")} hint={t("Sonst lege ich dir jede Rechnung vorher hin.", "Otherwise I show you every invoice first.")} /></section>{/if}
+    {#if over.length}<details class="card"><summary>{t("Beendet", "Ended")} <span class="mute">{over.length}</span></summary><div class="rows">{#each over as c (c.id)}<svelte:element this={may.change ? "button" : "div"} class="row" role={may.change ? "button" : undefined} onclick={() => may.change && (sheet = c)}><span class="mid">{c.name}<small>{c.who}</small></span><b>{exact(c.net)}</b></svelte:element>{/each}</div></details>{/if}
   {/if}
 </div>
 {#if sheet}<ContractSheet c={sheet === "new" ? undefined : sheet} onclose={shut} />{/if}

@@ -376,14 +376,36 @@ test("who does not keep the books hands in what they paid, and the money comes b
   await own.close();
 });
 
-test("who keeps the books is named and taken off again on one page", async ({ page }) => {
+test("who sees the books is named on one page, first to look and then to change", async ({ page }) => {
   await page.goto("/settings/people");
   const row = page.getByRole("main").locator(".row, li", { hasText: "Jonas Becker" });
   await expect(row).toHaveCount(0);
   await page.getByLabel("Jemanden dazunehmen").selectOption({ label: "Jonas Becker" });
-  await expect(row).toHaveCount(1);
-  await undo(page).click();
+  await expect(row.getByRole("radio", { name: "Nur ansehen" })).toBeChecked();
+  await row.getByRole("radio", { name: "Auch ändern" }).click();
+  await expect(row.getByRole("radio", { name: "Auch ändern" })).toBeChecked();
+  await row.getByRole("button", { name: "Jonas Becker herausnehmen" }).click();
   await expect(row).toHaveCount(0);
+});
+
+test("the tax advisor sees the books and finds nothing there to change them with", async ({ browser }) => {
+  const own = await browser.newContext(), hers = await own.newPage(), base = test.info().project.use.baseURL!;
+  await own.request.post(new URL("/auth/as/kern", base).href);
+  const main = hers.getByRole("main");
+  await hers.goto(base);
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(/Steuerberatung|übergeben/);
+  await expect(hers.getByRole("navigation").getByRole("link", { name: "Heute" })).toHaveCount(0);
+  await main.getByRole("link", { name: /Oktober/ }).click();
+  await expect(main.getByText("Was übergeben wurde")).toBeVisible();
+  // Everything one can press there only shows more: no field, no switch, nothing that writes, sends or deletes.
+  for (const at of ["/months", "/income/17", "/income/18", "/income/20", "/expenses/2", "/people/5", "/regular", "/projects", "/running"]) {
+    await hers.goto(new URL(at, base).href);
+    await expect(main.locator("h1, h2").first()).toBeVisible();
+    await expect(main.locator(".wait")).toHaveCount(0);
+    expect(await main.locator("button:visible, input:visible, textarea:visible, select:visible, [contenteditable]:visible").evaluateAll((l) => l.map((x) => x.getAttribute("aria-label") ?? x.textContent)), at).toEqual(at === "/expenses/2" ? [expect.stringContaining("groß ansehen")] : []);
+  }
+  expect((await own.request.post(new URL("/api/createDocument", base).href, { data: { kind: "invoice", lines: [] } })).status()).toBe(403);
+  await own.close();
 });
 
 test("a customer answers a mail, and what I do not know keeps the answer here", async ({ page }) => {

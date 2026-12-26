@@ -6,7 +6,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { about, api, exact, pageOf, plural, type In, type Payable } from "../lib.ts";
+  import { about, api, exact, may, pageOf, plural, type In, type Payable } from "../lib.ts";
   import Bank from "../parts/Bank.svelte";
   import Bills from "../parts/Bills.svelte";
   import Costs from "../parts/Costs.svelte";
@@ -78,17 +78,19 @@
     <h1 class="headline">
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
-    {#if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
+    {#if !may.change}{:else if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
     {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>{/if}
-    <div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>
+    {#if may.change}<div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
-    <Drop file={Number(at.query.get("file")) || undefined} title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
-    <Inbox />
-    {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
+    {#if may.change}
+      <Drop file={Number(at.query.get("file")) || undefined} title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
+      <Inbox />
+      {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
+    {/if}
     {#if lanes.length}
       <section class="card">
-        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === due.length ? t("Alle überweisen", "Pay them all") : t(`${clear.length} von ${due.length} überweisen`, `Pay ${clear.length} of ${due.length}`)}</button>{/if}</div>
+        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length && may.change}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === due.length ? t("Alle überweisen", "Pay them all") : t(`${clear.length} von ${due.length} überweisen`, `Pay ${clear.length} of ${due.length}`)}</button>{/if}</div>
         {#if doing.fault}<Fault fault={doing.fault} small />{/if}
         <Lanes {lanes} label={t("Offene Zahlungen nach Fälligkeit", "What is to be paid, by the day it is due")} />
       </section>
@@ -96,7 +98,7 @@
     {#if months.value?.months.some((m) => m.out)}<section class="card"><p class="ct">{t("Wohin das Geld geht", "Where the money goes")}</p><Costs months={months.value.months} pick={only} /></section>{/if}
     <section class="card" bind:this={list}>
       {#if read.value && !all.length}
-        <Empty mood="hello" title={t("Noch keine Belege.", "No bills yet.")} text={t("Der erste Beleg reicht, um zu sehen, wie es geht.", "One bill is enough to see how it works.")} />
+        <Empty mood="hello" title={t("Noch keine Belege.", "No bills yet.")} text={may.change ? t("Der erste Beleg reicht, um zu sehen, wie es geht.", "One bill is enough to see how it works.") : t("Sobald einer abgegeben ist, steht er hier.", "Once one is handed in, it is here.")} />
       {:else}
         <div class="bar">
           <div class="seg" role="radiogroup" aria-label={t("Zeigen", "Show")}>{#each filters as f (f[0])}<button role="radio" aria-checked={pick === f[0]} onclick={() => (pick = f[0])}>{f[1]}</button>{/each}</div>

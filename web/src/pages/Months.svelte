@@ -4,7 +4,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, exact, lastMonth, type Month } from "../lib.ts";
+  import { about, api, exact, lastMonth, may, type Month } from "../lib.ts";
   import Folder from "../parts/Folder.svelte";
   const read = data(() => api.listMonths(), ["month", "document", "expense", "entry", "payment"]);
   // How the business is going stands above the folders, and opens the whole
@@ -18,12 +18,12 @@
   const all = $derived(read.value?.months ?? []);
   const ready = $derived(all.filter((m) => m.state === "ready")), gaps = $derived(all.filter((m) => m.state === "gaps"));
   // Without a tax advisor the VAT is the thing to do here.
-  const tax = data(() => api.getVat({}), ["vat_return", "document", "expense", "payment", "setting", "loss", "transfer", "entry"]);
+  const tax = data(async () => (may.change ? api.getVat({}) : undefined), ["vat_return", "document", "expense", "payment", "setting", "loss", "transfer", "entry"]);
   const self = $derived(!!tax.value?.self);
   const vat = $derived(tax.value?.self && (tax.value.state === "open" || tax.value.state === "changed") && all.some((m) => m.month === lastMonth(tax.value!.period)) ? tax.value : undefined);
   // Early in the year also what is paid ahead for the month more time.
   const now0 = new Date();
-  const ahead = data(async () => (now0.getMonth() < 3 ? api.getVat({ period: `${now0.getFullYear()}-advance` }) : undefined), ["vat_return", "setting"]);
+  const ahead = data(async () => (may.change && now0.getMonth() < 3 ? api.getVat({ period: `${now0.getFullYear()}-advance` }) : undefined), ["vat_return", "setting"]);
   const extra = $derived(ahead.value?.self && ahead.value.state === "open" ? ahead.value : undefined);
   // Reported and not paid yet: that is the thing to do then.
   const owed = $derived(tax.value?.self && tax.value.state === "filed" && tax.value.pay?.sum && !tax.value.pay.debit && !tax.value.pay.sent ? tax.value : undefined);
@@ -68,7 +68,7 @@
     {/if}
     {#if now.value && (now.value.in || now.value.out)}
       <a class="card year" href="/years/{now.value.year}">
-        <span class="says"><b class="t-title">{now.value.says}</b><span class="t2 small">{t("Beste Kunden, größte Ausgaben und die Daten fürs Finanzamt", "Best customers, biggest costs and the data for the tax office")}</span></span>
+        <span class="says"><b class="t-title">{now.value.says}</b><span class="t2 small">{may.change ? t("Beste Kunden, größte Ausgaben und die Daten fürs Finanzamt", "Best customers, biggest costs and the data for the tax office") : t("Beste Kunden und größte Ausgaben", "Best customers and biggest costs")}</span></span>
         <span class="mini play" aria-hidden="true">{#each { length: 12 }, i}{@const m = now.value.months[i]}<span>{#if m && (m.in || m.out)}<i class="i" style:--h={Math.max(0, m.in) / most}></i><i style:--h={Math.max(0, m.out) / most}></i>{/if}</span>{/each}</span>
         <Icon name="arrow" size={16} />
       </a>

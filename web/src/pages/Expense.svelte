@@ -6,8 +6,9 @@
   import Log from "@cell/app/Log.svelte";
   import Menu, { type Item } from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, days, exact, iban, inCoin, type In, type Tone } from "../lib.ts";
+  import { api, days, exact, fullDay, iban, inCoin, may, type In, type Tone } from "../lib.ts";
   import Dot from "../parts/Dot.svelte";
+  import Facts from "../parts/Facts.svelte";
   import Num from "../parts/Num.svelte";
   import Parts from "../parts/Parts.svelte";
   import PaidSheet from "../parts/PaidSheet.svelte";
@@ -104,6 +105,23 @@
     ["eu-goods", t("Ware aus der EU", "goods from the EU")],
     ["import", t("Einfuhrumsatzsteuer", "import VAT")],
   ];
+  // The same for who may only look, as a list.
+  const facts = $derived<([string, string] | false)[]>(
+    !e ? [] : [
+      !!e.name && [t("Von wem", "From whom"), e.name],
+      !!e.doc.text && [t("Wofür", "What for"), e.doc.text],
+      !!e.doc.meal?.occasion && [t("Anlass", "Occasion"), e.doc.meal.occasion],
+      !!e.doc.meal?.guests && [t("Dabei waren", "Who took part"), e.doc.meal.guests],
+      !!e.number && [t("Nummer", "Number"), e.number],
+      !!e.day && [t("Vom", "Dated"), fullDay(e.day)],
+      !!e.due && !done && [t("Fällig", "Due"), fullDay(e.due)],
+      ...splits.map((x): [string, string] => [kinds.value?.categories.find((k) => k.key === x.category)?.name ?? t("Sonstiges", "Other"), (splits.length > 1 ? inCoin(x.gross ?? 0, e.doc.currency || "EUR") + ", " : "") + `${t("Steuer", "tax")} ${taxes.find((k) => k[0] === (x.tax || "none"))?.[1] ?? x.tax}`]),
+      [t("Bezahlt wird er", "How it is paid"), ways.find((w) => w[0] === e.how)?.[1] ?? ""],
+      e.how === "transfer" && !!e.doc.iban && ["IBAN", iban(e.doc.iban)],
+      e.how === "person" && !!e.payer && [t("Ausgelegt hat", "Advanced by"), e.payer],
+      !!e.project && [t("Projekt", "Project"), projects.value?.projects.find((p) => p.id === e.project)?.name ?? ""],
+    ],
+  );
   const doing = new Doing();
   const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await save(), await f(), said && tell(said, { undo: true })));
   const more = $derived<Item[]>([
@@ -130,22 +148,22 @@
             {#if e.from && !e.asked}<p class="t2 small">{t(`Abgegeben von ${e.from}`, `Handed in by ${e.from}`)}</p>{/if}
           </div>
           {#if e.call}<p class="off"><Icon name="info" size={16} /><span>{t("Die Nummer, die ich schon vorher kannte: ", "The number I knew before: ")}<a class="lk" href="tel:{e.call.replace(/[^+\d]/g, "")}">{e.call}</a></span></p>{/if}
-          {#if e.asked}<p class="off"><Icon name="info" size={16} /><span>{t(`${e.from} hat ihn abgegeben und wird zuerst gefragt, was fehlt. Bis ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())} warte ich darauf, dann frage ich dich.`, `${e.from} handed it in and is asked first for what is missing. I wait for that until ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())}, then I ask you.`)}</span></p>{/if}
+          {#if e.asked && may.change}<p class="off"><Icon name="info" size={16} /><span>{t(`${e.from} hat ihn abgegeben und wird zuerst gefragt, was fehlt. Bis ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())} warte ich darauf, dann frage ich dich.`, `${e.from} handed it in and is asked first for what is missing. I wait for that until ${day(new Date(Date.parse(e.asked) + 3 * 864e5).toISOString())}, then I ask you.`)}</span></p>{/if}
           {#each off as f (f.code)}<p class="off"><Icon name={f.stop ? "warn" : "info"} size={16} /><span>{f.says}{#if f.code === "twin" && f.seen}{" "}<a class="lk" href="/{f.seen.replace("expense/", "expenses/")}">{t("Den anderen ansehen", "See the other one")}</a>{/if}</span></p>{/each}
-          {#if e.pay?.accounts}
+          {#if e.pay?.accounts && may.change}
             <Which accounts={e.pay.accounts} value={to ?? e.pay.accounts.best} pick={(x) => (to = x)} />
           {:else if e.how === "transfer" && !done && e.pay?.iban && e.doc.iban && iban(e.pay.iban) !== iban(e.doc.iban)}<p class="off"><Icon name="info" size={16} /><span>{t(`Das Geld geht an ${iban(e.pay.iban)}, nicht an das Konto auf der Rechnung. So ist es entschieden.`, `The money goes to ${iban(e.pay.iban)}, not to the account on the bill. That was decided.`)}</span></p>{/if}
           {#if e.pay?.saves && !e.pay.ready}<p class="off"><Icon name="info" size={16} /><span>{t(`Bis ${day(e.pay.early!)} bezahlt spart es ${exact(e.pay.saves)} Skonto.`, `Paid by ${day(e.pay.early!)} it saves ${exact(e.pay.saves)}.`)}</span></p>{/if}
           {#if e.pay?.missed}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung vom ${day(e.pay.missed)} steht nicht auf dem Kontoauszug. Schau bei der Bank nach, bevor du noch einmal bezahlst.`, `A transfer of ${day(e.pay.missed)} does not show on the bank statement. Look at your bank before you pay again.`)}</span></p>{/if}
-          {#if e.pay?.stale}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung an ${iban(e.pay.stale)} war schon vorbereitet und gilt nicht mehr. Hast du sie bei der Bank schon abgeschickt?`, `A transfer to ${iban(e.pay.stale)} was prepared already and no longer counts. Have you sent it at the bank?`)} <a class="lk" href="/expenses?pay">{t("Dann sag es hier", "Then say so here")}</a></span></p>{/if}
-          {#if e.state !== "gone" && !e.handed}<div class="acts">
+          {#if e.pay?.stale && may.change}<p class="off"><Icon name="info" size={16} /><span>{t(`Eine Überweisung an ${iban(e.pay.stale)} war schon vorbereitet und gilt nicht mehr. Hast du sie bei der Bank schon abgeschickt?`, `A transfer to ${iban(e.pay.stale)} was prepared already and no longer counts. Have you sent it at the bank?`)} <a class="lk" href="/expenses?pay">{t("Dann sag es hier", "Then say so here")}</a></span></p>{/if}
+          {#if e.state !== "gone" && !e.handed && may.change}<div class="acts">
             {#if e.state === "look" && !unread}<button class="b p l" disabled={doing.now} onclick={() => act(() => (e.findings.some((f) => f.code === "new-iban" && !f.fine) ? api.acceptAccount({ id }) : api.acceptExpense({ id })), t("Geprüft.", "Checked."))}><Icon name="check" size={14} />{e.findings.some((f) => f.code === "new-iban" && !f.fine) ? t("Konto stimmt", "It is right") : guess && e.gross && off.length === 1 ? t(`Mit ${exact(e.gross)} eintragen`, `Enter it as ${exact(e.gross)}`) : off.some((f) => f.code !== "claimed") ? t("Trotzdem in Ordnung", "It is right anyway") : t("Stimmt so", "That is right")}</button>
             {:else if e.pay?.accounts}<button class="b p l" disabled={doing.now || !(to ?? e.pay.accounts.best)} onclick={() => act(async () => (await api.chooseAccount({ bills: [id], iban: to ?? e.pay!.accounts!.best! }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Dorthin überweisen", "Pay it there")}</button>
             {:else if e.state === "ok" && e.pay && !e.pay.ready && !e.pay.printed}<button class="b p l" disabled={doing.now} onclick={() => act(async () => (await api.preparePayments({ refs: [`expense/${id}`] }), await go("/expenses?pay")))}><Icon name="out" size={14} />{t("Überweisen", "Pay it")}</button>
             {:else if e.pay?.ready && !e.pay.sent}<a class="b p l" href="/expenses?pay"><Icon name="out" size={14} />{t("Zur Überweisung", "To the transfer")}</a>{/if}
             <Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>
           </div>{/if}
-          {#if e.handed}<p class="mute small">{t("Der Beleg liegt schon bei der Steuerberatung. Änderungen schicke ich mit dem nächsten Monat nach.", "The tax advisor has this one already. Changes go with the next month.")}</p>{/if}
+          {#if e.handed && may.change}<p class="mute small">{t("Der Beleg liegt schon bei der Steuerberatung. Änderungen schicke ich mit dem nächsten Monat nach.", "The tax advisor has this one already. Changes go with the next month.")}</p>{/if}
         </div>
         {#if e.trip}
           <div class="card form">
@@ -153,8 +171,10 @@
             <p>{e.doc.text}</p>
             <ul class="lines">{#each e.trip.lines as l, i (i)}<li><span>{l.title}<small>{l.text}{#if l.sum}, {l.sum}{/if}</small></span><b>{l.is}</b></li>{/each}</ul>
             {#if e.project}<p class="t2">{t("Für", "For")} <a class="lk" href="/projects/{e.project}">{projects.value?.projects.find((p) => p.id === e.project)?.name ?? t("ein Projekt", "a project")}</a></p>{/if}
-            {#if !e.handed && e.state !== "gone"}<div class="acts"><button class="b" onclick={() => (trip = true)}><Icon name="write" size={14} />{t("Reise ändern", "Change the trip")}</button></div>{/if}
+            {#if !e.handed && e.state !== "gone" && may.change}<div class="acts"><button class="b" onclick={() => (trip = true)}><Icon name="write" size={14} />{t("Reise ändern", "Change the trip")}</button></div>{/if}
           </div>
+        {:else if e.state !== "reading" && !may.change}
+          <div class="card form"><p class="ct">{t("Das steht darauf", "This is what it says")}</p><Facts rows={facts} /></div>
         {:else if e.state !== "reading"}
           <div class="card form">
             <p class="ct">{unread ? t("Was steht darauf?", "What does it say?") : e.readBy === "person" || e.readBy === "staff" ? t("Das ist eingetragen", "This is what was entered") : t("Das habe ich gelesen", "This is what I read")}</p>

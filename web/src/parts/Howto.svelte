@@ -4,7 +4,7 @@
   import { data, Doing, fileURL, t } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, fullDay } from "../lib.ts";
+  import { api, fullDay, may } from "../lib.ts";
   const read = data(() => api.getHowto(), ["howto", "setting", "account"]);
   const v = $derived(read.value), newest = $derived(v?.versions[0]);
   const doing = new Doing();
@@ -20,7 +20,8 @@
     <p class="t2 small">{v.means}</p>
     {#if newest}
       <div class="rows"><a class="row" href={fileURL(newest.file.id)} target="_blank" rel="noopener"><Icon name="files" size={16} /><span class="mid">{t(`Fassung ${newest.version} vom ${fullDay(newest.day)}`, `Version ${newest.version} of ${fullDay(newest.day)}`)}<small>{news(newest.changed)}</small></span><Icon name="arrow" size={14} /></a></div>
-      {#if v.changed?.length}<p class="small">{t(`Seitdem ist anders: ${v.changed.join(", ")}. Morgen früh schreibe ich eine neue Fassung.`, `Different since then: ${v.changed.join(", ")}. Tomorrow morning I write a new version.`)}</p><div class="acts"><button class="b" disabled={doing.now} onclick={write}>{t("Jetzt gleich schreiben", "Write it now")}</button></div>{/if}
+      {#if v.changed?.length}<p class="small">{t(`Seitdem ist anders: ${v.changed.join(", ")}. Morgen früh schreibe ich eine neue Fassung.`, `Different since then: ${v.changed.join(", ")}. Tomorrow morning I write a new version.`)}</p>{#if may.change}<div class="acts"><button class="b" disabled={doing.now} onclick={write}>{t("Jetzt gleich schreiben", "Write it now")}</button></div>{/if}{/if}
+    {:else if !may.change}<p class="small">{t("Sie ist noch nicht geschrieben.", "It is not written yet.")}</p>
     {:else if v.missing}<div class="acts"><span class="small">{t("Dafür fehlen noch Name und Anschrift eurer Firma.", "Your company's name and address are still missing for it.")}</span><a class="b p" href="/settings/letter">{t("Eintragen", "Enter them")}</a></div>
     {:else}<div class="acts"><button class="b p" disabled={doing.now} onclick={write}>{doing.now ? t("Ich schreibe …", "Writing …") : t("Schreib sie auf", "Write it down")}</button></div>{/if}
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}

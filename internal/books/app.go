@@ -27,10 +27,13 @@ func App(title, version string, ui fs.FS, started ...func(*Books)) app.App {
 			return nil
 		},
 		Prompt: func(ctx context.Context, _ *app.Kit) string {
-			if !b.Keeps(ctx) {
-				return StaffPrompt
+			switch {
+			case b.Keeps(ctx):
+				return Prompt
+			case b.Looks(ctx):
+				return LookPrompt
 			}
-			return Prompt
+			return StaffPrompt
 		},
 		Guide:     Guide,
 		Features:  func(ctx context.Context, _ *app.Kit) map[string]any { return b.Features(ctx) },

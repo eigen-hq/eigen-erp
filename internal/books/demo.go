@@ -36,6 +36,7 @@ var DemoPeople = []who.Person{
 	{Sub: "mia", Name: "Mia Sommer", Username: "mia", Email: "mia@tischlerei-sommer.example", Admin: true},
 	{Sub: "aylin", Name: "Aylin Demir", Username: "aylin", Email: "aylin@tischlerei-sommer.example"},
 	{Sub: "jonas", Name: "Jonas Becker", Username: "jonas", Email: "jonas@tischlerei-sommer.example"},
+	{Sub: "kern", Name: "Petra Kern", Username: "kern", Email: "kern@kanzlei-kern.example"}, // the tax advisor
 }
 
 // Play goes through four months of a small joinery through the same operations people use, up to today.
@@ -374,7 +375,8 @@ func (d *demo) plan() {
 		d.do("setNextNumber", m{"kind": "invoice", "next": 41})
 		d.do("openAnswers", m{})
 		d.do("savePartner", m{"change": m{"party": sales.Party{Name: "Jonas Becker", City: "Köln", Country: "DE", Email: DemoPeople[2].Email}, "staff": true, "ibans": []string{jonasIBAN}}})
-		d.do("nameKeepers", m{"people": []string{"Aylin Demir"}})
+		d.do("setAccess", m{"person": "Aylin Demir", "may": "change"})
+		d.do("setAccess", m{"person": "Petra Kern", "may": "look"})
 		d.do("savePartner", m{"change": m{"party": customers["library"], "terms": m{"days": 30, "format": "xrechnung"}}})
 		d.do("savePartner", m{"change": m{"party": customers["kaya"], "private": true}})
 		d.do("savePartner", m{"change": m{"party": customers["lindgren"], "terms": m{"early": m{"rate": 2, "days": 7}}}})

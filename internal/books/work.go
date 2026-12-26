@@ -44,6 +44,7 @@ func (b *Books) work() {
 	r.Daily("vat", 8, -1, b.remindVat)
 	r.Daily("small", 8, -1, b.watchSmall)
 	r.Daily("rhythm", 8, -1, b.watchRhythm)
+	r.Every("advisor", 2*time.Minute, b.advisorCame)
 	jobs.Handle(r, "who-reports", 1, 3, func(ctx context.Context, _ struct{}) error { return b.whoReports(ctx) })
 	r.Every("mailboxes", 5*time.Minute, b.collect)
 	b.Desk.Decided = b.decided
@@ -348,5 +349,5 @@ How you work:
 
 // Features the page may offer that need something from the cell.
 func (b *Books) Features(ctx context.Context) map[string]any {
-	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "keeps": b.Keeps(ctx), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
+	return map[string]any{"mail": b.Cell.Post != nil || b.Demo, "ai": b.AI.Ready(), "keeps": b.Keeps(ctx), "looks": b.Looks(ctx), "reached": b.Demo || b.DB.Setting(ctx, reachedKey, "") != ""}
 }

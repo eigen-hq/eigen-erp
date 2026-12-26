@@ -38,21 +38,22 @@ type Howto struct {
 	Paid              bool // VAT is owed once customers have paid
 	Start             string
 	Advisor           HowtoAdvisor
-	Admins, Keepers   []string
-	Model             bool // a model reads papers
-	Mailboxes         []string
-	Answers           string // the address whose mail from customers the app reads
-	Accounts          []HowtoAccount
-	Invoice, Quote    string // patterns of numbers
-	XRechnung         bool
-	Days              int
-	Reminders         []HowtoStep
-	Contracts         bool // what goes out without asking
-	Remind            bool
-	Ask               bool
-	Months            bool
-	Hours             []string // other apps hours come from
-	History           []HowtoEdition
+	// Readers see the books and change nothing.
+	Admins, Keepers, Readers []string
+	Model                    bool // a model reads papers
+	Mailboxes                []string
+	Answers                  string // the address whose mail from customers the app reads
+	Accounts                 []HowtoAccount
+	Invoice, Quote           string // patterns of numbers
+	XRechnung                bool
+	Days                     int
+	Reminders                []HowtoStep
+	Contracts                bool // what goes out without asking
+	Remind                   bool
+	Ask                      bool
+	Months                   bool
+	Hours                    []string // other apps hours come from
+	History                  []HowtoEdition
 }
 
 // HowtoAdvisor is the tax advisor.

@@ -5,7 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, fullDay, plural } from "../lib.ts";
+  import { about, api, days, exact, fullDay, may, plural } from "../lib.ts";
   import Bars from "../parts/Bars.svelte";
   import Export from "../parts/Export.svelte";
   import Howto from "../parts/Howto.svelte";
@@ -48,7 +48,7 @@
         </dl>
         <YearBars year={y} />
         <div class="means">
-          {#each y.notes as n (n.kind)}<a class="note" href={where[n.kind]}><Icon name="info" size={14} /><span>{n.says}</span><Icon name="arrow" size={14} /></a>{/each}
+          {#each y.notes as n (n.kind)}<a class="note" href={n.kind === "small" && !may.change ? undefined : where[n.kind]}><Icon name="info" size={14} /><span>{n.says}</span><Icon name="arrow" size={14} /></a>{/each}
           <details><summary>{t("Was diese Zahlen sind", "What these numbers are")}</summary><p class="t2 small">{y.means}</p></details>
         </div>
       </section>
@@ -58,7 +58,7 @@
           <p class="ct">{t("Ohne Umsatzsteuer als Kleinunternehmer", "Without VAT as a small business")}</p>
           <Limit small={y.small} />
           <p class="aside">{y.small.says}</p>
-          {#if y.small.since}
+          {#if y.small.since && may.change}
             <label class="field before">
               <span>{t(`Vor dem ${fullDay(y.small.since)} eingenommen`, `Taken in before ${fullDay(y.small.since)}`)}</span>
               <Num late money value={y.small.earlier ?? undefined} label={t(`Vor dem ${fullDay(y.small.since)} eingenommen`, `Taken in before ${fullDay(y.small.since)}`)} change={before} />
@@ -104,7 +104,7 @@
 
     <h2 class="t-title office">{t("Wenn das Finanzamt fragt", "When the tax office asks")}</h2>
     <div class="grid2">
-      <Export {year} />
+      {#if may.change}<Export {year} />{/if}
       <Howto />
     </div>
     {#if kind}<SpendingSheet {year} category={kind} onclose={() => (kind = "")} />{/if}

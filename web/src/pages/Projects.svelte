@@ -4,7 +4,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, hours, type Project } from "../lib.ts";
+  import { about, api, days, hours, may, type Project } from "../lib.ts";
   import Dot from "../parts/Dot.svelte";
   import Glass from "../parts/Glass.svelte";
   import ProjectSheet from "../parts/ProjectSheet.svelte";
@@ -28,7 +28,7 @@
     <h1 class="headline">
       {#if !read.value}&nbsp;{:else if sum > 0}{t(`Für ${about(sum)} fehlt noch die Rechnung.`, `${about(sum)} of work is not billed yet.`)}{:else if open.length}{t("Alle Arbeit ist abgerechnet.", "All work is billed.")}{:else}{t("Hier wird aus Arbeit Geld.", "This is where work becomes money.")}{/if}
     </h1>
-    <div class="acts top"><button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Projekt", "Project")}</button></div>
+    {#if may.change}<div class="acts top"><button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Projekt", "Project")}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="240px"></div>
