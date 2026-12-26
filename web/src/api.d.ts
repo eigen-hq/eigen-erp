@@ -515,7 +515,7 @@ export interface paths {
         put?: never;
         /**
          * Write a draft
-         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing.
+         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. When only an amount was said (twelve hours, as last time), a line with qty, unit and an empty title is enough: what it was and its price come from the last invoice to them. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -4032,7 +4032,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -4178,6 +4178,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -4686,7 +4692,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -4832,6 +4838,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -5210,7 +5222,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -5356,6 +5368,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -5832,7 +5850,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -5978,6 +5996,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -6355,7 +6379,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -6501,6 +6525,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -7201,7 +7231,7 @@ export interface operations {
                             sentTo?: string;
                             /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                             chosen?: number[];
-                            /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                            /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                             assumed?: string[];
                             /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                             guessed?: string[];
@@ -7347,6 +7377,12 @@ export interface operations {
                             hours?: number;
                             /** @description how many of the project's costs it bills on */
                             costs?: number;
+                            /** @description on a draft: the last invoice to them, whose line and price it took over */
+                            like?: {
+                                id: number;
+                                number: string;
+                                day: string;
+                            };
                             /**
                              * @description on a draft: the tax a line gets when nobody says another
                              * @enum {string}
@@ -8190,7 +8226,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -8336,6 +8372,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -9147,7 +9189,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -9293,6 +9335,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -9668,7 +9716,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -9814,6 +9862,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -10187,7 +10241,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -10333,6 +10387,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -10789,7 +10849,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -10935,6 +10995,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -12371,7 +12437,7 @@ export interface operations {
                             for?: string;
                             /** @description what the customer asked about got it for the last time, when that is another price */
                             theirs?: number;
-                            /** @description and when */
+                            /** @description when they last got it */
                             theirsOn?: string;
                         }[];
                     };
@@ -13492,7 +13558,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -13638,6 +13704,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -16571,7 +16643,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -16717,6 +16789,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -17680,6 +17758,8 @@ export interface operations {
                             keeps: boolean;
                             /** @description sees everything here and changes nothing. Neither of the two: only receipts and trips of their own */
                             looks: boolean;
+                            /** @description from outside; they look at the books until an admin says something else */
+                            guest?: boolean;
                         }[];
                     };
                 };
@@ -18258,7 +18338,7 @@ export interface operations {
                             for?: string;
                             /** @description what the customer asked about got it for the last time, when that is another price */
                             theirs?: number;
-                            /** @description and when */
+                            /** @description when they last got it */
                             theirsOn?: string;
                         }[];
                     };
@@ -19380,7 +19460,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -19526,6 +19606,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -21250,7 +21336,7 @@ export interface operations {
                             for?: string;
                             /** @description what the customer asked about got it for the last time, when that is another price */
                             theirs?: number;
-                            /** @description and when */
+                            /** @description when they last got it */
                             theirsOn?: string;
                         }[];
                     };
@@ -21973,7 +22059,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -22119,6 +22205,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -22497,7 +22589,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -22643,6 +22735,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -23019,6 +23117,8 @@ export interface operations {
                             keeps: boolean;
                             /** @description sees everything here and changes nothing. Neither of the two: only receipts and trips of their own */
                             looks: boolean;
+                            /** @description from outside; they look at the books until an admin says something else */
+                            guest?: boolean;
                         }[];
                     };
                 };
@@ -24534,7 +24634,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -24680,6 +24780,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -26015,7 +26121,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -26161,6 +26267,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -26579,7 +26691,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -26725,6 +26837,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}
@@ -27158,7 +27276,7 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
-                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
                         /** @description on a draft: what was assumed at some time, also where somebody has said it since */
                         guessed?: string[];
@@ -27304,6 +27422,12 @@ export interface operations {
                         hours?: number;
                         /** @description how many of the project's costs it bills on */
                         costs?: number;
+                        /** @description on a draft: the last invoice to them, whose line and price it took over */
+                        like?: {
+                            id: number;
+                            number: string;
+                            day: string;
+                        };
                         /**
                          * @description on a draft: the tax a line gets when nobody says another
                          * @enum {string}

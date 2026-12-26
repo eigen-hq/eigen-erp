@@ -83,8 +83,11 @@ word counts and the bill is paid.
 asking, and the numbers of invoices. Everyone else sees them and who to ask.
 
 **Three kinds of people** (`staff.go`). Who keeps the books sees and does everything: the admins of the cell and whom they
-name. Who may only look, such as the tax advisor, has the same pages without a button that changes anything; when somebody
-with an address of the tax advisor can open the app, the admins are asked once whether they may look. Everybody else hands in what they paid or drove for the company and sees only that: how it stands, when the money
+name. Who may only look, such as the tax advisor, has the same pages without a button that changes anything. Whom an admin
+let in from outside starts with looking: they open no app but those picked for them by name, so that was the yes, and there
+is nothing of their own they could hand in. Who handed in receipts while working here goes on seeing only those. When
+somebody with an address of the tax advisor comes in as if they worked here, the admins are asked once whether they may
+look. What an admin says about a person always counts more. Everybody else hands in what they paid or drove for the company and sees only that: how it stands, when the money
 comes, what is missing. They are asked first for what only they know, such as who sat at the table; after three days the
 office is asked too. A receipt that was read without a doubt is paid back like any other. What somebody typed in or put
 right for themselves waits for one yes of a keeper. Where there was no receipt the app writes one (*Eigenbeleg*), and no
@@ -100,7 +103,8 @@ enters them.
    work is done, as often as it takes, and a final invoice that takes off what was paid. When the quote names a share to
    pay with the order, its draft is ready with the customer's yes. What things cost is on a price list that writes
    itself from the papers that went out; it is offered while one writes, and a line an AI leaves without a price
-   takes it from there. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
+   takes it from there. An invoice somebody starts by hand begins with whom it is for, and then with what the last one to them
+   was about, at its price: how much is what is left to type. A quote nobody answers is asked about once, kindly, after a week or shortly before it runs
    out; never a second time by itself, and never while the customer is waiting for our answer. A yes on the phone is
    noted with what they took, confirmed in writing on request, and with the next one the confirmation is ready by
    itself. What is handed over goes with a delivery note to sign. A draft nobody touched for three days comes back:

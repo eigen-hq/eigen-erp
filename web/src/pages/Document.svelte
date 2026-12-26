@@ -222,7 +222,7 @@
     "buyer-name": ".to input",
     "buyer-address": ".to .who + input + input",
     "when-done": ".span input[type=date]",
-    "no-lines": ".plus",
+    "no-lines": ".what textarea",
     "line-title": ".what textarea",
     "line-qty": ".qty input",
     "line-vat": ".vat select",
@@ -245,7 +245,7 @@
   {:else}
     <div class="desk">
       {#if d.brought}<Brought {d} />
-      {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} edit={draft && may.change} wait={saving} {change} {address} />{/if}
+      {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} like={d.like} edit={draft && may.change} wait={saving} {change} {address} />{/if}
       <aside>
         <div class="card now">
           <div class="sum">
@@ -267,6 +267,7 @@
               </ul>
             </div>
           {/if}
+          {#if draft && may.change && !d.gaps.length && d.assumed?.includes("when") && d.doc.from}<p class="t2 small">{t(`Als Tag der Arbeit steht ${day(d.doc.from)} darauf. War es ein anderer, ändere ihn auf dem Papier.`, `It says the work was done ${day(d.doc.from)}. If it was another day, change it on the paper.`)}</p>{/if}
           {#if short.length}<p class="t2 small">{t(`Auf ${short.join(", ")} ist noch Geld offen. Kommt es, bevor diese Rechnung rausgeht, ziehe ich es ab. Sonst ist es hier enthalten.`, `Money is still open on ${short.join(", ")}. If it comes before this invoice goes out, I take it off. Otherwise it is included here.`)}</p>{/if}
           {#if fix}<p class="t2 small">{t(`Ändere auf dem Papier, was nicht stimmt. Dann bekommt ${d.takes!.to} die neue Rechnung und das Storno zu ${d.takes!.number} in einer Mail. Bis dahin gilt die alte.`, `Change on the paper what is wrong. Then ${d.takes!.to} gets the new invoice and the cancellation of ${d.takes!.number} in one mail. Until then the old one holds.`)}</p>
           {:else if draft && d.takes && may.change}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}

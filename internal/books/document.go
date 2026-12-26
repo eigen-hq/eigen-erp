@@ -61,7 +61,7 @@ type Document struct {
 	SentAt   string       `json:"sentAt,omitempty" db:"sent_at"`
 	SentTo   string       `json:"sentTo,omitempty" db:"sent_to"`
 	Chosen   []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
-	Assumed  []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
+	Assumed  []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; last: what it was and its price are those of the last invoice to them; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
 	// Guessed is all of it since the draft began, also what somebody has put right: the card offers it until the yes.
 	Guessed   []string     `json:"guessed,omitempty" db:"guessed,json" jsonschema:"on a draft: what was assumed at some time, also where somebody has said it since"`
 	Said      amount.Cents `json:"said,omitempty" jsonschema:"on a draft: the one sum they named for all of it"`
@@ -218,6 +218,7 @@ type DocumentView struct {
 	Late       int          `json:"late,omitempty" jsonschema:"days it is overdue"`
 	Hours      amount.Qty   `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
 	Costs      int          `json:"costs,omitempty" jsonschema:"how many of the project's costs it bills on"`
+	Like       *Like        `json:"like,omitempty" jsonschema:"on a draft: the last invoice to them, whose line and price it took over"`
 	Usual      vat.Key      `json:"usual,omitempty" jsonschema:"on a draft: the tax a line gets when nobody says another"`
 	More       []Cost       `json:"more,omitempty" jsonschema:"on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on"`
 	Job        *Job         `json:"job,omitempty" jsonschema:"how far the job is billed, when it is billed in several steps"`
@@ -346,7 +347,7 @@ func (b *Books) documentOps() {
 			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"), Does: text("Entwurf schreiben", "Write a draft"),
-		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing."},
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. When only an amount was said (twelve hours, as last time), a line with qty, unit and an empty title is enough: what it was and its price come from the last invoice to them. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
@@ -360,6 +361,9 @@ func (b *Books) documentOps() {
 			known, id := b.introduce(ctx, in.Partner, in.Customer), int64(0)
 			err := b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) (err error) {
 				in.Partner = known(ctx)
+				if err = b.begin(ctx, &in); err != nil {
+					return err
+				}
 				id, err = b.create(ctx, in, nil)
 				return err
 			})
@@ -393,7 +397,11 @@ func (b *Books) documentOps() {
 				known = b.introduce(ctx, dr.Partner, dr.Customer)
 			}
 			err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
-				dr.Partner = known(ctx)
+				if dr.Partner = known(ctx); dr.Partner != d.Partner {
+					if err := b.beginAgain(ctx, d, &dr); err != nil {
+						return err
+					}
+				}
 				return b.save(ctx, d.ID, dr, nil)
 			})
 			if err != nil {
@@ -894,6 +902,13 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 		v.Usual = b.auto(b.forSale(c, d.Doc), p, sales.Line{})
 		for _, g := range b.gaps(c, p, d) {
 			v.Gaps = append(v.Gaps, b.gap(ctx, g))
+		}
+		if slices.Contains(d.Assumed, assumedLast) {
+			if x, ok, err := b.lastTo(ctx, d.Partner); err != nil {
+				return v, err
+			} else if ok && len(d.Doc.Lines) > 0 && x.Line.Title == d.Doc.Lines[0].Title && x.Line.Price == d.Doc.Lines[0].Price {
+				v.Like = &x
+			}
 		}
 	}
 	if v.Correction, err = b.correction(ctx, id); err != nil {

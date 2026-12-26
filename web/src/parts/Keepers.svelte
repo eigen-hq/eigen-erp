@@ -30,12 +30,12 @@
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} small />
   {:else if !read.value}<div class="wait" style:height="120px"></div>
   {:else}
-    <p class="t2">{t("Rechnungen, Konto, Monate und die Belege von allen. „Nur ansehen“ passt für die Steuerberatung: Dort lässt sich nichts ändern, senden oder löschen.", "Invoices, the account, the months and everybody's receipts. “Only look” is right for a tax advisor: nothing can be changed, sent or deleted there.")}</p>
+    <p class="t2">{t("Rechnungen, Konto, Monate und die Belege von allen. „Nur ansehen“ passt für die Steuerberatung: Dort lässt sich nichts ändern, senden oder löschen. Wen du auf eurer Plattform von außen einlädst, der beginnt damit.", "Invoices, the account, the months and everybody's receipts. “Only look” is right for a tax advisor: nothing can be changed, sent or deleted there. Whoever you let in from outside on your platform starts with that.")}</p>
     <ul>
       {#each see as p (p.id)}
         <li>
           <Avatar name={p.name} size={32} />
-          <span><b>{p.name}</b><small>{p.admin ? t("Verwaltet eure Plattform und darf deshalb immer alles", "Runs your platform and so may always do everything") : p.mail}</small></span>
+          <span><b>{p.name}</b><small>{p.admin ? t("Verwaltet eure Plattform und darf deshalb immer alles", "Runs your platform and so may always do everything") : [p.mail, p.guest && t("von außen", "from outside")].filter(Boolean).join(", ")}</small></span>
           {#if may && !p.admin}
             <div class="seg" role="radiogroup" aria-label={t(`Was ${p.name} darf`, `What ${p.name} may do`)}>{#each ways as w (w[0])}<button role="radio" aria-checked={(w[0] === "change") === p.keeps} disabled={doing.now} onclick={() => (w[0] === "change") !== p.keeps && void set(p, w[0])}>{w[1]}</button>{/each}</div>
             <button class="b q round" aria-label={t(`${p.name} herausnehmen`, `Take ${p.name} out`)} title={t("Herausnehmen", "Take out")} disabled={doing.now} onclick={() => void set(p, "own")}><Icon name="x" size={14} /></button>

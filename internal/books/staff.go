@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +28,8 @@ import (
 )
 
 // Three kinds of people come here. Who keeps the books sees and does everything: the admins of the cell and
-// whom they name. Who looks sees all of the books and changes nothing, such as the tax advisor. Everybody else
+// whom they name. Who looks sees all of the books and changes nothing, such as the tax advisor: whom an admin
+// let in from outside, and whom they name. Everybody else
 // hands in receipts and trips of their own and sees what comes back to them, nothing more. What the last two may
 // use is listed here; whatever is not on the list is for the keepers, so a new operation is closed to them until
 // somebody thought about it.
@@ -69,14 +71,40 @@ func (b *Books) Keeps(ctx context.Context) bool {
 	return err == nil && named
 }
 
-// Looks says whether the person in ctx sees all of the books and changes nothing.
+// Looks says whether the person in ctx sees all of the books and changes nothing: an admin said so, or let them
+// in from outside for this app.
 func (b *Books) Looks(ctx context.Context) bool {
 	p := who.From(ctx)
 	if p.Sub == "" || b.Keeps(ctx) {
 		return false
 	}
-	named, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM setting s, json_each(s.value) x WHERE s.name=? AND x.key=? AND x.value='look')`, othersKey, p.Sub)
-	return err == nil && named
+	said, err := store.One[string](ctx, b.DB, `SELECT coalesce((SELECT x.value FROM setting s, json_each(s.value) x WHERE s.name=? AND x.key=?),'')`, othersKey, p.Sub)
+	if err != nil || said != "" || !p.In(guests) {
+		return err == nil && said == "look"
+	}
+	looks, err := b.fromOutside(ctx, p)
+	return err == nil && looks
+}
+
+// guests is the group of the people from outside. They open no app of the company but those an admin picked
+// for them by name. Somebody from outside has nothing of their own to hand in here: who gets this app is the
+// tax advisor or an auditor. So they look at the books from the start, and an admin says what else they may.
+var guests = cmp.Or(os.Getenv("GUEST_GROUP"), "cell-guests")
+
+// fromOutside says whether that is what opens the books to somebody no admin said a word about. It does not while
+// the admins are asked about them, nor after a no, nor for somebody who worked here: they may still wait for money of
+// their own, which says nothing about the books. What they once did is read from the log, so that taking it back
+// changes nothing. And it counts from the day they signed in here as such, which is what the admins' list shows.
+func (b *Books) fromOutside(ctx context.Context, p who.Person) (bool, error) {
+	own, err := json.Marshal(ownOps)
+	if err != nil {
+		return false, err
+	}
+	return store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM kit_person k, json_each(k.groups) g WHERE k.sub=?1 AND k.active=1 AND g.value=?2)
+		AND NOT EXISTS (SELECT 1 FROM proposal WHERE kind='access' AND ref=?3 AND state NOT IN ('done','gone'))
+		AND NOT EXISTS (SELECT 1 FROM kit_act a, json_each(?4) o WHERE a.by_sub=?1 AND a.op=o.value)
+		AND NOT EXISTS (SELECT 1 FROM expense WHERE giver=?1)
+		AND NOT EXISTS (SELECT 1 FROM partner WHERE staff=1 AND (sub=?1 OR sub='' AND ?5<>'' AND party->>'$.email'=?5 COLLATE NOCASE))`, p.Sub, guests, accessRef(p.Sub), string(own), p.Email)
 }
 
 // Sees says whether the books are open to the person in ctx, to change them or only to look.
@@ -155,6 +183,7 @@ type Keeper struct {
 	Admin bool   `json:"admin,omitempty" jsonschema:"runs the cell and so always keeps the books"`
 	Keeps bool   `json:"keeps" jsonschema:"sees and does everything here"`
 	Looks bool   `json:"looks" jsonschema:"sees everything here and changes nothing. Neither of the two: only receipts and trips of their own"`
+	Guest bool   `json:"guest,omitempty" jsonschema:"from outside; they look at the books until an admin says something else"`
 }
 
 func (b *Books) keepers(ctx context.Context) ([]Keeper, error) {
@@ -165,8 +194,12 @@ func (b *Books) keepers(ctx context.Context) ([]Keeper, error) {
 	l, err := b.Auth.People(ctx)
 	out := []Keeper{}
 	for _, p := range l {
-		k := Keeper{Sub: p.Sub, Name: p.Name, Mail: p.Email, Admin: p.Admin, Keeps: p.Admin || slices.Contains(keep, p.Sub)}
-		k.Looks = !k.Keeps && others[p.Sub] == "look"
+		k := Keeper{Sub: p.Sub, Name: p.Name, Mail: p.Email, Admin: p.Admin, Keeps: p.Admin || slices.Contains(keep, p.Sub), Guest: p.In(guests)}
+		if k.Looks = !k.Keeps && others[p.Sub] == "look"; !k.Keeps && k.Guest && others[p.Sub] == "" {
+			if k.Looks, err = b.fromOutside(ctx, p); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, k)
 	}
 	return out, err
@@ -247,8 +280,8 @@ func (b *Books) setAccess(ctx context.Context, in accessIn) (keepersOut, error) 
 
 func accessRef(sub string) string { return "access/" + sub }
 
-// advisorCame asks whether somebody from the tax advisor's office may look at the books, once they can open
-// the app: whoever invited them has done so for that, and here they would find a page for their own receipts.
+// advisorCame asks whether somebody from the tax advisor's office may look at the books, when they were let in
+// as if they worked here: here they would find a page for their own receipts.
 func (b *Books) advisorCame(ctx context.Context) error {
 	c, err := b.company(ctx)
 	if err != nil || c.Advisor.Email == "" {
@@ -259,6 +292,11 @@ func (b *Books) advisorCame(ctx context.Context) error {
 		return err
 	}
 	_, others, err := b.access(ctx)
+	if err != nil {
+		return err
+	}
+	// Whether they are from outside, and so may look already, is known once they signed in.
+	came, err := store.All[string](ctx, b.DB, `SELECT sub FROM kit_person WHERE active=1 AND seen_at<>''`)
 	if err != nil {
 		return err
 	}
@@ -278,7 +316,7 @@ func (b *Books) advisorCame(ctx context.Context) error {
 	}
 	for _, k := range l {
 		theirs := office != "" && at(k.Mail) == office
-		if k.Keeps || others[k.Sub] != "" || !theirs && !strings.EqualFold(k.Mail, c.Advisor.Email) {
+		if k.Keeps || k.Looks || others[k.Sub] != "" || !slices.Contains(came, k.Sub) || !theirs && !strings.EqualFold(k.Mail, c.Advisor.Email) {
 			continue
 		}
 		if err := b.propose(ctx, desk.Proposal{Op: "setAccess", Kind: "access", Ref: accessRef(k.Sub), Rank: 60}, accessIn{Person: k.Sub, May: "look"},

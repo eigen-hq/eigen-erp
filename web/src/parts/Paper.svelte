@@ -8,7 +8,7 @@
   // The letter as the customer gets it. Its words come from the same place as
   // the PDF's, so nothing here says it differently. A draft is written on the
   // paper itself: one types where it stands.
-  import { fileURL, lang, moves, t } from "@cell/app";
+  import { fileURL, lang, moves, shortDay, t } from "@cell/app";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { tick, untrack } from "svelte";
@@ -24,6 +24,7 @@
     doc,
     partner,
     usual = "",
+    like,
     edit = false,
     mini = false,
     wait = false,
@@ -37,6 +38,8 @@
     partner?: number;
     /** The tax a new line gets. */
     usual?: string;
+    /** The invoice the first line comes from. */
+    like?: { id: number; number: string; day: string };
     edit?: boolean;
     /** A small picture of it, to look at. */
     mini?: boolean;
@@ -58,25 +61,34 @@
     if (!edit || !now) return;
     untrack(() => {
       if (rows?.contains(document.activeElement) && lines.length >= now.length) return;
-      lines = now.map((l, i) => ({ ...l, key: lines[i]?.key ?? ++n, more: lines[i]?.more }));
+      const open = lines.filter(blank);
+      const kept = open.length + now.length === lines.length ? open : []; // begun here, and nothing to store yet
+      lines = [...now.map((l, i) => ({ ...l, key: lines[i]?.key ?? ++n, more: lines[i]?.more })), ...kept];
+      if (!lines.length) lines.push(fresh()); // the first line is there to be written
     });
   });
+  const fresh = (last?: Line) => ({ key: ++n, title: "", qty: 1, unit: last?.unit === "hour" ? "hour" : "piece", price: last?.unit === "hour" ? last.price : undefined });
+  const blank = (l: Line) => !l.title && !l.text && !l.price;
+  const empty = (l: Line) => !l.title && !l.text; // an hour's price it was given does not make it one
   const send = () => change?.({ lines: lines.filter((l) => l.title || l.price || l.text).map(({ key: _, more: __, ...l }) => l) });
   const set = (i: number, c: Partial<Line>) => {
     Object.assign(lines[i]!, c);
     send();
   };
+  const names = () => root?.querySelectorAll<HTMLElement>("tbody .what textarea.name");
   async function add(after = lines.length - 1) {
     const last = lines[after];
-    lines.splice(after + 1, 0, { key: ++n, title: "", qty: 1, unit: last?.unit === "hour" ? "hour" : "piece", price: last?.unit === "hour" ? last.price : undefined });
+    if (last && empty(last)) return names()?.[after]?.focus(); // one is waiting already
+    lines.splice(after + 1, 0, fresh(last));
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[after + 1]?.focus();
+    names()?.[after + 1]?.focus();
   }
   async function drop(i: number) {
     lines.splice(i, 1);
     send();
+    if (!lines.length) lines.push(fresh());
     await tick();
-    root?.querySelectorAll<HTMLElement>("tbody .what textarea.name")[Math.max(0, i - 1)]?.focus();
+    names()?.[Math.max(0, i - 1)]?.focus();
   }
   function move(i: number, by: number) {
     const [l] = lines.splice(i, 1);
@@ -91,11 +103,48 @@
   // A known thing brings its price, its unit and its words. How many is what is left to say.
   async function priced(i: number, p: Price) {
     const l = lines[i]!;
-    set(i, { title: p.title, text: l.text || p.text, unit: p.unit, price: p.theirs || p.price, qty: l.qty || 1, ...(p.vat ? { vat: p.vat } : {}) });
+    known(l, p);
+    set(i, { title: p.title, qty: l.qty || 1 });
     await tick();
+    amount(i);
+  }
+  const known = (l: Line, p: Price) => Object.assign(l, { text: l.text || p.text, unit: p.unit, price: p.theirs || p.price, ...(p.vat ? { vat: p.vat } : {}) });
+  function amount(i: number) {
     const qty = rows?.children[i]?.querySelector<HTMLInputElement>(".qty input");
     (qty?.focus(), qty?.select());
   }
+  const theirs = $derived(prices.filter((p) => p.theirsOn).sort((a, b) => b.theirsOn!.localeCompare(a.theirsOn!)));
+  // Typed in full it is the same thing as picked from the list: the price comes along, if nobody gave one.
+  function typed(i: number) {
+    const l = lines[i], said = l?.title.trim().toLowerCase();
+    if (!l || !said || l.price) return;
+    const p = [...theirs, ...prices].find((p) => p.title.toLowerCase() === said && (p.unit === l.unit || (l.unit || "piece") === "piece"));
+    if (p) (known(l, p), send());
+  }
+  // By the hour, and nobody says for how much: as last time for them.
+  function counted(i: number, unit: string) {
+    const p = unit === "hour" && !lines[i]!.price ? theirs.find((p) => p.unit === "hour") : undefined;
+    set(i, { unit, ...(p ? { price: p.theirs || p.price } : {}) });
+  }
+
+  // Who starts a paper says first whom it is for, and then the one thing nobody else knows: how much it is.
+  // The next field comes to them, unless they went on by themselves.
+  const who = () => root?.querySelector<HTMLInputElement>(".who input");
+  $effect(() => {
+    if (untrack(() => edit && !partner && !doc?.buyer?.name) && matchMedia("(pointer: fine)").matches) who()?.focus({ preventScroll: true });
+  });
+  let before = untrack(() => partner);
+  $effect(() => {
+    if (!edit || !partner || partner === before) return;
+    before = partner;
+    void tick().then(() => {
+      if (document.activeElement !== who()) return;
+      if (!party?.street) return root?.querySelectorAll<HTMLElement>(".to input")[2]?.focus();
+      const first = lines[0];
+      if (first && !empty(first)) amount(0);
+      else names()?.[0]?.focus();
+    });
+  });
   const net = (l: Line) => Math.round((l.qty ?? 0) * (l.price ?? 0) * (100 - (l.discount ?? 0))) / 100;
   const paper = $derived(doc?.lang ?? "de");
   /** Sums stand as they will on the paper, whatever language the person reads. */
@@ -110,7 +159,7 @@
     else if (e.key === "Backspace" && lines.length > 1 && !lines[i]!.title && !lines[i]!.text) (e.preventDefault(), void drop(i));
   };
   const party = $derived(doc?.buyer);
-  let known = $state(false);
+  let until = $state(false); // one day is the usual, and a second field for it only asks what it is for
   const flown = $derived(!mini && moves());
 </script>
 
@@ -145,7 +194,8 @@
             <tr><td>{t("Datum", "Date")}</td><td>{t("Tag des Versands", "Day it is sent")}</td></tr>
             <tr>
               <td>{doc.kind === "quote" ? t("Ausführung", "Work planned") : t("Geleistet", "Work done")}</td>
-              <td><span class="span"><input type="date" class="e" aria-label={t("Geleistet von", "Work from")} value={doc.from ?? ""} onchange={(e) => change?.({ from: e.currentTarget.value })} />{#if doc.from}<span>–</span><input type="date" class="e" aria-label={t("Geleistet bis", "Work until")} value={doc.to ?? doc.from ?? ""} onchange={(e) => change?.({ to: e.currentTarget.value })} />{/if}</span></td>
+              <td><span class="span"><input type="date" class="e" aria-label={t("Geleistet von", "Work from")} value={doc.from ?? ""} onchange={(e) => change?.({ from: e.currentTarget.value })} />{#if doc.from && (until || (doc.to && doc.to !== doc.from))}<span>–</span><input type="date" class="e" aria-label={t("Geleistet bis", "Work until")} value={doc.to ?? doc.from} onchange={(e) => change?.({ to: e.currentTarget.value })} {@attach (el) => { if (until && !doc.to) el.focus(); }} />
+                {:else if doc.from}<button class="till" onclick={() => (until = true)}>{t("bis …", "until …")}</button>{/if}</span></td>
             </tr>
             <tr><td>{doc.kind === "quote" ? t("Gültig bis", "Valid until") : t("Zahlbar bis", "Pay by")}</td><td><input type="date" class="e" aria-label={t("Bis wann", "Until when")} value={doc.due ?? ""} onchange={(e) => change?.({ due: e.currentTarget.value })} /></td></tr>
             {#if doc.kind === "quote"}<tr><td>{t("Anzahlung", "Down payment")}</td><td><span class="span down"><Num class="e" digits={0} value={doc.down || undefined} placeholder="–" change={(v) => change?.({ down: v ?? 0 })} label={t("Anzahlung bei Auftrag in Prozent", "Down payment with the order in per cent")} />{#if doc.down}<span>%</span>{/if}</span></td></tr>{/if}
@@ -182,13 +232,13 @@
               <tr class:opt={l.optional}>
                 <td class="no">{i + 1}</td>
                 <td class="what">
-                  <What value={l.title} {prices} label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} type={(title) => set(i, { title })} take={(p) => void priced(i, p)} keys={row(i)} />
+                  <What value={l.title} {prices} {theirs} label={t(`Zeile ${i + 1}: Leistung`, `Line ${i + 1}: description`)} type={(title) => set(i, { title })} take={(p) => void priced(i, p)} left={() => typed(i)} keys={row(i)} />
                   {#if l.text || l.more}<textarea class="e more" rows="1" placeholder={t("Beschreibung", "Description")} aria-label={t(`Zeile ${i + 1}: Beschreibung`, `Line ${i + 1}: details`)} value={l.text ?? ""} oninput={(e) => set(i, { text: e.currentTarget.value })}></textarea>{/if}
                   {#if l.discount != null && l.discount !== 0}<span class="more less">{t("abzüglich", "less")} <Num class="e pct" value={l.discount} change={(v) => set(i, { discount: v ?? 0 })} label={t("Rabatt in Prozent", "Discount in percent")} /> {t("% Rabatt", "% discount")}</span>{/if}
                   {#if l.optional}<span class="more">{t("Auf Wunsch, zählt nicht zur Summe", "Optional, not part of the total")}</span>{/if}
                 </td>
                 <td class="qty">
-                  <span><Num class="e" digits={3} value={l.qty} change={(v) => set(i, { qty: v ?? 0 })} label={t(`Zeile ${i + 1}: Menge`, `Line ${i + 1}: quantity`)} /><select class="e" aria-label={t(`Zeile ${i + 1}: Einheit`, `Line ${i + 1}: unit`)} value={l.unit || "piece"} onchange={(e) => set(i, { unit: e.currentTarget.value })}>{#each units as u (u[0])}<option value={u[0]}>{u[paper === "de" ? 1 : 2]}</option>{/each}</select></span>
+                  <span><Num class="e" digits={3} value={l.qty || undefined} placeholder="0" change={(v) => set(i, { qty: v ?? 0 })} label={t(`Zeile ${i + 1}: Menge`, `Line ${i + 1}: quantity`)} /><select class="e" aria-label={t(`Zeile ${i + 1}: Einheit`, `Line ${i + 1}: unit`)} value={l.unit || "piece"} onchange={(e) => counted(i, e.currentTarget.value)}>{#each units as u (u[0])}<option value={u[0]}>{u[paper === "de" ? 1 : 2]}</option>{/each}</select></span>
                 </td>
                 <td class="price"><Num class="e" money value={l.price} change={(v) => set(i, { price: v })} placeholder="0,00" label={t(`Zeile ${i + 1}: Preis`, `Line ${i + 1}: price`)} /></td>
                 <td class="vat"><span class="pick"><span aria-hidden="true">{rate(l.vat || usual)}</span><select aria-label={t(`Zeile ${i + 1}: Steuer`, `Line ${i + 1}: tax`)} value={l.vat || usual || "19"} onchange={(e) => set(i, { vat: e.currentTarget.value as Line["vat"] })}>{#each vats as v (v[0])}<option value={v[0]}>{v[1]}</option>{/each}</select></span></td>
@@ -226,7 +276,12 @@
           {/if}
         </tbody>
       </table>
-      {#if edit}<button class="plus" onclick={() => add()}><Icon name="plus" size={14} />{t("Zeile", "Line")}</button>{/if}
+      {#if edit}
+        <div class="under">
+          <button class="plus" onclick={() => add()}><Icon name="plus" size={14} />{t("Zeile", "Line")}</button>
+          {#if like}<p class="like">{t("Leistung und Preis wie auf ", "What it was and its price as on ")}<a href="/income/{like.id}">{t(`Rechnung ${like.number} vom ${shortDay(like.day)}`, `invoice ${like.number} of ${shortDay(like.day)}`)}</a></p>{/if}
+        </div>
+      {/if}
     {/if}
 
     <table class="sums" class:wait>
@@ -652,8 +707,36 @@
     font: 400 var(--t-sm) / 1.4 var(--font);
     text-align: left;
   }
+  .till {
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: none;
+    color: var(--g);
+    font: inherit;
+  }
+  .till:hover {
+    background: var(--field);
+    color: var(--ink);
+  }
+  .under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .like {
+    margin: 0;
+    color: var(--g);
+    font-size: calc(var(--pt) * 9);
+  }
+  .like a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .plus {
-    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     gap: 6px;
