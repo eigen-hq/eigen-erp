@@ -26,6 +26,9 @@ type Fault struct {
 	// Wait is after what time it is worth another try, where only time or somebody else helps. A job
 	// comes back then by itself and does not count it as a failure.
 	Wait time.Duration
+	// Within is how long ago the person signed in at most for what they asked (max_age of RFC 9470). The page has
+	// them sign in once more, then the same goes through.
+	Within time.Duration
 }
 
 // New makes a fault from its two texts, each "What | Why | What helps".

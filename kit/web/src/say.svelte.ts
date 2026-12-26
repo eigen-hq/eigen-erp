@@ -32,7 +32,7 @@ export const tell = (text: string, o: { undo?: boolean; act?: number; about?: st
 };
 export const wrong = (e: unknown) => {
   const fault = asFault(e);
-  put({ text: fault.message, fault }, 14000);
+  put({ text: fault.message, fault }, fault.code === "sign-in-again" ? 0 : 14000); // its button is the only way on
 };
 /** Takes an act back and says so, with what stayed because it is more by now. again: brings back what an undo took. */
 export async function undo(act: number, again = false) {

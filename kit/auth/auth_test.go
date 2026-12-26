@@ -17,6 +17,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
 )
 
 // identity is a small OpenID provider: whoever comes is Anna.
@@ -27,6 +28,7 @@ type identity struct {
 	life    int
 	locked  bool
 	refresh int
+	within  string // max_age, as the app asked for it last
 }
 
 func (i *identity) token(extra map[string]any) string {
@@ -67,7 +69,7 @@ func provider(t *testing.T) *identity {
 	})
 	mux.HandleFunc("/auth", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		i.nonce = q.Get("nonce")
+		i.nonce, i.within = q.Get("nonce"), q.Get("max_age")
 		if q.Get("code_challenge") == "" {
 			t.Error("no PKCE")
 		}
@@ -83,7 +85,11 @@ func provider(t *testing.T) *identity {
 				return
 			}
 		}
-		say(w, map[string]any{"access_token": "at", "refresh_token": "rt", "token_type": "Bearer", "expires_in": i.life, "id_token": i.token(map[string]any{"nonce": i.nonce})})
+		at := "at"
+		if i.within != "" && r.Form.Get("grant_type") != "refresh_token" {
+			at = "at once more"
+		}
+		say(w, map[string]any{"access_token": at, "refresh_token": "rt", "token_type": "Bearer", "expires_in": i.life, "id_token": i.token(map[string]any{"nonce": i.nonce})})
 	})
 	return i
 }
@@ -105,7 +111,9 @@ func TestSignIn(t *testing.T) {
 	}
 	fail := func(w http.ResponseWriter, _ *http.Request, err error) { http.Error(w, err.Error(), 500) }
 	a.Handle(mux, fail)
+	came := ""
 	mux.HandleFunc("/who", func(w http.ResponseWriter, r *http.Request) {
+		came = r.RequestURI
 		p, err := a.Person(r)
 		if err != nil {
 			http.Error(w, err.Error(), 401)
@@ -141,6 +149,33 @@ func TestSignIn(t *testing.T) {
 	if local("//evil.example") != "/" || local("https://evil.example") != "/" || local("/firmen/3?x=1") != "/firmen/3?x=1" {
 		t.Fatal("the way back leaves the app")
 	}
+
+	// They say once more that it is them, on one device. The app acts with that sign-in for whoever sits there, and
+	// with the one from before for whoever sits at the other.
+	id.life = 300
+	get("/auth/login?to=/who")
+	home, _ := url.Parse(app.URL)
+	before := jar.Cookies(home)
+	if s, b := get("/auth/login?to=/who%3Fx=1&max_age=3300"); s != 200 || id.within != "3300" || came != "/who?signedin=1&x=1" {
+		t.Fatalf("asked for %q, back at %s: %d %s", id.within, came, s, b)
+	}
+	for want, cookies := range map[string][]*http.Cookie{"at": before, "at once more": jar.Cookies(home)} {
+		r := httptest.NewRequest("GET", "/who", nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		p, err := a.Person(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := a.Token(who.With(ctx, p), "a1"); err != nil || got != want {
+			t.Errorf("the app acts with %q instead of %q: %v", got, want, err)
+		}
+	}
+	if get("/auth/login?to=/who"); id.within != "" {
+		t.Error("a sign-in like any other asks for the password")
+	}
+	id.life = 1
 
 	// A call through the gateway, and ones that are none.
 	bearer := func(token string) error {

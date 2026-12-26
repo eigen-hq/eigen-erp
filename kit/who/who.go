@@ -41,6 +41,9 @@ type Person struct {
 	// Home is the language the platform knows for them: the page starts in it until they choose one here.
 	Home string `json:"home,omitempty"`
 	Via  Via    `json:"-"`
+	// Session is the sign-in on the page they came with (auth.Person). Outside, the app acts with this one: how
+	// long ago somebody signed in counts for the browser they sit at, not for another they left open.
+	Session string `json:"-"`
 }
 
 func (p Person) In(group string) bool { return slices.Contains(p.Groups, group) }

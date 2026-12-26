@@ -41,14 +41,17 @@ type Client struct {
 	Used func(what, model string, in, out int)
 	// Slots bounds the calls at one time, so a burst of mail does not flood a small machine.
 	Slots chan struct{}
-	// Turned hears when the model stops answering and when it is back.
+	// Turned hears when Still says something else than before.
 	Turned func()
+	// Back hears that the model answers again after minutes in which it did not: what waits for it can go on.
+	Back func()
 
 	mu  sync.Mutex
 	bad *fault.Fault
-	// since is when it first did not answer, times how often in a row.
+	// since is when it first did not answer, times how often in a row, said what Still said last.
 	since time.Time
 	times int
+	said  string
 	// plain are the models that take no effort.
 	plain map[string]bool
 	// behind is who really answered under each name.
@@ -80,12 +83,23 @@ func (c *Client) Still() *fault.Fault {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.still()
+}
+
+func (c *Client) still() *fault.Fault {
 	switch {
-	case c.bad == nil, c.bad.Code == "model-away" && time.Since(c.since) < 2*time.Minute, c.bad.Code == "model-refuses" && c.times < 3:
+	case c.bad == nil,
+		c.bad.Code == "model-away" && time.Since(c.since) < 2*time.Minute,
+		c.bad.Code == "model-locked" && c.bad.Wait < settling,
+		c.bad.Code == "model-refuses" && c.times < 3:
 		return nil
 	}
 	return c.bad
 }
+
+// settling is how long the cell's gateway may take to learn the key of an app that was just added: a
+// minute or two, some more on a busy machine. Until then its no is nothing to worry anybody with.
+const settling = 5 * time.Minute
 
 func (c *Client) heard(err error) {
 	var bad *fault.Fault
@@ -97,14 +111,23 @@ func (c *Client) heard(err error) {
 	if c.times++; turned {
 		c.times = 1
 	}
-	if turned && bad != nil && c.bad == nil {
+	back := turned && bad == nil && time.Since(c.since) >= settling
+	if turned && bad != nil && (c.bad == nil || bad.Code == "model-locked") {
 		c.since = time.Now()
 	}
 	c.bad = bad
-	told := turned || bad != nil && bad.Code == "model-refuses" && c.times == 3
+	said := ""
+	if f := c.still(); f != nil {
+		said = f.Code
+	}
+	told := said != c.said
+	c.said = said
 	c.mu.Unlock()
 	if told && c.Turned != nil {
 		c.Turned()
+	}
+	if back && c.Back != nil {
+		c.Back()
 	}
 }
 
@@ -330,21 +353,38 @@ var thinking = regexp.MustCompile(`(?i)signature|thinking. block`)
 
 var unpaid = regexp.MustCompile(`(?i)insufficient_quota|credit balance`)
 
-// refused is the fault where the model says no and would say so again: only a person can change that.
-func refused(status int, err error) *fault.Fault {
+// refused is the fault where the model says no and would say so again: mostly only a person can change that.
+func (c *Client) refused(status int, err error) *fault.Fault {
 	switch {
 	case status == http.StatusPaymentRequired || unpaid.MatchString(err.Error()):
 		return fault.New(502, "model-unpaid",
 			"Das Guthaben für das KI-Modell ist aufgebraucht. | Bis es wieder aufgeladen ist, denkt hier niemand mit. Alles andere geht weiter, und nichts bleibt liegen. | Jemand aus der Verwaltung lädt es beim Anbieter auf oder nimmt in der Console unter KI ein anderes Modell.",
 			"The credit for the AI model is used up. | Until it is topped up, nobody thinks along here. Everything else keeps working, and nothing is lost. | An admin tops it up with the provider, or picks another model in the console under AI.").With(err).After(time.Hour)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		wait := c.locked()
+		if wait < settling {
+			return fault.New(502, "model-locked",
+				"Das KI-Modell kennt mich noch nicht. | Das ist normal, wenn es diese App hier erst seit eben gibt, und dauert meist ein, zwei Minuten. Es ist nichts verloren. | Versuch es gleich noch einmal. Was von selbst läuft, hole ich nach.",
+				"The AI model does not know me yet. | That is normal when this app has only just been added, and usually takes a minute or two. Nothing is lost. | Try again in a moment. What runs by itself I catch up on.").With(err).After(wait)
+		}
 		return fault.New(502, "model-locked",
 			"Das KI-Modell lässt mich nicht hinein. | Der Zugang, den wir dafür haben, gilt dort nicht. Alles andere geht weiter, und nichts bleibt liegen. | Jemand aus der Verwaltung prüft ihn in der Console unter KI.",
-			"The AI model does not let me in. | The access we have for it is not accepted there. Everything else keeps working, and nothing is lost. | An admin checks it in the console under AI.").With(err).After(time.Hour)
+			"The AI model does not let me in. | The access we have for it is not accepted there. Everything else keeps working, and nothing is lost. | An admin checks it in the console under AI.").With(err).After(wait)
 	}
 	return fault.New(502, "model-refuses",
 		"Das KI-Modell nimmt nicht an, worum ich es bitte. | Gleich noch einmal zu fragen ändert daran nichts. Es ist nichts verändert und nichts verloren. | Meist hilft ein anderes Modell: Jemand aus der Verwaltung stellt es in der Console unter KI ein.",
 		"The AI model does not accept what I ask of it. | Asking again right away does not change that. Nothing was changed and nothing is lost. | Another model usually helps: an admin picks it in the console under AI.").With(err).After(time.Hour)
+}
+
+// locked is when to knock again where the model does not let the app in: soon at first, for the gateway may
+// not know its key yet, and then after as long as it has been shut already.
+func (c *Client) locked() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bad == nil || c.bad.Code != "model-locked" {
+		return 15 * time.Second
+	}
+	return min(max(time.Since(c.since), 15*time.Second), time.Hour)
 }
 
 // unfit is the fault where the model answers, and never in a form the app can use.
@@ -385,7 +425,7 @@ func (c *Client) ask(ctx context.Context, body []byte, r Req) (Msg, time.Duratio
 			}
 		}
 		if res.StatusCode == 429 && unpaid.Match(text) {
-			return Msg{}, 0, refused(res.StatusCode, err)
+			return Msg{}, 0, c.refused(res.StatusCode, err)
 		}
 		if res.StatusCode == 429 && wait == 0 {
 			return Msg{}, 0, fault.New(429, "model-limit",
@@ -396,7 +436,7 @@ func (c *Client) ask(ctx context.Context, body []byte, r Req) (Msg, time.Duratio
 			return Msg{}, 0, None().With(err)
 		}
 		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusRequestTimeout && res.StatusCode != http.StatusConflict && res.StatusCode != 429 {
-			return Msg{}, 0, refused(res.StatusCode, err)
+			return Msg{}, 0, c.refused(res.StatusCode, err)
 		}
 		return Msg{}, wait, away(err)
 	}

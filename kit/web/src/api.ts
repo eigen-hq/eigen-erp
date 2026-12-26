@@ -20,13 +20,16 @@ export class Fault extends Error {
   next: string;
   raw: string;
   status: number;
-  constructor(f: { error: string; code?: string; detail?: string; next?: string; raw?: string }, status = 0) {
+  /** How many seconds ago the person signed in at most for this: they do it once more, then it goes through. 0: that is not why. */
+  within: number;
+  constructor(f: { error: string; code?: string; detail?: string; next?: string; raw?: string }, status = 0, within = 0) {
     super(f.error);
     this.code = f.code ?? "";
     this.detail = f.detail ?? "";
     this.next = f.next ?? "";
     this.raw = f.raw ?? "";
     this.status = status;
+    this.within = within;
   }
 }
 export const asFault = (e: unknown): Fault =>
@@ -50,10 +53,19 @@ const away = () => {
   });
 };
 
+/** Where one signs in and comes back to where one was. within: as a Fault has it. */
+export const signInURL = (within = 0) =>
+  "/auth/login?to=" + encodeURIComponent(location.pathname + location.search) + (within ? `&max_age=${Math.max(within - 300, 1)}` : ""); // a little less than allowed: a sign-in just good enough was just refused
+
 async function answer(res: Response) {
   if (res.status === 401) {
-    // The session ended: sign in and come back to where one was.
-    location.href = "/auth/login?to=" + encodeURIComponent(location.pathname + location.search);
+    const f = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (f.error && f.code && f.code !== "sign-in") {
+      reached();
+      throw new Fault({ ...f, error: f.error }, 401, Number(/max_age="?(\d+)/.exec(res.headers.get("WWW-Authenticate") ?? "")?.[1] ?? 0));
+    }
+    // The session ended.
+    location.href = signInURL();
     return new Promise<never>(() => {});
   }
   if (res.status === 204) return reached();

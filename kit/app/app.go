@@ -240,6 +240,13 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 	k.Desk.Zone = c.Zone
 	k.AI = &ai.Client{URL: env("MODEL_URL", ""), Key: env("MODEL_KEY", ""), Default: env("MODEL_DEFAULT", "default"), Fast: env("MODEL_FAST", env("MODEL_DEFAULT", "default")), Speech: env("SPEECH_MODEL", ""), Slots: make(chan struct{}, number("MODEL_SLOTS", 4))}
 	k.AI.Turned = func() { db.Tell("kit_setting") } // the pages ask anew who thinks along
+	k.AI.Back = func() {
+		go func() { // whoever asked the model may be in the middle of a write
+			if err := k.Jobs.Back(context.Background(), "no-model", "model-away", "model-locked", "model-unpaid"); err != nil {
+				log.Error("what waited for the model goes on later", "error", err)
+			}
+		}()
+	}
 	k.Jobs.Lang = func() string { return k.Lang() }
 	k.Jobs.Zone = func() *time.Location { return c.Zone }
 

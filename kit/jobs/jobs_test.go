@@ -55,6 +55,22 @@ func TestWaiting(t *testing.T) {
 	if s, n, w := run(away, 0); s != "waiting" || n != 0 || w != time.Hour {
 		t.Errorf("waits for somebody else: %s after %d tries, in %s", s, n, w)
 	}
+	if err := r.Back(ctx, "model-locked"); err != nil {
+		t.Fatal(err)
+	}
+	due := func() (n int) {
+		n, err := store.One[int](ctx, db, `SELECT count(*) FROM kit_job WHERE state='waiting' AND run_at<=?`, store.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if due() != 0 {
+		t.Error("it comes back because of somebody else's trouble")
+	}
+	if err := r.Back(ctx, "model-locked", "model-refuses"); err != nil || due() != 1 {
+		t.Error("what it waited for is there, and it still waits", err)
+	}
 	if s, _, _ := run(away, 20); s != "failed" {
 		t.Errorf("nobody helped for weeks: %s", s)
 	}

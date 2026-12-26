@@ -134,6 +134,9 @@ func (k *Kit) Fail(w http.ResponseWriter, r *http.Request, err error) {
 	raw, _ := json.Marshal(said)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	if f.Within > 0 {
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_user_authentication", max_age="%.0f"`, f.Within.Seconds()))
+	}
 	w.WriteHeader(f.Status)
 	_, _ = w.Write(raw)
 }

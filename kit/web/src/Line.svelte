@@ -14,7 +14,7 @@
   import Away from "./Away.svelte";
   import { moves } from "./alive.ts";
   import { onTalk } from "./data.svelte.ts";
-  import { go } from "./router.svelte.ts";
+  import { at as page, go } from "./router.svelte.ts";
   import { draft } from "./draft.ts";
   import { wrong } from "./say.svelte.ts";
   import { talk, type About } from "./talk.svelte.ts";
@@ -65,6 +65,19 @@
   $effect(() => {
     const files = talk.files.filter((f) => "id" in f);
     draft.set("line", text.trim() || files.length ? { text, files, about: talk.about } : undefined);
+  });
+  // What one goes to or presses on the page is what one wants to see now: the talk makes room, and the line leads back.
+  $effect(() => {
+    if (page.went) untrack(() => talk.fold());
+  });
+  const pressed = (e: PointerEvent) => {
+    const on = e.target as Element;
+    if (talk.open && !dock?.contains(on) && on.closest("main, header, nav") && !on.closest("dialog, [role=dialog], [role=menu]")) talk.fold();
+  };
+  const back = $derived(talk.aside && !talk.open);
+  const backTo = $derived(talk.busy ? t("Ich bin dran …", "I am on it …") : talk.news ? t("Antwort ist da", "Answer is here") : t("Zum Gespräch", "Back to the talk"));
+  $effect(() => {
+    if (back && talk.news) announce(t("Meine Antwort ist da.", "My answer is here."));
   });
   // At rest it shows what one can say, one after the other.
   $effect(() => {
@@ -160,7 +173,7 @@
     text = "";
     named = [];
     field?.blur();
-    talk.open = false;
+    talk.close();
     void go(h.href);
   }
   function keys(e: KeyboardEvent) {
@@ -169,7 +182,7 @@
     else if (e.key === "Escape") {
       if (named.length) named = [];
       else if (talk.about) talk.about = undefined;
-      else (talk.open = false), field?.blur();
+      else talk.close(), field?.blur();
     } else if (hits.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
       const n = hits.length;
@@ -201,6 +214,7 @@
 
 <svelte:window
   onkeydown={anywhere}
+  onpointerdowncapture={pressed}
   onfocusin={wrote}
   onfocusout={wrote}
   ondragenter={(e) => has(e) && (over = true)}
@@ -245,9 +259,9 @@
       </div>
     {/if}
     <div class="in1">
-      <button type="button" class="face" aria-label={folded ? t("Frag, erzähl oder such etwas", "Ask, tell or find something") : talk.open ? t("Gespräch schließen", "Close the talk") : t("Gespräch öffnen", "Open the talk")} aria-expanded={folded ? undefined : talk.open} onclick={() => (folded ? field?.focus() : (talk.open = !talk.open))}>
+      <button type="button" class="face" aria-label={folded && back ? backTo : folded ? t("Frag, erzähl oder such etwas", "Ask, tell or find something") : talk.open ? t("Gespräch schließen", "Close the talk") : t("Gespräch öffnen", "Open the talk")} aria-expanded={folded ? undefined : talk.open} onclick={() => (folded && !back ? field?.focus() : talk.open ? talk.close() : (talk.open = true))}>
         <Mascot mood={!model ? "sleep" : talk.busy ? "think" : ear || text ? "listen" : "neutral"} hover="happy" size={low && folded ? 32 : 36} ring />
-        {#if low && folded}<small aria-hidden="true">{t("Frag mich", "Ask me")}</small>{/if}
+        {#if low && folded}<small aria-hidden="true">{back ? t("Gespräch", "Talk") : t("Frag mich", "Ask me")}</small>{/if}
       </button>
       <div class="box">
         {#if !text}
@@ -255,6 +269,7 @@
         {/if}
         <textarea bind:this={field} bind:value={text} rows="1" autocomplete="off" enterkeyhint="send" aria-autocomplete={find || offer ? "list" : undefined} aria-controls={hits.length ? "line-hits" : undefined} aria-activedescendant={at >= 0 ? `line-hit-${at}` : undefined} aria-label={t("Frag, erzähl oder such etwas", "Ask, tell or find something")} onkeydown={keys} onfocus={() => (focused = true)} onblur={() => (focused = false)} onpaste={(e) => e.clipboardData?.files.length && (e.preventDefault(), void talk.take(e.clipboardData.files))}></textarea>
       </div>
+      {#if back && !text}<button type="button" class="b sm back" onclick={() => (talk.open = true)}>{backTo}</button>{/if}
       <button type="button" class="ic" aria-label={t("Datei dazugeben", "Add a file")} title={t("Datei dazugeben", "Add a file")} onclick={() => pick?.click()}><Icon name="clip" size={18} /></button>
       <input bind:this={pick} type="file" multiple hidden onchange={() => (pick!.files && void talk.take([...pick!.files]), (pick!.value = ""))} />
       {#if speech && canSpeak}
@@ -370,6 +385,10 @@
   }
   .ph.still {
     animation: none;
+  }
+  .back {
+    flex: none;
+    align-self: center;
   }
   .ic,
   .go {

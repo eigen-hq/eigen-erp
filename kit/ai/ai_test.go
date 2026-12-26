@@ -58,8 +58,6 @@ func TestStill(t *testing.T) {
 	ask("")
 	ask("")
 	ask("model-refuses")
-	code = 401
-	ask("model-locked")
 	code = 402
 	ask("model-unpaid")
 	code = 200
@@ -67,8 +65,51 @@ func TestStill(t *testing.T) {
 	if b := c.Behind(); len(b) != 1 || b[0] != (Behind{"cell-small", "cell"}) {
 		t.Fatal("who answered is not known:", b)
 	}
-	if turned != 9 {
+	if turned != 7 {
 		t.Fatalf("the pages were told %d times", turned)
+	}
+}
+
+// Right after an app was added the gateway does not know its key yet. That is over in a minute or two: nobody
+// is told that the access is wrong, and what waits comes back soon. Only where it stays, one is told.
+func TestLocked(t *testing.T) {
+	code, turned, back := 401, 0, 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if code != 200 {
+			http.Error(w, "unknown key", code)
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Ja"}}]}`))
+	}))
+	defer s.Close()
+	c := &Client{URL: s.URL, Turned: func() { turned++ }, Back: func() { back++ }}
+	for _, x := range []struct {
+		since, wait time.Duration // shut for so long already, back after so long
+		says        string
+		still       bool
+	}{
+		{0, 15 * time.Second, "does not know me yet", false},
+		{time.Second, 15 * time.Second, "does not know me yet", false},
+		{2 * time.Minute, 2 * time.Minute, "does not know me yet", false},
+		{20 * time.Minute, 20 * time.Minute, "does not let me in", true},
+		{5 * time.Hour, time.Hour, "does not let me in", true},
+	} {
+		if x.since > 0 {
+			c.since = time.Now().Add(-x.since)
+		}
+		_, err := c.Chat(context.Background(), Req{Msgs: []Msg{{Role: "user", Text: "Hallo"}}})
+		var f *fault.Fault
+		if !errors.As(err, &f) || f.Code != "model-locked" || f.Wait.Round(time.Second) != x.wait || !strings.Contains(f.Says.En, x.says) || (c.Still() != nil) != x.still {
+			t.Errorf("shut for %s: %v, back in %s, still %v", x.since, err, f.Wait, c.Still())
+		}
+	}
+	if code = 200; turned != 1 || back != 0 {
+		t.Errorf("the pages were told %d times, what waits %d times", turned, back)
+	}
+	for range 2 {
+		if _, err := c.Chat(context.Background(), Req{Msgs: []Msg{{Role: "user", Text: "Hallo"}}}); err != nil || c.Still() != nil || turned != 2 || back != 1 {
+			t.Errorf("it answers again: %v, still %v, told %d and %d times", err, c.Still(), turned, back)
+		}
 	}
 }
 

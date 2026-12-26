@@ -530,7 +530,7 @@ type work struct {
 
 // loop lets the model work until it answers without calling a tool.
 func (a *Agent) loop(ctx context.Context, w work) error {
-	me, msgs, o, keep, looked := who.From(ctx), w.msgs, w.others, w.keep, false
+	me, msgs, o, keep, looked, cards := who.From(ctx), w.msgs, w.others, w.keep, false, false
 	lang := me.Lang
 	for range w.rounds {
 		m, err := a.AI.Chat(ctx, ai.Req{What: w.what, Msgs: msgs, Tools: w.tools, On: w.on})
@@ -538,7 +538,10 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			return err
 		}
 		var doubt string
-		if m.Text, doubt = proof(m.Text, msgs); doubt != "" && len(m.Calls) == 0 && !looked {
+		if m.Text, doubt = proof(m.Text, msgs); doubt == "" && w.again != nil { // somebody is there to say yes
+			doubt = a.offered(m.Text, w.tools, cards)
+		}
+		if doubt != "" && len(m.Calls) == 0 && !looked {
 			looked = true // once: what it says after a second look stays
 			msgs = append(msgs, m, ai.Msg{Role: "user", Text: doubt})
 			if w.again != nil {
@@ -603,6 +606,7 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			if b.Text = string(text); step.Op != useMore { // how something works is no step of the work
 				b.Steps = []Step{step}
 			}
+			cards = cards || len(b.Cards) > 0
 			msgs = append(msgs, b.Msg)
 			if err := keep(b); err != nil {
 				return err

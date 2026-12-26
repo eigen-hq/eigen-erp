@@ -144,6 +144,32 @@ its settings page shows them with `<Routines>`. A run may only do what the
 person's own talk may; in other apps it needs a sign-in of theirs that still
 holds, and says so if there is none.
 
+**What the platform asks for once more.** Where a sign-in is too old for what
+somebody wants (deleting for good, giving rights, a password), the platform
+answers 401 `sign-in-again` with the `max_age` of RFC 9470. `k.Cell.Call` keeps
+both: on the page `<Fault>` says why, with a button that signs in and comes back
+there, and the same call then goes through. An assistant gets the platform's own
+link instead. Never ask for a password in the app. For what the app asks the
+platform on the page, pass the request's `ctx` on: the app acts with the sign-in
+of that browser, not with one somebody left open elsewhere.
+
+**One yes is enough.** What goes out comes as a card with the first answer, and a
+yes in words to the card just shown carries it out (`desk/yes.go`). Asked in
+words first ("Shall I send it?"), people would say yes twice, so a rule
+(`agent/offer.go`) has the model lay the card instead. An operation that only
+prepares something, such as a draft, says in its `About` which one sends it. A
+card that breaks shows its plain words and leaves the talk as it is.
+
+**The talk makes room.** Going to another page, following a link in an answer or
+pressing something on the page folds the talk into the line, which leads back
+to it (`talk.fold()`). A page needs to do nothing for that.
+
+**When the model says no.** Right after an app was added the gateway does not
+know its key yet. A job asks again after 15 seconds, and then after as long as
+it has been shut already, an hour at most; people read that something is wrong
+once it lasts five minutes. When the model answers again, what waited goes on at
+once. A job needs nothing for that but to return the error it got.
+
 **Everything is logged and undone.** Triggers in the database write down every
 change with the operation, the person and the way it came in. Nobody has to
 think of it. `undo` takes back any act; an operation that must not be taken
