@@ -503,6 +503,37 @@ func (c *Cell) Shared(ctx context.Context) ([]string, error) {
 	return out, err
 }
 
+// AllShared lists every shared mailbox of the cell for the admin in ctx, each with the apps that read it.
+// It needs listMailboxes in access.platformApi.
+func (c *Cell) AllShared(ctx context.Context) (map[string][]string, error) {
+	var v struct {
+		Shared []struct {
+			Address string `json:"address"`
+			Apps    []struct {
+				Name string `json:"name"`
+			} `json:"apps"`
+		} `json:"shared"`
+	}
+	if err := c.Call(ctx, http.MethodGet, "/v0/mailboxes", nil, &v); err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, s := range v.Shared {
+		out[s.Address] = []string{}
+		for _, a := range s.Apps {
+			out[s.Address] = append(out[s.Address], a.Name)
+		}
+	}
+	return out, nil
+}
+
+// LetIn opens a shared mailbox of the cell to this app, for reading and for answering from it, as the
+// admin in ctx. It needs setSharedMailboxApp in access.platformApi.
+func (c *Cell) LetIn(ctx context.Context, address string) error {
+	name, _, _ := strings.Cut(address, "@")
+	return c.Call(ctx, http.MethodPut, "/v0/shared-mailboxes/"+url.PathEscape(name)+"/apps/"+url.PathEscape(c.ClientID), map[string]any{"sends": true}, nil)
+}
+
 // SharedBox is a shared mailbox, read and written with the app's own login.
 func (c *Cell) SharedBox(address, name string) (*mail.Box, error) {
 	if c.Post == nil || c.Post.IMAP.Host == "" {
