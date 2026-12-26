@@ -442,6 +442,72 @@ func TestWhoOnlyLooks(t *testing.T) {
 	}
 }
 
+// The tax advisor was let in from outside, the invitation said done, and in the app she found an empty page for
+// receipts of her own until somebody asked again. Who comes from outside looks at the books from the start and
+// changes nothing, until an admin says something else.
+func TestFromOutsideOneLooks(t *testing.T) {
+	t.Parallel()
+	var b *Books
+	person := func(sub, name, mail string, groups ...string) who.Person {
+		return who.Person{Sub: sub, Username: sub, Name: name, Email: mail, Groups: groups}
+	}
+	z := attack.New(t, App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("<html>page")}}, func(x *Books) { b = x }),
+		person("mia", "Mia Sommer", "mia@sommer.example", "cell-admins"), person("carla", "Carla Neumann", "carla@neumann-steuer.example", "cell-guests"),
+		person("jonas", "Jonas Becker", "jonas@sommer.example"), person("lena", "Lena Wolf", "lena@sommer.example"))
+	type m = map[string]any
+	mia, carla, jonas, lena := z.Page("mia"), z.Page("carla"), z.Page("jonas"), z.Page("lena")
+	mia.Must("updateCompany", m{"change": m{"advisor": m{"email": "carla@neumann-steuer.example"}}}, nil)
+	mia.Must("createDocument", m{"customer": m{"name": "Café Lindgren"}, "from": "2026-02-01", "lines": []m{{"title": "Theke", "price": 1000}}}, nil)
+	sees := func(c *attack.Caller, what string, want bool) {
+		t.Helper()
+		if n, raw := c.Call("getDocument", m{"id": 1}); (n == 200) != want {
+			t.Errorf("%s: %d %.200s", what, n, raw)
+		}
+	}
+	keeps := func(c *attack.Caller, what string, want bool) {
+		t.Helper()
+		if n, raw := c.Call("updateDocument", m{"id": 1, "change": m{"title": what}}); (n == 200) != want {
+			t.Errorf("%s: %d %.200s", what, n, raw)
+		}
+	}
+	for _, c := range []*attack.Caller{carla, z.Assistant("carla")} {
+		sees(c, "from outside", true)
+		keeps(c, "from outside", false)
+		if n, _ := c.Call("setAccess", m{"person": "carla", "may": "change"}); n == 200 {
+			t.Error("Carla gives herself more")
+		}
+	}
+	// It is the tax advisor's address, and still there is nothing left to ask.
+	if err := b.advisorCame(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.One[int](t.Context(), b.DB, `SELECT count(*) FROM proposal WHERE kind='access'`); err != nil || n != 0 {
+		t.Errorf("%d questions, %v", n, err)
+	}
+	var l keepersOut
+	mia.Must("listKeepers", nil, &l)
+	if i := slices.IndexFunc(l.People, func(k Keeper) bool { return k.Sub == "carla" }); i < 0 || !l.People[i].Looks || !l.People[i].Guest || l.People[i].Keeps {
+		t.Errorf("%+v", l.People)
+	}
+	// What an admin says counts more, either way.
+	mia.Must("setAccess", m{"person": "carla", "may": "own"}, nil)
+	sees(carla, "taken out", false)
+	mia.Must("setAccess", m{"person": "carla", "may": "change"}, nil)
+	keeps(carla, "helps out", true)
+
+	// Jonas and Lena work here. They leave and are from outside for a while: Jonas still waits for his money, and
+	// that opens no books. Nor does a day on which somebody from outside works here.
+	jonas.Must("handIn", m{"gross": 12, "date": "2026-02-01", "shop": "Parkhaus", "text": "Parken bei Lindgren"}, nil)
+	sees(jonas, "works here", false)
+	z.Identity.Set(person("jonas", "Jonas Becker", "jonas@sommer.example", "cell-guests"))
+	sees(z.Page("jonas"), "worked here", false)
+	sees(lena, "works here", false)
+	z.Identity.Set(person("lena", "Lena Wolf", "lena@sommer.example", "cell-guests"))
+	sees(z.Page("lena"), "from outside now", true)
+	z.Identity.Set(person("lena", "Lena Wolf", "lena@sommer.example"))
+	sees(z.Page("lena"), "works here again", false)
+}
+
 // Nobody who does not keep the books gets at anything but their own: over the page, their own assistant and
 // the app's agent, with every operation there is, the files and the addresses beside them.
 func TestWhoReachesWhat(t *testing.T) {
