@@ -302,7 +302,7 @@ test("a customer and a sum are an invoice, and one yes sends it", async ({ page 
   await c.getByRole("button", { name: "Senden", exact: true }).click();
   await expect(c).toBeHidden(); // it is out, and there is nothing left to change
   await page.goto("/income");
-  await page.getByRole("link", { name: /Klee/ }).filter({ hasText: "480,00" }).first().click();
+  await page.locator(".row", { hasText: "480,00" }).getByRole("link", { name: /Klee/ }).first().click();
   await expect(page.getByText("Lesesessel aufgearbeitet").first()).toBeVisible();
   await expect(page.getByText(/^Rechnung 20\d\d-\d+$/).first()).toBeVisible();
 });
@@ -385,9 +385,8 @@ test("who does not keep the books hands in what they paid, and the money comes b
 
   await main.getByRole("button", { name: "Fahrt oder Reise" }).click();
   const trip = his.getByRole("dialog", { name: "Fahrt oder Reise" });
-  await trip.getByLabel("Wohin").fill("Bonn");
-  await trip.getByLabel("Bei wem, wofür").fill("Weber, Besprechung");
-  await trip.getByLabel("Kilometer, hin und zurück").fill("64");
+  await trip.getByRole("textbox", { name: "Sag es in einem Satz" }).fill("Mit dem eigenen Auto zu Weber nach Bonn, Besprechung, 64 km");
+  await expect(trip.getByLabel("Bei wem, wofür")).toHaveValue("Weber, Besprechung");
   await trip.getByRole("button", { name: /19,20/ }).click();
   await expect(main.locator("a.row", { hasText: "Reise nach Bonn" })).toContainText("19,20");
   await expect(h1).toHaveText(before!); // nothing more before somebody looked at it
@@ -498,4 +497,54 @@ test("a customer accepts a quote on their own page, and the office knows at once
   await expect(page.locator("aside .card.now")).toContainText("7.173,80 €");
   await expect(page.locator("aside .job")).toContainText("10.248,28 €");
   await phone.close();
+});
+
+test("a sentence fills each form, what one put in oneself stays, and nothing moves", async ({ page }) => {
+  const sheet = page.getByRole("dialog"), tell = sheet.getByRole("textbox", { name: "Sag es in einem Satz" });
+  const tops = () => sheet.locator(".field").evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
+  for (const [at, press, said, fields] of [
+    ["/customers", "Kunde", "Café Krume, Marktstraße 5, 53111 Bonn, Frau Klein, info@krume.example", { "Name der Firma oder der Person": "Café Krume", Ansprechpartner: "Frau Klein", "E-Mail": "info@krume.example", "Straße und Nummer": "Marktstraße 5", Postleitzahl: "53111", Ort: "Bonn" }],
+    ["/projects", "Projekt", "Neue Theke für Lindgren, Festpreis 8.000 €", { Name: "Neue Theke", Kunde: "Café Lindgren", "Festpreis ohne Steuer": "8.000,00" }],
+    ["/projects/3", "Zeit eintragen", "3,5 Stunden, Unterschränke gesetzt", { "Wie lange": "3,5", Notiz: "Unterschränke gesetzt" }],
+    ["/expenses", "Fahrt oder Reise", "Gestern mit dem eigenen Auto zu Weber nach Bonn, 64 km", { Wohin: "Bonn", "Bei wem, wofür": "Weber", "Kilometer, hin und zurück": "64" }],
+    ["/regular", "Regelmäßige Rechnung", "Wartung für Lindgren, 90 € im Monat", { Kunde: "Café Lindgren", Leistung: "Wartung", Preis: "90,00" }],
+  ] as const) {
+    await page.goto(at);
+    await page.getByRole("button", { name: press, exact: true }).first().click();
+    await expect(tell).toBeFocused();
+    const before = await tops();
+    await tell.fill(said);
+    for (const [name, value] of Object.entries(fields)) await expect(sheet.getByLabel(name, { exact: true })).toHaveValue(value);
+    expect(await tops(), at).toEqual(before);
+  }
+  // One word more, and the price typed by hand stays. How often was said, from when was not: that is marked.
+  await sheet.getByLabel("Preis").fill("95");
+  await tell.fill("Wartung für Lindgren, 90 € im Vierteljahr");
+  await expect(sheet.getByRole("radio", { name: "jedes Vierteljahr" })).toBeChecked();
+  await expect(sheet.getByLabel("Preis")).toHaveValue("95,00");
+  await expect(sheet.getByText("Eins habe ich angenommen: der nächste Monatserste.")).toBeVisible();
+  await sheet.getByRole("button", { name: "Anlegen" }).click();
+  await expect(page.getByRole("button", { name: /Wartung.*Café Lindgren.*95,00/ })).toBeVisible();
+  // Nothing said and nothing filled in: it asks for the first thing it needs.
+  await page.getByRole("button", { name: "Regelmäßige Rechnung" }).click();
+  await sheet.getByRole("button", { name: "Anlegen" }).click();
+  await expect(sheet.getByRole("combobox", { name: "Kunde" })).toBeFocused();
+});
+
+test("the next step stands in the row, and says what it does before it is done", async ({ page }) => {
+  await page.goto("/income");
+  await page.getByRole("button", { name: /^Ist bezahlt: / }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Ist das Geld da?" });
+  await expect(sheet.getByText(/^Rechnung .+ gilt dann als bezahlt, und ich erinnere nicht mehr daran\./)).toBeVisible();
+  const at = (await sheet.locator("form").boundingBox())!.height;
+  await sheet.getByLabel("Betrag").fill("1");
+  await expect(sheet.getByText(/: Danach sind noch .+ offen\./)).toBeVisible();
+  expect((await sheet.locator("form").boundingBox())!.height).toBe(at); // other words, the same place
+  await page.keyboard.press("Escape");
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "Zeit eintragen" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Zeit eintragen" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Abrechnen" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Abrechnen" })).toBeVisible();
 });

@@ -37,8 +37,9 @@ import (
 var (
 	// ownOps are what people do with receipts of their own. Keepers have takeIn, createTrip and the rest.
 	ownOps = []string{"handIn", "listMine", "changeMine", "withdrawMine", "saveMyTrip", "previewMyTrip", "setMyAccount"}
-	// staffOps are what the kit has for everybody: who they are, their talks and cards, their own data.
-	staffOps = []string{"getMe", "say", "listTalks", "getTalk", "stopTalk", "listProposals", "getProposal", "acceptProposal", "declineProposal", "postponeProposal", "listWaiting", "exportMe", "listPeriods", "undo"}
+	// staffOps are what the kit has for everybody: who they are, their talks and cards, their own data, and a
+	// form that reads a sentence, which only their own trip has (forms.go).
+	staffOps = []string{"getMe", "readForm", "say", "listTalks", "getTalk", "stopTalk", "listProposals", "getProposal", "acceptProposal", "declineProposal", "postponeProposal", "listWaiting", "exportMe", "listPeriods", "undo"}
 	// lookOps are what there is to see in the books, for who changes nothing there.
 	lookOps = []string{"getMe", "say", "listTalks", "getTalk", "stopTalk", "exportMe", "listPeriods", "listWaiting",
 		"getToday", "search", "listLog", "getCompany", "listKeepers", "getHowto",

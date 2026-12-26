@@ -2124,6 +2124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/readForm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Filled in a form from a sentence
+         * @description Reads a sentence into the fields of a form: contract, customer, project, time, trip. What nobody said is assumed and says why. Nothing is saved. Not for an AI: An AI fills in the fields of the operation itself.
+         */
+        post: operations["readForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/readInvoices": {
         parameters: {
             query?: never;
@@ -20279,6 +20299,67 @@ export interface operations {
                         }[];
                         /** @description how many prices stay as they were because they stood on one paper only: say so */
                         once?: number;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    readForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description which form */
+                    form: string;
+                    /** @description what they said, as they said it */
+                    words: string;
+                    /** @description the ref of the thing the form is about, such as company/12 */
+                    about?: string;
+                    /** @description fields the person filled in themselves */
+                    has?: {
+                        [key: string]: unknown;
+                    };
+                    /** @description a model reads along: once they have stopped typing */
+                    deep?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        fields: {
+                            [key: string]: {
+                                /** @description as the form keeps it */
+                                value: unknown;
+                                /** @description the words it was read from */
+                                quote?: string;
+                                /** @description nobody said it, it was assumed: the reason, a few words for people */
+                                why?: string;
+                            };
+                        };
+                        /** @description there are words no rule could read, and a model could: ask again with deep */
+                        more?: boolean;
+                        /** @description no model could read along just now: these are only what a rule finds */
+                        alone?: boolean;
                     };
                 };
             };

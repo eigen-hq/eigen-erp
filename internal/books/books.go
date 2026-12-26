@@ -125,6 +125,7 @@ func New(k *app.Kit) *Books {
 	b.tableOps()
 	b.exportOps()
 	b.howtoOps()
+	b.formOps()
 	b.todayOps()
 	b.briefly()
 	b.work()

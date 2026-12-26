@@ -1,18 +1,18 @@
 <script lang="ts">
   // Customers or suppliers, the ones that count most first: the bar is what
   // they brought or cost.
-  import { at, data, Doing, go, t } from "@cell/app";
+  import { at, data, t } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
   import { about, api, eur, may, plural, today, type Partner } from "../lib.ts";
+  import CustomerSheet from "../parts/CustomerSheet.svelte";
   import Excel from "../parts/Excel.svelte";
-  import Sheet from "@cell/app/Sheet.svelte";
   const kind = $derived(at.path === "/suppliers" ? "supplier" : "customer");
   const MANY = 300;
-  let q = $state(""), make = $state(false), name = $state(""), mail = $state("");
+  let q = $state(""), make = $state(false);
   const read = data(() => api.listPartners({ kind, limit: MANY, sort: "size" }), ["partner", "document", "expense", "payment"]);
   const total = $derived(read.value?.total ?? 0), late = $derived(read.value?.late ?? 0);
   // Of many, those who count most are here; a search looks at all of them.
@@ -30,8 +30,6 @@
   const worth = (p: Partner) => (year === THIS ? now(p) : then(p));
   const shown = $derived((rest.value?.partners ?? all.filter((p) => finds(q, 0, p.name, p.city, p.email))).toSorted((a, b) => worth(b) - worth(a)));
   const most = $derived(Math.max(1, ...all.map(worth)));
-  const doing = new Doing();
-  const save = () => doing.do(async () => go("/people/" + (await api.savePartner({ change: { party: { name: name.trim(), email: mail.trim() || undefined } } })).partner.id), true);
 </script>
 
 <div class="page">
@@ -78,16 +76,7 @@
     </section>
   {/if}
 </div>
-{#if make}
-  <Sheet title={t("Neuer Kunde", "New customer")} onclose={() => (make = false)}>
-    <form id="who" class="stack" onsubmit={(e) => (e.preventDefault(), void save())}>
-      <label class="field"><span>{t("Name der Firma oder der Person", "Name of the company or person")}</span><input bind:value={name} required /></label>
-      <label class="field"><span>{t("E-Mail", "E-mail")}</span><input type="email" bind:value={mail} /></label>
-      {#if doing.fault}<Fault fault={doing.fault} small />{/if}
-    </form>
-    {#snippet foot()}<button class="b p" form="who" disabled={doing.now || !name.trim()}>{t("Anlegen", "Create")}</button>{/snippet}
-  </Sheet>
-{/if}
+{#if make}<CustomerSheet onclose={() => (make = false)} />{/if}
 
 <style>
   .which {

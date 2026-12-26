@@ -14,7 +14,7 @@
 <script lang="ts">
   // A field for a number: shows it as money or a quantity, takes whatever is typed.
   import { lang } from "@cell/app";
-  let { value, change, label, digits = 2, money = false, placeholder = "", late = false, class: cls = "", id }: { value: number | undefined; change: (n: number | undefined) => void; label: string; /** Digits behind the comma at most. */ digits?: number; /** Always with cents. */ money?: boolean; placeholder?: string; /** Counts once the field is left, not with every key: where it is saved right away. */ late?: boolean; class?: string; id?: string } = $props();
+  let { value, change, label, digits = 2, money = false, placeholder = "", late = false, class: cls = "", id, required = false }: { value: number | undefined; change: (n: number | undefined) => void; label: string; /** Digits behind the comma at most. */ digits?: number; /** Always with cents. */ money?: boolean; placeholder?: string; /** Counts once the field is left, not with every key: where it is saved right away. */ late?: boolean; class?: string; id?: string; required?: boolean } = $props();
   const f = $derived(new Intl.NumberFormat(lang === "de" ? "de-DE" : "en-GB", { minimumFractionDigits: money ? 2 : 0, maximumFractionDigits: digits }));
   let text = $state(""), on = $state(false), bad = $state(false);
   $effect(() => {
@@ -42,6 +42,7 @@
   aria-label={label}
   aria-invalid={bad}
   {placeholder}
+  {required}
   bind:value={text}
   oninput={typed}
   onfocus={(e) => ((on = true), e.currentTarget.select())}

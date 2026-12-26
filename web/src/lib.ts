@@ -1,10 +1,12 @@
 // What every page here needs: the operations with their types, and the words
 // for money, papers and states.
-import { at, day, here, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
+import { type Asked, at, day, here, money, num, ops, shortDay, t, things, daysTo } from "@cell/app";
 import type { IconName } from "@cell/ui/icons";
 import type { paths } from "./api";
 
 export const api = ops<paths>();
+/** Reads a sentence into one of our forms (internal/books/forms.go); about is what is changed in it, such as project/12. */
+export const reads = (form: string, about = "") => (x: Asked) => api.readForm({ form, about, ...x });
 type Api = typeof api;
 export type Out<K extends keyof Api> = Awaited<ReturnType<Api[K]>>;
 export type In<K extends keyof Api> = NonNullable<Parameters<Api[K]>[0]>;

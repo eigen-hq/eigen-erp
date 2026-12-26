@@ -236,6 +236,18 @@ history (the CRM has it). Each of these is reached through its app, not rebuilt.
 | Months | Is the tax advisor served, or the tax office? | A folder per month |
 | Year | How is the business going? | What came in beside what went out, month by month |
 
+### Rules for every page
+
+- **A form takes a sentence** and fills itself (`internal/books/forms.go`, `kit/form`): a rule reads while somebody
+  types, a model what no rule could. What is assumed is marked. A form that stands filled in when it opens, such as
+  the one for a payment, has none: there the press is shorter.
+- **The next step stands in the row:** remind, paid, bill, book time, hand over. Changing a thing stands open on it.
+- **A yes says what happens next**, with the sum and to whom.
+- **A sum says what it counts.** Pages of papers (income, expenses, customers, suppliers) count with VAT, as the
+  papers do, and by calendar year. Results (months, the year, projects, what comes regularly) count without it.
+  Each place says which, and the same thing has the same number on every page.
+- **Nothing moves while somebody types.** What a word brings with it appears below or takes a place kept for it.
+
 ## Rules of the law that shape it
 
 - An invoice number is given once, without a gap, at the moment an invoice is issued. A draft has none.
