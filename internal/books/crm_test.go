@@ -123,8 +123,10 @@ func TestCustomersFromTheCRM(t *testing.T) {
 		t.Fatalf("%+v %v", out, err)
 	}
 	// Whoever left there is asked no more, and a name with more to it is somebody else.
+	// The CRM knows the country too, so the paper is German also where the app speaks English.
+	o.Config.Lang = "en"
 	altona := draft("Bäckerei Nord Filiale Altona")
-	if altona.Document.Partner == x.Document.Partner || altona.Document.Doc.Buyer.Zip != "22765" {
+	if altona.Document.Partner == x.Document.Partner || altona.Document.Doc.Buyer.Zip != "22765" || altona.Doc.Lang != "de" {
 		t.Fatalf("%+v", altona.Document.Doc.Buyer)
 	}
 	w = do[struct {

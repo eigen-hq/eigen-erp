@@ -72,3 +72,32 @@ func TestWhoGetsThePaper(t *testing.T) {
 		t.Errorf("a bill of one of two hotels went to %d", a)
 	}
 }
+
+// TestWhoReadsWhichLanguage: somebody in Hamburg gets a German quote, also from a company whose app speaks English.
+func TestWhoReadsWhichLanguage(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	o.Config.Lang = "en"
+	for customer, lang := range map[string]string{
+		`{"name":"Nordlicht GmbH","city":"Hamburg","country":"DE"}`:  "de",
+		`{"name":"Elbe Druck","zip":"20095","city":"Hamburg"}`:       "de",
+		`{"name":"Alpenblick","country":"at"}`:                       "de",
+		`{"name":"Atelier Duval SARL","city":"Lyon","country":"FR"}`: "en",
+		`{"name":"Miller Ltd","city":"London","country":"GB"}`:       "en",
+		`{"name":"Somebody"}`: "en", // nothing is known: as the app speaks
+	} {
+		d := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+customer+`,"lines":[{"title":"Regal","qty":1,"unit":"piece","price":100}]}`)
+		if d.Doc.Lang != lang {
+			t.Errorf("%s gets %q", customer, d.Doc.Lang)
+		}
+	}
+	// What was named wins, and the ones of a list are no different.
+	do[any](o, "savePartner", `{"change":{"party":{"name":"Weser Yachts","city":"Bremen","country":"DE"},"lang":"en"}}`)
+	do[any](o, "savePartner", `{"change":{"party":{"name":"Kiel Werft","country":"DE"}}}`)
+	do[any](o, "bringList", `{"as":"customers","words":"Name;Ort;Land\nLeine Bau;Hannover;Deutschland\nRhone Vins;Lyon;Frankreich\n"}`)
+	for name, lang := range map[string]string{"Weser Yachts": "en", "Kiel Werft": "de", "Leine Bau": "de", "Rhone Vins": "en"} {
+		if got := one[string](o, `SELECT lang FROM partner WHERE name=?`, name); got != lang {
+			t.Errorf("%s gets %q", name, got)
+		}
+	}
+}

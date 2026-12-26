@@ -70,7 +70,26 @@ func (b *Books) among(ctx context.Context, in PartnerInfo, branches bool) (Partn
 			return like[0], false, nil
 		}
 	}
-	return Partner{Lang: b.Lang(), Party: sales.Party{Country: "DE"}}, true, nil
+	return Partner{Lang: b.speaks(in), Party: sales.Party{Country: "DE"}}, true, nil
+}
+
+// speaks is the language somebody new gets their papers in: the one that was named, else that of their country,
+// and only for whom neither is known the app's own. An address without a country is one in Germany here, for
+// the tax as well.
+func (b *Books) speaks(in PartnerInfo) string {
+	land := strings.ToUpper(strings.TrimSpace(in.Party.Country))
+	if land == "" && in.Party.Zip+in.Party.City != "" {
+		land = "DE"
+	}
+	switch {
+	case in.Lang != "":
+		return in.Lang
+	case land == "":
+		return b.Lang()
+	case slices.Contains([]string{"DE", "AT", "CH", "LI", "LU"}, land):
+		return "de"
+	}
+	return "en"
 }
 
 // same says whether two things are known and the same.

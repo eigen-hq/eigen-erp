@@ -653,7 +653,9 @@ func (b *Books) addTo(ctx context.Context, p Partner, in PartnerInfo) (Partner, 
 	var err error
 	info := p.info()
 	fresh := Change(in)
-	if p.ID != 0 {
+	if p.ID == 0 {
+		info.Lang = b.speaks(in) // the CRM may know the country of whom we had only the name
+	} else {
 		// What we know already stays: this only fills what was empty.
 		have := Change(info)
 		merge(fresh.raw, have.raw)
