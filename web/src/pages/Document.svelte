@@ -228,6 +228,17 @@
     "line-vat": ".vat select",
   };
   const spot = (g: Gap) => spots[g.name] && (g.line ? `.sheet tbody tr:nth-child(${g.line}) ` : ".sheet ") + spots[g.name];
+  /** While one writes, the list of what is missing never gets shorter in height: on a phone the paper stands below it. */
+  const steady = (el: HTMLElement) => {
+    let wide = 0, tall = 0;
+    const o = new ResizeObserver(() => {
+      if (el.offsetWidth !== wide) ((wide = el.offsetWidth), (tall = 0), (el.style.minHeight = ""));
+      tall = Math.max(tall, el.offsetHeight);
+      el.style.minHeight = tall + "px";
+    });
+    o.observe(el);
+    return () => (o.disconnect(), (el.style.minHeight = ""));
+  };
   function lead(g: Gap) {
     const field = document.querySelector<HTMLElement>(spot(g) || "nothing");
     field?.scrollIntoView({ block: "center" });
@@ -247,7 +258,7 @@
       {#if d.brought}<Brought {d} />
       {:else}<Paper page={d.page!} doc={d.doc} partner={d.partner} usual={d.usual} like={d.like} edit={draft && may.change} wait={saving} {change} {address} />{/if}
       <aside>
-        <div class="card now">
+        <div class="card now" {@attach draft && steady}>
           <div class="sum">
             <h1>{d.number ? called(d) : draft && d.takes ? t(`Korrektur zu ${d.takes.number}`, `Correction of ${d.takes.number}`) : kindOf(d)}</h1>
             <p class="t-num">{exact(open && d.paid > 0 ? rest : (d.agreed?.gross ?? d.gross))}</p>
@@ -337,7 +348,7 @@
 
     {#if sheet === "send"}
       <MailSheet
-        title={draft ? t(`${kindOf(d)} senden`, "Send it") : t("Erneut senden", "Send again")}
+        title={draft ? t(`${kindOf(d)} über ${exact(d.gross)} senden`, `Send the ${kindOf(d).toLowerCase()} of ${exact(d.gross)}`) : t(`${called(d)} erneut senden`, `Send ${called(d)} again`)}
         mail={d.mail}
         partner={d.partner}
         files={[kindOf(d) + ".pdf" + (d.kind === "quote" ? "" : t(", mit E-Rechnung darin", ", with the e-invoice inside")), ...(d.doc.with ?? []).map((f) => f.name), ...(draft && d.doc.sheet ? [t("Stundennachweis.pdf", "Timesheet.pdf")] : []), ...(d.takes?.along ? [t(`Storno zu ${d.takes.number}.pdf`, `Cancellation of ${d.takes.number}.pdf`)] : [])]}
@@ -349,7 +360,7 @@
           tell(t(`Ist unterwegs an ${out.sentTo}.`, `On its way to ${out.sentTo}.`));
         }}
       />
-    {:else if sheet === "paid"}<PaidSheet ref="document/{id}" open={rest} onclose={() => (sheet = "")} />
+    {:else if sheet === "paid"}<PaidSheet ref="document/{id}" open={rest} what={called(d)} onclose={() => (sheet = "")} />
     {:else if sheet === "part"}<PartSheet quote={id} {whole} {left} usual={d.doc.down} onclose={() => (sheet = "")} />
     {:else if sheet === "ask"}<AskSheet {id} file="{kindOf(d)}.pdf" onclose={() => (sheet = "")} />
     {:else if sheet === "yes"}<YesSheet {id} doc={d.doc} onclose={() => (sheet = "")} />
@@ -437,6 +448,10 @@
   }
   .lead {
     min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
     text-align: start;
     color: inherit;
     text-decoration: underline;
@@ -493,9 +508,15 @@
     .desk {
       grid-template-columns: minmax(0, 1fr);
     }
+    /* What is to be done first, then the paper, then all the rest. */
     aside {
-      position: static;
+      display: contents;
+    }
+    .now {
       order: -1;
+    }
+    aside > :global(:not(.now)) {
+      order: 1;
     }
   }
 </style>

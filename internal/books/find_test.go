@@ -120,3 +120,53 @@ func TestLongLists(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 }
+
+// What stands above the papers of a contact is the sum of exactly these papers, by calendar year.
+func TestSumsOfAYear(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	o.day(2025, 12, 31)
+	old := o.invoice(weber, "1000")
+	o.day(2026, 1, 1)
+	o.invoice(weber, "300")
+	do[DocumentView](o, "cancelInvoice", `{"id":`+num(o.invoice(weber, "50").ID)+`}`)
+	do[DocumentView](o, "createDocument", `{"customer":`+weber+`,"lines":[{"title":"Entwurf","qty":1,"unit":"piece","price":9}]}`)
+	see := func(id int64) PartnerLine { return do[PartnerView](o, "getPartner", `{"id":`+num(id)+`}`).Sum }
+	if s := see(old.Partner); s.Sold != 35700 || s.Net != 30000 || s.SoldBefore != 119000 || s.Owes != 154700 {
+		t.Errorf("a customer: %+v", s)
+	}
+	o.day(2026, 3, 2)
+	bill := o.owe("S-1", "DE89370400440532013000")
+	do[ExpenseView](o, "updateExpense", `{"id":`+num(bill.ID)+`,"change":{"date":"2025-12-30"}}`)
+	o.owe("S-2", "DE89370400440532013000")
+	look := o.owe("S-3", "DE89370400440532013000")
+	if _, _, err := o.DB.Exec(o.ctx, `UPDATE expense SET state='look' WHERE id=?`, look.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody has said yet that the third is right, so it is not among what is to be paid.
+	if s := see(bill.Partner); s.Spent != 119000 || s.SpentBefore != 119000 || s.Owed != 238000 || s.Look != 119000 {
+		t.Errorf("a supplier: %+v", s)
+	}
+}
+
+// The list says whether a job that was agreed still has to be billed: its next step stands in the row.
+func TestAgreedAndNotBilled(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	q := o.quote(`[{"title":"Theke","qty":1,"unit":"flat","price":1000}]`)
+	do[DocumentView](o, "answerQuote", `{"id":`+num(q.ID)+`,"yes":true}`)
+	billed := func() bool {
+		return do[papersOut](o, "listDocuments", `{"kind":"quote"}`).Papers[0].Billed
+	}
+	if billed() {
+		t.Error("billed before there is an invoice")
+	}
+	bill := do[DocumentView](o, "billQuote", `{"id":`+num(q.ID)+`}`)
+	if !billed() {
+		t.Error("the draft of the invoice does not count")
+	}
+	do[struct{}](o, "deleteDraft", `{"id":`+num(bill.ID)+`}`)
+	if billed() {
+		t.Error("billed, and the draft is gone")
+	}
+}

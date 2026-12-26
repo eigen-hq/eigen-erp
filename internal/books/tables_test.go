@@ -57,7 +57,7 @@ func TestListsAsTables(t *testing.T) {
 		{`{"list":"expenses","state":"unpaid"}`, 1, []string{"Papier Kern"}},
 		{`{"list":"account"}`, 2, []string{"-9,90", "Bankgebühren", paidOne.Number}},
 		{`{"list":"account","way":"out"}`, 1, []string{"Entgelt"}},
-		{`{"list":"customers"}`, 2, []string{"Café Lindgren", "1000,00;0,00"}},
+		{`{"list":"customers"}`, 2, []string{"Café Lindgren", "1190,00;0,00;0,00"}},
 		{`{"list":"suppliers","text":"papier"}`, 1, []string{"Papier Kern"}},
 		{`{"list":"prices","text":"tür"}`, 1, []string{"Tür einbauen;Mit Zarge;Stunde;80,50"}},
 	} {

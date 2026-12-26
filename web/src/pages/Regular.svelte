@@ -30,6 +30,7 @@
 <div class="page">
   <header class="head">
     <h1 class="headline">{#if !read.value}&nbsp;{:else if on.length}{t(`${about(monthly)} im Monat kommen von selbst.`, `${about(monthly)} a month come by themselves.`)}{:else}{t("Was sich wiederholt, schreibe ich von selbst.", "What repeats, I write by myself.")}{/if}</h1>
+    {#if on.length}<p class="lead">{t("Das ist der Schnitt, ohne Umsatzsteuer.", "That is the average, without VAT.")}</p>{/if}
     {#if may.change}<div class="acts top"><button class="b p l" onclick={() => (sheet = "new")}><Icon name="plus" size={14} />{t("Regelmäßige Rechnung", "Regular invoice")}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />

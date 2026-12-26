@@ -42,11 +42,11 @@
 <Sheet title={t("Abrechnen", "Bill it")} {onclose}>
   <div class="stack">
     {#if fixed}
-      <p class="t2">{t(`Vom Festpreis über ${exact(price)} sind noch ${exact(left)} offen.`, `Of the fixed price of ${exact(price)}, ${exact(left)} is still open.`)}</p>
+      <p class="t2">{t(`Vom Festpreis über ${exact(price)} sind ${exact(left)} noch nicht abgerechnet, ohne Umsatzsteuer.`, `Of the fixed price of ${exact(price)}, ${exact(left)} is not billed yet, without VAT.`)}</p>
       <div class="field"><span>{t("Wie viel davon jetzt?", "How much of it now?")}</span>
         <div class="seg" role="radiogroup" aria-label={t("Wie viel davon jetzt?", "How much of it now?")}>
           {#each [30, 40, 50].filter((s) => (price * s) / 100 < left) as s (s)}<button type="button" role="radio" aria-checked={share === s} onclick={() => (share = s)}>{s} %</button>{/each}
-          <button type="button" role="radio" aria-checked={share === 100} onclick={() => (share = 100)}>{t("Alles, was offen ist", "All that is open")}</button>
+          <button type="button" role="radio" aria-checked={share === 100} onclick={() => (share = 100)}>{t("Alles, was noch fehlt", "All that is left")}</button>
         </div>
       </div>
     {:else}

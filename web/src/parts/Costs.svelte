@@ -22,6 +22,7 @@
       </button>
     {/each}
   </div>
+  <p class="mute small">{t(`${named(open + "-15")}, ohne Umsatzsteuer, mit Miete und Löhnen vom Konto`, `${named(open + "-15")}, without VAT, with rent and wages from the account`)}</p>
   {#if costs.length || !m.value}<Bars {costs} pick={pick && ((c) => pick(c, open))} />{:else}<p class="mute">{t("In diesem Monat ging nichts raus.", "Nothing went out that month.")}</p>{/if}
 </div>
 

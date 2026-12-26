@@ -105,6 +105,7 @@ type DocumentLine struct {
 	PaidOn   string       `json:"paidOn,omitempty" db:"paid_on"`
 	Late     int          `json:"late,omitempty" db:"-" jsonschema:"days it is overdue"`
 	Agreed   amount.Cents `json:"agreed,omitempty" db:"-" jsonschema:"an accepted quote with something to choose: what they said yes to, with tax"`
+	Billed   bool         `json:"billed,omitempty" jsonschema:"on a quote: an invoice or a draft of one was written for this job"`
 	Handed   string       `json:"handed,omitempty"`
 	Back     string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive: gone, full or refused"`
 }
@@ -112,6 +113,7 @@ type DocumentLine struct {
 const documentLines = `SELECT d.id, d.kind, d.step, d.number, d.state, d.partner, coalesce(p.name, d.doc->>'$.buyer.name', '') AS name, d.project, d.title, d.day, d.due, d.net, d.gross, d.paid, d.sent_at, d.handed,
   (SELECT max(level) FROM reminder r WHERE r.document=d.id) AS reminded,
   (SELECT max(day) FROM payment y WHERE y.document=d.id) AS paid_on,
+  d.kind='quote' AND EXISTS (SELECT 1 FROM document i WHERE (i.quote=d.id OR i.quote IS NULL AND i.project=d.project) AND i.kind='invoice' AND i.state<>'cancelled') AS billed,
   coalesce((SELECT o.back FROM post o WHERE o.ref='document/'||d.id ORDER BY o.id DESC LIMIT 1),'') AS back
   FROM document d LEFT JOIN partner p ON p.id=d.partner `
 

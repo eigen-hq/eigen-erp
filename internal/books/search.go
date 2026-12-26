@@ -133,7 +133,7 @@ func (b *Books) hit(kind string, id int64, title string, says ...string) Hit {
 
 func (b *Books) partnerHits(ctx context.Context, in searchIn) ([]Hit, error) {
 	l, err := store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE gone=0 AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact', ?4) OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was)))
-		ORDER BY late>0 DESC, owes+owed>0 DESC, sold+spent DESC, name COLLATE NOCASE LIMIT ?5`, b.Today().String(), b.Today().Plus(-365).String(), in.Text, in.says(calledPartner), in.Limit+1)
+		ORDER BY late>0 DESC, owes+owed>0 DESC, sold+sold_before+spent+spent_before DESC, name COLLATE NOCASE LIMIT ?5`, b.Today().String(), b.newYear(), in.Text, in.says(calledPartner), in.Limit+1)
 	lang := who.From(ctx).Lang
 	return each(l, func(p PartnerLine) Hit {
 		var staff, owes, owed words.T

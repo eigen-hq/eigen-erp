@@ -247,7 +247,8 @@ func (in billIn) how(p *Project) store.Set {
 
 func (b *Books) projectOps() {
 	type list struct {
-		Projects []ProjectLine `json:"projects"`
+		Projects  []ProjectLine `json:"projects"`
+		Elsewhere string        `json:"elsewhere,omitempty" jsonschema:"the app people book their time in; empty: here"`
 	}
 	op.Add(b.R, op.Op{Name: "listProjects", Kind: op.Read, Title: text("Projekte ansehen", "See projects"),
 		About: "Projects, open ones first: for whom, how much time was planned and booked, what could be billed and is not yet, what was billed and spent."},
@@ -271,7 +272,7 @@ func (b *Books) projectOps() {
 				}
 				l = some
 			}
-			return list{l}, err
+			return list{l, b.hoursApp(ctx)}, err
 		})
 	op.Add(b.R, op.Op{Name: "getProject", Kind: op.Read, Title: text("Projekt ansehen", "See a project"),
 		About: "One project with its booked time, invoices and what was bought for it."},

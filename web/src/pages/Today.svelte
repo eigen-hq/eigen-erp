@@ -26,7 +26,7 @@
     d
       ? [
           { href: "/income", n: d.owed, label: t("offen bei Kunden", "owed by customers") },
-          ...(named ? [] : [{ href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet", "not billed yet") }]),
+          ...(named ? [] : [{ href: "/projects", n: d.unbilled, label: t("noch nicht abgerechnet, ohne Umsatzsteuer", "not billed yet, without VAT") }]),
           { href: "/income", n: d.offered, label: t("angeboten", "offered") },
           { href: "/expenses", n: d.toPay, label: t("zu zahlen", "to pay") },
           { href: "/expenses?pay", n: d.prepared, label: t("bei der Bank abzuschicken", "to send at the bank") },

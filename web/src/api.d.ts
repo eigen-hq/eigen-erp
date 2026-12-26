@@ -1655,7 +1655,7 @@ export interface paths {
         put?: never;
         /**
          * See contacts
-         * @description Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first.
+         * @description Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was billed or spent this calendar year and the one before. Those with something open come first.
          */
         post: operations["listPartners"];
         delete?: never;
@@ -4166,6 +4166,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -4826,6 +4828,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -5356,6 +5360,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -5984,6 +5990,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -6513,6 +6521,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -7365,6 +7375,8 @@ export interface operations {
                                 late?: number;
                                 /** @description an accepted quote with something to choose: what they said yes to, with tax */
                                 agreed?: number;
+                                /** @description on a quote: an invoice or a draft of one was written for this job */
+                                billed?: boolean;
                                 handed?: string;
                                 /** @description the last mail about it did not arrive: gone, full or refused */
                                 back?: string;
@@ -8360,6 +8372,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -9323,6 +9337,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -9850,6 +9866,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -10375,6 +10393,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -10983,6 +11003,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -13692,6 +13714,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -14991,10 +15015,18 @@ export interface operations {
                             late: number;
                             /** @description what we still have to pay them */
                             owed: number;
-                            /** @description net sales of the last twelve months */
+                            /** @description what is on their bills that a person has to look at before they are to be paid */
+                            look: number;
+                            /** @description what they were billed this calendar year, with VAT, as on the invoices */
                             sold: number;
-                            /** @description what we spent there in the last twelve months, with tax */
+                            /** @description the same for the calendar year before */
+                            soldBefore: number;
+                            /** @description sold without VAT */
+                            net: number;
+                            /** @description what we spent there this calendar year, with VAT, as on the bills */
                             spent: number;
+                            /** @description the same for the calendar year before */
+                            spentBefore: number;
                             staff?: boolean;
                             crm?: string;
                         };
@@ -15030,6 +15062,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -15320,6 +15354,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -15805,13 +15841,13 @@ export interface operations {
                             /** @description euros, such as 1200.50 */
                             sum: number;
                         };
-                        /** @description work done and not billed yet */
+                        /** @description work done and not billed yet, without VAT */
                         unbilled: {
                             count: number;
                             /** @description euros, such as 1200.50 */
                             sum: number;
                         };
-                        /** @description quotes nobody answered yet */
+                        /** @description quotes nobody answered yet, with VAT */
                         offered: {
                             count: number;
                             /** @description euros, such as 1200.50 */
@@ -16353,6 +16389,8 @@ export interface operations {
                     month: string;
                     /** @description left out: the tax advisor's address */
                     to?: string;
+                    /** @description left out: the month and the company */
+                    subject?: string;
                     /** @description left out: a short letter that also says what is still missing */
                     message?: string;
                     /** @description only make the files, to pass them on yourself */
@@ -16777,6 +16815,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -17523,6 +17563,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -18048,7 +18090,7 @@ export interface operations {
                     kind?: string;
                     /** @description how many, 100 when left out */
                     limit?: number;
-                    /** @description size: who brought or cost most in the last twelve months first; left out: who has something open first */
+                    /** @description size: who brought or cost most this calendar year and the one before first; left out: who has something open first */
                     sort?: string;
                     /** @description also look in the cell's CRM */
                     crm?: boolean;
@@ -18074,10 +18116,18 @@ export interface operations {
                             late: number;
                             /** @description what we still have to pay them */
                             owed: number;
-                            /** @description net sales of the last twelve months */
+                            /** @description what is on their bills that a person has to look at before they are to be paid */
+                            look: number;
+                            /** @description what they were billed this calendar year, with VAT, as on the invoices */
                             sold: number;
-                            /** @description what we spent there in the last twelve months, with tax */
+                            /** @description the same for the calendar year before */
+                            soldBefore: number;
+                            /** @description sold without VAT */
+                            net: number;
+                            /** @description what we spent there this calendar year, with VAT, as on the bills */
                             spent: number;
+                            /** @description the same for the calendar year before */
+                            spentBefore: number;
                             staff?: boolean;
                             crm?: string;
                         }[];
@@ -18093,10 +18143,18 @@ export interface operations {
                             late: number;
                             /** @description what we still have to pay them */
                             owed: number;
-                            /** @description net sales of the last twelve months */
+                            /** @description what is on their bills that a person has to look at before they are to be paid */
+                            look: number;
+                            /** @description what they were billed this calendar year, with VAT, as on the invoices */
                             sold: number;
-                            /** @description what we spent there in the last twelve months, with tax */
+                            /** @description the same for the calendar year before */
+                            soldBefore: number;
+                            /** @description sold without VAT */
+                            net: number;
+                            /** @description what we spent there this calendar year, with VAT, as on the bills */
                             spent: number;
+                            /** @description the same for the calendar year before */
+                            spentBefore: number;
                             staff?: boolean;
                             crm?: string;
                         }[];
@@ -18417,6 +18475,8 @@ export interface operations {
                             state: string;
                             manager?: string;
                         }[];
+                        /** @description the app people book their time in; empty: here */
+                        elsewhere?: string;
                     };
                 };
             };
@@ -19594,6 +19654,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -21534,6 +21596,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -22193,6 +22257,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -22723,6 +22789,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -24768,6 +24836,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -26255,6 +26325,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -26825,6 +26897,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
@@ -27410,6 +27484,8 @@ export interface operations {
                             late?: number;
                             /** @description an accepted quote with something to choose: what they said yes to, with tax */
                             agreed?: number;
+                            /** @description on a quote: an invoice or a draft of one was written for this job */
+                            billed?: boolean;
                             handed?: string;
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;

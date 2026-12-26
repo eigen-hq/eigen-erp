@@ -629,8 +629,21 @@
     justify-content: flex-end;
     gap: 0 6px;
   }
+  /* Every column has its width: a longer word or a higher price moves nothing beside it. */
+  .edits {
+    table-layout: fixed;
+  }
   .edits .qty {
-    width: calc(var(--m) * 34);
+    width: calc(var(--m) * 40);
+  }
+  .edits .price {
+    width: calc(var(--m) * 25);
+  }
+  .edits .vat {
+    width: calc(var(--m) * 15);
+  }
+  .edits .sum {
+    width: calc(var(--m) * 27);
   }
   .edits .qty > span {
     display: flex;
