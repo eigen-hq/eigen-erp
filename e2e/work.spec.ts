@@ -104,8 +104,21 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
   await page.keyboard.press("Tab");
   await page.getByRole("button", { name: "Ansehen und senden" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
-  await expect(page.getByText(/^Rechnung 20\d\d-\d+$/).first()).toBeVisible();
+  const number = page.getByText(/^Rechnung 20\d\d-\d+$/).first();
+  await expect(number).toBeVisible();
   await expect(page.getByLabel("Zeile 1: Menge")).toHaveCount(0);
+
+  // It was wrong, and it is out: the right one takes its place, and both papers go in one mail.
+  const old = (await number.innerText()).replace("Rechnung ", "");
+  await page.getByRole("button", { name: "Korrigieren" }).click();
+  await expect(page.getByText(`Korrektur zu ${old}`)).toBeVisible();
+  await page.getByLabel("Zeile 1: Menge").fill("8");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("aside").getByText("647,36 €")).toBeVisible();
+  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await expect(page.getByRole("dialog").getByText(`Storno zu ${old}.pdf`)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
+  await expect(page.getByRole("link", { name: /Storniert 809,20 €$/ })).toBeVisible();
 });
 
 test("a customer only the CRM knows gets an invoice, sent to someone it knows there", async ({ page }) => {

@@ -98,6 +98,7 @@ func New(k *app.Kit) *Books {
 	b.partnerOps()
 	b.bringOps()
 	b.documentOps()
+	b.correctOps()
 	b.stepOps()
 	b.linkOps()
 	b.postOps()

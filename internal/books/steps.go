@@ -48,10 +48,10 @@ func sameJob(d Document) (where string, id int64) {
 	return `quote IS NULL AND project IS NULL AND partner=?1`, d.Partner
 }
 
-// waiting are the drafts of the same job.
+// waiting are the drafts of the same job, without those that correct an invoice that counts already.
 func (b *Books) waiting(ctx context.Context, d Document) ([]Document, error) {
 	where, id := sameJob(d)
-	return store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='draft' AND `+where+` ORDER BY id`, id)
+	return store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='draft' AND NOT `+correcting+` AND `+where+` ORDER BY id`, id)
 }
 
 // stepOf says what an invoice over a whole job is: the final one as soon as there are parts, also ones
@@ -148,10 +148,21 @@ func (b *Books) whatCame(ctx context.Context, d *Document) error {
 		if err != nil {
 			return err
 		}
+		d.Doc.Refers, d.Doc.RefersDate = "", sales.Day{}
+		if old.Partner != d.Partner {
+			return nil // it was the wrong customer: this is another matter for them, and the money is not theirs
+		}
 		d.Doc.Refers, d.Doc.RefersDate = old.Number, old.Doc.Date
 		got, err := b.received(ctx, d.ID)
 		if err != nil {
 			return err
+		}
+		if old.State != cancelled {
+			before, err := b.received(ctx, old.ID)
+			if err != nil {
+				return err
+			}
+			got += before
 		}
 		_, gross := d.Doc.Totals().Own()
 		d.Doc.Paid = max(0, min(got, gross))
@@ -299,7 +310,7 @@ func (b *Books) job(ctx context.Context, d Document) (*Job, error) {
 	}](ctx, b.DB, `SELECT coalesce(sum(CASE WHEN issued_at<>'' THEN gross END),0) AS billed, coalesce(sum(CASE WHEN issued_at<>'' THEN paid END),0) AS paid,
 		coalesce(sum(CASE WHEN issued_at='' THEN gross END),0) AS drafts, coalesce(sum(step='part'),0) AS parts, coalesce(sum(issued_at<>'' AND step<>'part'),0) AS whole,
 		coalesce(max(CASE WHEN step='final' THEN id END),0) AS final
-		FROM document WHERE kind='invoice' AND state<>'cancelled' AND `+where, id)
+		FROM document WHERE kind='invoice' AND state<>'cancelled' AND NOT `+correcting+` AND `+where, id)
 	if err != nil || x.Parts == 0 {
 		return nil, err
 	}
@@ -342,7 +353,7 @@ type billQuoteIn struct {
 
 func (b *Books) stepOps() {
 	op.Add(b.R, op.Op{Name: "billQuote", Kind: op.Write, Title: text("Angebot abgerechnet", "Billed a quote"), Does: text("Angebot abrechnen", "Bill a quote"),
-		About: "Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft."},
+		About: "Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft, with one yes."},
 		func(ctx context.Context, in billQuoteIn) (DocumentView, error) {
 			id, err := b.billQuote(ctx, in)
 			if err != nil {

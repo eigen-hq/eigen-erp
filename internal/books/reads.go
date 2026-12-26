@@ -118,7 +118,19 @@ func (b *Books) readSend(ctx context.Context, in sendIn, l string) (string, erro
 	if d.Number == "" {
 		s += "\n\n" + text("(An die Stelle von … kommt die Nummer.)", "(The number takes the place of …)").In(l)
 	}
-	return s, nil
+	return s + d.Takes.reads(l), nil
+}
+
+// reads says what else happens with the yes to an invoice that takes the place of another one.
+func (t *Takes) reads(l string) string {
+	if t == nil {
+		return ""
+	}
+	s := text("Die Rechnung "+t.Number+" wird damit storniert, denn diese tritt an ihre Stelle.", "This cancels invoice "+t.Number+", because this one takes its place.")
+	if t.Along {
+		s = text(s.De+" Die Stornorechnung geht in derselben Mail mit.", s.En+" The cancellation goes in the same mail.")
+	}
+	return "\n\n" + s.In(l)
 }
 
 func (b *Books) readIssue(ctx context.Context, in sendIn, l string) (string, error) {
@@ -126,7 +138,7 @@ func (b *Books) readIssue(ctx context.Context, in sendIn, l string) (string, err
 	if err == nil {
 		d, _, _, err = b.whole(ctx, d)
 	}
-	return onPaper(d, l), err
+	return onPaper(d, l) + d.Takes.reads(l), err
 }
 
 func (b *Books) readRemind(ctx context.Context, in remindIn, l string) (string, error) {

@@ -18,6 +18,7 @@
       <label class="field"><span>{t("Geht an", "Goes to")}</span><input type="email" value={input.to ?? d.value.mail.to} disabled={done} onchange={(e) => change({ to: e.currentTarget.value })} /></label>
       {#if d.value.partner && !d.value.mail.to && !done}<Contacts partner={d.value.partner} picked={input.to ?? ""} pick={(to) => change({ to })} />{/if}
       <details open={!!(input.text || input.subject)}><summary>{t("Die Mail dazu", "The mail with it")}</summary>{#if input.subject}<p><b>{input.subject}</b></p>{/if}<p>{input.text || d.value.mail.text}</p></details>
+      {#if d.value.takes && !done}<p class="t2"><Icon name="turn" size={14} /> {t(`Ersetzt die Rechnung ${d.value.takes.number}, die damit storniert ist.`, `Takes the place of invoice ${d.value.takes.number}, which this cancels.`)} {d.value.takes.along ? t("Der Kunde bekommt beides in einer Mail.", "The customer gets both in one mail.") : ""}</p>{/if}
     {:else if p.op === "cancelInvoice"}
       <p class="t2"><Icon name="turn" size={14} /> {t("Eine Stornorechnung hebt sie ganz auf. Beide bleiben in den Büchern.", "A cancellation takes it back in full. Both stay in the books.")}</p>
       {#if d.value.sentTo}<label class="tick"><input type="checkbox" checked={!input.quiet} disabled={done} onchange={(e) => change({ quiet: !e.currentTarget.checked })} />{t(`An ${d.value.sentTo} schicken`, `Send it to ${d.value.sentTo}`)}</label>{/if}
