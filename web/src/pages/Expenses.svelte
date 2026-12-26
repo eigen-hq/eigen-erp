@@ -4,6 +4,7 @@
   import { at, data, daysTo, Doing, shortDay, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
+  import { holds, roomOf } from "@cell/ui/holds";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
   import { about, api, exact, may, pageOf, plural, type In, type Payable } from "../lib.ts";
@@ -74,8 +75,8 @@
 </script>
 
 <div class="page">
-  <header class="head">
-    <h1 class="headline">
+  <header class="head" {@attach holds("expenses/head", !!pay.value)}>
+    <h1 class="headline" {@attach holds("expenses/title", !!pay.value)}>
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
     {#if !may.change}{:else if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
@@ -86,7 +87,7 @@
     {#if may.change}
       <Drop file={Number(at.query.get("file")) || undefined} title={t("Belege hierher ziehen oder fotografieren", "Drop bills here or take a photo")} text={t("Rechnungen, Quittungen, ganze Stapel. Ich lese sie, prüfe sie und lege sie zum richtigen Monat.", "Invoices, receipts, whole piles. I read them, check them and file them under the right month.")} />
       <Inbox />
-      {#if bank.value?.batches.length}<div class="stack" id="pay">{#each bank.value.batches as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
+      {#if bank.value?.batches.length || (!bank.value && !bank.fault && roomOf("expenses/pay", 0))}<div class="stack" id="pay" {@attach holds("expenses/pay", !!bank.value)}>{#each bank.value?.batches ?? [] as x (x.batch)}<Bank batch={x} />{/each}</div>{/if}
     {/if}
     {#if lanes.length}
       <section class="card">
