@@ -70,12 +70,7 @@ func onPaper(d Document, l string) string {
 		}
 		s := "• " + cmp.Or(x.Title, firstLine(x.Text)) + ": "
 		if x.Qty != amount.One || x.Unit != "piece" && x.Unit != "flat" {
-			u := sales.UnitOf(x.Unit)
-			unit := u.Many[l]
-			if x.Qty == amount.One {
-				unit = u.One[l]
-			}
-			s += amount.Group(x.Qty.Decimal(), l) + " " + unit + " × " + x.Price.Text(l, "EUR") + " = "
+			s += amountOf(x, l) + " × " + x.Price.Text(l, "EUR") + " = "
 		}
 		s += x.Net().Text(l, "EUR")
 		if x.Optional {
@@ -100,6 +95,16 @@ func onPaper(d Document, l string) string {
 	return strings.Join(append(out, sum+"."), "\n")
 }
 
+// amountOf is the quantity of a line in words: 12 hours.
+func amountOf(x sales.Line, l string) string {
+	u := sales.UnitOf(x.Unit)
+	unit := u.Many[l]
+	if x.Qty == amount.One {
+		unit = u.One[l]
+	}
+	return amount.Group(x.Qty.Decimal(), l) + " " + unit
+}
+
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
@@ -118,7 +123,7 @@ func (b *Books) readSend(ctx context.Context, in sendIn, l string) (string, erro
 	if d.Number == "" {
 		s += "\n\n" + text("(An die Stelle von … kommt die Nummer.)", "(The number takes the place of …)").In(l)
 	}
-	return s + d.Takes.reads(l), nil
+	return s + d.assumes(l) + d.Takes.reads(l), nil
 }
 
 // reads says what else happens with the yes to an invoice that takes the place of another one.
@@ -138,7 +143,7 @@ func (b *Books) readIssue(ctx context.Context, in sendIn, l string) (string, err
 	if err == nil {
 		d, _, _, err = b.whole(ctx, d)
 	}
-	return onPaper(d, l) + d.Takes.reads(l), err
+	return onPaper(d, l) + d.assumes(l) + d.Takes.reads(l), err
 }
 
 func (b *Books) readRemind(ctx context.Context, in remindIn, l string) (string, error) {

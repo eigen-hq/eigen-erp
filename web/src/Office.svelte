@@ -4,6 +4,7 @@
   import Frame from "@cell/app/Frame.svelte";
   import Pages from "@cell/app/Pages.svelte";
   import { name } from "./brand.ts";
+  import { here } from "./here.svelte.ts";
   import { api, iconOf, monthOf, pageOf } from "./lib.ts";
   import Today from "./pages/Today.svelte";
 
@@ -63,6 +64,7 @@
   const soon = new Date();
   soon.setMonth(soon.getMonth() + 1, 1);
   const ideas = $derived([
+    ...here.ideas,
     whom ? t(`Schreib ${whom} eine Rechnung über 12 Stunden`, `Bill ${whom} for 12 hours`) : t("Schreib eine Rechnung über 12 Stunden", "Write an invoice for 12 hours"),
     t("Wer schuldet uns noch Geld?", "Who still owes us money?"),
     t(`Reicht das Geld bis Ende ${monthOf(soon)}?`, `Will the money last until the end of ${monthOf(soon)}?`),

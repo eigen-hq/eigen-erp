@@ -3,17 +3,22 @@
   import { data, t, type CardProps } from "@cell/app";
   import Icon from "@cell/ui/Icon.svelte";
   import { api, exact } from "../lib.ts";
+  import Assumed from "../parts/Assumed.svelte";
   import Contacts from "../parts/Contacts.svelte";
   import Paper from "../parts/Paper.svelte";
   import Side from "./Side.svelte";
   let { p, input, change, done }: CardProps = $props();
   const d = data(() => api.getDocument({ id: input.id, page: true }), ["document", "partner", "setting"]);
   const mail = $derived(p.op === "sendDocument" || p.op === "sendReminder" || !p.op);
+  // On a phone what was assumed stands before the paper: nobody sends what they have not seen.
+  let first = $state(false);
+  $effect(() => void (d.value?.assumed?.length && (first = true)));
 </script>
 
 {#if d.value}
-  <Side href="/income/{input.id}" label={t("Ganz ansehen und ändern", "See it all and change it")}>
+  <Side href="/income/{input.id}" label={t("Ganz ansehen und ändern", "See it all and change it")} after={first}>
     {#snippet picture()}<Paper page={d.value!.page!} mini fold />{/snippet}
+    {#if !done && p.op !== "cancelInvoice"}<Assumed d={d.value!} />{/if}
     {#if mail && p.op !== "cancelInvoice"}
       <label class="field"><span>{t("Geht an", "Goes to")}</span><input type="email" value={input.to ?? d.value.mail.to} disabled={done} onchange={(e) => change({ to: e.currentTarget.value })} /></label>
       {#if d.value.partner && !d.value.mail.to && !done}<Contacts partner={d.value.partner} picked={input.to ?? ""} pick={(to) => change({ to })} />{/if}

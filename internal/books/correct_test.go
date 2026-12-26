@@ -1,6 +1,7 @@
 package books
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -19,6 +20,10 @@ func TestCorrect(t *testing.T) {
 	if n.State != draft || n.Gross != d.Gross || n.Takes == nil || n.Takes.Number != d.Number || !n.Takes.Along || n.Doc.Refers != d.Number {
 		t.Fatalf("%+v", n)
 	}
+	// It knows what the old one said and who got it, and that nothing is different yet.
+	if !n.Takes.Same || n.Takes.Gross != d.Gross || n.Takes.To != d.SentTo || n.Takes.To != n.Mail.To {
+		t.Fatalf("%+v", n.Takes)
+	}
 	if x := do[DocumentView](o, "correctInvoice", `{"id":`+num(d.ID)+`}`); x.ID != n.ID {
 		t.Fatal("a second press began a second one")
 	}
@@ -34,6 +39,16 @@ func TestCorrect(t *testing.T) {
 		}
 	}
 	do[DocumentView](o, "updateDocument", `{"id":`+num(n.ID)+`,"change":{"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":800}]}}`)
+	n = o.paper(n.ID)
+	if n.Takes.Same {
+		t.Fatal("the new sum went unseen")
+	}
+	was, _ := json.Marshal(d.Doc.Lines)
+	do[DocumentView](o, "updateDocument", `{"id":`+num(n.ID)+`,"change":{"lines":`+string(was)+`,"due":"2026-05-30"}}`)
+	if x := o.paper(n.ID); x.Takes.Same || x.Gross != d.Gross {
+		t.Fatalf("more time to pay went unseen: %+v", x.Takes)
+	}
+	do[DocumentView](o, "updateDocument", `{"id":`+num(n.ID)+`,"change":{"lines":[{"title":"Tisch","qty":1,"unit":"piece","price":800}],"due":""}}`)
 	n = o.paper(n.ID)
 	if s, err := o.readSend(o.ctx, sendIn{ID: n.ID}, "de"); err != nil || !strings.Contains(s, "Die Rechnung "+d.Number+" wird damit storniert") {
 		t.Fatal(s, err)
@@ -83,7 +98,7 @@ func TestCorrectKeepsItsThings(t *testing.T) {
 	}
 	o.statement(sales.On(2026, 3, 2), 0, bank.Entry{Day: sales.On(2026, 3, 2), Sum: d.Gross, Name: "Café Lindgren", IBAN: "DE75512108001245126199", Text: d.Number})
 	n := do[DocumentView](o, "correctInvoice", `{"id":`+num(d.ID)+`}`)
-	if n.Hours != 10000 || n.Costs != 1 || n.Doc.Paid != d.Gross || n.Totals.Due != 0 {
+	if n.Hours != 10000 || n.Costs != 1 || n.Doc.Paid != d.Gross || n.Totals.Due != 0 || !n.Takes.Same {
 		t.Fatalf("%+v", n)
 	}
 	same := func(why string) {

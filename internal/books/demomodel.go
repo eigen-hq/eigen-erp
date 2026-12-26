@@ -63,6 +63,8 @@ func (demoModel) RoundTrip(r *http.Request) (*http.Response, error) {
 
 var (
 	demoHours  = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(?:stunden|std|hours|h\b)`)
+	demoSum    = regexp.MustCompile(`(?i)(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro)|€\s?(\d+(?:\.\d{1,2})?)`)
+	demoSend   = regexp.MustCompile(`(?i)\b(schick|send)`)
 	demoBill   = regexp.MustCompile(`(?i)rechnung|berechne|rechne|invoice|bill`)
 	demoOwed   = regexp.MustCompile(`(?i)schuld|offen|überfällig|säumig|gezahlt|bezahlt|owe|overdue|late|paid`)
 	demoYear   = regexp.MustCompile(`(?i)\bjahr|\byear|beste[nr]? kunde|best customer`)
@@ -92,6 +94,12 @@ func demoAnswer(l []demoMsg) (text, tool string, args any) {
 				name = x.Calls[0].Function.Name
 			}
 		}
+		var d struct {
+			ID int64 `json:"id"`
+		}
+		if name == "createDocument" && demoSend.MatchString(asked) && json.Unmarshal([]byte(last.text()), &d) == nil && d.ID != 0 {
+			return "", "sendDocument", map[string]any{"id": d.ID}
+		}
 		return demoResult(name, last.text(), say), "", nil
 	}
 	low := strings.ToLower(asked)
@@ -109,6 +117,10 @@ func demoAnswer(l []demoMsg) (text, tool string, args any) {
 		n, _ := strconv.ParseFloat(strings.Replace(h[1], ",", ".", 1), 64)
 		return "", "createDocument", map[string]any{"customer": map[string]any{"name": who}, "title": say("Arbeiten nach Aufwand", "Work by the hour"),
 			"lines": []any{map[string]any{"title": say("Arbeit in Werkstatt und vor Ort", "Work in the shop and on site"), "qty": n, "unit": "hour", "price": 68}}}
+	case who != "" && demoBill.MatchString(asked) && demoSum.MatchString(asked):
+		m := demoSum.FindStringSubmatch(asked)
+		n, _ := strconv.ParseFloat(strings.Replace(m[1]+m[2], ",", ".", 1), 64)
+		return "", "createDocument", map[string]any{"customer": map[string]any{"name": who}, "sum": n}
 	case demoYear.MatchString(asked):
 		return "", "getYear", map[string]any{}
 	case demoOwed.MatchString(asked):
@@ -153,6 +165,8 @@ func demoResult(tool, raw string, say func(de, en string) string) string {
 			out += fmt.Sprintf("\n- [%s](#document/%d): %s, %s", d.Name, d.ID, rest.Text(say("de", "en"), "EUR"), say(fmt.Sprintf("seit %d Tagen", d.Late), fmt.Sprintf("for %d days", d.Late)))
 		}
 		return out + "\n\n" + say("Die Erinnerungen liegen auf der Startseite bereit.", "The reminders are ready on the home page.")
+	case "sendDocument":
+		return say("Die Rechnung ist fertig. Was ich angenommen habe, steht auf der Karte; mit deinem Ja geht sie hinaus.", "The invoice is ready. What I assumed is on the card; with your yes it goes out.")
 	case "createDocument", "billProject":
 		var v DocumentView
 		if json.Unmarshal([]byte(raw), &v) != nil || v.ID == 0 {

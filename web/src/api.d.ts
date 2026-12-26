@@ -515,7 +515,7 @@ export interface paths {
         put?: never;
         /**
          * Write a draft
-         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing.
+         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -3856,6 +3856,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -4006,6 +4012,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -4498,6 +4508,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -4648,6 +4664,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -5010,6 +5030,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -5160,6 +5186,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -5620,6 +5650,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -5770,6 +5806,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -6131,6 +6171,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -6281,6 +6327,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -6965,6 +7015,12 @@ export interface operations {
                                 number: string;
                                 /** @description the cancellation goes to the customer in the same mail */
                                 along?: boolean;
+                                /** @description euros, such as 1200.50 */
+                                gross: number;
+                                /** @description who got it */
+                                to?: string;
+                                /** @description the draft still says what the old one said: nothing was corrected yet */
+                                same?: boolean;
                             };
                             title?: string;
                             day: string;
@@ -7115,6 +7171,10 @@ export interface operations {
                             sentTo?: string;
                             /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                             chosen?: number[];
+                            /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                            assumed?: string[];
+                            /** @description on a draft: the one sum they named for all of it */
+                            said?: number;
                             /** @description when the customer was asked about a quote they had not answered */
                             askedAt?: string;
                             /** @description no reminder before this day */
@@ -7942,6 +8002,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -8092,6 +8158,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -8887,6 +8957,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -9037,6 +9113,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -9396,6 +9476,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -9546,6 +9632,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -9903,6 +9993,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -10053,6 +10149,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -10431,7 +10531,7 @@ export interface operations {
                     sheet?: string;
                     /** @description files that go along with it, by their number: PDF, PNG, JPG, CSV, XLSX or ODS, 10 MB in all */
                     with?: number[];
-                    lines: {
+                    lines?: {
                         title: string;
                         text?: string;
                         /** @description left out: 1 */
@@ -10452,6 +10552,10 @@ export interface operations {
                         /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes (or the number the supplier gave it) */
                         bill?: number | string;
                     }[];
+                    /** @description when one sum was said for all of it, such as an invoice for 480 euros: that sum, with no price in lines. lines may stay empty, or hold one with a title that says what for */
+                    sum?: number;
+                    /** @description net or gross, only when they said whether tax is in the sum; left out: gross for a private person, net for a company */
+                    sumIs?: string;
                 };
             };
         };
@@ -10489,6 +10593,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -10639,6 +10749,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -13121,6 +13235,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -13271,6 +13391,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -16188,6 +16312,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -16338,6 +16468,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -19029,6 +19163,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -19179,6 +19319,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -21610,6 +21754,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -21760,6 +21910,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -22122,6 +22276,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -22272,6 +22432,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -24055,6 +24219,10 @@ export interface operations {
                             /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
                             bill?: number;
                         }[];
+                        /** @description when one sum was said for all of it, such as an invoice for 480 euros: that sum, with no price in lines. lines may stay empty, or hold one with a title that says what for */
+                        sum?: number;
+                        /** @description net or gross, only when they said whether tax is in the sum; left out: gross for a private person, net for a company */
+                        sumIs?: string;
                     };
                 };
             };
@@ -24093,6 +24261,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -24243,6 +24417,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -25562,6 +25740,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -25712,6 +25896,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -26114,6 +26302,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -26264,6 +26458,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */
@@ -26681,6 +26879,12 @@ export interface operations {
                             number: string;
                             /** @description the cancellation goes to the customer in the same mail */
                             along?: boolean;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description who got it */
+                            to?: string;
+                            /** @description the draft still says what the old one said: nothing was corrected yet */
+                            same?: boolean;
                         };
                         title?: string;
                         day: string;
@@ -26831,6 +27035,10 @@ export interface operations {
                         sentTo?: string;
                         /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
                         chosen?: number[];
+                        /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
+                        assumed?: string[];
+                        /** @description on a draft: the one sum they named for all of it */
+                        said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
                         askedAt?: string;
                         /** @description no reminder before this day */

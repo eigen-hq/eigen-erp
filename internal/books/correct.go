@@ -2,6 +2,8 @@ package books
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
 	"github.com/eigen-hq/eigen-erp/internal/sales"
@@ -21,6 +23,10 @@ type Takes struct {
 	ID     int64  `json:"id"`
 	Number string `json:"number"`
 	Along  bool   `json:"along,omitempty" jsonschema:"the cancellation goes to the customer in the same mail"`
+	// What it said, so whoever corrects it sees what is different now.
+	Gross amount.Cents `json:"gross"`
+	To    string       `json:"to,omitempty" jsonschema:"who got it"`
+	Same  bool         `json:"same,omitempty" jsonschema:"the draft still says what the old one said: nothing was corrected yet"`
 }
 
 // ours is an invoice that still holds.
@@ -98,7 +104,7 @@ func (b *Books) takes(ctx context.Context, d Document) (*Takes, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Takes{old.ID, old.Number, old.Partner == d.Partner}
+	t := &Takes{ID: old.ID, Number: old.Number, Along: old.Partner == d.Partner, Gross: old.Gross, To: old.SentTo, Same: b.same(old, d)}
 	if old.State != cancelled {
 		return t, nil
 	}
@@ -106,6 +112,24 @@ func (b *Books) takes(ctx context.Context, d Document) (*Takes, error) {
 		return nil, err
 	}
 	return t, nil
+}
+
+// same is true while a draft says what the invoice said that it is to correct. Its number and its days are its
+// own; the time to pay counts only when somebody changed it.
+func (b *Books) same(old, d Document) bool {
+	if d.Doc.Date != b.Today() || d.Doc.Date.Until(d.Doc.Due) != old.Doc.Date.Until(old.Doc.Due) {
+		return false
+	}
+	says := func(x sales.Doc) string {
+		x.Number, x.Date, x.Due, x.Refers, x.RefersDate, x.Paid = "", sales.Day{}, sales.Day{}, "", sales.Day{}, 0
+		x.With = slices.DeleteFunc(slices.Clone(x.With), func(e sales.Enclosure) bool { return e.Made })
+		if len(x.With) == 0 {
+			x.With = nil
+		}
+		j, _ := json.Marshal(x)
+		return string(j)
+	}
+	return says(old.Doc) == says(d.Doc)
 }
 
 // unsentCancellation is the one of the invoice a paper replaces, while it has not gone out.

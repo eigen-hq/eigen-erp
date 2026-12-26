@@ -1,5 +1,6 @@
 // How prepared steps look, one card for each thing the agent prepares.
 import { cards } from "@cell/app";
+import { settled } from "../parts/Assumed.svelte";
 import Account from "./Account.svelte";
 import Ask from "./Ask.svelte";
 import Choose from "./Choose.svelte";
@@ -21,8 +22,8 @@ import Vat from "./Vat.svelte";
 const send = { de: "Senden", en: "Send" }, sent = { de: "Ist unterwegs.", en: "It is on its way." };
 const seen = { card: Reply, yes: { de: "Alles klar", en: "All right" }, did: { de: "Ist erledigt.", en: "That is done." } };
 cards({
-  sendDocument: { card: Doc, yes: send, did: sent, later: true },
-  issueDocument: { card: Doc, yes: { de: "Fertigstellen", en: "Finish it" }, did: { de: "Ist fertig.", en: "It is finished." } },
+  sendDocument: { card: Doc, yes: send, did: sent, later: true, ready: settled },
+  issueDocument: { card: Doc, ready: settled, yes: { de: "Fertigstellen", en: "Finish it" }, did: { de: "Ist fertig.", en: "It is finished." } },
   cancelInvoice: { card: Doc, yes: { de: "Stornieren", en: "Cancel it" }, did: { de: "Ist storniert.", en: "It is cancelled." } },
   writeOff: { card: Doc, yes: { de: "Aufgeben", en: "Give up on it" }, did: { de: "Gut, ich erinnere nicht mehr daran.", en: "All right, no more reminders." } },
   sendReminder: { card: Reminder, yes: { de: "Erinnern", en: "Remind them" }, did: { de: "Die Erinnerung ist raus.", en: "The reminder is out." }, later: true },
