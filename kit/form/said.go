@@ -92,7 +92,7 @@ func Sites(s string) (l []string) {
 // Sum is an amount somebody named.
 type Sum struct {
 	Cents int64
-	// Per is month, quarter or year, once where they said that it is one time, and "" where they said nothing.
+	// Per is hour, month, quarter or year, once where they said that it is one time, and "" where they said nothing.
 	Per   string
 	Quote string
 	at    int
@@ -107,14 +107,15 @@ const (
 )
 
 var (
-	sumAt  = word(`(?:` + figure + times + `\s*(?:€|eur\b|euros?\b)|(?:€|eur\b)\s*` + figure + times + `)`)
+	sumAt  = word(`(?:` + figure + times + `\s*(?:€|eur\b|euros?\b|brutto|netto|gross\b)|(?:€|eur\b)\s*` + figure + times + `)`)
 	bareAt = word(`(?:` + figure + times + `(?:\s*(?:€|eur\b|euros?\b))?|(?:€|eur\b)\s*` + figure + times + `)`)
 	aYear  = regexp.MustCompile(`^20\d\d$`)
 	// How often it comes stands behind it, or before it: "monatlich 400 €".
 	perAt = map[string]*regexp.Regexp{
+		"hour":    word(`(?:netto\s+|brutto\s+|gross\s+)?(?:(?:die|pro|je|per|a|an|in der|jede)\s+(?:stunde|hour)|/\s*(?:h|std\.?|stunde|hour)|stündlich|hourly)`),
 		"month":   word(`(?:netto\s+|brutto\s+|plus\s+)?(?:(?:im|pro|je|per|a|an|each|every|jeden)\s+(?:monat|month)|/\s*(?:monat|month|mo)|monatlich|monthly)`),
-		"quarter": word(`(?:im|pro|je|per|a|jedes)\s+(?:quartal|quarter|vierteljahr)|vierteljährlich|quarterly`),
-		"year":    word(`(?:netto\s+|brutto\s+|plus\s+)?(?:(?:im|pro|je|per|a|an|each|every|jedes)\s+(?:jahr|year)|/\s*(?:jahr|year)|jährlich|yearly|p\.\s?a\.)`),
+		"quarter": word(`(?:im|pro|je|per|a|jedes)\s+(?:quartal|quarter|vierteljahr)|vierteljährlich|quarterly|(?:alle|every)\s+(?:3|drei|three)\s+(?:monate|months)`),
+		"year":    word(`(?:netto\s+|brutto\s+|plus\s+)?(?:(?:im|pro|je|per|a|an|each|every|jedes)\s+(?:jahr|year)|/\s*(?:jahr|year)|jährlich|yearly|p\.\s?a\.|(?:alle|every)\s+(?:12|zwölf|twelve)\s+(?:monate|months))`),
 		"once":    word(`einmalig|einmal|once|one-off|one-time`),
 	}
 )
@@ -285,6 +286,19 @@ var rules = []rule{
 		a, b = part(strings.TrimPrefix(g[1], "the "), first)
 		return a, b, ok
 	}},
+	{word(`(?:(anfang|mitte|ende|early|mid|beginning of|middle of|end of|the end of)\s+)(20\d\d)`), func(g []string, _ time.Time) (a, b time.Time, ok bool) {
+		y, _ := strconv.Atoi(g[2])
+		switch at := strings.TrimPrefix(strings.ToLower(g[1]), "the "); {
+		case strings.HasPrefix(at, "m"):
+			a = time.Date(y, 6, 1, 0, 0, 0, 0, time.UTC)
+			return a, a.AddDate(0, 1, -1), true
+		case strings.HasPrefix(at, "en"):
+			a, b = part("ende", time.Date(y, 12, 1, 0, 0, 0, 0, time.UTC))
+		default:
+			a, b = part("anfang", time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC))
+		}
+		return a, b, true
+	}},
 	{word(`(?:im|in|bis|until|by|ab|from)\s+(?:zum\s+)?` + aMonth), func(g []string, today time.Time) (a, b time.Time, ok bool) {
 		first, _, ok := on("", monthOf(g[1]), 1, monthStart(today))
 		return first, first.AddDate(0, 1, -1), ok
@@ -376,6 +390,20 @@ var rules = []rule{
 		a = today.AddDate(0, 0, n)
 		return a, a, true
 	}},
+	// "zum 15.", but not "am 2. Termin": what follows is no thing with a number.
+	{regexp.MustCompile(`(?:^|[^\p{L}\d])((?:[Aa]b dem|[Bb]is zum|[Zz]um|[Vv]om|[Aa]m|[Dd]en|[Oo]n the|[Bb]y the) (\d{1,2})(?:\.|st|nd|rd|th))(\s*$|[,;!?)]|\s+[\p{Ll}\d(][\p{Ll}]*)`), func(g []string, today time.Time) (a, b time.Time, ok bool) {
+		if slices.Contains([]string{"bis", "to", "und", "and", "oder", "or"}, strings.TrimSpace(g[2])) {
+			return a, b, false // "vom 8. bis 12. März": its month stands behind the other one
+		}
+		n, _ := strconv.Atoi(g[1])
+		for i := range 62 {
+			if a = today.AddDate(0, 0, i); a.Day() == n {
+				return a, a, true
+			}
+		}
+		return a, a, false
+	}},
+	{word(`ab sofort|ab jetzt|sofort|from now on|right away|immediately`), func(_ []string, today time.Time) (a, b time.Time, ok bool) { return today, today, true }},
 	{word(`(?:the\s+)?day after tomorrow|übermorgen|vorgestern|gestern|yesterday|heute|today|(?:guten\s+|good\s+|am\s+)?morgen|tomorrow`), func(g []string, today time.Time) (a, b time.Time, ok bool) {
 		n, ok := map[string]int{"übermorgen": 2, "vorgestern": -2, "gestern": -1, "yesterday": -1, "heute": 0, "today": 0, "morgen": 1, "tomorrow": 1}[strings.ToLower(g[0])]
 		if strings.Contains(strings.ToLower(g[0]), "after") {
@@ -387,8 +415,9 @@ var rules = []rule{
 }
 
 var (
-	weekly  = regexp.MustCompile(`(?i)` + aDay)
-	monthly = regexp.MustCompile(`(?i)` + aMonth + `|\d\.\s?\d`)
+	weekly   = regexp.MustCompile(`(?i)` + aDay)
+	monthly  = regexp.MustCompile(`(?i)` + aMonth + `|\d\.\s?\d`)
+	numbered = regexp.MustCompile(`(?i)^[\p{L} ]+ \d{1,2}(?:\.|st|nd|rd|th)$`)
 )
 
 func monthStart(t time.Time) time.Time { return t.AddDate(0, 0, 1-t.Day()) }
@@ -414,7 +443,12 @@ func days(s string, today time.Time, past bool) (l []Span) {
 			}
 			if a, b, ok := r.f(g, today); ok {
 				if q := s[from:to]; past && a.After(today) && !named.MatchString(q) {
-					if back := a.AddDate(0, 0, -7); !monthly.MatchString(q) && weekly.MatchString(q) {
+					if numbered.MatchString(q) { // "am 15." is the last 15th
+						for d := a.Day(); a.After(today) || a.Day() != d; {
+							a = a.AddDate(0, 0, -1)
+						}
+						b = a
+					} else if back := a.AddDate(0, 0, -7); !monthly.MatchString(q) && weekly.MatchString(q) {
 						a, b = back, b.AddDate(0, 0, -7)
 					} else if monthly.MatchString(q) {
 						whole := b.AddDate(0, 0, 1).Day() == 1
@@ -488,12 +522,25 @@ func (p Percent) Where() int { return p.at }
 const aTime = `([01]?\d|2[0-4])(?:[:.]([0-5]\d))?(?:\s*(?:uhr|h|o'clock))?(?:\s*(am|pm))?`
 
 var (
+	// "8 bis halb 5": one of the two is said by its half.
+	toHalf  = word(`(?:(?:von|zwischen)\s+)?` + aTime + `\s*(?:bis|und|-|–)\s*halb\s+(1[0-2]|[1-9])(?:\s*uhr)?`)
+	bareTo  = regexp.MustCompile(`(?i)^(?:von|from|zwischen|between)\s`)
 	fromTo  = word(`(?:(?:von|from|zwischen|between)\s+)?` + aTime + `\s*(?:bis|to|till|until|und|and|-|–)\s*` + aTime)
 	oneTime = word(`(?:(?:um|at|ab|from|gegen|around)\s+)?` + aTime)
 	isTime  = regexp.MustCompile(`(?i)uhr|o'clock|\d\s*(?:am|pm|h)\b|\d:\d\d`)
-	aLength = word(`(\d{1,3}(?:[.,]\d{1,2})?|eine[nr]?|an?|one|eineinhalb|anderthalb|zwei|two|drei|three|vier|four|halbe[n]?|half an)\s*(stunden?|std\.?|hours?|hrs?|h|minuten?|min\.?|minutes?|mins?)(?:\s*(?:und|and)?\s*(\d{1,2})\s*(?:minuten?|min\.?|minutes?|mins?))?`)
-	aShare  = word(`(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|prozent|percent)`)
+	// "Thursday at 10", with nothing after it that one could count: "um 10 bei ihnen", but "um 10 Kilo".
+	atNumber = regexp.MustCompile(`(?i)^(?:um|at|gegen|around)\s+\d{1,2}$`)
+	noCount  = regexp.MustCompile(`(?i)^\s*(?:$|[,;!?|]|\.(?:\s|$)|(?:bei|beim|mit|in|im|am|zu|zum|zur|vor|dort|hier|und|oder|per|with|at|on|by|and|or|there|here|for|für)(?:\s|$))`)
+	halfTo   = word(`(?:(?:um|gegen|ab)\s+)?halb\s+(1[0-2]|[1-9])(?:\s*uhr)?`)
+	aLength  = word(`(?:(?:eine[rn]?|a)\s+)?(\d{1,3}(?:[.,]\d{1,2})?|eine[nr]?|an?|one|eineinhalb|anderthalb|zweieinhalb|dreieinhalb|dreiviertel|viertel|zwei|two|drei|three|vier|four|fünf|five|sechs|six|sieben|seven|acht|eight|neun|nine|zehn|ten|halbe[n]?|half an)\s*(stunden?|std\.?|hours?|hrs?|h|minuten?|min\.?|minutes?|mins?)(?:\s*(?:und|and)?\s*(\d{1,2})\s*(?:minuten?|min\.?|minutes?|mins?))?`)
+	aShare   = word(`(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|prozent|percent)`)
 )
+
+var howMany = map[string]float64{
+	"eine": 1, "einer": 1, "einen": 1, "a": 1, "an": 1, "one": 1, "zwei": 2, "two": 2, "drei": 3, "three": 3, "vier": 4, "four": 4, "fünf": 5, "five": 5,
+	"sechs": 6, "six": 6, "sieben": 7, "seven": 7, "acht": 8, "eight": 8, "neun": 9, "nine": 9, "zehn": 10, "ten": 10,
+	"viertel": 0.25, "halbe": 0.5, "halben": 0.5, "half an": 0.5, "dreiviertel": 0.75, "eineinhalb": 1.5, "anderthalb": 1.5, "zweieinhalb": 2.5, "dreieinhalb": 3.5,
+}
 
 func clock(h, m, half string) string {
 	n, _ := strconv.Atoi(h)
@@ -506,20 +553,41 @@ func clock(h, m, half string) string {
 	return time.Date(0, 1, 1, n%24, k, 0, 0, time.UTC).Format("15:04")
 }
 
-// Times are the times of the day in a text. A bare number is none: one of the two needs its "Uhr" or its minutes.
+// Times are the times of the day in a text. A bare number is none: one of the two needs its "Uhr", its minutes,
+// or an "um" before it and nothing after it that one could count.
 func Times(s string) (l []Hours) {
+	taken := func(from, to int) bool {
+		return slices.ContainsFunc(l, func(h Hours) bool { return h.at < to && from < h.at+len(h.Quote) })
+	}
+	each(toHalf, s, func(g []string, from, to int) {
+		a, _ := strconv.Atoi(g[1])
+		b, _ := strconv.Atoi(g[4])
+		if b--; b < a { // from 8 to half past 4 is until the afternoon
+			b += 12
+		}
+		l = append(l, Hours{From: clock(g[1], g[2], g[3]), To: clock(strconv.Itoa(b), "30", ""), Quote: s[from:to], at: from})
+	})
+	each(halfTo, s, func(g []string, from, to int) {
+		if taken(from, to) {
+			return
+		}
+		n, _ := strconv.Atoi(g[1])
+		l = append(l, Hours{From: clock(strconv.Itoa((n+11)%12), "30", ""), Quote: s[from:to], at: from})
+	})
 	each(fromTo, s, func(g []string, from, to int) {
-		if q := s[from:to]; isTime.MatchString(q) {
-			if a, _ := strconv.Atoi(g[1]); g[3] == "" && g[6] != "" { // "2 to 5 pm", but "9 to 5 pm"
-				if b, _ := strconv.Atoi(g[4]); a < b {
-					g[3] = g[6]
-				}
+		if q := s[from:to]; !taken(from, to) && (isTime.MatchString(q) || bareTo.MatchString(q) && noCount.MatchString(s[to:])) {
+			a, _ := strconv.Atoi(g[1])
+			switch b, _ := strconv.Atoi(g[4]); {
+			case g[3] == "" && g[6] != "" && a < b: // "2 to 5 pm", but "9 to 5 pm"
+				g[3] = g[6]
+			case g[3]+g[6] == "" && len(g[4]) == 1 && b < a && a < b+12: // "8 bis 5" is until the afternoon
+				g[4] = strconv.Itoa(b + 12)
 			}
 			l = append(l, Hours{From: clock(g[1], g[2], g[3]), To: clock(g[4], g[5], g[6]), Quote: q, at: from})
 		}
 	})
 	each(oneTime, s, func(g []string, from, to int) {
-		if q := s[from:to]; isTime.MatchString(q) && !slices.ContainsFunc(l, func(h Hours) bool { return h.at < to && from < h.at+len(h.Quote) }) {
+		if q := s[from:to]; (isTime.MatchString(q) || atNumber.MatchString(q) && noCount.MatchString(s[to:])) && !taken(from, to) {
 			l = append(l, Hours{From: clock(g[1], g[2], g[3]), Quote: q, at: from})
 		}
 	})
@@ -532,13 +600,7 @@ func Lengths(s string) (l []Length) {
 	each(aLength, s, func(g []string, from, to int) {
 		n, err := strconv.ParseFloat(strings.Replace(g[1], ",", ".", 1), 64)
 		if err != nil {
-			n = map[string]float64{"ei": 1, "a": 1, "an": 1.5, "on": 1, "zw": 2, "tw": 2, "dr": 3, "th": 3, "vi": 4, "fo": 4, "ha": 0.5}[two(g[1] + " ")[:min(2, len(g[1]))]]
-			switch strings.ToLower(g[1]) {
-			case "eineinhalb":
-				n = 1.5
-			case "an":
-				n = 1
-			}
+			n = howMany[strings.ToLower(g[1])]
 		}
 		if !strings.HasPrefix(strings.ToLower(g[2]), "m") {
 			n *= 60

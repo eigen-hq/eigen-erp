@@ -66,7 +66,7 @@ type In struct {
 type Read struct {
 	Fields map[string]Value `json:"fields"`
 	More   bool             `json:"more,omitempty" jsonschema:"there are words no rule could read, and a model could: ask again with deep"`
-	Alone  bool             `json:"alone,omitempty" jsonschema:"no model could read along just now: these are only what a rule finds"`
+	Alone  bool             `json:"alone,omitempty" jsonschema:"nobody reads more in it than this: no model could read along just now, or nothing was found at all"`
 }
 
 // Reading is a sentence while it is read.
@@ -76,10 +76,13 @@ type Reading struct {
 	Today time.Time
 	got   map[string]Value
 	guess map[string]bool
+	// spent are the words of fields the person filled in themselves: read as well, so that no other field takes them.
+	spent []string
 }
 
 // Said puts in what the words say. quote are those words; without them nothing goes in.
 func (r *Reading) Said(field string, value any, quote string) {
+	r.spend(field, quote)
 	if quote != "" && r.free(field) {
 		r.got[field] = Value{Value: value, Quote: quote}
 		delete(r.guess, field)
@@ -89,8 +92,23 @@ func (r *Reading) Said(field string, value any, quote string) {
 // Guess is Said for what a rule only believes, such as that the first of two words is a name. It stands at
 // once; a model that reads along may know better.
 func (r *Reading) Guess(field string, value any, quote string) {
+	r.spend(field, quote)
 	if quote != "" && r.free(field) {
 		r.got[field], r.guess[field] = Value{Value: value, Quote: quote}, true
+	}
+}
+
+func (r *Reading) spend(field, quote string) {
+	if quote != "" && r.Own(field) {
+		r.spent = append(r.spent, quote)
+	}
+}
+
+// Means puts what a name stands for in its place, such as the whole name of a customer we know. For Rest, once
+// a model has read along: it only knows what they said. Its quote stays, and so does what the person put in.
+func (r *Reading) Means(field string, value any) {
+	if v := r.got[field]; v.Quote != "" {
+		r.got[field] = Value{Value: value, Quote: v.Quote}
 	}
 }
 
@@ -101,16 +119,20 @@ func (r *Reading) Assume(field string, value any, why words.T) {
 	}
 }
 
-func (r *Reading) free(field string) bool {
+// Own says whether the person filled a field in themselves.
+func (r *Reading) Own(field string) bool {
 	_, own := r.Has[field]
-	return !own && (r.got[field].Quote == "" || r.guess[field])
+	return own
+}
+
+func (r *Reading) free(field string) bool {
+	return !r.Own(field) && (r.got[field].Quote == "" || r.guess[field])
 }
 
 // Knows says whether a field has something, from the words or from the person's own hand.
 func (r *Reading) Knows(field string) bool {
-	_, own := r.Has[field]
 	_, ok := r.got[field]
-	return own || ok
+	return ok || r.Own(field)
 }
 
 // Get is what a field has so far.
@@ -129,24 +151,37 @@ func (r *Reading) Left() string {
 			s = strings.Replace(s, v.Quote, " | ", 1)
 		}
 	}
+	for _, q := range r.spent {
+		s = strings.Replace(s, q, " | ", 1)
+	}
 	return s
 }
 
 // Pieces are the words left over, cut where people cut: at commas and the ends of sentences and lines.
 func (r *Reading) Pieces() []string {
+	return cut(r.Left(), cuts, " .!?:-–")
+}
+
+// Sentences are the sentences and lines of a text, each as it stands there.
+func Sentences(s string) []string { return cut(s, ends, " ") }
+
+// cut takes a text apart at the given places and trims each piece.
+func cut(s string, at *regexp.Regexp, trim string) []string {
 	var out []string
-	left := r.Left()
-	for i, at := 0, cuts.FindAllStringIndex(left, -1); i < len(at); i++ { // the full stop of "Dr." and of "3. März" ends nothing
-		if a := at[i][0]; left[a] == '.' && short.MatchString(left[:a]) {
-			left = left[:a] + dot + left[a+1:]
-		}
-	}
-	for _, p := range cuts.Split(left, -1) {
-		p = strings.ReplaceAll(p, dot, ".")
-		if p = strings.Trim(strings.TrimSpace(p), " .:-–"); p != "" {
+	from := 0
+	add := func(to int) {
+		if p := strings.Trim(strings.TrimSpace(s[from:to]), trim); p != "" {
 			out = append(out, p)
 		}
 	}
+	for _, m := range at.FindAllStringSubmatchIndex(s, -1) {
+		if s[m[0]] == '.' && short.MatchString(s[from:m[0]]) { // the full stop of "Dr." and of "3. März" ends nothing
+			continue
+		}
+		add(max(m[3], m[5])) // what closes a sentence stays with it
+		from = m[1]
+	}
+	add(len(s))
 	return out
 }
 
@@ -156,12 +191,10 @@ func (r *Reading) Texts() []string {
 }
 
 var (
-	cuts  = regexp.MustCompile(`[,;|\n]+|[.!?]\s+`)
-	short = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:\p{L}|\d+|dr|prof|hr|fr|mrs?|ms|st|str|nr|no|tel|mob|ca|inkl|exkl|bzw|evtl|ggf|dipl|ing)$`)
+	cuts  = regexp.MustCompile(`()[,;|\n]+|([.!?])\s+`)
+	ends  = regexp.MustCompile(`()\n+|([.!?]["“”»«)]?)\s+`)
+	short = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:\p{L}|\d+|dr|prof|hr|fr|mrs?|ms|st|str|nr|no|tel|mob|ca|co|inkl|exkl|bzw|evtl|ggf|dipl|ing)$`)
 )
-
-// A byte no text has holds the place of a full stop that ends nothing.
-const dot = "\x00"
 
 // Longest is how much one may say to a form at once.
 const Longest = 4000
@@ -195,6 +228,9 @@ func (f Form) Fill(ctx context.Context, c *ai.Client, in In, today time.Time) (R
 			}
 		}
 	}
+	if !out.More && len(r.got) == 0 && open(r) {
+		out.Alone = true // they said something, and nobody will read more in it than nothing
+	}
 	if f.Rest != nil {
 		if err := f.Rest(ctx, r); err != nil {
 			return Read{}, err
@@ -213,6 +249,23 @@ func (f Form) asks(r *Reading) (l []Field) {
 	}
 	return l
 }
+
+// own are the fields filled in by hand, with what they are for where the form says it. What is no name of a
+// field stays out: it comes from outside, and the model takes these lines at their word.
+func (f Form) own(r *Reading) (l []string) {
+	for _, n := range slices.Sorted(maps.Keys(r.Has)) {
+		if !aField.MatchString(n) {
+			continue
+		}
+		if i := slices.IndexFunc(f.Fields, func(x Field) bool { return x.Name == n }); i >= 0 {
+			n += ": " + f.Fields[i].About
+		}
+		l = append(l, n)
+	}
+	return l
+}
+
+var aField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,40}$`)
 
 // open says whether there is anything left for a model to read.
 func open(r *Reading) bool {
@@ -251,6 +304,9 @@ Its fields:
 			fmt.Fprintf(&s, " (one of: %s)", strings.Join(x.Of, ", "))
 		}
 		s.WriteString("\n")
+	}
+	if l := f.own(r); len(l) > 0 {
+		fmt.Fprintf(&s, "\nFilled in by hand already, so what the sentence says about it goes into no other field:\n- %s\n", strings.Join(l, "\n- "))
 	}
 	s.WriteString(`
 - Only what they said. What nobody said is left out: do not guess and do not leave a remark, a rule takes care of it.

@@ -33,35 +33,22 @@ func proof(said string, given []ai.Msg) (right, doubt string) {
 	if said == "" {
 		return said, ""
 	}
-	// The first message tells it who it is. What it said itself since the person spoke proves nothing.
-	var before []ai.Msg
-	asked := len(given) - 1
-	for asked > 0 && given[asked].Role != "user" {
-		asked--
-	}
-	for i, m := range given {
-		if m.Role != "system" && (m.Role != "assistant" || i < asked) {
-			before = append(before, m)
-		}
-	}
-	known, sums, unseen := map[string]bool{}, map[int64]bool{}, false
-	for _, m := range before {
-		unseen = unseen || slices.ContainsFunc(m.Files, func(f ai.File) bool { return !strings.HasPrefix(f.Mime, "text/") })
-	}
+	before, unseen := known(given)
+	accounts, sums := map[string]bool{}, map[int64]bool(nil)
 	var odd []string
 	right = account.ReplaceAllStringFunc(said, func(s string) string {
-		if len(known) == 0 {
+		if len(accounts) == 0 {
 			for _, m := range before {
 				for _, n := range account.FindAllString(heard(m), -1) {
-					known[bare(n)] = true
+					accounts[bare(n)] = true
 				}
 			}
 		}
 		n, meant := bare(s), []string{}
-		if known[n] {
+		if accounts[n] {
 			return s
 		}
-		for k := range known {
+		for k := range accounts {
 			if !sound(n) && sound(k) && near(k, n) {
 				meant = append(meant, k)
 			}
@@ -80,20 +67,8 @@ func proof(said string, given []ai.Msg) (right, doubt string) {
 		}, s)
 	})
 	for _, x := range money.FindAllStringSubmatchIndex(right, -1) {
-		if len(sums) == 0 {
-			for _, m := range before {
-				for _, n := range digits.FindAllString(heard(m), -1) {
-					c := cents(n)
-					sums[c] = sums[c] || exact.MatchString(n)
-				}
-				if m.Role != "tool" {
-					continue
-				}
-				for _, n := range field.FindAllStringSubmatch(heard(m), -1) {
-					c, _ := strconv.ParseInt(n[1], 10, 64)
-					sums[c] = sums[c] || c >= 1000 // what is smaller is as likely a number of something
-				}
-			}
+		if sums == nil {
+			sums = sumsIn(before)
 		}
 		n := ""
 		for i := 2; i < len(x); i += 2 {
@@ -109,6 +84,42 @@ func proof(said string, given []ai.Msg) (right, doubt string) {
 		return right, ""
 	}
 	return right, "[A rule wrote this, not the person, and they do not see it: " + strings.Join(slices.Compact(odd), ", ") + " is in nothing you were told or read here. If you copied it, look again at what the tool answered. If you added something up, let a tool do it or say what it is made of. Then write your whole answer again, without a word about this.]"
+}
+
+// known is what the model was given: the person's words, what it read, and what it had said before they
+// answered. The first message tells it who it is, and what it said since they spoke proves nothing.
+// unseen: a picture or a PDF it read itself is among it, and nobody here knows what stands there.
+func known(given []ai.Msg) (before []ai.Msg, unseen bool) {
+	asked := len(given) - 1
+	for asked > 0 && given[asked].Role != "user" {
+		asked--
+	}
+	for i, m := range given {
+		if m.Role != "system" && (m.Role != "assistant" || i < asked) {
+			before = append(before, m)
+			unseen = unseen || slices.ContainsFunc(m.Files, func(f ai.File) bool { return !strings.HasPrefix(f.Mime, "text/") })
+		}
+	}
+	return before, unseen
+}
+
+// sumsIn are the numbers in there, in cents, each with whether it was written as money is.
+func sumsIn(before []ai.Msg) map[int64]bool {
+	sums := map[int64]bool{}
+	for _, m := range before {
+		for _, n := range digits.FindAllString(heard(m), -1) {
+			c := cents(n)
+			sums[c] = sums[c] || exact.MatchString(n)
+		}
+		if m.Role != "tool" {
+			continue
+		}
+		for _, n := range field.FindAllStringSubmatch(heard(m), -1) {
+			c, _ := strconv.ParseInt(n[1], 10, 64)
+			sums[c] = sums[c] || c >= 1000 // what is smaller is as likely a number of something
+		}
+	}
+	return sums
 }
 
 // heard is a message as the model had it.

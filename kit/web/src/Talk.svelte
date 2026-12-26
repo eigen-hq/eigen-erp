@@ -81,6 +81,7 @@
           <div class="ai">
             {#if x.steps?.length}<details><summary>{did(x.steps)}</summary><ol>{#each x.steps as s, i (i)}<li class:no={!s.ok}><Icon name={s.ok ? "check" : "x"} size={12} />{s.title}</li>{/each}</ol></details>{/if}
             {#if x.text}<Prose text={x.text} />{/if}
+            {#if x.steps?.some((s) => s.assumed?.length)}<p class="assumed">{t("Angenommen, das hat niemand gesagt: ", "Assumed, nobody said this: ")}{[...new Set(x.steps.flatMap((s) => s.assumed ?? []))].join("; ")}</p>{/if}
             {#each x.cards ?? [] as id (id)}{#if cards[id]}<div class="card ready c"><Card p={cards[id]!} again={fetchCards} /></div>{/if}{/each}
             {#if x.fault}<Fault fault={new Wrong(x.fault)} small again={() => void talk.say(t("Versuch es noch einmal.", "Try again."))} />{/if}
           </div>
@@ -99,6 +100,12 @@
 </section>
 
 <style>
+  .assumed {
+    color: var(--mute);
+    font-size: var(--t-sm);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
   .talk {
     display: flex;
     flex-direction: column;
