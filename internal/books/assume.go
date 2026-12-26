@@ -3,6 +3,7 @@ package books
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/amount"
@@ -130,7 +131,10 @@ func (b *Books) allOf(c Company, p Partner, d *sales.Doc, in Draft) error {
 			l.Text = amountOf(*l, cmp.Or(d.Lang, p.Lang, "de"))
 		}
 	}
-	l.Qty, l.Unit, l.Price = amount.One, "flat", price
+	if l.Qty != amount.One || l.Unit == "" {
+		l.Unit = "flat"
+	}
+	l.Qty, l.Price = amount.One, price
 	return nil
 }
 
@@ -184,7 +188,7 @@ func (b *Books) assumedNow(ctx context.Context, c Company, p Partner, d, was sal
 		}
 		return a, now.Said
 	}
-	if byAI(ctx) && in.SumIs == "" && b.taxOn(c, p, d, first(d)) > 0 {
+	if byAI(ctx) && (in.SumIs == "" || in.untaxed) && b.taxOn(c, p, d, first(d)) > 0 {
 		if b.inSum(p, in) {
 			a = append(a, assumedGross)
 		} else {
@@ -192,6 +196,23 @@ func (b *Books) assumedNow(ctx context.Context, c Company, p Partner, d, was sal
 		}
 	}
 	return a, in.Sum
+}
+
+// guessed is what the card offers to be put right: all that was assumed since the draft began, as long as it is
+// still a question. Whoever said "tax is in it" by a slip finds the way back, also tomorrow.
+func guessed(before, now []string, d sales.Doc, said amount.Cents) []string {
+	out := []string{}
+	for _, x := range append(slices.Clone(before), now...) {
+		switch {
+		case slices.Contains(out, x),
+			x == assumedWhen && d.From.IsZero(),
+			(x == assumedWhat || x == assumedVague) && (len(d.Lines) != 1 || slices.Contains(out, assumedWhat) || slices.Contains(out, assumedVague)),
+			(x == assumedNet || x == assumedGross) && (said <= 0 || slices.Contains(out, assumedNet) || slices.Contains(out, assumedGross)):
+		default:
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // assumes says it where a yes is given in words.

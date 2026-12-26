@@ -35,33 +35,35 @@ const (
 
 // Document is a quote, an invoice or a cancellation.
 type Document struct {
-	ID        int64        `json:"id"`
-	Kind      sales.Kind   `json:"kind" jsonschema:"quote, invoice or cancellation"`
-	Step      sales.Step   `json:"step,omitempty" jsonschema:"part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice"`
-	Number    string       `json:"number,omitempty" jsonschema:"empty while it is a draft"`
-	State     string       `json:"state" jsonschema:"draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now"`
-	Partner   int64        `json:"partner,omitempty"`
-	Project   int64        `json:"project,omitempty"`
-	Contract  int64        `json:"contract,omitempty"`
-	Quote     int64        `json:"quote,omitempty" jsonschema:"the quote it came from"`
-	Refers    int64        `json:"refers,omitempty" jsonschema:"the invoice a cancellation takes back"`
-	Merged    int64        `json:"merged,omitempty" jsonschema:"the final invoice that accounts for this progress invoice"`
-	Replaces  int64        `json:"replaces,omitempty" jsonschema:"the invoice this one stands in for; what was paid on that one counts here"`
-	Takes     *Takes       `json:"takes,omitempty" db:"-" jsonschema:"the invoice that is cancelled once this draft goes out, because it takes its place"`
-	Title     string       `json:"title,omitempty"`
-	Day       string       `json:"day"`
-	Due       string       `json:"due,omitempty" jsonschema:"to be paid by; for a quote: good until"`
-	Net       amount.Cents `json:"net" jsonschema:"what it adds by itself, without tax: for a final invoice less what its progress invoices brought already"`
-	Gross     amount.Cents `json:"gross" jsonschema:"the same with tax"`
-	Paid      amount.Cents `json:"paid"`
-	Doc       sales.Doc    `json:"doc" db:"doc,json"`
-	PDF       int64        `json:"pdf,omitempty" jsonschema:"the file as it went out"`
-	XML       int64        `json:"xml,omitempty"`
-	IssuedAt  string       `json:"issuedAt,omitempty" db:"issued_at"`
-	SentAt    string       `json:"sentAt,omitempty" db:"sent_at"`
-	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
-	Chosen    []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
-	Assumed   []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
+	ID       int64        `json:"id"`
+	Kind     sales.Kind   `json:"kind" jsonschema:"quote, invoice or cancellation"`
+	Step     sales.Step   `json:"step,omitempty" jsonschema:"part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice"`
+	Number   string       `json:"number,omitempty" jsonschema:"empty while it is a draft"`
+	State    string       `json:"state" jsonschema:"draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now"`
+	Partner  int64        `json:"partner,omitempty"`
+	Project  int64        `json:"project,omitempty"`
+	Contract int64        `json:"contract,omitempty"`
+	Quote    int64        `json:"quote,omitempty" jsonschema:"the quote it came from"`
+	Refers   int64        `json:"refers,omitempty" jsonschema:"the invoice a cancellation takes back"`
+	Merged   int64        `json:"merged,omitempty" jsonschema:"the final invoice that accounts for this progress invoice"`
+	Replaces int64        `json:"replaces,omitempty" jsonschema:"the invoice this one stands in for; what was paid on that one counts here"`
+	Takes    *Takes       `json:"takes,omitempty" db:"-" jsonschema:"the invoice that is cancelled once this draft goes out, because it takes its place"`
+	Title    string       `json:"title,omitempty"`
+	Day      string       `json:"day"`
+	Due      string       `json:"due,omitempty" jsonschema:"to be paid by; for a quote: good until"`
+	Net      amount.Cents `json:"net" jsonschema:"what it adds by itself, without tax: for a final invoice less what its progress invoices brought already"`
+	Gross    amount.Cents `json:"gross" jsonschema:"the same with tax"`
+	Paid     amount.Cents `json:"paid"`
+	Doc      sales.Doc    `json:"doc" db:"doc,json"`
+	PDF      int64        `json:"pdf,omitempty" jsonschema:"the file as it went out"`
+	XML      int64        `json:"xml,omitempty"`
+	IssuedAt string       `json:"issuedAt,omitempty" db:"issued_at"`
+	SentAt   string       `json:"sentAt,omitempty" db:"sent_at"`
+	SentTo   string       `json:"sentTo,omitempty" db:"sent_to"`
+	Chosen   []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
+	Assumed  []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
+	// Guessed is all of it since the draft began, also what somebody has put right: the card offers it until the yes.
+	Guessed   []string     `json:"guessed,omitempty" db:"guessed,json" jsonschema:"on a draft: what was assumed at some time, also where somebody has said it since"`
 	Said      amount.Cents `json:"said,omitempty" jsonschema:"on a draft: the one sum they named for all of it"`
 	AskedAt   string       `json:"askedAt,omitempty" db:"asked_at" jsonschema:"when the customer was asked about a quote they had not answered"`
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
@@ -72,7 +74,7 @@ type Document struct {
 	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, assumed, said, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, assumed, guessed, said, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
 
 // first are the drafts: they wait for us.
 func (d DocumentLine) first() int {
@@ -252,8 +254,10 @@ type Draft struct {
 	// Sum is all that was said: "an invoice for 480 euros".
 	Sum   amount.Cents `json:"sum,omitempty" jsonschema:"when one sum was said for all of it, such as an invoice for 480 euros: that sum, with no price in lines. lines may stay empty, or hold one with a title that says what for"`
 	SumIs string       `json:"sumIs,omitempty" jsonschema:"net or gross, only when they said whether tax is in the sum; left out: gross for a private person, net for a company"`
-	// What was filled in because nobody said it (assume.go).
+	// What was filled in because nobody said it (assume.go), and whether nobody said a word about the tax in the
+	// sum, whatever an agent makes of it (heard.go).
 	assumed []string
+	untaxed bool
 }
 
 func (d Document) draft() Draft {
@@ -347,6 +351,9 @@ func (b *Books) documentOps() {
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
 			}
+			if err := b.heard(ctx, sales.Doc{}, &in); err != nil {
+				return DocumentView{}, err
+			}
 			if err := b.priced(ctx, in, in.Lines); err != nil {
 				return DocumentView{}, err
 			}
@@ -377,6 +384,9 @@ func (b *Books) documentOps() {
 			dr, err := in.Change.On(d.draft())
 			if err != nil {
 				return DocumentView{}, fault.Bad("Das passt hier nicht hinein. | Eine der Angaben hat nicht die richtige Form. | Sieh sie noch einmal durch.", "That does not fit in here. | One of the entries does not have the right form. | Look them over once more.").With(err)
+			}
+			if err := b.heard(ctx, d.Doc, &dr); err != nil {
+				return DocumentView{}, err
 			}
 			known := func(context.Context) int64 { return dr.Partner }
 			if in.Change.Has("partner") || in.Change.Has("customer") {
@@ -739,7 +749,8 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	full := now.Doc
 	net, gross := full.Totals().Own()
 	s := store.Set{"kind": d.Kind, "step": d.Step, "doc": d, "partner": null(in.Partner), "project": null(in.Project), "title": d.Title, "net": net, "gross": gross, "day": full.Date.String(), "due": full.Due.String()}
-	s["assumed"], s["said"] = b.assumedNow(ctx, c, p, d, was, now, in)
+	assumed, said := b.assumedNow(ctx, c, p, d, was, now, in)
+	s["assumed"], s["said"], s["guessed"] = assumed, said, guessed(now.Guessed, assumed, d, said)
 	for k, v := range more {
 		s[k] = v
 	}
@@ -1310,7 +1321,7 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 		st = sent
 	}
 	err = b.DB.Update(ctx, "document", id, store.Set{"number": d.Number, "doc": d.Doc, "day": d.Doc.Date.String(), "due": d.Doc.Due.String(), "net": d.Net, "gross": d.Gross,
-		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st, "assumed": []string{}, "said": 0}) // the yes was to all of it
+		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st, "assumed": []string{}, "guessed": []string{}, "said": 0}) // the yes was to all of it
 	if err != nil {
 		return err
 	}

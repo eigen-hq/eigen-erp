@@ -258,6 +258,8 @@ test("a customer and a sum are an invoice, and one yes sends it", async ({ page 
   await expect(c.getByLabel("Gemacht am")).toHaveValue(/^20\d\d-\d\d-\d\d$/);
   await c.getByRole("radio", { name: "ist drin" }).click();
   await expect(c.getByText("Zu zahlen sind 480,00 €.")).toBeVisible();
+  await card(page, /Klee/); // whoever comes back later finds the choice as they left it, and the way back
+  await expect(c.getByRole("radio", { name: "ist drin" })).toBeChecked();
   await c.getByRole("radio", { name: "kommt dazu" }).click();
   await expect(c.getByText("Zu zahlen sind 571,20 €.")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
