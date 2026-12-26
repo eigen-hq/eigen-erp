@@ -110,5 +110,12 @@
       border-radius: var(--r-screen) var(--r-screen) 0 0;
       padding-bottom: max(var(--s5), env(safe-area-inset-bottom));
     }
+    /* A form that fills itself keeps its height, and with it the place of every field. */
+    .sheet:has(:global(form .say)) {
+      height: calc(100dvh - 72px);
+    }
+    .sheet:has(:global(form .say)) .body {
+      flex: 1;
+    }
   }
 </style>

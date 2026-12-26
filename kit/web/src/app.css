@@ -244,6 +244,49 @@ button.row:hover {
   line-height: 1.5;
   field-sizing: content;
 }
+/* Several fields side by side where there is room: a form is one look, not a way down. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+  gap: 14px;
+}
+.fields > .all {
+  grid-column: 1 / -1;
+}
+.fields > .field {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  container-type: inline-size;
+}
+/* Assumed (Mark): pencilled in until somebody says otherwise. It stands beside the name, so nothing moves; the reason where there is room. */
+.field > span:has(> .as) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+.as > i {
+  font-style: normal;
+}
+.as {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mute);
+  font-size: var(--t-cap);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+@container (width < 18rem) {
+  .as > i {
+    display: none;
+  }
+}
+.field:has(> span > .as) :is(input, textarea, select):not(:focus-visible) {
+  outline: 1px dashed var(--mute);
+  outline-offset: -1px;
+  box-shadow: none;
+}
 .b.l {
   height: var(--h-l);
   padding: 0 18px;
