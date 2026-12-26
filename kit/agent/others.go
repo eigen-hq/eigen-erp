@@ -14,6 +14,7 @@ import (
 
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/desk"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/eigen-hq/eigen-kit/words"
@@ -178,7 +179,7 @@ func (a *Agent) offer(ctx context.Context, all []cell.Tool) others {
 		text = list(false)
 	}
 	o.tool = &ai.Tool{Name: useOther,
-		About: "Works in the company's other apps, as the person you speak with and with their rights. Look here before you say that you cannot know or do something: what this app does not hold, one of these may. What leaves the house or is gone for good waits in that app for their yes. The tools, each with what it takes (? may be left out):\n" + text,
+		About: "Works in the company's other apps, as the person you speak with and with their rights. Look here before you say that you cannot know or do something: what this app does not hold, one of these may. What leaves the house or is gone for good comes back as a card here, and their yes does it there: so call it, do not send them there. The tools, each with what it takes (? may be left out):\n" + text,
 		Schema: map[string]any{"type": "object", "required": []string{"tool"}, "additionalProperties": false, "properties": map[string]any{
 			"tool":  map[string]any{"type": "string", "description": "its name from the list"},
 			"input": map[string]any{"type": "object", "description": "what it takes, by name", "additionalProperties": true},
@@ -264,14 +265,22 @@ func (a *Agent) use(ctx context.Context, o others, raw json.RawMessage) (out any
 	if len(in.Input) == 0 || string(in.Input) == "null" {
 		in.Input = json.RawMessage(`{}`)
 	}
-	var got json.RawMessage
-	if err := a.Cell.Use(ctx, t.Name, in.Input, &got); err != nil {
+	var with map[string]any
+	if err := json.Unmarshal(in.Input, &with); err != nil {
+		return nil, title, fault.Bad("Das konnte ich so nicht annehmen. | | ", "The input is an object, by name. | | ").With(err)
+	}
+	made, err := a.Elsewhere(ctx, There{Tool: t.Name, Input: with, App: cmp.Or(x.Title, app), URL: x.URL}, desk.Proposal{})
+	if err != nil {
 		f := fault.Of(err)
 		if f.Code != "input" && f.Code != "ours" {
 			return nil, title, err
 		}
 		return map[string]any{"error": f.Say("en"), "takes": t.Schema}, title, err
 	}
+	if p, ok := made.(desk.Proposal); ok {
+		return desk.Waits(p), title, nil
+	}
+	got, _ := made.(json.RawMessage)
 	var w struct {
 		Waits bool   `json:"waits"`
 		Title string `json:"title"`

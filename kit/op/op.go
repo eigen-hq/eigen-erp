@@ -52,6 +52,8 @@ type Op struct {
 	Admin bool
 	// Closed says why no AI does this, such as a password only the person types.
 	Closed string
+	// Spoken: no AI calls it, but the person's yes in words is enough for a card of it, as for any other.
+	Spoken bool
 	// Lasting says why it cannot be undone, one sentence (store.WhyOut, store.WhyGone, store.WhyAnew). Counter names the operation that takes it back instead.
 	Lasting string
 	Counter string

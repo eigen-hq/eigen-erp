@@ -236,6 +236,21 @@ func TestValues(t *testing.T) {
 	}
 }
 
+// Since when, people often know only to the year. Its first day counts, and that is said once.
+func TestSince(t *testing.T) {
+	cols := Columns{{Field: "name", Names: []string{"Name"}}, {Field: "s", Names: []string{"Kunde seit"}, Kind: Since}}
+	for in, want := range map[string]string{"2021": "2021-01-01", "seit 2021": "2021-01-01", "seit ca. 2019": "2019-01-01", "03/2026": "2026-03-01", "2026-03": "2026-03-01", "März 2026": "2026-03-01", "Mrz. 2026": "2026-03-01", "12.3.2021": "2021-03-12", "46112": "2026-03-31", "bald": "", "13/2026": "", "1776": ""} {
+		l := read(t, "x.csv", "Name\tKunde seit\nA\t"+in+"\nB\t1.2.2020\n", cols)
+		if d, _ := l.Rows[0].Day("s"); d != want || (want == "") != (len(l.Rows[0].Unclear) == 1) {
+			t.Errorf("%q is %q, unclear %v", in, d, l.Rows[0].Unclear)
+		}
+	}
+	l := read(t, "x.csv", "Name\tKunde seit\nA\t1.2.2020\nB\tMai 2020\nC\t2021\nD\t2019\n", cols)
+	if want := "In „Kunde seit“ steht nicht überall ein Tag. 2021 habe ich als 1.1.2021 genommen."; len(l.Notes) != 1 || l.Notes[0].De != want {
+		t.Error(l.Notes)
+	}
+}
+
 // One value may be read in two ways. The column decides, and where it does not, that is said.
 func TestColumnsDecide(t *testing.T) {
 	cols := Columns{{Field: "n", Names: []string{"Menge"}, Kind: Number}, {Field: "m", Names: []string{"Betrag", "Amount"}, Kind: Money}, {Field: "d", Names: []string{"Datum", "Close date"}, Kind: Day}}

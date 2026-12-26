@@ -77,7 +77,7 @@ func demoAnswer(l []demoMsg) (text, tool string, args any) {
 	asked := ""
 	for _, x := range l {
 		if x.Role == "user" {
-			asked = x.text()
+			asked, _, _ = strings.Cut(x.text(), "\n\n[") // below it the kit says how the cards stand
 		}
 	}
 	say := func(de, en string) string {

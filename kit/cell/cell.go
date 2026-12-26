@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/eigen-hq/eigen-kit/ai"
@@ -281,7 +282,7 @@ func (c *Cell) Search(ctx context.Context, q string, count int) ([]Hit, error) {
 }
 
 // session opens MCP to the other apps, as the person in ctx.
-func (c *Cell) session(ctx context.Context) (*mcp.ClientSession, error) {
+func (c *Cell) session(ctx context.Context, o *mcp.ClientOptions) (*mcp.ClientSession, error) {
 	if c.Tools == "" {
 		return nil, ErrOff
 	}
@@ -291,7 +292,7 @@ func (c *Cell) session(ctx context.Context) (*mcp.ClientSession, error) {
 	}
 	h := *c.client()
 	h.Transport = bearer{t, h.Transport}
-	return mcp.NewClient(&mcp.Implementation{Name: "cell-app", Version: "1"}, nil).
+	return mcp.NewClient(&mcp.Implementation{Name: "cell-app", Version: "1"}, o).
 		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.Tools, HTTPClient: &h, DisableStandaloneSSE: true}, nil)
 }
 
@@ -320,7 +321,7 @@ type Tool struct {
 
 // OtherTools lists the other apps' tools this person may use, named <app>_<tool>.
 func (c *Cell) OtherTools(ctx context.Context) ([]Tool, error) {
-	s, err := c.session(ctx)
+	s, err := c.session(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -339,15 +340,75 @@ func (c *Cell) OtherTools(ctx context.Context) ([]Tool, error) {
 	return out, nil
 }
 
+// Asks is what another app wants a person's yes to before it does what it was called for: nothing has happened
+// yet. The same call with it says that they said yes to these words.
+type Asks struct {
+	Says  string `json:"says" jsonschema:"the question, in that app's words"`
+	Key   string `json:"key"`
+	State string `json:"state,omitempty"`
+}
+
+func (a *Asks) Error() string { return "it asks first: " + a.Says }
+
+// asking are a caller's options who puts the question to the person and does not answer it by itself.
+var asking = &mcp.ClientOptions{
+	Capabilities:   &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}}},
+	MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true},
+}
+
+// DoneAlready is the code an app built on this kit answers when a yes did its work before.
+const DoneAlready = "done-already"
+
+// ErrNoAnswer says that a tool was called and its answer never came: it may have done its work.
+var ErrNoAnswer = errors.New("the other app did not answer")
+
 // Use calls another app's tool for the person in ctx. out gets its structured answer.
 func (c *Cell) Use(ctx context.Context, tool string, in, out any) error {
-	s, err := c.session(ctx)
+	return c.use(ctx, nil, &mcp.CallToolParams{Name: tool, Arguments: in}, out)
+}
+
+// UseAsking is Use for a caller who can put what that app asks first to the person: its question comes back as
+// *Asks, where the app would lay a card of its own otherwise. yes is the question they said yes to, nil before.
+// When it says something else by then, it comes back anew and nothing happens.
+func (c *Cell) UseAsking(ctx context.Context, tool string, in any, yes *Asks, out any) error {
+	p := &mcp.CallToolParams{Name: tool, Arguments: in}
+	if yes != nil {
+		p.RequestState, p.InputResponses = yes.State, mcp.InputResponseMap{yes.Key: &mcp.ElicitResult{Action: "accept", Content: map[string]any{}}}
+	}
+	return c.use(ctx, asking, p, out)
+}
+
+// asked is the question in a tool's answer, nil when it did its work. A question a yes does not answer is none
+// for a card.
+func asked(tool string, r *mcp.CallToolResult) error {
+	if !r.NeedsInput() {
+		return nil
+	}
+	for k, q := range r.InputRequests {
+		e, ok := q.(*mcp.ElicitParams)
+		if s, _ := e.RequestedSchema.(map[string]any); ok && len(r.InputRequests) == 1 && e.Mode != "url" && e.Message != "" && s["required"] == nil {
+			return &Asks{Says: e.Message, Key: k, State: r.RequestState}
+		}
+	}
+	return fault.New(409, "wants-more", "Dafür will die andere App noch etwas wissen. | Mit einem Ja allein ist es nicht getan, passiert ist nichts. | Mach es dort selbst.",
+		"The other app wants to know more first. | A yes alone does not answer it, and nothing was done. | Do it there yourself.").With(fmt.Errorf("%s asks for more than a yes", tool))
+}
+
+func (c *Cell) use(ctx context.Context, o *mcp.ClientOptions, p *mcp.CallToolParams, out any) error {
+	s, err := c.session(ctx, o)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: in})
+	tool := p.Name
+	r, err := s.CallTool(ctx, p)
+	if no := (*jsonrpc.Error)(nil); errors.As(err, &no) && (no.Code == jsonrpc.CodeMethodNotFound || no.Code == jsonrpc.CodeInvalidParams) {
+		return err
+	}
 	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	}
+	if err := asked(tool, r); err != nil {
 		return err
 	}
 	var text strings.Builder

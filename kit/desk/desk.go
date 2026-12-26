@@ -104,6 +104,11 @@ type Waiting struct {
 	Says    string  `json:"says"`
 }
 
+// Waits is what the caller of a card that was just laid learns.
+func Waits(p Proposal) Waiting {
+	return Waiting{Waits: true, Proposal: p.ID, Title: p.Title, Says: "Nothing has happened yet. The person sees this as a card and decides there. If they say yes to exactly this in words, call acceptProposal with this number and title. Never say it is done."}
+}
+
 // Named is a card by its number and title.
 type Named struct {
 	ID    int64  `json:"proposal"`
@@ -120,17 +125,18 @@ func New(r *op.Registry) *Desk {
 		if err != nil {
 			return nil, err
 		}
-		says := "Nothing has happened yet. The person sees this as a card and decides there. If they say yes to exactly this in words, call acceptProposal with this number and title. Never say it is done."
+		now := Waits(p)
 		if o.Several() {
-			says += fmt.Sprintf(" To change it, call this again with instead: %d.", p.ID)
+			now.Says += fmt.Sprintf(" To change it, call this again with instead: %d.", p.ID)
 		}
 		if len(gone) > 0 {
-			says += " It took the place of the card in instead, which nobody sees any more."
+			now.Says += " It took the place of the card in instead, which nobody sees any more."
 		}
 		if len(beside) > 0 {
-			says += " The cards in beside wait too."
+			now.Says += " The cards in beside wait too."
 		}
-		return Waiting{Waits: true, Proposal: p.ID, Title: p.Title, Instead: gone, Beside: beside, Says: says}, nil
+		now.Instead, now.Beside = gone, beside
+		return now, nil
 	}
 	r.Answered = d.answered
 	type list struct {
@@ -404,7 +410,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 			"This no longer works like that. | Since an update the app does this step differently. | Have it prepared again.").With(fmt.Errorf("no operation %q", p.Op))
 	}
 	run := op.Granted(who.As(ctx, who.Page)) // as if they had pressed the button themself
-	if me.Via == who.Auto || o != nil && o.Closed != "" && !me.Via.Hand() {
+	if me.Via == who.Auto || o != nil && o.Closed != "" && !o.Spoken && !me.Via.Hand() {
 		return Accepted{}, fault.New(403, "person-only",
 			"Das entscheidet ein Mensch. | Dieser Schritt wartet auf den Knopf auf seiner Karte. | ",
 			"A person decides this. | This step waits for the button on its card. | Tell them where it is; do not say it is done.")
@@ -473,7 +479,7 @@ func (d *Desk) accept(ctx context.Context, in acceptIn) (Accepted, error) {
 // themself; else a rule looks at what they said.
 func (d *Desk) sure(ctx context.Context, p Proposal, in acceptIn, o *op.Op) error {
 	if !op.CanAsk(ctx) {
-		return d.agreed(ctx, p, in.Title, o.Kind == op.Final)
+		return d.agreed(ctx, p, in.Title, o.Kind == op.Final || o.Spoken) // what it does in the other app may be for good
 	}
 	q := op.Question{Title: words.Read(p.Title, who.From(ctx).Lang) + d.when(ctx, string(in.At)), Text: o.Text(ctx, p.Input)}
 	if !q.Fits() {
@@ -654,8 +660,13 @@ func (d *Desk) lay(ctx context.Context, p Proposal, named int64) (_ Proposal, go
 	err = d.r.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
 		gone, beside = nil, nil
-		if p.Ref != "" || named != 0 {
-			old, err := store.All[Proposal](ctx, d.r.DB, cols+`WHERE id=? OR state IN ('open','timed','failed') AND ref<>'' AND ref=? AND op=? AND (op<>'' OR kind=?) ORDER BY id`, named, p.Ref, p.Op, p.Kind)
+		if lost, err := d.r.DB.Lost(ctx, p.Ref); err != nil {
+			return err
+		} else if lost { // deleted while the step was worked out: nobody could do anything with it
+			return fault.New(404, "gone", "Das gibt es hier nicht mehr. | Es wurde gelöscht, während der Schritt vorbereitet wurde. | ", "This is no longer here. | "+p.Ref+" was deleted while the step was prepared. | ")
+		}
+		if several := d.r.Get(p.Op).Several(); p.Ref != "" || named != 0 || several {
+			old, err := store.All[Proposal](ctx, d.r.DB, cols+`WHERE id=? OR state IN ('open','timed','failed') AND (ref<>'' OR ?) AND ref=? AND op=? AND (op<>'' OR kind=?) ORDER BY id`, named, several, p.Ref, p.Op, p.Kind)
 			if err != nil {
 				return err
 			}
@@ -664,7 +675,9 @@ func (d *Desk) lay(ctx context.Context, p Proposal, named int64) (_ Proposal, go
 					continue // a colleague's, which this person knows nothing of
 				}
 				if o.ID != named && p.Op != "" && !d.r.Get(p.Op).Same(ctx, o.Input, p.Input) {
-					beside = append(beside, Named{o.ID, words.Read(o.Title, who.From(ctx).Lang)})
+					if p.Ref != "" { // else they have nothing to do with each other
+						beside = append(beside, Named{o.ID, words.Read(o.Title, who.From(ctx).Lang)})
+					}
 					continue
 				}
 				gone = append(gone, Named{o.ID, words.Read(o.Title, who.From(ctx).Lang)})

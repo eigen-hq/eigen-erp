@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -285,5 +286,19 @@ func TestAgeForgetsWhoLeft(t *testing.T) {
 	}
 	if s := one[string](t, d, `SELECT name FROM kit_person WHERE sub='last summer'`); s != "last summer" {
 		t.Error("the name is gone from the books")
+	}
+}
+
+// What is announced before somebody is forgotten is what goes, the cards about them too.
+func TestCountsTheCardsThatGo(t *testing.T) {
+	d := open(t)
+	id := put(t, d, "firm", Set{"name": "Weg"})
+	ref := fmt.Sprintf("firm/%d", id)
+	put(t, d, "proposal", Set{"title": "Write to them", "input": "{}", "ref": ref, "at": Now()})
+	g := Gone{Rows: map[string][]int64{"firm": {id}}, Refs: []string{ref}}
+	said, err := d.Named(t.Context(), g)
+	went, err2 := d.Erase(t.Context(), g)
+	if err != nil || err2 != nil || said.Cards != 1 || went.Cards != 1 {
+		t.Errorf("%v %v, announced %d, gone %d", err, err2, said.Cards, went.Cards)
 	}
 }

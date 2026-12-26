@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/csv"
@@ -20,6 +21,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -356,16 +358,27 @@ func (k *Kit) mcp() http.Handler {
 			}
 			s.AddTool(&mcp.Tool{Meta: meta, Name: o.Name, Title: o.Doing().In(m.p.Lang), Description: o.ToolAbout(), InputSchema: o.ToolSchema(), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: o.Kind == op.Read, DestructiveHint: &o.Heavy, OpenWorldHint: &o.Heavy}},
 				func(ctx context.Context, c *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-					ctx, no := asked(who.With(ctx, m.p), c)
+					done := false
+					ctx, yes, no := asked(who.With(ctx, m.p), c)
 					if no {
 						return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"declined":true,"says":"The person said no. Nothing was done."}`}}}, nil
 					}
 					if m.token != "" {
 						ctx = cell.WithBearer(ctx, m.token)
 					}
+					if yes != "" { // it is carried out to the end, whether they still listen or not
+						ctx = context.WithoutCancel(ctx)
+						free, err := k.once(m.p.Sub + " " + o.Name + " " + yes)
+						if err != nil {
+							raw, _ := json.Marshal(fault.Of(err).Tell(m.p.Lang, m.p.Admin))
+							return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
+						}
+						defer func() { free(done) }()
+					}
 					_, raw, err := k.R.Tell(ctx, o.Name, c.Params.Arguments)
+					done = err == nil
 					if q := (op.Question{}); errors.As(err, &q) {
-						return &mcp.CallToolResult{RequestState: q.State(), InputRequests: mcp.InputRequestMap{yesKey: &mcp.ElicitParams{Mode: "form", Message: q.Message(),
+						return &mcp.CallToolResult{RequestState: q.State() + "#" + rand.Text(), InputRequests: mcp.InputRequestMap{yesKey: &mcp.ElicitParams{Mode: "form", Message: q.Message(),
 							RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}}}, nil
 					}
 					if err != nil {
@@ -453,21 +466,58 @@ const (
 	metaAskOnly = "cell.internal/ask-only"
 )
 
-// asked is ctx for a call whose caller can ask the person, with what they said so far. no: they said no.
-func asked(ctx context.Context, c *mcp.CallToolRequest) (_ context.Context, no bool) {
+// once lets a yes do its work one time. Its answer may get lost on the way, and whoever asks again with the
+// same yes hears that it is done, instead of a second mail going out. free says whether it did.
+func (k *Kit) once(yes string) (free func(done bool), err error) {
+	now := time.Now()
+	k.given.Range(func(key, v any) bool {
+		if v.(given).at.Before(now.Add(-7 * 24 * time.Hour)) {
+			k.given.Delete(key)
+		}
+		return true
+	})
+	v, had := k.given.LoadOrStore(yes, given{at: now})
+	switch {
+	case !had:
+		return func(done bool) {
+			if done {
+				k.given.Store(yes, given{now, true})
+			} else {
+				k.given.Delete(yes)
+			}
+		}, nil
+	case v.(given).done:
+		return nil, fault.New(409, cell.DoneAlready, "Das ist mit diesem Ja schon erledigt. | Zweimal passiert es nicht. | Soll es noch einmal geschehen, dann sag es neu.", "This is done already with that yes. | It does not happen twice. | If it is to happen once more, ask for it anew.")
+	}
+	return nil, fault.New(409, "under-way", "Das läuft gerade noch. | Dein Ja ist angekommen. | Sieh gleich noch einmal nach.", "This is still under way. | Your yes has arrived. | Look again in a moment.")
+}
+
+type given struct {
+	at   time.Time
+	done bool
+}
+
+// ticket is what makes a question one of a kind, behind the words it stands for.
+var ticket = regexp.MustCompile(`#[A-Z2-7]{26}$`)
+
+// asked is ctx for a call whose caller can ask the person, with what they said so far: yes is the question they
+// said yes to, where it is one of a kind. no: they said no.
+func asked(ctx context.Context, c *mcp.CallToolRequest) (_ context.Context, yes string, no bool) {
 	only := c.Params.Meta[metaAskOnly] == true
 	can := c.ClientCapabilities()
 	if !only && (c.ProtocolVersion() < "2026-07-28" || can == nil || can.Elicitation == nil || can.Elicitation.URL != nil && can.Elicitation.Form == nil) {
-		return ctx, false
+		return ctx, "", false
 	}
-	yes := ""
+	words := ""
 	if a, ok := c.Params.InputResponses[yesKey].(*mcp.ElicitResult); ok && !only {
 		if a.Action != "accept" {
-			return ctx, true
+			return ctx, "", true
 		}
-		yes = c.Params.RequestState
+		if words = ticket.ReplaceAllString(c.Params.RequestState, ""); words != c.Params.RequestState {
+			yes = c.Params.RequestState
+		}
 	}
-	return op.Asking(ctx, yes, only), false
+	return op.Asking(ctx, words, only), yes, false
 }
 
 // small is a file of the page packed for the way, made the first time someone asks; nil for what is packed
