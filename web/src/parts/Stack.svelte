@@ -31,8 +31,8 @@
   };
   async function again(done: P) {
     from = 1;
-    const next = all[i + 1] ?? all[i - 1];
-    picked = next?.id ?? 0;
+    const at = all.findIndex((x) => x.id === done.id);
+    if (at >= 0) picked = (all[at + 1] ?? all[at - 1])?.id ?? 0; // else the next one lies on top already
     await read.again();
     // Transfers are prepared: the last step is the person's, at their bank.
     if ((done.op === "preparePayments" || (done.op === "chooseAccount" && done.input.prepare !== false)) && (await api.getPayments()).batches[0]?.transfers.some((x) => Date.now() - Date.parse(x.at) < 60_000)) return void (await go("/expenses?pay"));
@@ -72,9 +72,10 @@
           <button class="b round" aria-label={t("Nächstes", "Next")} onclick={() => show(i + 1)}><Icon name="arrow" size={14} /></button>
         </nav>
       {/if}
-      {#key p.id}
-        <div class="one" in:fly={{ x: moves() ? 40 * from : 0, duration: moves() ? 280 : 0 }}><Proposal {p} again={() => again(p)} /></div>
-      {/key}
+      <!-- An each holds on to its card: it may be off the pile before the press on it gets its answer. -->
+      {#each [p] as x (x.id)}
+        <div class="one" in:fly={{ x: moves() ? 40 * from : 0, duration: moves() ? 280 : 0 }}><Proposal p={x} again={() => again(x)} /></div>
+      {/each}
     </section>
   </div>
 {/if}

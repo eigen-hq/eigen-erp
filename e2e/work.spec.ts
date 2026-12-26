@@ -53,6 +53,12 @@ test("a bill that asks for money on another account waits, and a yes can be take
 
 test("bills get paid: one yes, then a file for the bank or a code for the phone", async ({ page }) => {
   await card(page, /Rechnungen bezahlen/);
+  // The pile hears that it is done before the press gets its answer. What comes next is still this one's.
+  await page.route("**/api/acceptProposal", async (r) => {
+    const answer = await r.fetch();
+    await new Promise((done) => setTimeout(done, 500));
+    await r.fulfill({ response: answer });
+  });
   await page.getByRole("button", { name: "Vorbereiten" }).click();
   await expect(page).toHaveURL(/\/expenses/);
   await expect(page.getByRole("link", { name: "Datei laden" })).toBeVisible();
