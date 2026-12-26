@@ -38,6 +38,7 @@ type Today struct {
 	Unclear    int             `json:"unclear" jsonschema:"movements on the account nobody has explained"`
 	Gaps       []Gap           `json:"gaps" jsonschema:"what is missing before the first invoice may go out"`
 	Todo       []Todo          `json:"todo" jsonschema:"what only a person can do or say, besides the prepared steps that wait for a yes: a transfer at the bank, a missing receipt"`
+	Next       *Next           `json:"next,omitempty" jsonschema:"what to do when nothing waits for a yes: work nobody was billed for, or what helps when money will be missing"`
 	Empty      bool            `json:"empty" jsonschema:"nothing has happened here yet"`
 }
 
@@ -60,7 +61,7 @@ const ahead = 60 // days the outlook goes
 
 func (b *Books) todayOps() {
 	op.Add(b.R, op.Op{Name: "getToday", Kind: op.Read, Title: text("Lage ansehen", "See how things stand"),
-		About: "How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person."},
+		About: "How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, what to do next, and what waits for a person."},
 		func(ctx context.Context, _ app.None) (Today, error) {
 			b.freshAll(ctx)
 			return b.today(ctx)
@@ -90,7 +91,7 @@ func (b *Books) today(ctx context.Context) (Today, error) {
 		v.Outlook.Items = []outlook.Item{}
 	}
 	// A first draft is only a look around: the welcome stays until the letterhead is complete.
-	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state<>'draft')+(SELECT count(*) FROM expense)+(SELECT count(*) FROM entry)`)
+	n, err := store.One[int](ctx, b.DB, `SELECT (SELECT count(*) FROM document WHERE state<>'draft')+(SELECT count(*) FROM expense)+(SELECT count(*) FROM entry)+(SELECT count(*) FROM worked)`)
 	if err != nil {
 		return v, err
 	}
@@ -98,6 +99,9 @@ func (b *Books) today(ctx context.Context) (Today, error) {
 	v.Empty = n == 0 && (drafts == 0 || len(v.Gaps) > 0)
 	v.Says = v.words().In(b.lang(ctx))
 	if err != nil {
+		return v, err
+	}
+	if v.Next, err = b.whatNext(ctx, &v); err != nil {
 		return v, err
 	}
 	l, err := b.Waiting(ctx)
@@ -400,22 +404,16 @@ func (v Today) words() words.T {
 		}
 		out.De, out.En = out.De+t.De, out.En+t.En
 	}
-	round := func(c amount.Cents, l string) string {
-		if n := amount.Group(itoa(int((c+50)/100)), l); l == "de" {
-			return n + " €"
-		} else {
-			return "€" + n
-		}
-	}
+	round := func(c amount.Cents, l string) string { return euros(c).In(l) }
 	low := v.Outlook.Low
 	if v.Known {
 		switch {
 		case low.Sum < 0 && v.Owed.Sum > 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", low.Day.Long("de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
-				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", low.Day.Text("en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s. Kunden schulden uns noch %s.", dayOnly(low.Day, "de"), round(-low.Sum, "de"), round(v.Owed.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account. Customers still owe us %s.", dayOnly(low.Day, "en"), round(-low.Sum, "en"), round(v.Owed.Sum, "en"))))
 		case low.Sum < 0:
-			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", low.Day.Long("de"), round(-low.Sum, "de")),
-				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", low.Day.Text("en"), round(-low.Sum, "en"))))
+			say(text(fmt.Sprintf("Am %s wird es eng auf dem Konto. Dann fehlen etwa %s.", dayOnly(low.Day, "de"), round(-low.Sum, "de")),
+				fmt.Sprintf("It gets tight on %s. About %s will be missing on the account.", dayOnly(low.Day, "en"), round(-low.Sum, "en"))))
 		case low.Sum < v.Balance*9/10:
 			say(text(fmt.Sprintf("Das Geld reicht. In den nächsten zwei Monaten werden es nie weniger als etwa %s.", round(low.Sum, "de")),
 				fmt.Sprintf("The money lasts. It will not drop below about %s in the next two months.", round(low.Sum, "en"))))

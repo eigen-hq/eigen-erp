@@ -155,7 +155,7 @@ export interface paths {
         put?: never;
         /**
          * Note the answer to a quote
-         * @description Notes that a customer said yes or no to a quote, on the phone or by mail. With optional lines on it, say which of them they took. Where a part of it is due with the order, the progress invoice for that is written as a draft.
+         * @description Notes that a customer said yes or no to a quote, on the phone or by mail. With optional lines on it, say which of them they took. Where a part of it is due with the order, the progress invoice for that is written as a draft; sendDocument sends it, with one yes.
          */
         post: operations["answerQuote"];
         delete?: never;
@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Bill a project
-         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it.
+         * @description Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it, with one yes.
          */
         post: operations["billProject"];
         delete?: never;
@@ -215,7 +215,7 @@ export interface paths {
         put?: never;
         /**
          * Bill a quote
-         * @description Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft.
+         * @description Writes the draft of an invoice for a quote. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done. Without them it bills everything: where progress invoices went out before, as the final invoice (Schlussrechnung) that takes off what was paid on them, otherwise as a usual one. The quote counts as accepted then. sendDocument sends the draft, with one yes.
          */
         post: operations["billQuote"];
         delete?: never;
@@ -295,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an invoice
-         * @description Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct; what the customer paid already counts for that one, otherwise it goes back to them.
+         * @description Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct (updateDocument, then sendDocument); what the customer paid already counts for that one, otherwise it goes back to them. When something on it is only wrong, take correctInvoice: that needs one yes for both papers.
          */
         post: operations["cancelInvoice"];
         delete?: never;
@@ -475,9 +475,29 @@ export interface paths {
         put?: never;
         /**
          * Copy a paper
-         * @description Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote (billQuote also bills a part of it). The quote counts as accepted then.
+         * @description Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote (billQuote also bills a part of it). The quote counts as accepted then. sendDocument sends the draft, with one yes.
          */
         post: operations["copyDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/correctInvoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct an invoice
+         * @description For an invoice that went out and is wrong: wrong hours, a wrong price, a wrong address. Writes a draft with the same content that takes its place. Change it with updateDocument, then sendDocument: that cancels the old invoice and mails the customer the cancellation and the right invoice together, with one yes. Until then the old one holds and nobody hears of it; deleteDraft calls it off. To take an invoice back without a new one use cancelInvoice.
+         */
+        post: operations["correctInvoice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -495,7 +515,7 @@ export interface paths {
         put?: never;
         /**
          * Write a draft
-         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing.
+         * @description Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -1255,7 +1275,7 @@ export interface paths {
         put?: never;
         /**
          * See how things stand
-         * @description How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, and what waits for a person.
+         * @description How the company stands: the balance so far and for the next 60 days with everything expected to come and go and its lowest point, what customers owe, what is overdue, what we have to pay, what could be billed, what to do next, and what waits for a person.
          */
         post: operations["getToday"];
         delete?: never;
@@ -2735,7 +2755,7 @@ export interface paths {
         put?: never;
         /**
          * Change a draft
-         * @description Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: use cancelInvoice with again.
+         * @description Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: correctInvoice writes the draft that takes its place.
          */
         post: operations["updateDocument"];
         delete?: never;
@@ -3828,8 +3848,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -4111,6 +4138,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -4461,8 +4490,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -4744,6 +4780,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -4964,8 +5002,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -5247,6 +5292,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -5534,6 +5581,8 @@ export interface operations {
                     costs?: null | boolean;
                     /** @description per cent on top of those costs; left out: as the last time */
                     markup?: null | number;
+                    /** @description also lay the draft among what waits for a yes, ready to go out */
+                    offer?: boolean;
                 };
             };
         };
@@ -5563,8 +5612,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -5846,6 +5902,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -6065,8 +6123,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -6348,6 +6413,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -6890,8 +6957,15 @@ export interface operations {
                             refers?: number;
                             /** @description the final invoice that accounts for this progress invoice */
                             merged?: number;
-                            /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                            /** @description the invoice this one stands in for; what was paid on that one counts here */
                             replaces?: number;
+                            /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                            takes?: {
+                                id: number;
+                                number: string;
+                                /** @description the cancellation goes to the customer in the same mail */
+                                along?: boolean;
+                            };
                             title?: string;
                             day: string;
                             /** @description to be paid by; for a quote: good until */
@@ -7173,6 +7247,8 @@ export interface operations {
                                 /** @description the last mail about it did not arrive: gone, full or refused */
                                 back?: string;
                             }[];
+                            /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                            correction?: number;
                             /** @description days it is overdue */
                             late?: number;
                             /** @description booked hours that are billed with it */
@@ -7858,8 +7934,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -8141,6 +8224,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -8794,8 +8879,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -9077,6 +9169,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -9294,8 +9388,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -9577,6 +9678,515 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
+                        /** @description days it is overdue */
+                        late?: number;
+                        /** @description booked hours that are billed with it */
+                        hours?: number;
+                        /** @description how many of the project's costs it bills on */
+                        costs?: number;
+                        /**
+                         * @description on a draft: the tax a line gets when nobody says another
+                         * @enum {string}
+                         */
+                        usual?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                        /** @description on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on */
+                        more?: {
+                            /** @description the bill */
+                            id: number;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            day?: string;
+                            text: string;
+                            /** @description what it cost, without the tax that comes back */
+                            sum: number;
+                        }[];
+                        /** @description how far the job is billed, when it is billed in several steps */
+                        job?: {
+                            /** @description what was agreed, with tax; left out when nobody said */
+                            whole?: number;
+                            /** @description on invoices that are out, with tax */
+                            billed: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            /** @description in drafts that are not out yet */
+                            drafts?: number;
+                            /** @description all of it is billed */
+                            final?: boolean;
+                        };
+                        /** @description what was given up of it */
+                        given?: number;
+                        /** @description word for word what stands on it, when asked for */
+                        page?: {
+                            /** @description what it is, such as Rechnung 2026-0042 */
+                            name: string;
+                            sender: string;
+                            /** @description the company's name at the top */
+                            brand: string;
+                            color?: string;
+                            to: string[];
+                            facts: {
+                                label: string;
+                                value: string;
+                            }[];
+                            title?: string;
+                            salute: string;
+                            intro?: string;
+                            /** @description the heads of the columns */
+                            heads: string[];
+                            lines?: {
+                                no: string;
+                                title: string;
+                                text?: string;
+                                qty?: string;
+                                unit?: string;
+                                price?: string;
+                                discount?: string;
+                                vat: string;
+                                net: string;
+                                optional?: boolean;
+                            }[];
+                            owed?: {
+                                number: string;
+                                date: string;
+                                due: string;
+                                rest: string;
+                            }[];
+                            manyVats?: boolean;
+                            sums: {
+                                label: string;
+                                value: string;
+                            }[];
+                            total: {
+                                label: string;
+                                value: string;
+                            };
+                            /** @description the tax in what is left to pay, on a final invoice */
+                            taxLeft?: {
+                                label: string;
+                                value: string;
+                            };
+                            notes?: string[];
+                            pay?: string[];
+                            /** @description what the QR code for a banking app says */
+                            code?: string;
+                            codeHint?: string;
+                            outro?: string;
+                            close: string;
+                            signed: string;
+                            /** @description what goes along */
+                            with?: string;
+                            foot: string[][];
+                            /** @description the logo's file, shown in place of the name */
+                            logo?: number;
+                        };
+                        /** @description the customer's own page for it, without an account */
+                        link?: {
+                            /** @description whoever has this address can open the paper; empty: nobody has it yet, openLink makes it */
+                            url?: string;
+                            /** @description the last day it works; empty: as long as the invoice is open */
+                            until?: string;
+                            /** @description the customer can say yes to the quote there */
+                            accept?: boolean;
+                        };
+                        /** @description what the customer said, on that page or by mail */
+                        replies: {
+                            id: number;
+                            /** @description accepted, declined, question or withdrawn (they take their yes back), all said on their page; mail: they answered a mail of ours */
+                            kind: string;
+                            /** @description as they typed it, or as it stands in their mail */
+                            name: string;
+                            /** @description their own words */
+                            text?: string;
+                            /** @description the optional lines they took, by number */
+                            chosen?: number[];
+                            /** @description euros, such as 1200.50 */
+                            net?: number;
+                            /** @description what they said yes to, with what they chose */
+                            gross?: number;
+                            /** @description the PDF it was said to */
+                            sha256?: string;
+                            /** @description the notice of withdrawal they were shown, for a private customer */
+                            terms?: string;
+                            sentTo?: string;
+                            answeredAt?: string;
+                            subject?: string;
+                            /** @description how their mail was read: yes, no, paid, question, or nothing that needs an answer */
+                            means?: string;
+                            /** @description what they attached */
+                            files?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
+                            /** @description the mail server found that their mail does not come from the address it names: it may be somebody else */
+                            forged?: boolean;
+                            at: string;
+                            note?: string;
+                        }[];
+                        /** @description what went out about it, word for word, and whether it came back */
+                        mails: {
+                            id: number;
+                            /** @description paper, reminder, ask: a question about a quiet quote, order: its confirmation, answer: to a question, received: a yes or a withdrawal arrived */
+                            kind: string;
+                            to: string;
+                            subject: string;
+                            text: string;
+                            at: string;
+                            /** @description it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                            back?: string;
+                            /** @description it came back and was sent once more */
+                            again?: boolean;
+                            /** @description their mailbox was full, and it goes out once more by itself the next day */
+                            soon?: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    correctInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description its number, what is written on it, such as 2026-041 */
+                    id: number | string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @description quote, invoice or cancellation */
+                        kind: string;
+                        /** @description part: a progress invoice, before the work is done; final: the last one, which takes off what was paid on the parts; left out: the usual invoice */
+                        step?: string;
+                        /** @description empty while it is a draft */
+                        number?: string;
+                        /** @description draft, sent, accepted or declined for quotes; draft, open, paid, cancelled or lost for invoices; merged: a progress invoice that was not paid in full and is in the final one now */
+                        state: string;
+                        partner?: number;
+                        project?: number;
+                        contract?: number;
+                        /** @description the quote it came from */
+                        quote?: number;
+                        /** @description the invoice a cancellation takes back */
+                        refers?: number;
+                        /** @description the final invoice that accounts for this progress invoice */
+                        merged?: number;
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
+                        replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
+                        title?: string;
+                        day: string;
+                        /** @description to be paid by; for a quote: good until */
+                        due?: string;
+                        /** @description what it adds by itself, without tax: for a final invoice less what its progress invoices brought already */
+                        net: number;
+                        /** @description the same with tax */
+                        gross: number;
+                        /** @description euros, such as 1200.50 */
+                        paid: number;
+                        doc: {
+                            kind: string;
+                            number?: string;
+                            lang: string;
+                            seller: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                                taxNumber?: string;
+                                /** @description court and number, such as Amtsgericht Berlin (Charlottenburg), HRB 12345 */
+                                register?: string;
+                                directors?: string;
+                                website?: string;
+                                bank?: string;
+                                iban?: string;
+                                bic?: string;
+                            };
+                            buyer: {
+                                name: string;
+                                /** @description the person it goes to */
+                                contact?: string;
+                                /** @description a second line, such as a department */
+                                extra?: string;
+                                street?: string;
+                                zip?: string;
+                                city?: string;
+                                /** @description two letters, such as DE */
+                                country?: string;
+                                vatId?: string;
+                                email?: string;
+                                phone?: string;
+                                /** @description the customer's number here; the app gives it */
+                                number?: string;
+                                /** @description what the buyer wants to find on the invoice; for an authority its Leitweg-ID */
+                                reference?: string;
+                            };
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            date: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            from?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            to?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            due?: string;
+                            title?: string;
+                            intro?: string;
+                            outro?: string;
+                            lines: {
+                                title: string;
+                                text?: string;
+                                /** @description left out: 1 */
+                                qty?: number;
+                                /** @description piece, hour, day, month, year, flat (a flat rate), km, m, m2, m3, kg, l, kwh or person */
+                                unit?: string;
+                                /** @description for one, without tax, in euros */
+                                price?: number;
+                                /** @description off this line, in per cent */
+                                discount?: number;
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat?: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description offered but not counted, on quotes only */
+                                optional?: boolean;
+                                /** @description on an invoice: the bill of ours that this line passes on to the customer, by its number; it then counts as billed on, and is free again when the line goes */
+                                bill?: number;
+                            }[];
+                            early?: {
+                                /** @description per cent, such as 19 */
+                                rate?: number;
+                                days?: number;
+                            };
+                            refers?: string;
+                            /** @description a day, such as 2026-03-31; empty: none */
+                            refersDate?: string;
+                            order?: string;
+                            /** @description euros, such as 1200.50 */
+                            paid?: number;
+                            step?: string;
+                            before?: {
+                                number: string;
+                                /** @description a day, such as 2026-03-31; empty: none */
+                                date: string;
+                                groups: {
+                                    /**
+                                     * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                     * @enum {string}
+                                     */
+                                    vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                    /** @description euros, such as 1200.50 */
+                                    net: number;
+                                    /** @description euros, such as 1200.50 */
+                                    tax: number;
+                                }[];
+                                open?: boolean;
+                            }[];
+                            /** @description per cent, such as 19 */
+                            down?: number;
+                            sheet?: string;
+                            with?: {
+                                file: number;
+                                name: string;
+                                made?: boolean;
+                            }[];
+                            given?: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
+                        };
+                        /** @description the file as it went out */
+                        pdf?: number;
+                        xml?: number;
+                        issuedAt?: string;
+                        sentAt?: string;
+                        sentTo?: string;
+                        /** @description on a quote accepted on the phone or by mail: the optional lines they took, by number */
+                        chosen?: number[];
+                        /** @description when the customer was asked about a quote they had not answered */
+                        askedAt?: string;
+                        /** @description no reminder before this day */
+                        waitUntil?: string;
+                        /** @description the month it went to the tax advisor with */
+                        handed?: string;
+                        at: string;
+                        /** @description an invoice the program before this one wrote: here only to be paid. Its paper, its tax and its revenue are there */
+                        brought?: boolean;
+                        /** @description of such an invoice: what it came to, where a part of it was paid before it came here */
+                        whole?: number;
+                        /** @description the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it */
+                        back?: string;
+                        totals: {
+                            groups: {
+                                /**
+                                 * @description how the sale is taxed; empty: the rule decides by customer and kind of work, which is nearly always right
+                                 * @enum {string}
+                                 */
+                                vat: "19" | "7" | "0" | "reverse" | "eu-service" | "eu-goods" | "export" | "abroad" | "exempt" | "small" | "";
+                                /** @description euros, such as 1200.50 */
+                                net: number;
+                                /** @description euros, such as 1200.50 */
+                                tax: number;
+                            }[];
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            tax: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description what was paid on the part invoices before a final one, with tax */
+                            before?: number;
+                            /** @description euros, such as 1200.50 */
+                            beforeTax?: number;
+                            /** @description euros, such as 1200.50 */
+                            due: number;
+                        };
+                        /** @description what is missing before it may go out */
+                        gaps: {
+                            name: string;
+                            where: string;
+                            line?: number;
+                            /** @description what is missing, for the person */
+                            says: string;
+                        }[];
+                        /** @description the mail it goes out with */
+                        mail: {
+                            to: string;
+                            subject: string;
+                            text: string;
+                        };
+                        payments: {
+                            id: number;
+                            entry?: number;
+                            document?: number;
+                            expense?: number;
+                            day: string;
+                            /** @description euros, such as 1200.50 */
+                            sum: number;
+                            /** @description let off for paying soon */
+                            early?: number;
+                            /** @description bank, cash or word */
+                            how: string;
+                            handed?: string;
+                            /** @description it was paid on the cancelled invoice this one replaces */
+                            carried?: boolean;
+                            at: string;
+                        }[];
+                        reminders: {
+                            id: number;
+                            document: number;
+                            level: number;
+                            day: string;
+                            until: string;
+                            /** @description interest and fees asked for */
+                            extra?: number;
+                            file?: number;
+                            at: string;
+                        }[];
+                        /** @description the confirmation of the order and delivery notes */
+                        letters: {
+                            id: number;
+                            /** @description order: the confirmation of an order; delivery: a delivery note */
+                            kind: string;
+                            day: string;
+                            file: number;
+                            name: string;
+                            sentTo?: string;
+                            at: string;
+                        }[];
+                        /** @description on an accepted quote: what they said yes to */
+                        agreed?: {
+                            /** @description the optional lines they took, by number */
+                            chosen: number[];
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                        };
+                        /** @description the quote, the invoices or the cancellation that belong to it */
+                        related: {
+                            id: number;
+                            kind: string;
+                            step?: string;
+                            number?: string;
+                            state: string;
+                            partner?: number;
+                            /** @description who it is for */
+                            name: string;
+                            project?: number;
+                            title?: string;
+                            day: string;
+                            due?: string;
+                            /** @description euros, such as 1200.50 */
+                            net: number;
+                            /** @description euros, such as 1200.50 */
+                            gross: number;
+                            /** @description euros, such as 1200.50 */
+                            paid: number;
+                            sentAt?: string;
+                            /** @description how many reminders went out */
+                            reminded?: number;
+                            paidOn?: string;
+                            /** @description days it is overdue */
+                            late?: number;
+                            /** @description an accepted quote with something to choose: what they said yes to, with tax */
+                            agreed?: number;
+                            handed?: string;
+                            /** @description the last mail about it did not arrive: gone, full or refused */
+                            back?: string;
+                        }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -9871,8 +10481,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -10154,6 +10771,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -12494,8 +13113,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -12777,6 +13403,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -14914,6 +15542,18 @@ export interface operations {
                             due?: string;
                             urgent?: boolean;
                         }[];
+                        /** @description what to do when nothing waits for a yes: work nobody was billed for, or what helps when money will be missing */
+                        next?: {
+                            title: string;
+                            why: string;
+                            /** @description what the step is called; left out: nothing to do, it happens by itself */
+                            do?: string;
+                            /** @description where it is done */
+                            ref?: string;
+                            /** @description the project to bill, with billProject */
+                            project?: number;
+                            until?: string;
+                        };
                         /** @description nothing has happened here yet */
                         empty: boolean;
                     };
@@ -15540,8 +16180,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -15823,6 +16470,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -18372,8 +19021,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -18655,6 +19311,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -20944,8 +21602,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -21227,6 +21892,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -21447,8 +22114,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -21730,6 +22404,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -23409,8 +24085,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -23692,6 +24375,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -24869,8 +25554,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -25152,6 +25844,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -25412,8 +26106,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -25695,6 +26396,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */
@@ -25970,8 +26673,15 @@ export interface operations {
                         refers?: number;
                         /** @description the final invoice that accounts for this progress invoice */
                         merged?: number;
-                        /** @description the cancelled invoice this one stands in for; what was paid on that one counts here */
+                        /** @description the invoice this one stands in for; what was paid on that one counts here */
                         replaces?: number;
+                        /** @description the invoice that is cancelled once this draft goes out, because it takes its place */
+                        takes?: {
+                            id: number;
+                            number: string;
+                            /** @description the cancellation goes to the customer in the same mail */
+                            along?: boolean;
+                        };
                         title?: string;
                         day: string;
                         /** @description to be paid by; for a quote: good until */
@@ -26253,6 +26963,8 @@ export interface operations {
                             /** @description the last mail about it did not arrive: gone, full or refused */
                             back?: string;
                         }[];
+                        /** @description on an invoice that is being corrected: the draft that takes its place once it goes out */
+                        correction?: number;
                         /** @description days it is overdue */
                         late?: number;
                         /** @description booked hours that are billed with it */

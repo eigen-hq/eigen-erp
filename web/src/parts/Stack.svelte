@@ -1,14 +1,25 @@
 <script lang="ts">
   // The pile on the desk: everything that needs a yes, one at a time. What is
-  // done goes off the pile and the next one lies on top.
-  import { first, go, moves, t, type Data, type Proposal as P } from "@cell/app";
+  // done goes off the pile and the next one lies on top. An empty desk only
+  // says "all done" when it is: before that comes what else helps, with its step.
+  import { Doing, first, go, moves, t, type Data, type Proposal as P } from "@cell/app";
+  import Fault from "@cell/app/Fault.svelte";
   import Mascot from "@cell/ui/Mascot.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import Proposal from "@cell/app/Proposal.svelte";
   import { tick } from "svelte";
   import { fly } from "svelte/transition";
-  import { api, iconOf } from "../lib.ts";
-  let { read, name }: { read: Data<{ proposals: P[] }>; name: string } = $props();
+  import { api, iconOf, pageOf, type Today } from "../lib.ts";
+  let { read, name, next, rest = false }: { read: Data<{ proposals: P[] }>; name: string; next?: Today["next"]; rest?: boolean } = $props();
+  const doing = new Doing();
+  // The invoice comes onto this desk, where it is looked at and sent.
+  const bill = () =>
+    doing.do(async () => {
+      await api.billProject({ project: next!.project!, until: next!.until, offer: true });
+      await read.again();
+      await tick();
+      desk?.focus({ preventScroll: true });
+    }, true);
   const all = $derived(read.value?.proposals ?? []);
   let picked = $state(0), from = $state(1), desk = $state<HTMLElement>();
   const i = $derived(Math.max(0, all.findIndex((p) => p.id === picked)));
@@ -40,12 +51,23 @@
 </script>
 
 {#if !read.value}<div class="wait" style:height="340px"></div>
+{:else if !p && next}
+  <section class="card free" bind:this={desk} tabindex="-1">
+    <Mascot mood={next.do ? "neutral" : "happy"} size={64} look />
+    <div class="say">
+      <h2>{next.title}</h2>
+      <p>{next.why}</p>
+      {#if doing.fault}<Fault fault={doing.fault} small />{/if}
+    </div>
+    {#if next.do && next.project}<button class="b p l" disabled={doing.now} onclick={bill}><Icon name="files" size={14} />{next.do}</button>
+    {:else if next.do && next.ref}<a class="b p l" href={pageOf(next.ref)}>{next.do}</a>{/if}
+  </section>
 {:else if !p}
   <section class="card free" bind:this={desk} tabindex="-1">
     <Mascot mood="happy" size={64} look />
     <div>
       <h2>{t("Der Tisch ist leer.", "The desk is clear.")}</h2>
-      <p>{hour >= 16 || hour < 4 ? t(`Alles erledigt. Schönen Feierabend, ${first(name)}.`, `All done. Have a good evening, ${first(name)}.`) : t("Ich melde mich, sobald etwas ein Ja von dir braucht.", "I will let you know as soon as something needs your yes.")}</p>
+      <p>{rest ? t("Ein Ja brauche ich gerade nicht. Was nur du tun kannst, steht gleich darunter.", "I need no yes right now. What only you can do is right below.") : hour >= 16 || hour < 4 ? t(`Alles erledigt. Schönen Feierabend, ${first(name)}.`, `All done. Have a good evening, ${first(name)}.`) : t("Ich melde mich, sobald etwas ein Ja von dir braucht.", "I will let you know as soon as something needs your yes.")}</p>
     </div>
   </section>
 {:else}
@@ -139,8 +161,12 @@
     background: var(--ink) !important;
     color: var(--bg-page) !important;
   }
+  .say {
+    flex: 1 1 260px;
+  }
   .free {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 20px;
     padding: 28px;

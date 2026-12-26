@@ -15,9 +15,10 @@
   const d = $derived(now.value);
   // Asked without a sign-in, so the office learns whether people outside get here: customers open their papers that way.
   $effect(() => void (me.more.reached === false && fetch("/p/here", { credentials: "omit" }).catch(() => {})));
-  // The first sentence is the headline, the rest explains it.
-  const parts = $derived(/^(.+?[.!?])(?:\s+(?=[A-ZÄÖÜ0-9])(.*))?$/s.exec(d?.says ?? ""));
+  // The first sentence is the headline, the rest explains it. "29. Dezember" is no end of one.
+  const parts = $derived(/^(.+?(?<!\d)[.!?])(?:\s+(?=[A-ZÄÖÜ0-9])(.*))?$/s.exec(d?.says ?? ""));
 
+  const todo = $derived(d?.todo.filter((x) => x.ref !== "start") ?? []);
   const heaps = $derived(
     d
       ? [
@@ -44,8 +45,8 @@
       {#if parts?.[2]}<p class="lead">{parts[2]}</p>{/if}
     </header>
 
-    <Stack read={open} name={me.person.name} />
-    <Todo todo={d.todo.filter((x) => x.ref !== "start")} />
+    <Stack read={open} name={me.person.name} next={d.next} rest={todo.length > 0 || d.gaps.length > 0} />
+    <Todo {todo} />
     {#if d.gaps.length}
       <section class="card need gaps">
         <div><b>{t("Für Rechnungen und Erinnerungen fehlt noch etwas", "Something is missing for invoices and reminders")}</b><p class="t2">{d.gaps.map((g) => g.says).join(" ")}</p></div>
