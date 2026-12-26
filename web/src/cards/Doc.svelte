@@ -12,7 +12,7 @@
   const mail = $derived(p.op === "sendDocument" || p.op === "sendReminder" || !p.op);
   // On a phone what was assumed stands before the paper: nobody sends what they have not seen.
   let first = $state(false);
-  $effect(() => void (d.value?.assumed?.length && (first = true)));
+  $effect(() => void (d.value?.guessed?.length && (first = true)));
 </script>
 
 {#if d.value}

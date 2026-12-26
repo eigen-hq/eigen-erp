@@ -4034,6 +4034,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -4686,6 +4688,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -5208,6 +5212,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -5828,6 +5834,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -6349,6 +6357,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -7193,6 +7203,8 @@ export interface operations {
                             chosen?: number[];
                             /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                             assumed?: string[];
+                            /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                            guessed?: string[];
                             /** @description on a draft: the one sum they named for all of it */
                             said?: number;
                             /** @description when the customer was asked about a quote they had not answered */
@@ -8180,6 +8192,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -9135,6 +9149,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -9654,6 +9670,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -10171,6 +10189,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -10771,6 +10791,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -13472,6 +13494,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -16549,6 +16573,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -19356,6 +19382,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -21947,6 +21975,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -22469,6 +22499,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -24504,6 +24536,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -25983,6 +26017,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -26545,6 +26581,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
@@ -27122,6 +27160,8 @@ export interface operations {
                         chosen?: number[];
                         /** @description on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it */
                         assumed?: string[];
+                        /** @description on a draft: what was assumed at some time, also where somebody has said it since */
+                        guessed?: string[];
                         /** @description on a draft: the one sum they named for all of it */
                         said?: number;
                         /** @description when the customer was asked about a quote they had not answered */
