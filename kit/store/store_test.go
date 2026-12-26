@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"testing/fstest"
@@ -16,6 +17,61 @@ CREATE TABLE person (id INTEGER PRIMARY KEY, firm INTEGER NOT NULL REFERENCES fi
 CREATE TABLE link (a INTEGER NOT NULL, b INTEGER NOT NULL, UNIQUE (a, b));
 CREATE VIRTUAL TABLE x_find USING fts5(title, tokenize='trigram remove_diacritics 1');
 `)}}}
+
+// A step that waits goes with what it is about, comes back with it, and nothing of it is left once that is forgotten.
+func TestAStepGoesWithWhatItIsAbout(t *testing.T) {
+	d := open(t)
+	id := put(t, d, "firm", Set{"name": "Weg"})
+	ref := fmt.Sprintf("firm/%d", id)
+	card := put(t, d, "proposal", Set{"title": "Write to them", "input": "{}", "ref": ref, "at": Now()})
+	done := put(t, d, "proposal", Set{"title": "Called them", "input": "{}", "ref": ref, "state": "done", "at": Now()})
+	other := put(t, d, "proposal", Set{"title": "Write to others", "input": "{}", "ref": "firm/99", "at": Now()})
+	stands := func(lost bool, want ...string) {
+		t.Helper()
+		for i, c := range []int64{card, done, other} {
+			if s := one[string](t, d, `SELECT coalesce((SELECT state FROM proposal WHERE id=?), 'deleted')`, c); s != want[i] {
+				t.Errorf("step %d is %s, not %s", i+1, s, want[i])
+			}
+		}
+		if is, err := d.Lost(t.Context(), ref); err != nil || is != lost {
+			t.Error("lost:", is, err)
+		}
+	}
+	ctx, a := act(t.Context(), "delete")
+	if err := d.Delete(ctx, "firm", id); err != nil {
+		t.Fatal(err)
+	}
+	stands(true, "gone", "done", "open")
+	ctx, _ = act(t.Context(), "undo")
+	if _, err := d.Undo(ctx, a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	stands(false, "open", "done", "open")
+	if _, err := d.Erase(t.Context(), Gone{Rows: map[string][]int64{"firm": {id}}}); err != nil {
+		t.Fatal(err)
+	}
+	stands(true, "deleted", "deleted", "open")
+	if n := one[int](t, d, `SELECT count(*) FROM kit_change WHERE coalesce(before,'')||coalesce(after,'') LIKE '%them%'`); n != 0 {
+		t.Error("the log still says what was in the steps", n)
+	}
+
+	// What was left behind before this went by itself goes with the update.
+	id = put(t, d, "firm", Set{"name": "Früher"})
+	if err := d.Delete(t.Context(), "firm", id); err != nil {
+		t.Fatal(err)
+	}
+	left := put(t, d, "proposal", Set{"title": "Write to them", "input": "{}", "ref": fmt.Sprintf("firm/%d", id), "at": Now()})
+	if _, _, err := d.Exec(t.Context(), `DELETE FROM kit_migration WHERE name='008_stranded.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.migrate(t.Context(), []Part{{Name: "kit", FS: own}}); err != nil {
+		t.Fatal(err)
+	}
+	if s := one[string](t, d, `SELECT state FROM proposal WHERE id=?`, left); s != "gone" {
+		t.Error("a step left behind is", s)
+	}
+	stands(true, "deleted", "deleted", "open")
+}
 
 type firm struct {
 	ID   int64    `json:"id"`

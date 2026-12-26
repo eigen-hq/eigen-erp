@@ -5,7 +5,7 @@
   import { day, daysTo, Doing, month, num, t, tell } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, fullDay, onDay, OnDay, plural, type Out } from "../lib.ts";
+  import { api, exact, fullDay, may, onDay, OnDay, plural, type Out } from "../lib.ts";
   import TaxPay from "./TaxPay.svelte";
   import VatLines from "./VatLines.svelte";
   import VatWays from "./VatWays.svelte";
@@ -51,8 +51,8 @@
   {#if v.self && v.missing}<p class="note"><Icon name="info" size={14} />{t(`${plural(v.missing, ["Sache ist", "Sachen sind"], ["", ""])} noch offen und ${v.missing === 1 ? "kann" : "können"} die Summe ändern.`, `${plural(v.missing, ["", ""], ["thing is", "things are"])} still open and may change the sum.`)}</p>{/if}
   {#each v.ahead ? [] : v.notes as n (n)}<p class="note"><Icon name="info" size={14} />{n}</p>{/each}
 
-  {#if v.pay && (v.pay.ref || v.pay.debit)}<TaxPay {v} pay={v.pay} />{/if}
-  {#if v.self && v.handed}
+  {#if !may.change}<!-- only to look at -->{:else if v.pay && (v.pay.ref || v.pay.debit)}<TaxPay {v} pay={v.pay} />{/if}
+  {#if !may.change}<!-- only to look at -->{:else if v.self && v.handed}
     <div class="acts"><button class="b p" disabled={doing.now} onclick={filed}><Icon name="check" size={14} />{t("Ist schon gemeldet", "It is reported already")}</button></div>
     <details><summary>{t("Doch selbst melden", "Report it yourselves after all")}</summary><VatWays {v} /></details>
   {:else if v.self && v.state !== "filed"}<VatWays {v} {last} {before} {since} {ask} />{/if}
@@ -60,7 +60,7 @@
   {#if v.lines.length && !v.ahead}
     <details><summary>{t("Die Zahlen im Einzelnen, auch zum Abtippen", "The numbers one by one, also for typing")}</summary><VatLines {v} /></details>
   {/if}
-  {#if (!v.self || v.state === "filed") && !v.ahead}<details><summary>{v.self ? t("Datei noch einmal laden", "Get the file again") : t("Doch selbst melden", "Report it yourselves after all")}</summary><VatWays {v} /></details>{/if}
+  {#if (!v.self || v.state === "filed") && !v.ahead && may.change}<details><summary>{v.self ? t("Datei noch einmal laden", "Get the file again") : t("Doch selbst melden", "Report it yourselves after all")}</summary><VatWays {v} /></details>{/if}
 
   {#if eu.length && v.self}
     <div class="eu">

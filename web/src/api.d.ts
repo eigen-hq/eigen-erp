@@ -664,6 +664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/doElsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do it in another app
+         * @description Does what waits in another of the company's apps, once the person said yes to that app's question. Not for an AI: the words on its card are the other app's own; useOtherApp prepares it.
+         */
+        post: operations["doElsewhere"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dropCalendarAddress": {
         parameters: {
             query?: never;
@@ -1554,8 +1574,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Who keeps the books
-         * @description Who can open this app, and who of them keeps the books and sees everything. The others hand in receipts and trips of their own and see only those.
+         * Who sees what
+         * @description Who can open this app and what they may do: keep the books (see and change everything), look at everything without changing it, or hand in receipts and trips of their own and see only those.
          */
         post: operations["listKeepers"];
         delete?: never;
@@ -1918,26 +1938,6 @@ export interface paths {
          * @description Two entries are the same company or person: everything of the second goes to the first.
          */
         post: operations["mergePartners"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/nameKeepers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Name who keeps the books
-         * @description Names who keeps the books: they see and do everything here, the company's money and everyone's trips included. Name all of them, also those who do already (listKeepers). Only when the person asks for exactly that.
-         */
-        post: operations["nameKeepers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2558,6 +2558,26 @@ export interface paths {
          * @description Notes that a person carried out prepared transfers at the bank, so nobody does it twice. Only when they said so. Where bank statements come in, nothing counts as paid by that: the statement tells. Where none ever came, their word counts, and paid says so.
          */
         post: operations["sentPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setAccess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set who sees what
+         * @description Says what one person may do here: change (keep the books: everything, the company's money and everyone's trips included), look (see all of that and change nothing, right for a tax advisor or an auditor) or own (only their own receipts and trips). They have to be able to open the app already (listKeepers); the platform invites people. Only when the person asks for exactly that.
+         */
+        post: operations["setAccess"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12181,6 +12201,65 @@ export interface operations {
             };
         };
     };
+    doElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description that app's tool, such as erp_sendDocument */
+                    tool: string;
+                    input?: {
+                        [key: string]: unknown;
+                    };
+                    /** @description that app, as people know it */
+                    app: string;
+                    /** @description where to look at it there */
+                    url?: string;
+                    /** @description what they read before they say yes, such as the mail that goes out */
+                    text?: string;
+                    /** @description whose step it is: the other app asked them, and does it as them */
+                    sub: string;
+                    /** @description the language it was asked in: in another one the question would read differently */
+                    lang?: string;
+                    /** @description that app's question, which their yes answers */
+                    asks: {
+                        /** @description the question, in that app's words */
+                        says: string;
+                        key: string;
+                        state?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        app: string;
+                        answer?: unknown;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
     dropCalendarAddress: {
         parameters: {
             query?: never;
@@ -17571,8 +17650,10 @@ export interface operations {
                             mail?: string;
                             /** @description runs the cell and so always keeps the books */
                             admin?: boolean;
-                            /** @description sees and does everything here; false: only receipts and trips of their own */
+                            /** @description sees and does everything here */
                             keeps: boolean;
+                            /** @description sees everything here and changes nothing. Neither of the two: only receipts and trips of their own */
+                            looks: boolean;
                         }[];
                     };
                 };
@@ -18866,52 +18947,6 @@ export interface operations {
                         note?: string;
                         gone?: boolean;
                         at: string;
-                    };
-                };
-            };
-            /** @description It did not work: what happened, why and what helps. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Fault"];
-                };
-            };
-        };
-    };
-    nameKeepers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description who keeps the books from now on, by id, name or mail address; the admins always do. The list replaces the one before */
-                    people: string[];
-                };
-            };
-        };
-        responses: {
-            /** @description Done. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        people: {
-                            id: string;
-                            name: string;
-                            mail?: string;
-                            /** @description runs the cell and so always keeps the books */
-                            admin?: boolean;
-                            /** @description sees and does everything here; false: only receipts and trips of their own */
-                            keeps: boolean;
-                        }[];
                     };
                 };
             };
@@ -22903,6 +22938,56 @@ export interface operations {
                     "application/json": {
                         /** @description they count as paid now, because no bank statement ever came in that could tell */
                         paid: boolean;
+                    };
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    setAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description by id, name or mail address, from listKeepers */
+                    person: string;
+                    /** @description change: they keep the books, see and do everything here; look: they see everything and change nothing, right for a tax advisor; own: only receipts and trips of their own */
+                    may: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: {
+                            id: string;
+                            name: string;
+                            mail?: string;
+                            /** @description runs the cell and so always keeps the books */
+                            admin?: boolean;
+                            /** @description sees and does everything here */
+                            keeps: boolean;
+                            /** @description sees everything here and changes nothing. Neither of the two: only receipts and trips of their own */
+                            looks: boolean;
+                        }[];
                     };
                 };
             };

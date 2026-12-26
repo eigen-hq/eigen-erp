@@ -51,6 +51,7 @@ type howtoFacts struct {
 	Advisor   [3]string            `json:"advisor"`
 	Admins    []string             `json:"admins"`
 	Keepers   []string             `json:"keepers"`
+	Readers   []string             `json:"readers,omitempty"`
 	Model     bool                 `json:"model"`
 	Mailboxes []string             `json:"mailboxes"`
 	Answers   string               `json:"answers,omitempty"`
@@ -75,6 +76,7 @@ var howtoNames = []struct {
 	{"advisor", text("Steuerberatung", "the tax advisor")},
 	{"admins", text("Verwaltung des Programms", "who runs the app")},
 	{"keepers", text("Wer die Bücher führt", "who keeps the books")},
+	{"readers", text("Wer die Bücher nur ansieht", "who only looks at the books")},
 	{"url", text("Adresse des Programms", "the app's address")},
 	{"model", text("Lesen durch KI", "reading by AI")},
 	{"alone", text("Was ohne Rückfrage hinausgeht", "what goes out without asking")},
@@ -217,6 +219,8 @@ func (b *Books) howtoFacts(ctx context.Context, c Company, last howtoFacts) (how
 			f.Admins = append(f.Admins, p.Name)
 		} else if p.Keeps {
 			f.Keepers = append(f.Keepers, p.Name)
+		} else if p.Looks {
+			f.Readers = append(f.Readers, p.Name)
 		}
 	}
 	boxes := b.pretend
@@ -303,7 +307,7 @@ func (b *Books) writeHowto(ctx context.Context, c Company) error {
 	h.Small, h.Every, h.Later, h.Paid = c.Tax.Small, c.Tax.Every, c.Tax.Later, c.Tax.Paid
 	h.Start = strings.Fields(monthName(fmt.Sprintf("2026-%02d", f.Start), "de"))[0]
 	h.Advisor = paper.HowtoAdvisor{Name: c.Advisor.Name, Email: c.Advisor.Email, Chart: string(c.Advisor.Chart)}
-	h.Admins, h.Keepers, h.Model, h.Mailboxes, h.Answers, h.Accounts, h.Hours = f.Admins, f.Keepers, f.Model, f.Mailboxes, f.Answers, f.Accounts, f.Hours
+	h.Admins, h.Keepers, h.Readers, h.Model, h.Mailboxes, h.Answers, h.Accounts, h.Hours = f.Admins, f.Keepers, f.Readers, f.Model, f.Mailboxes, f.Answers, f.Accounts, f.Hours
 	h.Invoice, h.Quote, h.XRechnung = c.Numbers.Invoice, c.Numbers.Quote, c.Terms.Format == "xrechnung"
 	h.Contracts, h.Remind, h.Ask, h.Months = c.Alone.Contracts, c.Alone.Reminders, c.Alone.Quotes, c.Alone.Months
 	for _, r := range c.Reminders {

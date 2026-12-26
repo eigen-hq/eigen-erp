@@ -92,23 +92,29 @@ func (t Table) With(h Head, cols Columns, lang string) List {
 				}
 			}
 		}
-		if c.Kind != Number && c.Kind != Money && c.Kind != Day {
+		if c.Kind != Number && c.Kind != Money && c.Kind != Day && c.Kind != Since {
 			continue
 		}
 		for _, j := range h.Of[c.Field] {
-			var vs []string
+			var vs, all []string
 			for i := h.Row + 1; i < len(t.Rows); i++ {
-				if v := r.cell(i, j); v != "" && !r.real(i, j) {
-					vs = append(vs, v)
+				if v := r.cell(i, j); v != "" {
+					if all = append(all, v); !r.real(i, j) {
+						vs = append(vs, v)
+					}
 				}
 			}
 			w, number, day := writing(vs, lang, c.Kind)
 			r.writes[j] = w
-			if n, ok := w.Number(number); ok && c.Kind != Day {
+			days := c.Kind == Day || c.Kind == Since
+			if n, ok := w.Number(number); ok && !days {
 				l.Notes = append(l.Notes, asNumber(r.name(h, j), number, n))
 			}
-			if d, ok := w.Day(day); ok && c.Kind == Day {
+			if d, ok := w.Day(day); ok && days {
 				l.Notes = append(l.Notes, asDay(r.name(h, j), day, d))
+			}
+			if said, d, ok := w.roughest(all); ok && c.Kind == Since {
+				l.Notes = append(l.Notes, asSince(r.name(h, j), said, d))
 			}
 		}
 	}
@@ -165,7 +171,7 @@ func (x Row) can(c Column) (ok bool) {
 		_, ok = x.Number(c.Field)
 	case Money:
 		_, ok = x.Cents(c.Field)
-	case Day:
+	case Day, Since:
 		_, ok = x.Day(c.Field)
 	case YesNo:
 		_, ok = x.YesNo(c.Field)
@@ -284,7 +290,12 @@ func (x Row) Cents(field string) (n int64, ok bool) {
 
 // Day is a day as 2026-03-31.
 func (x Row) Day(field string) (day string, ok bool) {
-	return first(x, field, func(v string, _ bool, w Writing) (string, bool) { return w.Day(v) })
+	return first(x, field, func(v string, _ bool, w Writing) (string, bool) {
+		if day, ok := w.Day(v); ok || x.l.kinds[field].Kind != Since {
+			return day, ok
+		}
+		return rough(v)
+	})
 }
 
 // YesNo is what a field says to a question.
@@ -305,6 +316,14 @@ func asDay(column, said, day string) words.T {
 	return words.T{
 		De: "In „" + column + "“ habe ich " + said + " als " + t.Format("2.1.2006") + " gelesen, also den Tag vor dem Monat.",
 		En: "In \"" + column + "\" I read " + said + " as " + t.Format("2 January 2006") + ", the day before the month.",
+	}
+}
+
+func asSince(column, said, day string) words.T {
+	t, _ := time.Parse(time.DateOnly, day)
+	return words.T{
+		De: "In „" + column + "“ steht nicht überall ein Tag. " + said + " habe ich als " + t.Format("2.1.2006") + " genommen.",
+		En: "\"" + column + "\" does not always name a day. I took " + said + " as " + t.Format("2 January 2006") + ".",
 	}
 }
 

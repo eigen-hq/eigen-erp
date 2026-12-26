@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -254,4 +255,15 @@ func (d *DB) Update(ctx context.Context, table string, id int64, s Set) error {
 func (d *DB) Delete(ctx context.Context, table string, id int64) error {
 	_, _, err := d.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE id=?`, table), id)
 	return err
+}
+
+// Lost says whether a thing such as company/12 was here and is gone. What stands before the number is its table;
+// anything else, such as evening/mara, is no row and never lost.
+func (d *DB) Lost(ctx context.Context, ref string) (bool, error) {
+	t, n, _ := strings.Cut(ref, "/")
+	id, err := strconv.ParseInt(n, 10, 64)
+	if err != nil {
+		return false, nil
+	}
+	return One[bool](ctx, d, `SELECT coalesce((SELECT kind='d' FROM kit_change WHERE tbl=? AND rid=? ORDER BY id DESC LIMIT 1), 0)`, t, id)
 }

@@ -20,6 +20,7 @@ const (
 	Number Kind = "number"
 	Money  Kind = "money"
 	Day    Kind = "day"
+	Since  Kind = "since" // a day of which people often know only the year or the month: its first one counts
 	Web    Kind = "web"
 	YesNo  Kind = "yes/no"
 )

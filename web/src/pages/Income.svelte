@@ -7,7 +7,7 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { about, api, days, plural, type Row } from "../lib.ts";
+  import { about, api, days, may, plural, type Row } from "../lib.ts";
   import Excel from "../parts/Excel.svelte";
   import Lanes, { type Lane } from "../parts/Lanes.svelte";
   import Papers from "../parts/Papers.svelte";
@@ -65,16 +65,17 @@
       {:else if all.some((p) => p.kind === "invoice" && p.state !== "draft")}{t("Alle Rechnungen sind bezahlt.", "Every invoice is paid.")}
       {:else}{t("Hier kommt das Geld herein.", "This is where money comes in.")}{/if}
     </h1>
-    {#if late.length}<p class="lead">{t(`Davon sind ${about(sum(late))} überfällig. Ich erinnere daran, sobald du Ja sagst.`, `${about(sum(late))} of it is overdue. I will send reminders as soon as you say yes.`)}</p>
+    {#if late.length}<p class="lead">{t(`Davon sind ${about(sum(late))} überfällig.`, `${about(sum(late))} of it is overdue.`)}{#if may.change}{" "}{t("Ich erinnere daran, sobald du Ja sagst.", "I will send reminders as soon as you say yes.")}{/if}</p>
     {:else if open.length}<p class="lead">{t("Alle sind noch in der Zeit.", "All of them are still on time.")}</p>{/if}
-    <div class="acts">
+    {#if may.change}<div class="acts">
       <button class="b p l" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button>
       <button class="b l" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>
       {#if all.length}<Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Offene Rechnungen mitbringen", "Bring open invoices along"), hint: t("Eine Liste aus dem Programm von vorher.", "A list from the program before."), press: () => void go("/bring") }]}><Icon name="dots" size={16} /></Menu>{/if}
-    </div>
+    </div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="320px"></div>
+  {:else if !all.length && !may.change}<section class="card"><Empty mood="think" title={t("Noch keine Rechnung.", "No invoice yet.")} text={t("Sobald eine geschrieben ist, steht sie hier.", "Once one is written, it is here.")} /></section>
   {:else if !all.length}
     <section class="card"><Empty mood="hello" title={t("Schreib deine erste Rechnung.", "Write your first invoice.")} text={t("Sag mir einfach, was du für wen gemacht hast. Oder fang mit einem leeren Blatt an.", "Just tell me what you did for whom. Or start with an empty sheet.")}><a class="b" href="/bring">{t("Offene Rechnungen mitbringen", "Bring open invoices along")}</a></Empty></section>
   {:else}

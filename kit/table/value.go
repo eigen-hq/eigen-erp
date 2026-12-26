@@ -203,6 +203,10 @@ var (
 	slashDay = regexp.MustCompile(`^(\d{1,2})\s?([./-])\s?(\d{1,2})\s?[./-]\s?(\d{4}|\d{2})$`)
 	dayWord  = regexp.MustCompile(`^(\d{1,2})(?:\.|st|nd|rd|th)?[\s-]*(\p{L}{3,9})\.?,?[\s-]*(\d{4}|\d{2})$`)
 	wordDay  = regexp.MustCompile(`^(\p{L}{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$`)
+	onlyYear = regexp.MustCompile(`^((?:19|20)\d\d)$`)
+	yearly   = regexp.MustCompile(`^(\d{1,2})\s?[./-]\s?((?:19|20)\d\d)$|^((?:19|20)\d\d)[./-](\d{1,2})$`)
+	monthly  = regexp.MustCompile(`^(\p{L}{3,9})\.?,?\s+((?:19|20)\d\d)$`)
+	about    = regexp.MustCompile(`(?i)^(?:(?:schon )?seit|ab|since|from|ca\.?|circa|etwa|about|around|anfang|early)\s+`)
 	serial   = regexp.MustCompile(`^([1-7]\d{4})(?:[.,]\d+)?$`)
 	weekday  = regexp.MustCompile(`(?i)^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|sat|sun|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|sonnabend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b[.,]*\s*`)
 	hour     = regexp.MustCompile(`(\d)(?:T|,?\s+(?:um\s+)?)\d{1,2}:\d{2}.*$`)
@@ -247,6 +251,37 @@ func (w Writing) Day(s string) (string, bool) {
 		return time.Date(1899, 12, 30+atoi(g[1]), 0, 0, 0, 0, time.UTC).Format(time.DateOnly), true
 	}
 	return "", false
+}
+
+// rough reads what names no day, such as "seit 2021", 03/2026 or März 2026, as the first day of it.
+func rough(s string) (string, bool) {
+	s = about.ReplaceAllString(about.ReplaceAllString(clean(s), ""), "") // "seit ca. 2019"
+	if g := onlyYear.FindStringSubmatch(s); g != nil {
+		return date(atoi(g[1]), 1, 1)
+	}
+	if g := yearly.FindStringSubmatch(s); g != nil {
+		return date(atoi(g[2]+g[3]), atoi(g[1]+g[4]), 1)
+	}
+	if g := monthly.FindStringSubmatch(s); g != nil {
+		return date(atoi(g[2]), months[Fold(g[1])[:3]], 1)
+	}
+	return "", false
+}
+
+// roughest is a value that names no day, for the note that says how it was read: a year before a month.
+func (w Writing) roughest(vs []string) (said, day string, ok bool) {
+	for _, v := range vs {
+		if _, exact := w.Day(v); exact {
+			continue
+		}
+		if d, some := rough(v); some && (!ok || onlyYear.MatchString(v)) {
+			said, day, ok = v, d, true
+			if onlyYear.MatchString(v) {
+				break
+			}
+		}
+	}
+	return said, day, ok
 }
 
 // year puts 26 into 2026 and 79 into 1979: up to ten years from now, else in the last century.

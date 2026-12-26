@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -100,8 +101,12 @@ const filed = `SELECT EXISTS (SELECT 1 FROM expense WHERE file=?1) OR EXISTS (SE
 // MayFile keeps to a person what they gave to nobody but the agent, in a talk of their own. What is part
 // of the books is the company's: whoever may open the app sees it.
 func (b *Books) MayFile(ctx context.Context, f files.File) error {
-	if !b.Keeps(ctx) {
+	if !b.Sees(ctx) {
 		return b.mayStaffOpen(ctx, f)
+	}
+	if ext := strings.ToLower(filepath.Ext(f.Name)); (ext == ".eml" || ext == ".msg") && !b.Keeps(ctx) {
+		return fault.New(403, "looks-only", "Diese Datei ist eine Mail. | Darin kann der Link stehen, mit dem ein Kunde zusagt, deshalb öffnen sie nur die, die die Bücher führen. | Frag dort nach, was darin steht.",
+			"This file is a mail. | The link a customer says yes with may be in it, so only those who keep the books open it. | Ask them what it says.")
 	}
 	me := who.From(ctx).Sub
 	if f.By == "" || me == "" || f.By == me {
@@ -194,6 +199,16 @@ func (b *Books) companyBack(ctx context.Context, act int64) error {
 			if name = was.Name; name == "" {
 				continue
 			}
+		}
+		if name == keepersKey || name == othersKey {
+			if !who.From(ctx).Admin { // the operation it was done with may be gone, and with it what it asked for
+				return b.adminsOnly(ctx, text("Es zurückzunehmen ändert, wer die Bücher sieht.", "Taking it back changes who sees the books."))
+			}
+			if byAI(ctx) {
+				return fault.New(403, "person-undoes", "Das nimmt nur ein Mensch zurück. | Danach sieht jemand anderes die Bücher als jetzt. | Stell es in den Einstellungen unter „Wer was sieht“ um.",
+					"Only a person takes this back. | Somebody else would see the books than now. | Change it in the settings, under “Who sees what”.")
+			}
+			continue
 		}
 		var v any
 		if x.Kind == "i" { // before it there was only what is usual

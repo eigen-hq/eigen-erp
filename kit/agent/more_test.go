@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,6 +70,34 @@ func TestTalk(t *testing.T) {
 }
 
 // TestProof: what a rule can tell about the numbers in an answer.
+// TestTalkKnowsItsCards: a person says yes on the card itself, and what is said next is not that it still waits.
+func TestTalkKnowsItsCards(t *testing.T) {
+	b := newBench(t)
+	me := as(t.Context(), "ida")
+	talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
+	b.must(err)
+	card := func(state string) int64 {
+		id, err := b.R.DB.Insert(me, "proposal", store.Set{"kind": "x", "title": "{}", "state": state, "at": store.Now()})
+		b.must(err)
+		return id
+	}
+	done, open := card("done"), card("open")
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Schreib allen."}}))
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "assistant", Text: "Die Mail wartet auf dein Ja."}, Cards: []int64{done, open, 999}}))
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Ist sie raus?"}}))
+	b.model.say = []any{"Ja."}
+	b.must(b.turn(me, talk, who.From(me), ""))
+	want := fmt.Sprintf("card %d: they said yes, it is done; card %d: waits for their yes; card 999: deleted.", done, open)
+	if got := b.model.got[0]; !strings.Contains(got, want) {
+		t.Errorf("what it was told: %s", got[max(0, len(got)-600):])
+	}
+	turns, err := b.turns(me, talk)
+	b.must(err)
+	if turns[2].Text != "Ist sie raus?" {
+		t.Errorf("the person reads what was meant for the model: %q", turns[2].Text)
+	}
+}
+
 func TestProof(t *testing.T) {
 	const good = "NL91 ABNA 0417 1643 00"
 	given := []ai.Msg{

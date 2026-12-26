@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,7 +15,14 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/eigen-hq/eigen-kit/agent"
+	"github.com/eigen-hq/eigen-kit/cell"
+	"github.com/eigen-hq/eigen-kit/desk"
+	"github.com/eigen-hq/eigen-kit/fault"
+	"github.com/eigen-hq/eigen-kit/op"
 	"github.com/eigen-hq/eigen-kit/store"
+	"github.com/eigen-hq/eigen-kit/who"
+	"github.com/eigen-hq/eigen-kit/words"
 )
 
 // asking is a model that calls other apps' tools one after another, and keeps what it was sent.
@@ -34,6 +43,47 @@ func (a *asking) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(b) + "\n\ndata: [DONE]\n\n")), Request: r}, nil
 }
 
+// gateway stands for the platform's: the other app's tools with its name in front, for everybody. asks: it lets
+// that app's questions through to who can ask the person.
+func gateway(t *testing.T, there *Kit, asks bool) (*mcp.Server, *cell.Cell) {
+	t.Helper()
+	ctx := t.Context()
+	ts := httptest.NewServer(there.Handler())
+	t.Cleanup(ts.Close)
+	dial := func(o *mcp.ClientOptions) *mcp.ClientSession {
+		c, err := mcp.NewClient(&mcp.Implementation{Name: "gateway", Version: "1"}, o).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL + "/mcp", DisableStandaloneSSE: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	c := dial(nil)
+	asking := dial(&mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}}}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
+	gate := mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil)
+	for tool, err := range c.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := *tool
+		x.Name = "notes_" + tool.Name
+		gate.AddTool(&x, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if can := r.ClientCapabilities(); asks && can != nil && can.Elicitation != nil {
+				return asking.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: r.Params.Arguments, InputResponses: r.Params.InputResponses, RequestState: r.Params.RequestState})
+			}
+			return c.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: r.Params.Arguments})
+		})
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gate }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"access_token":"t","expires_in":300}`)
+	})
+	gs := httptest.NewServer(mux)
+	t.Cleanup(gs.Close)
+	return gate, &cell.Cell{Tools: gs.URL + "/mcp", TokenURL: gs.URL + "/token", Token: func(context.Context, string) (string, error) { return "mine", nil }}
+}
+
 // One app's agent works in another as the person, and what leaves the house there waits there.
 func TestOtherApps(t *testing.T) {
 	ctx := t.Context()
@@ -45,26 +95,8 @@ func TestOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer there.DB.Close()
-	ts := httptest.NewServer(there.Handler())
-	defer ts.Close()
-
-	// The gateway: the other app's tools and those of a wiki that is none of ours, each with its app in front.
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "gateway", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL + "/mcp", DisableStandaloneSSE: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	gate := mcp.NewServer(&mcp.Implementation{Name: "gateway", Version: "1"}, nil)
-	for tool, err := range c.Tools(ctx, nil) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		x := *tool
-		x.Name = "notes_" + tool.Name
-		gate.AddTool(&x, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return c.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: r.Params.Arguments})
-		})
-	}
+	// Beside it a wiki that is none of ours. This gateway is one that knows no questions.
+	gate, via := gateway(t, there, false)
 	say := func(text string, n *int) mcp.ToolHandler {
 		return func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			*n++
@@ -74,13 +106,6 @@ func TestOtherApps(t *testing.T) {
 	read := 0
 	gate.AddTool(&mcp.Tool{Name: "wiki_readPage", Description: "Reads a page. And more.", InputSchema: map[string]any{"type": "object"}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, Title: "Read a page"}}, say("Plain words.", &read))
 	gate.AddTool(&mcp.Tool{Name: "wiki_deletePage", Description: "Deletes a page.", InputSchema: map[string]any{"type": "object"}}, say("Gone.", &deleted))
-	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gate }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
-	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"access_token":"t","expires_in":300}`)
-	})
-	gs := httptest.NewServer(mux)
-	defer gs.Close()
 
 	model := &asking{calls: []string{
 		`{"tool":"notes_addNote","input":{"text":"Von drüben"}}`,
@@ -97,8 +122,7 @@ func TestOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer k.DB.Close()
-	k.Cell.Tools, k.Cell.TokenURL = gs.URL+"/mcp", gs.URL+"/token"
-	k.Cell.Token = func(context.Context, string) (string, error) { return "mine", nil }
+	k.Cell.Tools, k.Cell.TokenURL, k.Cell.Token = via.Tools, via.TokenURL, via.Token
 	s := httptest.NewServer(k.Handler())
 	defer s.Close()
 	call := func(name, in string, out any) {
@@ -186,4 +210,164 @@ func TestOtherApps(t *testing.T) {
 			t.Errorf("answer %d lacks %q: %s", i, x, answers[i])
 		}
 	}
+}
+
+// What another app wants a yes for lies here, in its words, and one yes here does it there: in words as on the
+// card. What was changed there since comes back as it is now, and nothing goes out.
+func TestOneYesForAnotherApp(t *testing.T) {
+	ctx := t.Context()
+	var sent []string
+	shop := notes(new(int))
+	shop.Title = "Eigen Notes"
+	setup := shop.Setup
+	shop.Setup = func(k *Kit) error {
+		type in struct {
+			ID int64 `json:"id"`
+		}
+		text := func(ctx context.Context, id int64) string {
+			n, _ := store.One[note](ctx, k.DB, `SELECT * FROM note WHERE id = ?`, id)
+			return n.Text
+		}
+		op.Add(k.R, op.Op{Name: "mailNote", Kind: op.Reach, Lasting: "It is out.", Title: words.T{De: "Notiz gemailt", En: "Mailed a note"}, About: "Mails a note."},
+			func(ctx context.Context, in in) (note, error) {
+				sent = append(sent, text(ctx, in.ID))
+				return note{ID: in.ID}, nil
+			},
+			op.Card(func(ctx context.Context, in in) (string, string) {
+				return "Mail „" + text(ctx, in.ID) + "“ to Ben", ""
+			}),
+			op.Reads(func(context.Context, in) string { return "Hello Ben,\n\nhere it is." }))
+		return setup(k)
+	}
+	there, err := New(ctx, shop, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer there.DB.Close()
+	_, via := gateway(t, there, true)
+
+	model := &teller{}
+	mine := notes(new(int))
+	mine.DemoModel = func(*Kit) http.RoundTripper { return model }
+	k, err := New(ctx, mine, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	k.Cell.Tools, k.Cell.TokenURL, k.Cell.Token = via.Tools, via.TokenURL, via.Token
+	me := who.With(ctx, who.Person{Sub: "ann", Via: who.Page, Lang: "en"})
+	run := func(name string, in map[string]any, out any) error {
+		raw, _ := json.Marshal(in)
+		got, err := k.R.Run(me, name, raw)
+		if err == nil {
+			raw, _ = json.Marshal(got)
+			err = json.Unmarshal(raw, out)
+		}
+		return err
+	}
+	var talk struct {
+		Talk    struct{ ID int64 }
+		Running bool
+	}
+	say := func(text string) {
+		t.Helper()
+		err := run("say", map[string]any{"text": text, "talk": talk.Talk.ID}, &talk)
+		for talk.Running = true; err == nil && talk.Running; time.Sleep(10 * time.Millisecond) {
+			err = run("getTalk", map[string]any{"talk": talk.Talk.ID}, &talk)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cards := func(state string) []desk.Proposal {
+		t.Helper()
+		var l struct{ Proposals []desk.Proposal }
+		if err := run("listProposals", map[string]any{"state": state}, &l); err != nil {
+			t.Fatal(err)
+		}
+		return l.Proposals
+	}
+
+	model.next = []string{`useOtherApp {"tool":"notes_addNote","input":{"text":"Milk"}}`, `useOtherApp {"tool":"notes_mailNote","input":{"id":1}}`, `useOtherApp {"tool":"notes_mailNote","input":{"id":1}}`}
+	say("Mail Ben the note about milk")
+	open := cards("open")
+	if len(open) != 1 || open[0].Title != "Mail „Milk“ to Ben" || !strings.Contains(string(open[0].Input), "here it is.") || len(sent) != 0 {
+		t.Fatalf("%+v, sent %v", open, sent)
+	}
+	if n, _ := store.One[int](ctx, there.DB, `SELECT count(*) FROM proposal`); n != 0 {
+		t.Errorf("%d cards wait over there too", n)
+	}
+
+	// Their yes is to what stands on the card. It was changed since.
+	if err := there.DB.Update(ctx, "note", 1, store.Set{"text": "Oats"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("acceptProposal", map[string]any{"id": open[0].ID}, new(any)); fault.Of(err).Code != "asks-anew" || len(sent) != 0 {
+		t.Fatalf("%v, sent %v", err, sent)
+	}
+	if open = cards("open"); len(open) != 1 || open[0].Title != "Mail „Oats“ to Ben" {
+		t.Fatalf("%+v", open)
+	}
+
+	// A yes in words is one too.
+	model.next = []string{fmt.Sprintf(`getProposal {"id":%d}`, open[0].ID)}
+	say("Show me again")
+	model.next = []string{fmt.Sprintf(`acceptProposal {"id":%d,"title":"Mail „Oats“ to Ben"}`, open[0].ID)}
+	say("Yes")
+	if len(sent) != 1 || sent[0] != "Oats" || len(cards("open")) != 0 || len(cards("done")) != 1 {
+		t.Errorf("sent %v, open %+v; it heard %s", sent, cards("open"), model.heard)
+	}
+	// It went out, and the answer got lost on the way. Nobody is told that nothing happened, and once more is
+	// not twice.
+	model.next = []string{`useOtherApp {"tool":"notes_mailNote","input":{"id":1}}`}
+	say("And once more")
+	open = cards("open")
+	k.Cell.HTTP = &http.Client{Transport: deaf{"tools/call"}}
+	if err := run("acceptProposal", map[string]any{"id": open[0].ID}, new(any)); fault.Of(err).Code != "not-sure" || len(sent) != 2 {
+		t.Errorf("%v, sent %v", err, sent)
+	}
+	k.Cell.HTTP = nil
+	if err := run("acceptProposal", map[string]any{"id": open[0].ID}, new(any)); err != nil || len(sent) != 2 || len(cards("done")) != 2 {
+		t.Errorf("%v, sent %v", err, sent)
+	}
+	// No AI writes the words on such a card by itself.
+	if k.R.Tool(who.As(me, who.Chat), agent.StepThere) != nil {
+		t.Error("an AI can lay a card in another app's name")
+	}
+}
+
+// deaf sends what it is given, and never hears the answer to one kind of call.
+type deaf struct{ to string }
+
+func (d deaf) RoundTrip(r *http.Request) (*http.Response, error) {
+	raw := []byte{}
+	if r.Body != nil {
+		raw, _ = io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+	}
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && bytes.Contains(raw, []byte(d.to)) {
+		_ = res.Body.Close()
+		return nil, io.ErrUnexpectedEOF
+	}
+	return res, err
+}
+
+// teller is a model that makes the calls it is given, each as its name and its input, and then answers.
+type teller struct {
+	next  []string
+	heard string
+}
+
+func (m *teller) RoundTrip(r *http.Request) (*http.Response, error) {
+	raw, _ := io.ReadAll(r.Body)
+	m.heard = string(raw)
+	delta := map[string]any{"content": "All right."}
+	if len(m.next) > 0 {
+		name, args, _ := strings.Cut(m.next[0], " ")
+		m.next = m.next[1:]
+		delta = map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "c", "type": "function", "function": map[string]any{"name": name, "arguments": args}}}}
+	}
+	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta}}})
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(b) + "\n\ndata: [DONE]\n\n")), Request: r}, nil
 }

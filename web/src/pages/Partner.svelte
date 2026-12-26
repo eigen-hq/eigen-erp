@@ -10,7 +10,7 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import { copyOf } from "@cell/app/person";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, hours, type In } from "../lib.ts";
+  import { about, api, days, exact, hours, may, type In } from "../lib.ts";
   import Bills from "../parts/Bills.svelte";
   import Facts from "../parts/Facts.svelte";
   import Num from "../parts/Num.svelte";
@@ -70,6 +70,7 @@
       p.supplier ? t(`Lieferantennummer ${p.supplier}`, `Supplier number ${p.supplier}`) + before(p.supplierWas) : p.supplierWas && t(`Frühere Lieferantennummer ${p.supplierWas}`, `Supplier number before: ${p.supplierWas}`),
     ].filter(Boolean).join(", ");
   });
+  const spaced = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ");
   const supplier = $derived(!!d && !d.papers.length && d.bills.length > 0);
 </script>
 
@@ -81,12 +82,12 @@
     <header class="who">
       <Avatar name={p.name} company={!p.private && !p.staff} size={64} />
       <div class="mid"><h1>{p.name}</h1><p class="t2">{[p.party.street, [p.party.zip, p.party.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p>{#if numbers}<p class="mute small">{numbers}</p>{/if}</div>
-      <div class="acts">
+      {#if may.change}<div class="acts">
         {#if !supplier}<button class="b p" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button><button class="b" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>{/if}
         <Menu label={t("Mehr", "More")} items={[{ label: t("Mit einem anderen zusammenführen", "Merge with another"), hint: t("Wenn es jemanden doppelt gibt.", "If someone is here twice."), press: () => void (merge = true) }, "-", { label: t("Kopie der Daten", "Copy of the data"), hint: t("Wenn jemand fragt, was ihr gespeichert habt.", "When somebody asks what you have stored."), press: () => void copy() }, "-", ...(p.gone ? [] : [{ label: t("Entfernen", "Remove"), hint: t("Nur aus den Listen.", "Only from the lists."), press: () => void drop() }]), { label: t("Daten löschen", "Delete the data"), hint: t("Für immer, wenn jemand darum bittet.", "For good, when somebody asks for it."), press: () => void (forget = true), bad: true }]}><Icon name="dots" size={16} /></Menu>
-      </div>
+      </div>{/if}
     </header>
-    {#if p.gone}<section class="card off"><p>{t("Dieser Kontakt ist entfernt und steht in keiner Liste mehr.", "This contact is removed and on no list any more.")}</p><button class="b" disabled={doing.now} onclick={back}>{t("Zurückholen", "Bring back")}</button></section>{/if}
+    {#if p.gone}<section class="card off"><p>{t("Dieser Kontakt ist entfernt und steht in keiner Liste mehr.", "This contact is removed and on no list any more.")}</p>{#if may.change}<button class="b" disabled={doing.now} onclick={back}>{t("Zurückholen", "Bring back")}</button>{/if}</section>{/if}
     <div class="two">
       <div class="stack">
         {#if s.owes || s.sold || s.owed || s.spent || d.known}<section class="card tiles">
@@ -99,7 +100,12 @@
         {#if d.bills.length}<section class="card"><p class="ct">{t("Belege", "Bills")}</p><Bills bills={d.bills} {names} who={false} open={12} /></section>{/if}
         <details class="card"><summary>{t("Was hier passiert ist", "What happened here")}</summary><Log ref="partner/{id}" tables={["partner", "document"]} limit={20} /></details>
       </div>
-      <aside class="card form">
+      {#if !may.change}
+        <aside class="card form">
+          <p class="ct">{t("So steht es auf den Briefen", "As it stands on the letters")}</p>
+          <Facts rows={[...fields.filter((f) => p.party[f[0]]).map((f): [string, string] => [f[1], p.party[f[0]]!]), p.ibans[0] && ["IBAN", spaced(p.ibans[0])], p.terms.days && [t("Tage zum Zahlen", "Days to pay"), String(p.terms.days)], p.terms.rate && [t("Stundensatz", "Hourly rate"), exact(p.terms.rate)], p.note && [t("Notiz", "Note"), p.note]]} />
+        </aside>
+      {:else}<aside class="card form">
         <p class="ct">{t("So steht es auf den Briefen", "As it stands on the letters")}</p>
         {#each fields as f (f[0])}<label class="field {f[0]}"><span>{f[1]}</span><input type={f[2] ?? "text"} value={p.party[f[0]] ?? ""} onchange={(e) => save({ party: { [f[0]]: e.currentTarget.value.trim() } })} /></label>{/each}
         {#if !supplier}
@@ -108,10 +114,10 @@
           <div class="field half"><span>{t("Stundensatz", "Hourly rate")}</span><Num late money label={t("Stundensatz", "Hourly rate")} value={p.terms.rate || undefined} placeholder={t("wie immer", "as usual")} change={(n) => save({ terms: { rate: n ?? 0 } })} /></div>
           <div class="field"><span>{t("Briefe schreibe ich auf", "I write the letters in")}</span><div class="seg" role="radiogroup" aria-label={t("Sprache der Briefe", "Language of the letters")}>{#each [["de", "Deutsch"], ["en", "English"]] as l (l[0])}<button role="radio" aria-checked={p.lang === l[0]} onclick={() => save({ lang: l[0] })}>{l[1]}</button>{/each}</div></div>
         {:else}
-          <Facts rows={[p.ibans[0] && ["IBAN", p.ibans[0].replace(/(.{4})(?=.)/g, "$1 ")], p.category && [t("Meist", "Usually"), names[p.category] ?? ""]]} />
+          <Facts rows={[p.ibans[0] && ["IBAN", spaced(p.ibans[0])], p.category && [t("Meist", "Usually"), names[p.category] ?? ""]]} />
         {/if}
         <label class="field"><span>{t("Notiz", "Note")}</span><textarea rows="3" value={p.note ?? ""} onchange={(e) => save({ note: e.currentTarget.value.trim() })}></textarea></label>
-      </aside>
+      </aside>{/if}
     </div>
     {#if forget}<Forget ref="partner/{id}" name={p.name} onclose={() => (forget = false)} ongone={() => go(supplier ? "/suppliers" : "/customers")} />{/if}
     {#if merge}

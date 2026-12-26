@@ -5,7 +5,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api, exact, iconOf, onDay, OnDay, pageOf, plural, signed, size } from "../lib.ts";
+  import { api, exact, iconOf, may, onDay, OnDay, pageOf, plural, signed, size } from "../lib.ts";
   import Bars from "../parts/Bars.svelte";
   import Drop from "../parts/Drop.svelte";
   import Folder from "../parts/Folder.svelte";
@@ -43,13 +43,13 @@
           {:else}{t(`${bare} ist vollständig.`, `${bare} is complete.`)}{/if}
         </h1>
         <p class="lead">
-          {#if m.state === "handed"}{m.handedAt ? t(`${OnDay(m.handedAt.slice(0, 10))} ${m.sentTo ? `an ${m.sentTo} geschickt` : "übergeben"}.`, `${m.sentTo ? `Sent to ${m.sentTo}` : "Handed over"} ${onDay(m.handedAt.slice(0, 10))}.`) : ""}{#if m.fresh} {t(`Seitdem kam noch etwas dazu, das schicke ich nach.`, `Something has been added since, I will send it on.`)}{/if}
+          {#if m.state === "handed"}{m.handedAt ? t(`${OnDay(m.handedAt.slice(0, 10))} ${m.sentTo ? `an ${m.sentTo} geschickt` : "übergeben"}.`, `${m.sentTo ? `Sent to ${m.sentTo}` : "Handed over"} ${onDay(m.handedAt.slice(0, 10))}.`) : ""}{#if m.fresh} {t(`Seitdem kam noch etwas dazu, das kommt noch nach.`, `Something has been added since, it will follow.`)}{/if}
           {:else}{papers}.{/if}
         </p>
-        <div class="acts">
+        {#if may.change}<div class="acts">
           {#if pass && !first}<button class={["b l", !m.gaps.length && "p"]} onclick={() => (sheet = true)}><Icon name="mail" size={14} />{m.state === "handed" ? t("Nachreichen", "Send the rest") : t("An die Steuerberatung", "To the tax advisor")}</button>{/if}
           {#if pass && (first || m.state !== "handed")}<Menu label={t("Mehr", "More")} class="b l round" items={[...(first ? [{ label: t("An eine Steuerberatung schicken", "Send it to a tax advisor"), hint: t("Buchungen, Belege und eine Übersicht.", "Bookings, bills and an overview."), press: () => void (sheet = true) }] : []), { label: t("Nur die Dateien erstellen", "Only make the files"), hint: t("Wenn du sie selbst übergeben willst.", "If you want to hand them over yourself."), press: () => void self() }]}><Icon name="dots" size={16} /></Menu>{/if}
-        </div>
+        </div>{/if}
       </div>
     </section>
 
@@ -61,7 +61,7 @@
             <a class="row" href={g.ref ? pageOf(g.ref) : undefined}><Icon name={iconOf[(g.ref ?? "").split("/")[0]!] ?? "info"} size={16} /><span class="mid">{g.name || g.says}{#if g.name}<small>{g.says}</small>{/if}</span>{#if g.day}<span class="mute small when">{shortDay(g.day)}</span>{/if}{#if g.sum}<b>{signed(g.sum)}</b>{/if}<Icon name="arrow" size={14} /></a>
           {/each}
         </div>
-        <Drop slim title={t("Fehlende Belege hierher ziehen", "Drop missing bills here")} />
+        {#if may.change}<Drop slim title={t("Fehlende Belege hierher ziehen", "Drop missing bills here")} />{/if}
       </section>
     {/if}
 

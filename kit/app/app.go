@@ -118,8 +118,10 @@ type Kit struct {
 	Auth   *auth.Auth
 	Cell   *cell.Cell
 	Config Config
-	Log    *slog.Logger
-	Demo   bool
+
+	given sync.Map // the yeses that came with a question of ours, and whether they did their work
+	Log   *slog.Logger
+	Demo  bool
 
 	built  func() (built, error)
 	packed sync.Map       // file of the page → packed

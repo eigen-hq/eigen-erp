@@ -7,7 +7,7 @@
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { api, exact, pageOf, plural, signed, type Entry } from "../lib.ts";
+  import { api, exact, may, pageOf, plural, signed, type Entry } from "../lib.ts";
   import Drop from "../parts/Drop.svelte";
   import Excel from "../parts/Excel.svelte";
   import Unclear from "../parts/Unclear.svelte";
@@ -51,16 +51,17 @@
   <header class="head">
     <h1 class="headline">
       {#if !read.value}&nbsp;
-      {:else if !all.length}{t("Zeig mir euer Konto.", "Show me your account.")}
+      {:else if !all.length}{may.change ? t("Zeig mir euer Konto.", "Show me your account.") : t("Noch kein Kontoauszug.", "No bank statement yet.")}
+      {:else if unclear.length && !may.change}{t(unclear.length === 1 ? "Eine Zahlung ist noch nicht geklärt." : `${unclear.length} Zahlungen sind noch nicht geklärt.`, unclear.length === 1 ? "One payment is not explained yet." : `${unclear.length} payments are not explained yet.`)}
       {:else if unclear.length}{t(unclear.length === 1 ? "Bei einer Zahlung brauche ich dich." : `Bei ${unclear.length} Zahlungen brauche ich dich.`, unclear.length === 1 ? "I need you for one payment." : `I need you for ${unclear.length} payments.`)}
       {:else}{t("Auf dem Konto ist alles geklärt.", "Everything on the account is explained.")}{/if}
     </h1>
-    {#if all.length}<p class="lead">{t(`${plural(all.length - unclear.length, ["Bewegung habe", "Bewegungen habe"], ["", ""])} ich selbst zugeordnet.`, `I matched ${plural(all.length - unclear.length, ["", ""], ["movement", "movements"])} myself.`)}</p>{/if}
+    {#if all.length && may.change}<p class="lead">{t(`${plural(all.length - unclear.length, ["Bewegung habe", "Bewegungen habe"], ["", ""])} ich selbst zugeordnet.`, `I matched ${plural(all.length - unclear.length, ["", ""], ["movement", "movements"])} myself.`)}</p>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="240px"></div>
   {:else}
-    {#each unclear as e (e.id)}<Unclear {e} kinds={kinds.value} />{/each}
+    {#if may.change}{#each unclear as e (e.id)}<Unclear {e} kinds={kinds.value} />{/each}{/if}
     <div class="tops">
       {#each accounts as a (a.id)}
         <button class="card bankcard" class:off={account && account !== a.id} disabled={accounts.length < 2} aria-pressed={accounts.length > 1 ? account === a.id : undefined} onclick={() => (account = account === a.id ? 0 : a.id)}>
@@ -70,7 +71,7 @@
           <small>{group(a.iban)}</small>
         </button>
       {/each}
-      <Drop title={all.length ? t("Neuen Kontoauszug hierher ziehen", "Drop a new statement here") : t("Zieh einen Kontoauszug hierher", "Drop a bank statement here")} text={t("Aus dem Online-Banking als CAMT, MT940 oder CSV. Was ich schon kenne, zähle ich nicht doppelt.", "From your online banking as CAMT, MT940 or CSV. What I know already is not counted twice.")} />
+      {#if may.change}<Drop title={all.length ? t("Neuen Kontoauszug hierher ziehen", "Drop a new statement here") : t("Zieh einen Kontoauszug hierher", "Drop a bank statement here")} text={t("Aus dem Online-Banking als CAMT, MT940 oder CSV. Was ich schon kenne, zähle ich nicht doppelt.", "From your online banking as CAMT, MT940 or CSV. What I know already is not counted twice.")} />{/if}
     </div>
     {#if all.length}
       <section class="card">
@@ -83,7 +84,7 @@
             <summary><Icon name="caret" size={12} /><b>{month(m + "-15")}</b><span><i class="in-">{signed(Math.round(sum(es, 1) * 100) / 100)}</i><i>{signed(Math.round(sum(es, -1) * 100) / 100)}</i></span></summary>
             <div class="led">
               {#each es as e (e.id)}
-                <div class="mv" class:here={focus === e.id} id={e.state === "open" && !e.noPaper ? undefined : "entry-" + e.id}>
+                <div class="mv" class:here={focus === e.id} id={e.state === "open" && !e.noPaper && may.change ? undefined : "entry-" + e.id}>
                   <span class="mute d">{shortDay(e.day)}</span>
                   <span class="who"><span class="cut">{e.name || e.text}</span>{#if e.name && e.text}<small class="cut">{e.text}</small>{/if}</span>
                   <b class:plus={e.sum > 0}>{signed(e.sum)}</b>
@@ -92,7 +93,7 @@
                     {#each e.papers as p (p.ref)}<a class="leaf cut" href={pageOf(p.ref)}><Icon name={p.ref.startsWith("document") ? "files" : "clip"} size={12} />{p.name}</a>{/each}
                     {#if !e.papers.length}<span class="t2 cut">{e.state === "open" && !e.noPaper ? t("Noch offen", "Still open") : e.says || (e.noPaper ? t("Ohne Beleg", "Without a bill") : "")}</span>{/if}
                   </span>
-                  {#if e.state === "done" && !e.handed}<Menu label={t("Mehr zu dieser Bewegung", "More on this movement")} class="b q round sm" items={[{ label: t("Das gehört woanders hin", "This belongs elsewhere"), hint: t("Ich löse es, und du ordnest es neu zu.", "I release it, and you match it again."), press: () => void free(e) }]}><Icon name="dots" size={14} /></Menu>{:else}<span></span>{/if}
+                  {#if e.state === "done" && !e.handed && may.change}<Menu label={t("Mehr zu dieser Bewegung", "More on this movement")} class="b q round sm" items={[{ label: t("Das gehört woanders hin", "This belongs elsewhere"), hint: t("Ich löse es, und du ordnest es neu zu.", "I release it, and you match it again."), press: () => void free(e) }]}><Icon name="dots" size={14} /></Menu>{:else}<span></span>{/if}
                 </div>
               {/each}
             </div>
@@ -100,7 +101,7 @@
         {:else}<p class="mute none">{t("Dazu gibt es nichts.", "There is nothing like that.")}</p>{/each}
         <Excel count={plural(shown.length, ["Bewegung", "Bewegungen"], ["movement", "movements"])} none={!shown.length} more={read.value.more && !q.trim()} ask={{ list: "account", account, text: q.trim(), way: pick === "all" ? "" : pick }} />
       </section>
-    {:else}<section class="card"><Empty mood="think" title={t("Mit einem Auszug fängt es an.", "It starts with one statement.")} text={t("Danach sehe ich, wer bezahlt hat, ordne die Belege zu und kann ausrechnen, ob das Geld reicht.", "Then I see who has paid, match the bills and can work out whether the money lasts.")} /></section>{/if}
+    {:else if may.change}<section class="card"><Empty mood="think" title={t("Mit einem Auszug fängt es an.", "It starts with one statement.")} text={t("Danach sehe ich, wer bezahlt hat, ordne die Belege zu und kann ausrechnen, ob das Geld reicht.", "Then I see who has paid, match the bills and can work out whether the money lasts.")} /></section>{/if}
   {/if}
 </div>
 

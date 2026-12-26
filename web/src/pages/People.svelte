@@ -7,7 +7,7 @@
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { about, api, eur, plural, type Partner } from "../lib.ts";
+  import { about, api, eur, may, plural, type Partner } from "../lib.ts";
   import Excel from "../parts/Excel.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   const kind = $derived(at.path === "/suppliers" ? "supplier" : "customer");
@@ -37,10 +37,10 @@
       {:else if mine}{counted(total)}{late ? t(`, ${late} davon ${late === 1 ? "zahlt" : "zahlen"} gerade zu spät.`, `, ${late} of them ${late === 1 ? "is" : "are"} late.`) : "."}
       {:else}{t("Ihr kauft bei", "You buy from")} {counted(total)}.{/if}
     </h1>
-    <div class="acts top">
+    {#if may.change}<div class="acts top">
       {#if mine}<button class="b p l" onclick={() => (make = true)}><Icon name="plus" size={14} />{t("Kunde", "Customer")}</button>{/if}
       {#if read.value}<a class="b l" href={mine ? "/bring" : "/bring?as=suppliers"}>{t("Liste übernehmen", "Import a list")}</a>{/if}
-    </div>
+    </div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="320px"></div>

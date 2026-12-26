@@ -61,9 +61,19 @@ card's place, a yes to the old one says where the new one is.
 **The agent works in the company's other apps too,** as the person it talks
 with: one tool, `useOtherApp`, lists what they offer (`access.appTools` in the
 manifest says which). In an app built on this kit it may do what it may do at
-home, and what leaves the house becomes a card there; the yes is given there,
-never from here. In any other app it only reads. A link to a thing in another
-app is `<its address>/to/company/12`.
+home. In any other app it only reads. A link to a thing in another app is
+`<its address>/to/company/12`.
+
+**One yes, where the person is.** What the other app wants a yes for comes back
+as its question (`cell.Asks`, MCP elicitation) and lies here as a card, in that
+app's words. A yes here, pressed or said, does it there. If what it is about
+changed meanwhile, the app asks anew and nothing has happened. A yes does its
+work once: if the answer to it got lost, the same yes hears that it is done.
+The question is for the person who was asked, so no colleague sees it. An app uses the
+same for its own steps with `k.Agent.Elsewhere`, and its operation answers with
+a `Card()`, so that the talk shows it. Where the question cannot come across
+(an older platform, a text over 2,000 characters), the card waits in the other
+app and the answer says where.
 
 **What an app does a few times a year stays out of the way.** A model reads all
 its tools again with every step, and they are most of what a question costs. An

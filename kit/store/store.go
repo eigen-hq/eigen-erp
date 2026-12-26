@@ -305,6 +305,10 @@ func (d *DB) Do(ctx context.Context, f func(ctx context.Context, tx *Tx) error) 
 	if err := f(context.WithValue(ctx, txKey{}, tx), tx); err != nil {
 		return err
 	}
+	// A step that waits about something that is gone goes with it, and comes back with it.
+	if _, err := sqltx.ExecContext(ctx, `UPDATE proposal SET state='gone', decided_at=? WHERE state IN ('open','later','timed','failed') AND ref IN (SELECT tbl||'/'||rid FROM kit_change WHERE id>? AND kind='d')`, Now(), before); err != nil {
+		return err
+	}
 	rows, err := sqltx.QueryContext(ctx, `SELECT DISTINCT tbl FROM kit_change WHERE id>? ORDER BY tbl`, before)
 	if err != nil {
 		return err

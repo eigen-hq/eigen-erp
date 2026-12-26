@@ -20,21 +20,29 @@ import (
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/files"
 	"github.com/eigen-hq/eigen-kit/op"
+	"github.com/eigen-hq/eigen-kit/site"
 	"github.com/eigen-hq/eigen-kit/store"
 	"github.com/eigen-hq/eigen-kit/who"
 	"github.com/eigen-hq/eigen-kit/words"
 )
 
-// Two kinds of people work here. Who keeps the books sees and does everything: the admins of the cell and
-// whom they name. Everybody else hands in receipts and trips of their own and sees what comes back to them,
-// nothing more. What they may use is listed here; whatever is not on the list is for the keepers, so a new
-// operation is closed to them until somebody thought about it.
+// Three kinds of people come here. Who keeps the books sees and does everything: the admins of the cell and
+// whom they name. Who looks sees all of the books and changes nothing, such as the tax advisor. Everybody else
+// hands in receipts and trips of their own and sees what comes back to them, nothing more. What the last two may
+// use is listed here; whatever is not on the list is for the keepers, so a new operation is closed to them until
+// somebody thought about it.
 
 var (
 	// ownOps are what people do with receipts of their own. Keepers have takeIn, createTrip and the rest.
 	ownOps = []string{"handIn", "listMine", "changeMine", "withdrawMine", "saveMyTrip", "previewMyTrip", "setMyAccount"}
 	// staffOps are what the kit has for everybody: who they are, their talks and cards, their own data.
 	staffOps = []string{"getMe", "say", "listTalks", "getTalk", "stopTalk", "listProposals", "getProposal", "acceptProposal", "declineProposal", "postponeProposal", "listWaiting", "exportMe", "listPeriods", "undo"}
+	// lookOps are what there is to see in the books, for who changes nothing there.
+	lookOps = []string{"getMe", "say", "listTalks", "getTalk", "stopTalk", "exportMe", "listPeriods", "listWaiting",
+		"getToday", "search", "listLog", "getCompany", "listKeepers", "getHowto",
+		"listDocuments", "getDocument", "listPartners", "getPartner", "listContracts", "listPrices", "listProjects", "getProject", "getSmallBusiness",
+		"listExpenses", "getExpense", "listCategories", "listRunningCosts", "listSpending", "listPayables", "getPayments", "getFile",
+		"listEntries", "getEntry", "listMonths", "getMonth", "getYear", "getVat", "exportList"}
 )
 
 // byStaff is what stands in ReadBy where somebody typed in their own receipt or trip: a keeper looks at it
@@ -57,8 +65,41 @@ func (b *Books) Keeps(ctx context.Context) bool {
 	if p.Admin {
 		return true
 	}
-	named, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM setting s, json_each(s.value) x WHERE s.name='keepers' AND x.value=?)`, p.Sub)
+	named, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM setting s, json_each(s.value) x WHERE s.name=? AND x.value=?)`, keepersKey, p.Sub)
 	return err == nil && named
+}
+
+// Looks says whether the person in ctx sees all of the books and changes nothing.
+func (b *Books) Looks(ctx context.Context) bool {
+	p := who.From(ctx)
+	if p.Sub == "" || b.Keeps(ctx) {
+		return false
+	}
+	named, err := store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM setting s, json_each(s.value) x WHERE s.name=? AND x.key=? AND x.value='look')`, othersKey, p.Sub)
+	return err == nil && named
+}
+
+// Sees says whether the books are open to the person in ctx, to change them or only to look.
+func (b *Books) Sees(ctx context.Context) bool { return b.Keeps(ctx) || b.Looks(ctx) }
+
+// Among the settings: who keeps the books, as a list, and what an admin said about anybody else, look or own.
+const keepersKey, othersKey = "keepers", "others"
+
+// access is what admins said about who may do what.
+func (b *Books) access(ctx context.Context) (keep []string, others map[string]string, err error) {
+	keep, others = []string{}, map[string]string{}
+	for key, v := range map[string]any{keepersKey: &keep, othersKey: &others} {
+		l, err := store.All[string](ctx, b.DB, `SELECT value FROM setting WHERE name=?`, key)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, raw := range l {
+			if err := json.Unmarshal([]byte(raw), v); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	return keep, others, nil
 }
 
 // MayUse closes everything but their own receipts to who does not keep the books.
@@ -67,14 +108,24 @@ func (b *Books) MayUse(ctx context.Context, name string) error {
 	case keeps && slices.Contains(ownOps, name):
 		return fault.New(403, "keeps-books", "Das ist für alle, die nicht die Bücher führen. | Du führst sie und siehst alles. | Gib Belege und Reisen auf der Seite Ausgaben ab.",
 			"This is for those who do not keep the books. | You do, and see everything. | Hand in receipts and trips on the page Expenses.").Then("takeIn")
-	case keeps, slices.Contains(ownOps, name), slices.Contains(staffOps, name):
+	case keeps:
+		return nil
+	case b.Looks(ctx):
+		if slices.Contains(lookOps, name) {
+			return nil
+		}
+		de, en := b.askKeeper(ctx)
+		return fault.New(403, "looks-only", "Ändern geht hier nicht. | Du darfst in den Büchern alles ansehen, und nur das. | Frag "+de+".",
+			"Nothing can be changed here. | You may look at everything in the books, and only that. | Ask "+en+".")
+	case slices.Contains(ownOps, name), slices.Contains(staffOps, name):
 		return nil
 	}
 	return b.keepersOnly(ctx)
 }
 
-func (b *Books) keepersOnly(ctx context.Context) error {
-	de, en := "jemanden, der die Bücher führt", "someone who keeps the books"
+// askKeeper names those who keep the books, for a sentence that ends with whom to ask.
+func (b *Books) askKeeper(ctx context.Context) (de, en string) {
+	de, en = "jemanden, der die Bücher führt", "someone who keeps the books"
 	if l, err := b.keepers(ctx); err == nil {
 		var names []string
 		for _, p := range l {
@@ -86,92 +137,158 @@ func (b *Books) keepersOnly(ctx context.Context) error {
 			de, en = strings.Join(names[:min(len(names), 3)], " oder "), strings.Join(names[:min(len(names), 3)], " or ")
 		}
 	}
+	return de, en
+}
+
+func (b *Books) keepersOnly(ctx context.Context) error {
+	de, en := b.askKeeper(ctx)
 	return fault.New(403, "keepers-only",
 		"Das sehen nur die, die hier die Bücher führen. | Du kannst eigene Belege und Reisen abgeben und siehst, was du zurückbekommst. | Frag "+de+".",
 		"Only those who keep the books here see this. | You can hand in receipts and trips of your own and see what comes back to you. | Ask "+en+".")
 }
 
-// Keeper is somebody who may open the app, and whether they keep the books.
+// Keeper is somebody who may open the app, and what they may do with the books.
 type Keeper struct {
 	Sub   string `json:"id"`
 	Name  string `json:"name"`
 	Mail  string `json:"mail,omitempty"`
 	Admin bool   `json:"admin,omitempty" jsonschema:"runs the cell and so always keeps the books"`
-	Keeps bool   `json:"keeps" jsonschema:"sees and does everything here; false: only receipts and trips of their own"`
+	Keeps bool   `json:"keeps" jsonschema:"sees and does everything here"`
+	Looks bool   `json:"looks" jsonschema:"sees everything here and changes nothing. Neither of the two: only receipts and trips of their own"`
 }
 
 func (b *Books) keepers(ctx context.Context) ([]Keeper, error) {
-	named, err := b.namedKeepers(ctx)
+	keep, others, err := b.access(ctx)
 	if err != nil {
 		return nil, err
 	}
 	l, err := b.Auth.People(ctx)
 	out := []Keeper{}
 	for _, p := range l {
-		out = append(out, Keeper{Sub: p.Sub, Name: p.Name, Mail: p.Email, Admin: p.Admin, Keeps: p.Admin || slices.Contains(named, p.Sub)})
+		k := Keeper{Sub: p.Sub, Name: p.Name, Mail: p.Email, Admin: p.Admin, Keeps: p.Admin || slices.Contains(keep, p.Sub)}
+		k.Looks = !k.Keeps && others[p.Sub] == "look"
+		out = append(out, k)
 	}
 	return out, err
 }
 
-func (b *Books) namedKeepers(ctx context.Context) ([]string, error) {
-	return store.All[string](ctx, b.DB, `SELECT x.value FROM setting s, json_each(s.value) x WHERE s.name='keepers'`)
+type accessIn struct {
+	Person string `json:"person" jsonschema:"by id, name or mail address, from listKeepers"`
+	May    string `json:"may" jsonschema:"change: they keep the books, see and do everything here; look: they see everything and change nothing, right for a tax advisor; own: only receipts and trips of their own"`
 }
 
-type keepersIn struct {
-	People []string `json:"people" jsonschema:"who keeps the books from now on, by id, name or mail address; the admins always do. The list replaces the one before"`
-}
-
-// meant finds the people somebody named, by id, mail address or name.
-func (b *Books) meantPeople(ctx context.Context, said []string) ([]Keeper, error) {
+// whoIs finds the person somebody named among those who can open the app, by id, mail address or name.
+func (b *Books) whoIs(ctx context.Context, said string) (Keeper, error) {
 	all, err := b.keepers(ctx)
 	if err != nil {
-		return nil, err
+		return Keeper{}, err
 	}
-	out := []Keeper{}
-	for _, s := range said {
-		s = strings.TrimSpace(s)
-		fit := slices.DeleteFunc(slices.Clone(all), func(k Keeper) bool {
-			return k.Sub != s && (k.Mail == "" || !strings.EqualFold(k.Mail, s)) && !strings.EqualFold(k.Name, s)
-		})
-		if len(fit) != 1 {
-			return nil, fault.New(404, "no-such-person", "Wer ist mit „"+s+"“ gemeint? | Unter denen, die diese App öffnen können, finde ich dazu niemanden, oder mehrere. | Wähl den Menschen aus der Liste.",
-				"Who is meant by \""+s+"\"? | Among those who can open this app I find nobody of that name, or several. | Pick the person from the list.").Then("listKeepers")
-		}
-		if !slices.Contains(out, fit[0]) {
-			out = append(out, fit[0])
-		}
+	said = strings.TrimSpace(said)
+	fit := slices.DeleteFunc(all, func(k Keeper) bool {
+		return k.Sub != said && (k.Mail == "" || !strings.EqualFold(k.Mail, said)) && !strings.EqualFold(k.Name, said)
+	})
+	if len(fit) != 1 {
+		return Keeper{}, fault.New(404, "no-such-person", "Wer ist mit „"+said+"“ gemeint? | Unter denen, die diese App öffnen können, finde ich dazu niemanden, oder mehrere. | Wähl den Menschen aus der Liste. Wer fehlt, wird erst auf der Plattform eingeladen.",
+			"Who is meant by \""+said+"\"? | Among those who can open this app I find nobody of that name, or several. | Pick the person from the list. Whoever is missing is invited on the platform first.").Then("listKeepers")
 	}
-	return out, nil
+	return fit[0], nil
 }
 
-func (b *Books) nameKeepers(ctx context.Context, in keepersIn) (keepersOut, error) {
-	l, err := b.meantPeople(ctx, in.People)
+// mays is what somebody may do here, in words.
+var mays = map[string]words.T{
+	"change": text("darf alles sehen und ändern", "may see and change everything"),
+	"look":   text("darf alles ansehen und nichts ändern", "may look at everything and change nothing"),
+	"own":    text("sieht nur eigene Belege und Reisen", "sees only receipts and trips of their own"),
+}
+
+func (b *Books) setAccess(ctx context.Context, in accessIn) (keepersOut, error) {
+	k, err := b.whoIs(ctx, in.Person)
 	if err != nil {
 		return keepersOut{}, err
 	}
-	subs, names := []string{}, []string{}
-	for _, k := range l {
-		if !k.Admin { // they do anyway, and stop when they no longer run the cell
-			subs, names = append(subs, k.Sub), append(names, k.Name)
-		}
+	says, ok := mays[in.May]
+	switch {
+	case !ok:
+		return keepersOut{}, fault.Bad("Was darf "+k.Name+"? | Es gibt drei Möglichkeiten: alles ändern (change), alles ansehen (look) oder nur eigene Belege (own). | Nenn eine davon.", "What may "+k.Name+" do? | There are three ways: change everything (change), look at everything (look), or only their own receipts (own). | Name one of them.")
+	case k.Admin && in.May != "change":
+		return keepersOut{}, fault.New(409, "runs-the-cell", k.Name+" sieht immer alles. | Wer eure Plattform verwaltet, darf auch hier alles. | Soll das anders sein, nimm die Verwaltung auf der Plattform weg.", k.Name+" always sees everything. | Whoever runs your platform may do everything here too. | If that should change, take the admin role away on the platform.")
+	case k.Admin:
+		l, err := b.keepers(ctx)
+		return keepersOut{l}, err
 	}
-	raw, err := json.Marshal(subs)
-	if err != nil {
-		return keepersOut{}, err
-	}
-	about := text("Nur die Verwaltung", "Only the admins")
-	if len(names) > 0 {
-		about = text(strings.Join(names, ", "), strings.Join(names, ", "))
-	}
-	store.Note(ctx, "company", about.Both())
+	store.Note(ctx, "company", text(k.Name+" "+says.De, k.Name+" "+says.En).Both())
 	if err := b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO setting (name, value) VALUES ('keepers',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, string(raw))
-		return err
+		keep, others, err := b.access(ctx)
+		if err != nil {
+			return err
+		}
+		keep = slices.DeleteFunc(keep, func(s string) bool { return s == k.Sub })
+		if delete(others, k.Sub); in.May == "change" {
+			keep = append(keep, k.Sub)
+		} else {
+			others[k.Sub] = in.May
+		}
+		for key, v := range map[string]any{keepersKey: keep, othersKey: others} {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO setting (name, value) VALUES (?1,?2) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value<>excluded.value`, key, string(raw)); err != nil {
+				return err
+			}
+		}
+		return b.drop(ctx, accessRef(k.Sub)) // what was asked about them is answered
 	}); err != nil {
 		return keepersOut{}, err
 	}
-	l, err = b.keepers(ctx)
+	l, err := b.keepers(ctx)
 	return keepersOut{l}, err
+}
+
+func accessRef(sub string) string { return "access/" + sub }
+
+// advisorCame asks whether somebody from the tax advisor's office may look at the books, once they can open
+// the app: whoever invited them has done so for that, and here they would find a page for their own receipts.
+func (b *Books) advisorCame(ctx context.Context) error {
+	c, err := b.company(ctx)
+	if err != nil || c.Advisor.Email == "" {
+		return err
+	}
+	l, err := b.keepers(ctx)
+	if err != nil {
+		return err
+	}
+	_, others, err := b.access(ctx)
+	if err != nil {
+		return err
+	}
+	at := func(mail string) string {
+		_, d, _ := strings.Cut(strings.ToLower(mail), "@")
+		return d
+	}
+	ours := []string{at(c.Seller.Email)} // and where the admins have theirs: the letterhead may name a provider's
+	for _, k := range l {
+		if k.Admin {
+			ours = append(ours, at(k.Mail))
+		}
+	}
+	office := at(c.Advisor.Email)
+	if slices.Contains(ours, office) || site.Shared(office) {
+		office = ""
+	}
+	for _, k := range l {
+		theirs := office != "" && at(k.Mail) == office
+		if k.Keeps || others[k.Sub] != "" || !theirs && !strings.EqualFold(k.Mail, c.Advisor.Email) {
+			continue
+		}
+		if err := b.propose(ctx, desk.Proposal{Op: "setAccess", Kind: "access", Ref: accessRef(k.Sub), Rank: 60}, accessIn{Person: k.Sub, May: "look"},
+			text("Darf "+k.Name+" die Bücher ansehen?", "May "+k.Name+" look at the books?"),
+			text("Die Adresse "+k.Mail+" gehört zu eurer Steuerberatung. Mit deinem Ja sind dort alle Rechnungen, Belege, das Konto und die Monate zu sehen. Ändern lässt sich nichts.", "The address "+k.Mail+" belongs to your tax advisor. With your yes all invoices, bills, the account and the months can be seen there. Nothing can be changed."),
+			text(k.Name+" findet hier nur eine leere Seite für eigene Belege.", k.Name+" only finds an empty page for receipts of their own here.")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type keepersOut struct {
@@ -180,7 +297,7 @@ type keepersOut struct {
 
 // MayAct shows who does not keep the books only what they did themselves, with their own receipts.
 func (b *Books) MayAct(ctx context.Context, e store.Entry) bool {
-	return b.Keeps(ctx) || e.BySub == who.From(ctx).Sub && slices.Contains(ownOps, e.Op)
+	return b.Sees(ctx) || e.BySub == who.From(ctx).Sub && slices.Contains(ownOps, e.Op)
 }
 
 // mayStaffOpen says whether a file is theirs: they brought it, or it belongs to a receipt or trip of theirs.
@@ -317,30 +434,34 @@ type mineID struct {
 func (b *Books) staffOps() {
 	shapePatch[Said](b)
 	shapePatch[MyTrip](b)
-	op.Add(b.R, op.Op{Name: "listKeepers", Kind: op.Read, Rare: true, Title: text("Wer die Bücher führt", "Who keeps the books"),
-		About: "Who can open this app, and who of them keeps the books and sees everything. The others hand in receipts and trips of their own and see only those."},
+	op.Add(b.R, op.Op{Name: "listKeepers", Kind: op.Read, Rare: true, Title: text("Wer was sieht", "Who sees what"),
+		About: "Who can open this app and what they may do: keep the books (see and change everything), look at everything without changing it, or hand in receipts and trips of their own and see only those."},
 		func(ctx context.Context, _ struct{}) (keepersOut, error) {
 			l, err := b.keepers(ctx)
+			if err == nil && !b.Keeps(ctx) { // whom to ask, and not who else there is
+				who := []Keeper{}
+				for _, k := range l {
+					if k.Keeps {
+						who = append(who, Keeper{Name: k.Name, Keeps: true})
+					}
+				}
+				l = who
+			}
 			return keepersOut{l}, err
 		})
-	op.Add(b.R, op.Op{Name: "nameKeepers", Kind: op.Reach, Rare: true, Admin: true, Title: text("Festgelegt, wer die Bücher führt", "Named who keeps the books"), Does: text("Festlegen, wer die Bücher führt", "Name who keeps the books"),
-		About: "Names who keeps the books: they see and do everything here, the company's money and everyone's trips included. Name all of them, also those who do already (listKeepers). Only when the person asks for exactly that."},
-		b.nameKeepers, rehearse(b, b.nameKeepers), op.Card(func(ctx context.Context, in keepersIn) (string, string) {
-			l, err := b.meantPeople(ctx, in.People)
-			if err != nil {
+	op.Add(b.R, op.Op{Name: "setAccess", Kind: op.Reach, Rare: true, Admin: true, Title: text("Festgelegt, wer was sieht", "Set who sees what"), Does: text("Festlegen, wer was sieht", "Set who sees what"),
+		About: "Says what one person may do here: change (keep the books: everything, the company's money and everyone's trips included), look (see all of that and change nothing, right for a tax advisor or an auditor) or own (only their own receipts and trips). They have to be able to open the app already (listKeepers); the platform invites people. Only when the person asks for exactly that."},
+		b.setAccess, rehearse(b, b.setAccess), op.Card(func(ctx context.Context, in accessIn) (string, string) {
+			k, err := b.whoIs(ctx, in.Person)
+			says, ok := mays[in.May]
+			if err != nil || !ok {
 				return "", ""
 			}
-			names := text("nur die Verwaltung", "only the admins")
-			var some []string
-			for _, k := range l {
-				if !k.Admin {
-					some = append(some, k.Name)
-				}
+			name := k.Name
+			if k.Mail != "" { // two people may have one name
+				name += " (" + k.Mail + ")"
 			}
-			if len(some) > 0 {
-				names = text("die Verwaltung und "+strings.Join(some, ", "), "the admins and "+strings.Join(some, ", "))
-			}
-			return text("Führt künftig die Bücher und sieht alles: "+names.De, "Keeps the books from now on and sees everything: "+names.En).Both(), "company"
+			return text(name+" "+says.De, name+" "+says.En).Both(), accessRef(k.Sub)
 		}))
 
 	op.Add(b.R, op.Op{Name: "listMine", Kind: op.Read, Title: text("Eigene Belege ansehen", "See own receipts"),
@@ -908,6 +1029,13 @@ func (b *Books) ownWaiting(ctx context.Context) ([]app.Waiting, error) {
 	}
 	return out, nil
 }
+
+// LookPrompt tells the agent who it is for somebody who may look at the books and change nothing.
+const LookPrompt = `You help somebody who may look at everything in the books of this company and change nothing, such as its tax advisor: invoices, bills, the account, the months.
+
+- Answer what they want to know from the operations you have: getMonth and getYear for a month or a year, getVat for the VAT, listDocuments and listExpenses for papers, listEntries for the account, search for anything by a few words. Link the paper you speak of.
+- Sums come from the operations, never from your head.
+- Anything that would change something: say kindly that only those who keep the books do that, and name them (listKeepers).`
 
 // StaffPrompt tells the agent who it is for somebody who does not keep the books.
 const StaffPrompt = `You help the people at this company with what they paid for it: they hand in receipts and trips and get their money back. The one you talk to does not keep the books. You see only their own receipts and trips, and that is right so.

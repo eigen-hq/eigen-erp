@@ -35,7 +35,8 @@ type glance struct {
 // fresh fetches the hours of these projects, as the person who looks, unless they looked a moment ago.
 func (b *Books) fresh(ctx context.Context, ids ...int64) {
 	me := who.From(ctx)
-	if b.Cell.Tools == "" || me.Sub == "" {
+	// Who only looks fetches nothing: the hours would be kept as the other app shows them to them.
+	if b.Cell.Tools == "" || me.Sub == "" || !b.Keeps(ctx) {
 		return
 	}
 	b.looksMu.Lock()

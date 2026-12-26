@@ -5,6 +5,7 @@
 import type { IconName } from "@cell/ui/icons";
 import type { Component } from "svelte";
 import ForgetCard from "./ForgetCard.svelte";
+import There from "./There.svelte";
 import type { T } from "./words.ts";
 
 export type Proposal = {
@@ -54,6 +55,8 @@ export type Look = {
   acts?: "yes" | "none";
   /** Whether the card holds enough for a yes. */
   ready?: (input: Input) => boolean;
+  /** What depends on the step itself, such as the word on its button. */
+  of?: (input: Input) => Partial<Look>;
   /** Where a link from outside to this card leads, such as the request it belongs to. Left out: the card on a page of its own. */
   at?: (p: Proposal) => string | undefined;
 };
@@ -63,6 +66,11 @@ const known: Record<string, Look> = {
   report: { yes: { de: "Gelesen", en: "Got it" }, did: { de: "Gelesen.", en: "Read." }, icon: "clock" },
   // Everything about somebody, deleted for good (App.Person).
   forgetPerson: { card: ForgetCard, yes: { de: "Für immer löschen", en: "Delete for good" }, did: { de: "Gelöscht.", en: "Deleted." }, lasting: true },
+  // What another app wants a yes for. Its tools say by their names what they do.
+  doElsewhere: { card: There, did: { de: "Erledigt.", en: "Done." }, icon: "out", lasting: true, of: (x) => (/_send(?![a-z])/.test(x.tool) ? { yes: { de: "Senden", en: "Send" }, did: { de: "Ist raus.", en: "It is out." }, icon: "mail" } : {}) },
 };
 export const cards = (all: Record<string, Look>) => void Object.assign(known, all);
-export const lookOf = (p: Proposal): Look => known[p.kind] ?? known[p.op ?? ""] ?? {};
+export const lookOf = (p: Proposal): Look => {
+  const look = known[p.kind] ?? known[p.op ?? ""] ?? {};
+  return look.of ? { ...look, ...look.of(p.input ?? {}) } : look;
+};

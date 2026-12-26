@@ -327,6 +327,9 @@ func (b *Books) documentOps() {
 				in.ID = id
 			}
 			v, err := b.view(ctx, in.ID)
+			if b.Looks(ctx) {
+				v = v.unlinked()
+			}
 			if err != nil || !in.Page {
 				return v, err
 			}

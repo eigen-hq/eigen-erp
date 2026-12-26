@@ -6,7 +6,7 @@
   import Log from "@cell/app/Log.svelte";
   import Menu from "@cell/app/Menu.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, exact, hours, plural, type Out } from "../lib.ts";
+  import { about, api, exact, hours, may, plural, type Out } from "../lib.ts";
   import Bills from "../parts/Bills.svelte";
   import BillSheet from "../parts/BillSheet.svelte";
   import Drop from "../parts/Drop.svelte";
@@ -66,12 +66,12 @@
             p.due && [t("Fertig bis", "Done by"), day(p.due)],
           ]}
         />
-        <div class="acts">
+        {#if may.change}<div class="acts">
           {#if waits}<a class="b p l" href="/income/{waits.id}"><Icon name="files" size={14} />{t("Entwurf ansehen", "See the draft")}</a>{/if}
           {#if (s.openSum > 0 || costs.length) && waits?.step !== "final"}<button class={["b l", !waits && "p"]} onclick={() => (sheet = "bill")}><Icon name="files" size={14} />{t("Abrechnen", "Bill it")}</button>{/if}
           {#if !d.elsewhere && p.state === "open"}<button class={["b l", s.openSum <= 0 && !costs.length && !waits && "p"]} onclick={() => ((w = undefined), (sheet = "time"))}><Icon name="clock" size={14} />{t("Zeit eintragen", "Book time")}</button>{/if}
           <Menu label={t("Mehr", "More")} class="b l round" items={[{ label: t("Ändern", "Change"), press: () => void (sheet = "edit") }, ...(p.billing === "hours" && s.openSum <= 0 && s.partner && p.state === "open" ? [{ label: t("Abschlag verlangen", "Ask for a part in advance"), hint: t("Geld für Arbeit, die noch kommt.", "Money for work still to come."), press: () => void (sheet = "bill") }] : []), p.state === "open" ? { label: t("Abschließen", "Finish it"), hint: t("Danach kann niemand mehr Zeit darauf buchen.", "After that nobody can book time on it."), press: () => close("done") } : { label: t("Wieder aufnehmen", "Take it up again"), press: () => close("open") }]}><Icon name="dots" size={16} /></Menu>
-        </div>
+        </div>{/if}
       </div>
     </section>
 
@@ -83,7 +83,7 @@
         <div class="days">
           {#each byDay.slice(0, all ? undefined : 5) as [on, ws] (on)}
             <div class="day"><span class="mute">{day(on)}</span>
-              <div>{#each ws as x (x.id)}<svelte:element this={x.document || x.source ? "div" : "button"} class="w" role={x.document || x.source ? undefined : "button"} onclick={() => !x.document && !x.source && ((w = x), (sheet = "time"))}><span><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
+              <div>{#each ws as x (x.id)}{@const fixed = !!x.document || !!x.source || !may.change}<svelte:element this={fixed ? "div" : "button"} class="w" role={fixed ? undefined : "button"} onclick={() => !fixed && ((w = x), (sheet = "time"))}><span><b>{first(x.person)}</b> {[x.activity, x.note].filter(Boolean).join(": ")}</span><small>{x.document ? t("abgerechnet", "billed") : !x.approved ? t("noch nicht freigegeben", "not approved yet") : !x.billable && p.billing !== "none" ? t("wird nicht berechnet", "not billed") : ""}</small><b>{hours(x.minutes)}</b></svelte:element>{/each}</div>
             </div>
           {/each}
           {#if !all && byDay.length > 5}<button class="b sm" onclick={() => (all = true)}>{t(`Alle ${byDay.length} Tage zeigen`, `Show all ${byDay.length} days`)}</button>{/if}
@@ -96,12 +96,12 @@
       </section>
     {/if}
     {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={9} /></section>{/if}
-    <section class="card">
+    {#if may.change || d.bills.length}<section class="card">
       <p class="ct">{t("Was es gekostet hat", "What it cost")}{#if d.bills.length}<span class="end">{plural(d.bills.length, ["Beleg", "Belege"], ["bill", "bills"])}, {about(s.spent)}</span>{/if}</p>
-      {#if costs.length && !waits}<p class="t2 small on">{t(`${plural(costs.length, ["Beleg ist", "Belege sind"], ["", ""])} noch nicht an ${s.who || "den Kunden"} weiterberechnet. Beim Abrechnen kommt das mit auf die Rechnung.`, `${plural(costs.length, ["", ""], ["bill is", "bills are"])} not billed on to ${s.who || "the customer"} yet. It goes on the next invoice you write.`)}</p>{/if}
+      {#if costs.length && !waits && may.change}<p class="t2 small on">{t(`${plural(costs.length, ["Beleg ist", "Belege sind"], ["", ""])} noch nicht an ${s.who || "den Kunden"} weiterberechnet. Beim Abrechnen kommt das mit auf die Rechnung.`, `${plural(costs.length, ["", ""], ["bill is", "bills are"])} not billed on to ${s.who || "the customer"} yet. It goes on the next invoice you write.`)}</p>{/if}
       {#if d.bills.length}<Bills bills={d.bills} {names} open={9} />{/if}
-      <Drop slim project={id} title={t("Belege für dieses Projekt hierher ziehen", "Drop bills for this project here")} />
-    </section>
+      {#if may.change}<Drop slim project={id} title={t("Belege für dieses Projekt hierher ziehen", "Drop bills for this project here")} />{/if}
+    </section>{/if}
     <details class="card"><summary>{t("Was hier passiert ist", "What happened here")}</summary><Log ref="project/{id}" tables={["project", "worked", "document"]} limit={20} /></details>
     {#if sheet === "bill"}<BillSheet {d} onclose={() => (sheet = "")} />
     {:else if sheet === "time"}<TimeSheet project={id} activities={p.activities} people={[...new Set(d.worked.map((x) => x.person))]} {w} onclose={() => (sheet = "")} />

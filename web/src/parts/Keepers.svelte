@@ -1,42 +1,53 @@
 <script lang="ts">
-  // Who keeps the books and so sees everything. Everybody else hands in receipts and trips of their own.
+  // Who sees the books, and whether they may change something there too. Everybody else hands in receipts and
+  // trips of their own.
   import { data, Doing, here, t, tell } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { api } from "../lib.ts";
+  import { api, either, type In, type Out } from "../lib.ts";
+  type Person = Out<"listKeepers">["people"][number];
+  type May = In<"setAccess">["may"];
   const read = data(() => api.listKeepers({}), ["setting", "kit_person"]);
   const all = $derived(read.value?.people ?? []);
-  const keep = $derived(all.filter((p) => p.keeps)), rest = $derived(all.filter((p) => !p.keeps));
+  const see = $derived(all.filter((p) => p.keeps || p.looks)), rest = $derived(all.filter((p) => !p.keeps && !p.looks));
   const may = $derived(!!here.me?.person.admin);
   const doing = new Doing();
-  const name = (ids: string[], says: string) =>
+  const ways: [May, string][] = [
+    ["look", t("Nur ansehen", "Only look")],
+    ["change", t("Auch ändern", "Change too")],
+  ];
+  const says = { look: t("darf alles ansehen und nichts ändern.", "may look at everything and change nothing."), change: t("darf jetzt alles sehen und ändern.", "may see and change everything now."), own: t("sieht nur noch eigene Belege.", "only sees receipts of their own now.") };
+  const set = (p: Person, way: May) =>
     doing.do(async () => {
-      read.set(await api.nameKeepers({ people: ids }));
-      tell(says, { undo: true });
+      read.set(await api.setAccess({ person: p.id, may: way }));
+      tell(`${p.name} ${says[way as keyof typeof says]}`, { undo: true });
     });
-  const add = (id: string) => name([...keep.map((p) => p.id), id], t(`${all.find((p) => p.id === id)?.name} sieht jetzt alles.`, `${all.find((p) => p.id === id)?.name} sees everything now.`));
-  const drop = (id: string) => name(keep.filter((p) => p.id !== id).map((p) => p.id), t(`${all.find((p) => p.id === id)?.name} sieht nur noch eigene Belege.`, `${all.find((p) => p.id === id)?.name} only sees receipts of their own now.`));
 </script>
 
 <section class="card">
-  <h2 class="ct">{t("Wer die Bücher führt", "Who keeps the books")}</h2>
+  <h2 class="ct">{t("Wer die Bücher sieht", "Who sees the books")}</h2>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} small />
   {:else if !read.value}<div class="wait" style:height="120px"></div>
   {:else}
-    <p class="t2">{t("Sie sehen und tun hier alles: Rechnungen, Konto, Belege und Reisen von allen.", "They see and do everything here: invoices, the account, everybody's receipts and trips.")}</p>
+    <p class="t2">{t("Rechnungen, Konto, Monate und die Belege von allen. „Nur ansehen“ passt für die Steuerberatung: Dort lässt sich nichts ändern, senden oder löschen.", "Invoices, the account, the months and everybody's receipts. “Only look” is right for a tax advisor: nothing can be changed, sent or deleted there.")}</p>
     <ul>
-      {#each keep as p (p.id)}
+      {#each see as p (p.id)}
         <li>
           <Avatar name={p.name} size={32} />
-          <span><b>{p.name}</b><small>{p.admin ? t("Verwaltet eure Plattform und sieht deshalb immer alles", "Runs your platform and so always sees everything") : p.mail}</small></span>
-          {#if may && !p.admin}<button class="b q round" aria-label={t(`${p.name} herausnehmen`, `Take ${p.name} out`)} title={t("Herausnehmen", "Take out")} disabled={doing.now} onclick={() => drop(p.id)}><Icon name="x" size={14} /></button>{/if}
+          <span><b>{p.name}</b><small>{p.admin ? t("Verwaltet eure Plattform und darf deshalb immer alles", "Runs your platform and so may always do everything") : p.mail}</small></span>
+          {#if may && !p.admin}
+            <div class="seg" role="radiogroup" aria-label={t(`Was ${p.name} darf`, `What ${p.name} may do`)}>{#each ways as w (w[0])}<button role="radio" aria-checked={(w[0] === "change") === p.keeps} disabled={doing.now} onclick={() => (w[0] === "change") !== p.keeps && void set(p, w[0])}>{w[1]}</button>{/each}</div>
+            <button class="b q round" aria-label={t(`${p.name} herausnehmen`, `Take ${p.name} out`)} title={t("Herausnehmen", "Take out")} disabled={doing.now} onclick={() => void set(p, "own")}><Icon name="x" size={14} /></button>
+          {:else if !p.admin}<em class="mute small">{ways.find((w) => (w[0] === "change") === p.keeps)![1]}</em>{/if}
         </li>
       {/each}
     </ul>
     {#if may && rest.length}
-      <label class="field"><span>{t("Jemanden dazunehmen", "Add somebody")}</span><select disabled={doing.now} value="" onchange={(e) => (void add(e.currentTarget.value), (e.currentTarget.value = ""))}><option value="" disabled>{t("Auswählen …", "Choose …")}</option>{#each rest as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
-    {:else if !may}<small class="only"><Icon name="lock" size={14} />{t(`Das ändert nur ${keep.filter((p) => p.admin).slice(0, 3).map((p) => p.name).join(" oder ")}.`, `Only ${keep.filter((p) => p.admin).slice(0, 3).map((p) => p.name).join(" or ")} can change this.`)}</small>{/if}
+      <label class="field"><span>{t("Jemanden dazunehmen, erst einmal zum Ansehen", "Add somebody, to look at first")}</span><select disabled={doing.now} value="" onchange={(e) => { const p = rest.find((x) => x.id === e.currentTarget.value); e.currentTarget.value = ""; if (p) void set(p, "look"); }}><option value="" disabled>{t("Auswählen …", "Choose …")}</option>{#each rest as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+    {/if}
+    {#if may}<small class="only">{t("Wer in der Liste fehlt, kann diese App noch nicht öffnen. Einladen kannst du auf eurer Plattform.", "Whoever is missing from the list cannot open this app yet. You invite people on your platform.")}</small>
+    {:else}<small class="only"><Icon name="lock" size={14} />{t(`Das ändert nur ${either(see.filter((p) => p.admin).map((p) => p.name))}.`, `Only ${either(see.filter((p) => p.admin).map((p) => p.name))} can change this.`)}</small>{/if}
   {/if}
 </section>
 <section class="card">
@@ -78,6 +89,9 @@
     font-size: var(--t-sm);
     overflow-wrap: anywhere;
   }
+  em {
+    font-style: normal;
+  }
   .field {
     max-width: 340px;
   }
@@ -87,5 +101,19 @@
     gap: 6px;
     color: var(--mute);
     font-size: var(--t-sm);
+  }
+  /* On a phone what they may do stands under who they are. */
+  @media (max-width: 640px) {
+    li {
+      flex-wrap: wrap;
+      padding: 12px 0;
+    }
+    li span {
+      flex-basis: calc(100% - 100px);
+    }
+    li .seg {
+      order: 1;
+      margin-left: 46px;
+    }
   }
 </style>
