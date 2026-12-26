@@ -12,18 +12,6 @@ test("the first day: from nothing to an invoice of one's own", async ({ page }) 
   await page.getByRole("button", { name: "Erste Rechnung schreiben" }).click();
   await expect(page).toHaveURL(/\/income\/\d+$/);
   await expect(page.locator("article, .p").getByText("Nord Tischlerei").first()).toBeVisible();
-
-  // Work of last month nobody was billed for: Today says so, and one press lays the invoice out.
-  const ask = async (op: string, data: object) => (await page.request.post("/api/" + op, { data })).json();
-  const { project } = await ask("saveProject", { change: { name: "Umbau", rate: 78, customer: { name: "Praxis Winter", street: "Markt 2", zip: "50667", city: "Köln", email: "praxis@winter.example" } } });
-  const now = new Date(), day = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0)).toISOString().slice(0, 10);
-  await ask("bookTime", { project: project.id, day, minutes: 840 });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Für 1.092 € Arbeit fehlt noch die Rechnung." })).toBeVisible();
-  await page.getByRole("button", { name: "Rechnung vorbereiten" }).click();
-  await expect(page.getByRole("heading", { name: "Rechnung an Praxis Winter über 1.299,48 €" })).toBeVisible();
-  await page.getByRole("button", { name: "Senden", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Der Tisch ist leer." })).toBeVisible();
 });
 
 test("coming over from another program: who owes what comes from a list", async ({ page }) => {
@@ -64,4 +52,18 @@ test("coming over from another program: who owes what comes from a list", async 
   await page.getByRole("button", { name: "Mehr" }).click();
   await page.getByRole("menuitem", { name: "Hier wieder wegnehmen" }).click();
   await expect(page).toHaveURL(/\/income$/);
+});
+
+// After the two above: sending an invoice settles how the numbers go on.
+test("work of last month nobody was billed for: today says so, and one press lays the invoice out", async ({ page }) => {
+  const ask = async (op: string, data: object) => (await page.request.post("/api/" + op, { data })).json();
+  const { project } = await ask("saveProject", { change: { name: "Umbau", rate: 78, customer: { name: "Praxis Winter", street: "Markt 2", zip: "50667", city: "Köln", email: "praxis@winter.example" } } });
+  const now = new Date(), day = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0)).toISOString().slice(0, 10);
+  await ask("bookTime", { project: project.id, day, minutes: 840 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Für 1.092 € Arbeit fehlt noch die Rechnung." })).toBeVisible();
+  await page.getByRole("button", { name: "Rechnung vorbereiten" }).click();
+  await expect(page.getByRole("heading", { name: "Rechnung an Praxis Winter über 1.299,48 €" })).toBeVisible();
+  await page.getByRole("button", { name: "Senden", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Der Tisch ist leer." })).toBeVisible();
 });
