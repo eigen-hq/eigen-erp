@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "./hands.ts";
 import { finds } from "../web/src/find.ts";
+import { heard } from "../web/src/said.ts";
 
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
@@ -269,6 +270,10 @@ test("a paper nobody can read right now is typed in on its card", async ({ page 
   await expect(page.getByLabel("Steuer darin")).toHaveValue("7");
 });
 
+test("one sentence says what was paid, when and what for", () => {
+  for (const [said, gross, date, text, currency] of JSON.parse(readFileSync("e2e/said.json", "utf8"))) expect(heard(said, "2026-12-26"), said).toEqual({ gross: gross ?? undefined, currency, date, text });
+});
+
 test("who does not keep the books hands in what they paid, and the money comes back with one yes", async ({ page, browser }) => {
   const own = await browser.newContext({ locale: "de-DE", timezoneId: "Europe/Berlin", viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
   await own.request.post(new URL("/auth/as/jonas", test.info().project.use.baseURL).href);
@@ -288,8 +293,14 @@ test("who does not keep the books hands in what they paid, and the money comes b
 
   await main.getByRole("button", { name: "Ich habe keinen Beleg" }).click();
   const sheet = his.getByRole("dialog", { name: "Ohne Beleg" });
-  await sheet.getByLabel("Betrag", { exact: true }).fill("7,50");
-  await sheet.getByLabel("Wofür").fill("Waschsalon für die Arbeitskleidung");
+  await sheet.getByRole("textbox").fill("Waschsalon für die Arbeitskleidung");
+  await expect(sheet.getByText("Wie viel war es?")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Eintragen" })).toBeDisabled();
+  await sheet.getByRole("textbox").fill("7,50 für Waschsalon für die Arbeitskleidung, bar");
+  // What I made of it can be put right, field by field.
+  await sheet.getByRole("button", { name: "Ändern" }).click();
+  await expect(sheet.getByLabel("Betrag", { exact: true })).toHaveValue("7,50");
+  await expect(sheet.getByLabel("Wofür")).toHaveValue("Waschsalon für die Arbeitskleidung");
   await sheet.getByRole("button", { name: /^7,50 € eintragen/ }).click();
   const row = main.locator("a.row", { hasText: "Waschsalon" });
   await expect(row).toContainText("Wird noch angesehen");
