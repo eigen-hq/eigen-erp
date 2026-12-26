@@ -617,3 +617,117 @@ func TestWhoReachesWhat(t *testing.T) {
 		t.Error("whoever no longer keeps the books still sees an invoice")
 	}
 }
+
+// What a fresh pair of eyes found before anybody could look: ways around, and what looking left behind.
+func TestLookingLeavesNothing(t *testing.T) {
+	t.Parallel()
+	type m = map[string]any
+	var b *Books
+	person := func(sub, name, mail string, groups ...string) who.Person {
+		return who.Person{Sub: sub, Username: sub, Name: name, Email: mail, Groups: groups}
+	}
+	z := attack.New(t, App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("<html>page")}}, func(x *Books) {
+		b = x
+		b.Now = func() time.Time { return time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC) }
+	}), person("mia", "Mia Sommer", "mia@sommer.example", "cell-admins"), person("aylin", "Aylin Demir", "aylin@sommer.example"),
+		person("carla", "Carla Neumann", "carla@neumann-steuer.example"), person("jonas", "Jonas Becker", "jonas@sommer.example"))
+	mia, aylin, carla, jonas := z.Page("mia"), z.Page("aylin"), z.Page("carla"), z.Page("jonas")
+	for _, c := range []*attack.Caller{mia, aylin, carla, jonas} {
+		c.Must("getMe", nil, nil)
+	}
+	ctx := context.Background()
+	one := func(q string) string {
+		t.Helper()
+		v, err := store.One[string](ctx, b.DB, q)
+		if err != nil {
+			t.Fatal(q, err)
+		}
+		return v
+	}
+	mia.Must("updateCompany", m{"change": m{"seller": m{"name": "Tischlerei Sommer GmbH", "street": "Werkstraße 3", "zip": "50667", "city": "Köln", "country": "DE", "taxNumber": "214/5678/0123", "iban": known, "email": "sommer@t-online.de"}, "online": m{"links": "on"}, "advisor": m{"email": "buchhaltung@sommer.example"}}}, nil)
+
+	// The books are kept in the house: nobody at the admins' own domain is taken for the tax advisor.
+	if err := b.advisorCame(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := one(`SELECT coalesce(group_concat(ref),'') FROM proposal WHERE kind='access'`); got != "" {
+		t.Errorf("colleagues are taken for the tax advisor: %s", got)
+	}
+
+	// Who kept the books was named with another operation before. Taking that back is for admins as well.
+	for _, v := range []string{`["aylin","jonas"]`, `["aylin"]`} {
+		ctx := store.Begin(who.With(ctx, who.Person{Sub: "mia", Name: "Mia Sommer", Via: who.Page, Admin: true}), &store.Act{Op: "nameKeepers", Title: text("Festgelegt, wer die Bücher führt", "Named who keeps the books")})
+		store.Note(ctx, "company", "x")
+		if err := b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO setting (name, value) VALUES ('keepers',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, v)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, err := store.One[int64](ctx, b.DB, `SELECT max(id) FROM kit_act WHERE op='nameKeepers'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*attack.Caller{aylin, z.Assistant("aylin"), z.Assistant("mia")} {
+		if n, raw := c.Call("undo", m{"act": old}); n == 200 {
+			t.Errorf("Jonas is let in again: %s", raw)
+		}
+	}
+	if n, _ := jonas.Call("listDocuments", m{}); n != 403 {
+		t.Errorf("Jonas sees the books: %d", n)
+	}
+	mia.Must("setAccess", m{"person": "carla", "may": "look"}, nil)
+
+	// Whom to ask, and not who else can open the app.
+	if _, raw := carla.Call("listKeepers", m{}); !bytes.Contains(raw, []byte("Aylin")) || bytes.Contains(raw, []byte("Jonas")) || bytes.Contains(raw, []byte("@")) {
+		t.Errorf("Carla reads who can open the app: %s", raw)
+	}
+
+	// The customer's page is behind an address that came back in their mail, however mail servers wrote it.
+	mia.Must("createDocument", m{"kind": "quote", "customer": m{"name": "Café Lindgren", "street": "Weg 1", "zip": "50667", "city": "Köln", "email": "anna@lindgren.example"}, "from": "2026-02-01", "lines": []m{{"title": "Theke", "price": 1000}}}, nil)
+	mia.Must("issueDocument", m{"id": 1}, nil)
+	mia.Must("openLink", m{"id": 1}, nil)
+	page := b.token(1, 1)
+	for _, way := range []string{"https://erp.sommer.example/p/" + page, "erp.sommer.example/p/" + page[:9] + "\n> " + page[9:],
+		"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ferp.sommer.example%2Fp%2F" + page + "&data=05", "HTTPS://protect.example/s/kurz"} {
+		_, err := b.DB.Insert(ctx, "reply", store.Set{"document": 1, "kind": wroteMail, "name": "Anna", "text": "Auch in Eiche?\n> " + way + "\nViele Grüße, Anna", "at": "2026-03-01T10:00:00Z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, raw := carla.Call("getDocument", m{"id": 1})
+		if flat := strings.NewReplacer(`\n`, "", "> ", "", `\u003e `, "").Replace(string(raw)); strings.Contains(flat, page) || strings.Contains(flat, "kurz") {
+			t.Errorf("Carla reads the customer's address in %q", way)
+		}
+		if !bytes.Contains(raw, []byte("Auch in Eiche?")) || !bytes.Contains(raw, []byte("Viele Grüße, Anna")) {
+			t.Errorf("what the customer wrote is gone: %s", raw)
+		}
+	}
+	mail, err := b.Files.Put(who.With(ctx, who.App(who.Rule, "de")), "Angebot.eml", strings.NewReader("Subject: Angebot\r\n\r\nhttps://erp.sommer.example/p/"+page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[*attack.Caller]int{carla: 403, aylin: 200} {
+		if n, _, _ := c.Do("GET", fmt.Sprintf("/api/files/%d", mail.ID), nil, nil); n != want {
+			t.Errorf("a mail as a file: %d instead of %d", n, want)
+		}
+	}
+
+	// Looking at a project fetches no hours: they would be kept as the other app shows them to who only looks.
+	mia.Must("saveProject", m{"change": m{"name": "Umbau", "customer": m{"name": "Café Lindgren"}, "rate": 80}}, nil)
+	b.Cell.Tools, b.Cell.TokenURL = "http://127.0.0.1:1/mcp", "http://127.0.0.1:1/token" // nobody is there
+	read := func(c *attack.Caller) int {
+		for op, in := range map[string]m{"getToday": {}, "listProjects": {}, "getProject": {"id": 1}} {
+			c.Must(op, in, nil)
+		}
+		b.looksMu.Lock()
+		defer b.looksMu.Unlock()
+		return len(b.looks)
+	}
+	if n := read(z.Assistant("carla")); n != 0 {
+		t.Errorf("Carla looks, and hours are fetched as her")
+	}
+	if read(z.Assistant("aylin")) == 0 {
+		t.Error("nobody fetches hours, so this proves nothing")
+	}
+}

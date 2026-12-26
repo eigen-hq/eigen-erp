@@ -5,7 +5,7 @@
   import { data, t, titled } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, fullDay } from "../lib.ts";
+  import { about, api, fullDay, may } from "../lib.ts";
   import Vat from "../parts/Vat.svelte";
   let { year }: { year: number } = $props();
   let before = $state<number>(), since = $state<string>();
@@ -34,7 +34,7 @@
         {:else if v.state === "running"}{later ? t(`Dann rechne ich aus, wie viel es ist, und erinnere dich. Bis zum ${fullDay(v.until!)} muss es beim Finanzamt sein.`, `Then I work out how much it is, and remind you. It has to be with the tax office by ${fullDay(v.until!)}.`) : t(`Damit habt ihr das ganze Jahr für jede Meldung einen Monat länger Zeit. Ab Januar steht hier, wie viel es ist. Bis zum ${fullDay(v.until!)} muss es beim Finanzamt sein.`, `With it you have a month longer for every report all year. From January on you find here how much it is. It has to be with the tax office by ${fullDay(v.until!)}.`)}
         {:else}{t(`Mit der Meldung für Dezember ${year} bekommt ihr es zurück.`, `You get it back with the return for December ${year}.`)}{/if}
       </p>
-      {#if v.state === "nothing"}<div class="acts">{#if later}<a class="b" href="/settings/tax">{t("Zu den Einstellungen", "To the settings")}</a>{:else}<a class="b p" href={v.site} target="_blank" rel="noopener noreferrer"><Icon name="go" size={14} />{t("ELSTER öffnen", "Open ELSTER")}</a><a class="b" href="/settings/tax">{t("Abgeschickt, jetzt einschalten", "Sent, now switch it on")}</a>{/if}</div>{/if}
+      {#if v.state === "nothing" && may.change}<div class="acts">{#if later}<a class="b" href="/settings/tax">{t("Zu den Einstellungen", "To the settings")}</a>{:else}<a class="b p" href={v.site} target="_blank" rel="noopener noreferrer"><Icon name="go" size={14} />{t("ELSTER öffnen", "Open ELSTER")}</a><a class="b" href="/settings/tax">{t("Abgeschickt, jetzt einschalten", "Sent, now switch it on")}</a>{/if}</div>{/if}
     </header>
     {#if v.state !== "nothing" && v.state !== "running"}<Vat {v} {before} {since} {ask} />{/if}
   {/if}

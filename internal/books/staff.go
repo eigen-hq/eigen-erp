@@ -262,11 +262,22 @@ func (b *Books) advisorCame(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, office, _ := strings.Cut(strings.ToLower(c.Advisor.Email), "@")
-	_, ours, _ := strings.Cut(strings.ToLower(c.Seller.Email), "@")
+	at := func(mail string) string {
+		_, d, _ := strings.Cut(strings.ToLower(mail), "@")
+		return d
+	}
+	ours := []string{at(c.Seller.Email)} // and where the admins have theirs: the letterhead may name a provider's
 	for _, k := range l {
-		_, domain, _ := strings.Cut(strings.ToLower(k.Mail), "@")
-		theirs := domain != "" && domain == office && domain != ours && !site.Shared(domain)
+		if k.Admin {
+			ours = append(ours, at(k.Mail))
+		}
+	}
+	office := at(c.Advisor.Email)
+	if slices.Contains(ours, office) || site.Shared(office) {
+		office = ""
+	}
+	for _, k := range l {
+		theirs := office != "" && at(k.Mail) == office
 		if k.Keeps || others[k.Sub] != "" || !theirs && !strings.EqualFold(k.Mail, c.Advisor.Email) {
 			continue
 		}
@@ -427,6 +438,15 @@ func (b *Books) staffOps() {
 		About: "Who can open this app and what they may do: keep the books (see and change everything), look at everything without changing it, or hand in receipts and trips of their own and see only those."},
 		func(ctx context.Context, _ struct{}) (keepersOut, error) {
 			l, err := b.keepers(ctx)
+			if err == nil && !b.Keeps(ctx) { // whom to ask, and not who else there is
+				who := []Keeper{}
+				for _, k := range l {
+					if k.Keeps {
+						who = append(who, Keeper{Name: k.Name, Keeps: true})
+					}
+				}
+				l = who
+			}
 			return keepersOut{l}, err
 		})
 	op.Add(b.R, op.Op{Name: "setAccess", Kind: op.Reach, Rare: true, Admin: true, Title: text("Festgelegt, wer was sieht", "Set who sees what"), Does: text("Festlegen, wer was sieht", "Set who sees what"),
@@ -437,7 +457,11 @@ func (b *Books) staffOps() {
 			if err != nil || !ok {
 				return "", ""
 			}
-			return text(k.Name+" "+says.De, k.Name+" "+says.En).Both(), accessRef(k.Sub)
+			name := k.Name
+			if k.Mail != "" { // two people may have one name
+				name += " (" + k.Mail + ")"
+			}
+			return text(name+" "+says.De, name+" "+says.En).Both(), accessRef(k.Sub)
 		}))
 
 	op.Add(b.R, op.Op{Name: "listMine", Kind: op.Read, Title: text("Eigene Belege ansehen", "See own receipts"),

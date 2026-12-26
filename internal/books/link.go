@@ -296,16 +296,29 @@ func (v DocumentView) unlinked() DocumentView {
 	v.Link, v.Mail = nil, Mail{}
 	v.Mails, v.Replies = slices.Clone(v.Mails), slices.Clone(v.Replies)
 	for i := range v.Mails {
-		v.Mails[i].Text = guestAt.ReplaceAllString(v.Mails[i].Text, "…")
+		v.Mails[i].Text = noWays(v.Mails[i].Text)
 	}
 	for i := range v.Replies {
-		v.Replies[i].Text = guestAt.ReplaceAllString(v.Replies[i].Text, "…")
+		v.Replies[i].Text = noWays(v.Replies[i].Text)
 	}
 	return v
 }
 
-// guestAt is such an address in a text.
-var guestAt = regexp.MustCompile(`\S*/p/[a-zA-Z2-7]{8,}\S*`)
+// noWays is a text of a mail without anything that leads to a customer's page. Mail servers write addresses anew,
+// and then nobody sees where one leads: so every address goes, and what looks like the end of one of ours, also
+// where a line broke in it.
+func noWays(s string) string {
+	for _, r := range []*regexp.Regexp{guestAt, tokenAt, anyAt} {
+		s = r.ReplaceAllString(s, "…")
+	}
+	return s
+}
+
+var (
+	guestAt = regexp.MustCompile(`(?i)\S*(?:/|%(?:25)*2f)p(?:/|%(?:25)*2f)(?:[\s>=]*[a-z2-7]){32}\S*`)
+	tokenAt = regexp.MustCompile(`(?i)\S*[a-z2-7]{32}\S*`)
+	anyAt   = regexp.MustCompile(`(?i)\S*(?:https?:|www\.)\S*`)
+)
 
 var errNoLink = errors.New("no page behind this address")
 

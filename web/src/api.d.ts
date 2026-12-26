@@ -664,6 +664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/doElsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do it in another app
+         * @description Does what waits in another of the company's apps, once the person said yes to that app's question. Not for an AI: the words on its card are the other app's own; useOtherApp prepares it.
+         */
+        post: operations["doElsewhere"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dropCalendarAddress": {
         parameters: {
             query?: never;
@@ -12168,6 +12188,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description It did not work: what happened, why and what helps. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fault"];
+                };
+            };
+        };
+    };
+    doElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description that app's tool, such as erp_sendDocument */
+                    tool: string;
+                    input?: {
+                        [key: string]: unknown;
+                    };
+                    /** @description that app, as people know it */
+                    app: string;
+                    /** @description where to look at it there */
+                    url?: string;
+                    /** @description what they read before they say yes, such as the mail that goes out */
+                    text?: string;
+                    /** @description whose step it is: the other app asked them, and does it as them */
+                    sub: string;
+                    /** @description the language it was asked in: in another one the question would read differently */
+                    lang?: string;
+                    /** @description that app's question, which their yes answers */
+                    asks: {
+                        /** @description the question, in that app's words */
+                        says: string;
+                        key: string;
+                        state?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        app: string;
+                        answer?: unknown;
+                    };
                 };
             };
             /** @description It did not work: what happened, why and what helps. */
