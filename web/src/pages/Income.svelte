@@ -5,6 +5,7 @@
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
+  import { holds } from "@cell/ui/holds";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
   import { about, api, days, may, plural, type Row } from "../lib.ts";
@@ -59,14 +60,14 @@
 
 <div class="page">
   <header class="head">
-    <h1 class="headline">
+    <div class="says" {@attach holds("income/says", !!read.value)}><h1 class="headline">
       {#if !read.value}&nbsp;
       {:else if open.length}{t(`Kunden schulden euch ${about(sum(open))}.`, `Customers owe you ${about(sum(open))}.`)}
       {:else if all.some((p) => p.kind === "invoice" && p.state !== "draft")}{t("Alle Rechnungen sind bezahlt.", "Every invoice is paid.")}
       {:else}{t("Hier kommt das Geld herein.", "This is where money comes in.")}{/if}
     </h1>
     {#if late.length}<p class="lead">{t(`Davon sind ${about(sum(late))} überfällig.`, `${about(sum(late))} of it is overdue.`)}{#if may.change}{" "}{t("Ich erinnere daran, sobald du Ja sagst.", "I will send reminders as soon as you say yes.")}{/if}</p>
-    {:else if open.length}<p class="lead">{t("Alle sind noch in der Zeit.", "All of them are still on time.")}</p>{/if}
+    {:else if open.length}<p class="lead">{t("Alle sind noch in der Zeit.", "All of them are still on time.")}</p>{/if}</div>
     {#if may.change}<div class="acts">
       <button class="b p l" disabled={doing.now} onclick={() => write("invoice")}><Icon name="plus" size={14} />{t("Rechnung", "Invoice")}</button>
       <button class="b l" disabled={doing.now} onclick={() => write("quote")}><Icon name="plus" size={14} />{t("Angebot", "Quote")}</button>
@@ -92,6 +93,11 @@
 </div>
 
 <style>
+  .says {
+    display: grid;
+    align-content: start;
+    gap: inherit;
+  }
   .head .acts {
     margin-top: 12px;
   }

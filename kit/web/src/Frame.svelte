@@ -335,8 +335,9 @@
     flex: none;
   }
   @media (max-width: 45em) {
+    /* Holds the sheet's margin in: it would move the whole page down once the sheet is there. */
     .shell {
-      display: block;
+      display: flow-root;
     }
     .sheet::before {
       content: "";

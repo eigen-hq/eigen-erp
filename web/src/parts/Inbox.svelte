@@ -4,6 +4,7 @@
   import { data, Doing, t, tell } from "@cell/app";
   import Fault from "@cell/app/Fault.svelte";
   import Menu from "@cell/app/Menu.svelte";
+  import { holds, roomOf } from "@cell/ui/holds";
   import Icon from "@cell/ui/Icon.svelte";
   import { api } from "../lib.ts";
   const read = data(() => api.getInbox());
@@ -22,8 +23,9 @@
   const copy = async (a: string) => (await navigator.clipboard.writeText(a), tell(t("Kopiert.", "Copied.")));
 </script>
 
-{#if v && (v.addresses.length || v.can)}
-  <section class="mailin" aria-label={t("Rechnungen per Mail", "Bills by mail")}>
+{#if !v && !read.fault && roomOf("expenses/inbox", 0)}<div {@attach holds("expenses/inbox", false)}></div>
+{:else if v && (v.addresses.length || v.can)}
+  <section class="mailin" {@attach holds("expenses/inbox", true)} aria-label={t("Rechnungen per Mail", "Bills by mail")}>
     <span class="ic"><Icon name="mail" size={18} /></span>
     {#if v.addresses.length && !more}
       <p>{t("Rechnungen an", "Bills sent to")} {#each v.addresses as a, i (a)}{i ? ", " : ""}<button class="lk" title={t("Adresse kopieren", "Copy the address")} onclick={() => copy(a)}>{a}</button>{/each} {t("hole ich von selbst.", "I pick up by myself.")}</p>
