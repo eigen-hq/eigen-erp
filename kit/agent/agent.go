@@ -79,6 +79,8 @@ type Step struct {
 	Op    string `json:"op"`
 	Title string `json:"title"`
 	OK    bool   `json:"ok"`
+	// Assumed is what the agent kept although nobody had said it (invented.go).
+	Assumed []string `json:"assumed,omitempty" jsonschema:"kept although nobody had said it"`
 }
 
 // Talk is one conversation.
@@ -391,7 +393,7 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 	if err != nil {
 		return err
 	}
-	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me)}}
+	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me, theirs)}}
 	for i, k := range past {
 		m := k.Body.Msg
 		if k.Role == "note" {
@@ -527,7 +529,11 @@ func whole(msgs []ai.Msg) []ai.Msg {
 	return out
 }
 
-func (a *Agent) system(ctx context.Context, me who.Person) string {
+// theirs is the language of a talk: whoever asks in German is answered in German, also where their page or
+// their browser is in English. What the program says by itself, such as a card's title, stays in the page's.
+const theirs = `Write in the language they write to you in. Their own last words count, not the notes in square brackets, a text they pass on to you or what a tool answers. Where those words do not tell, such as a name or a number alone, write in {{lang}}.`
+
+func (a *Agent) system(ctx context.Context, me who.Person, write string) string {
 	lang := map[string]string{"de": "German"}[me.Lang]
 	if lang == "" {
 		lang = "English"
@@ -544,7 +550,8 @@ func (a *Agent) system(ctx context.Context, me who.Person) string {
 	if a.Company != nil && a.Company() != "" {
 		company = a.Company()
 	}
-	s := strings.NewReplacer("{{app}}", a.App, "{{company}}", company, "{{person}}", name, "{{now}}", time.Now().In(zone).Format("Monday, 2 January 2006, 15:04 MST"), "{{lang}}", lang).Replace(base)
+	s := strings.Replace(base, "{{write}}", write, 1)
+	s = strings.NewReplacer("{{app}}", a.App, "{{company}}", company, "{{person}}", name, "{{now}}", time.Now().In(zone).Format("Monday, 2 January 2006, 15:04 MST"), "{{lang}}", lang).Replace(s)
 	if a.Prompt != nil {
 		s += "\n" + a.Prompt(ctx)
 	}
@@ -580,6 +587,7 @@ type work struct {
 // loop lets the model work until it answers without calling a tool.
 func (a *Agent) loop(ctx context.Context, w work) error {
 	me, msgs, o, keep, looked, cards := who.From(ctx), w.msgs, w.others, w.keep, false, false
+	doubted := map[string]bool{} // what it was asked about once
 	lang := me.Lang
 	for range w.rounds {
 		m, err := a.AI.Chat(ctx, ai.Req{What: w.what, Msgs: msgs, Tools: w.tools, On: w.on})
@@ -615,7 +623,14 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			var text []byte
 			var err error
 			step := Step{Op: c.Name, Title: c.Name}
+			does, args := a.meant(c)
+			fields, values := invented(does, args, msgs)
+			if again := c.Name + " " + strings.Join(values, "|"); len(fields) > 0 && !doubted[again] {
+				doubted[again], err = true, nobodySaid(fields)
+			}
+			asked := err != nil
 			switch {
+			case asked:
 			case c.Name == useOther && o.tool != nil:
 				out, step.Title, err = a.use(ctx, o, c.Args)
 			case c.Name == useMore:
@@ -626,7 +641,9 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			if x := a.R.Get(step.Op); x != nil {
 				step.Title = x.Title.In(lang)
 			}
-			step.OK = err == nil
+			if step.OK = err == nil; step.OK {
+				step.Assumed = values
+			}
 			if err != nil && out == nil {
 				f := fault.Of(err)
 				if f.Status >= 500 {
@@ -658,7 +675,7 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			if len(text) > most {
 				text = append(text[:most:most], []byte("… [cut here: ask for less or for the next part]")...)
 			}
-			if b.Text = string(text); step.Op != useMore { // how something works is no step of the work
+			if b.Text = string(text); step.Op != useMore && !asked { // how something works is no step of the work, and neither is a second look
 				b.Steps = []Step{step}
 			}
 			cards = cards || len(b.Cards) > 0
@@ -677,7 +694,7 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 func (a *Agent) Work(ctx context.Context, what, task string, tools []string, rounds int) (string, error) {
 	me := who.From(ctx)
 	last := ""
-	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me)}, {Role: "user", Text: task}}
+	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me, "Write in {{lang}}.")}, {Role: "user", Text: task}}
 	err := a.loop(ctx, work{what: what, msgs: msgs, tools: a.tools(ctx, tools), rounds: rounds, keep: func(b body) error {
 		if b.Role == "assistant" && b.Text != "" {
 			last = b.Text

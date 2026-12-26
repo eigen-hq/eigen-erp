@@ -49,6 +49,13 @@ func TestDaysAsPeopleSayThem(t *testing.T) {
 		"Friday, and by the end of March":    "2027-01-01 | 2027-03-21 2027-03-31",
 		"vom 8. März bis zum 12. März":       "2027-03-08 | 2027-03-12",
 		"kaufen Sonnenschirme, Montagehilfe": "",
+		"Ende 2027":                          "2027-12-21 2027-12-31",
+		"Anfang 2028 und Mitte 2028":         "2028-01-01 2028-01-10 | 2028-06-01 2028-06-30",
+		"zum 15.":                            "2027-01-15",
+		"am 28. kommt er":                    "2026-12-28",
+		"am 2. Termin":                       "",
+		"vom 8. bis 12. März":                "2027-03-12",
+		"ab sofort":                          "2026-12-26",
 	} {
 		got := ""
 		for _, d := range Days(said, today) {
@@ -75,6 +82,10 @@ func TestAmountsAsPeopleSayThem(t *testing.T) {
 		"20 Tsd. Euro im Jahr":       {Cents: 2000000, Per: "year", Quote: "20 Tsd. Euro im Jahr"},
 		"20k €":                      {Cents: 2000000, Per: "", Quote: "20k €"},
 		"3.200 EUR/Jahr":             {Cents: 320000, Per: "year", Quote: "3.200 EUR/Jahr"},
+		"15 Euro die Stunde":         {Cents: 1500, Per: "hour", Quote: "15 Euro die Stunde"},
+		"14,60 €/h":                  {Cents: 1460, Per: "hour", Quote: "14,60 €/h"},
+		"3500 brutto im Monat":       {Cents: 350000, Per: "month", Quote: "3500 brutto im Monat"},
+		"200 € alle drei Monate":     {Cents: 20000, Per: "quarter", Quote: "200 € alle drei Monate"},
 		"20 kg im Monat":             {},
 		"ein Europäer mit 20 Leuten": {},
 	} {
@@ -131,6 +142,8 @@ func TestWhatWas(t *testing.T) {
 		"seit 3. März":            "2026-03-03 2026-03-03",
 		"am 24.12. frei":          "2026-12-24 2026-12-24",
 		"nächsten Montag":         "2026-12-28 2026-12-28",
+		"am 15. war ich krank":    "2026-12-15 2026-12-15",
+		"am 28. war ich krank":    "2026-11-28 2026-11-28",
 		"im März":                 "2026-03-01 2026-03-31",
 		"letzte Woche":            "2026-12-14 2026-12-18",
 		"am 3. März 2027":         "2027-03-03 2027-03-03",
@@ -153,6 +166,16 @@ func TestTimesLengthsAndShares(t *testing.T) {
 		"2 to 5 pm":                         "14:00-17:00",
 		"9 am to 5 pm":                      "09:00-17:00",
 		"20 bis 30 Kilo":                    "",
+		"Donnerstag um 10 bei ihnen":        "10:00-",
+		"Thursday at 2, tasting":            "02:00-",
+		"um 10 Kilo mehr":                   "",
+		"um halb 3":                         "02:30-",
+		"von 8 bis halb 5":                  "08:00-16:30",
+		"zwischen 12 und 14 Uhr":            "12:00-14:00",
+		"von 8 bis 17, dann heim":           "08:00-17:00",
+		"von 8 bis 5 Uhr":                   "08:00-17:00",
+		"22 bis 6 Uhr":                      "22:00-06:00",
+		"von 20 bis 30 Euro":                "",
 	} {
 		var l []string
 		for _, h := range Times(said) {
@@ -162,7 +185,7 @@ func TestTimesLengthsAndShares(t *testing.T) {
 			t.Errorf("%q: %q, want %q", said, got, want)
 		}
 	}
-	for said, want := range map[string]int{"3,5 Stunden": 210, "45 Minuten Pause": 45, "1 Stunde 30 Minuten": 90, "eine halbe Stunde": 30, "anderthalb Stunden": 90, "8h": 480, "zwei Stunden": 120, "an hour": 60} {
+	for said, want := range map[string]int{"3,5 Stunden": 210, "45 Minuten Pause": 45, "1 Stunde 30 Minuten": 90, "eine halbe Stunde": 30, "anderthalb Stunden": 90, "8h": 480, "zwei Stunden": 120, "an hour": 60, "zweieinhalb Stunden": 150, "eine Viertelstunde": 15, "fünf Stunden am Montag": 300} {
 		if l := Lengths(said); len(l) != 1 || l[0].Minutes != want {
 			t.Errorf("%q: %+v, want %d", said, l, want)
 		}

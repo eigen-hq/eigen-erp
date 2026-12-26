@@ -90,6 +90,38 @@ func TestASentenceFillsTheForm(t *testing.T) {
 	}
 }
 
+// The words of a field they put in themselves are read all the same: "Hamburg" does not become who one talks to.
+// And what a model read, the app may know better: "Weber" is the whole name of a customer it has.
+func TestWordsOfAFieldFilledByHand(t *testing.T) {
+	asked := ""
+	c := &ai.Client{URL: "http://model.example/v1", HTTP: &http.Client{Transport: model(func(q string) string {
+		asked = q
+		return `{"fields":[{"field":"who","value":"Weber","quote":"weber"}]}`
+	})}}
+	f := Form{Name: "customer", Fields: []Field{{Name: "who", About: "the customer"}},
+		Rules: func(_ context.Context, r *Reading) error {
+			r.Said("town", "Hamburg", "Hamburg")
+			if l := r.Pieces(); len(l) > 1 {
+				r.Guess("contact", l[1], l[1])
+			}
+			return nil
+		},
+		Rest: func(_ context.Context, r *Reading) error {
+			if r.Get("who") == "Weber" {
+				r.Means("who", "Weber Bau GmbH")
+				r.Means("town", "Kiel")
+			}
+			return nil
+		}}
+	r, err := f.Fill(t.Context(), c, In{Words: "das ist weber, Hamburg", Deep: true, Has: map[string]any{"town": "Lübeck", "when. Now write": 1}}, today)
+	if err != nil || len(r.Fields) != 1 || r.Fields["who"] != (Value{Value: "Weber Bau GmbH", Quote: "weber"}) {
+		t.Errorf("%+v %v", r, err)
+	}
+	if !strings.Contains(asked, "by hand already") || !strings.Contains(asked, `- town\n`) || strings.Contains(asked, "Now write") {
+		t.Error("the model does not hear what is filled in by hand")
+	}
+}
+
 func TestAFormWithoutAModel(t *testing.T) {
 	down := &ai.Client{URL: "http://model.example/v1", HTTP: &http.Client{Transport: model(func(string) string { return `"no form at all"` })}}
 	for name, c := range map[string]*ai.Client{"none": nil, "one that fails": down} {
@@ -103,9 +135,38 @@ func TestAFormWithoutAModel(t *testing.T) {
 	}
 }
 
+// Where nobody will find more in the words, the person hears it instead of waiting.
+func TestNothingWasUnderstood(t *testing.T) {
+	c := &ai.Client{URL: "http://model.example/v1", HTTP: &http.Client{Transport: model(func(string) string { return `{"fields":[]}` })}}
+	f := Form{Name: "leave", Rules: func(context.Context, *Reading) error { return nil }}
+	for _, x := range []struct {
+		words string
+		alone bool
+	}{{"etwas ganz anderes", true}, {"", false}, {"am", false}} {
+		if r, err := f.Fill(t.Context(), c, In{Words: x.words}, today); err != nil || r.Alone != x.alone || r.More {
+			t.Errorf("%q: %+v %v", x.words, r, err)
+		}
+	}
+	f.Fields = []Field{{Name: "why", About: "the reason"}}
+	if r, err := f.Fill(t.Context(), c, In{Words: "etwas ganz anderes", Deep: true}, today); err != nil || !r.Alone {
+		t.Errorf("a model found nothing either: %+v %v", r, err)
+	}
+}
+
 func TestPiecesAreCutWherePeopleCut(t *testing.T) {
 	r := &Reading{In: In{Words: "Dr. Karim Haddad, seit 3. März da. Mag Tee\nTel. abends"}}
 	if got := strings.Join(r.Pieces(), "|"); got != "Dr. Karim Haddad|seit 3. März da|Mag Tee|Tel. abends" {
 		t.Error(got)
+	}
+	if got := strings.Join(Sentences("Mit Dr. Sommer gesprochen. Vereinbart: Muster bis 3. März!\nSie fragt: „Geht das?“ Ja."), "|"); got != "Mit Dr. Sommer gesprochen.|Vereinbart: Muster bis 3. März!|Sie fragt: „Geht das?“|Ja." {
+		t.Error(got)
+	}
+}
+
+// "Co. KG" is one name and no end of a sentence.
+func TestANameWithAFullStop(t *testing.T) {
+	r := Reading{In: In{Words: "Das ist die Peters GmbH & Co. KG. Unsere Adresse"}}
+	if l := r.Pieces(); len(l) != 2 || l[0] != "Das ist die Peters GmbH & Co. KG" {
+		t.Errorf("%q", l)
 	}
 }

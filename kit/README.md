@@ -348,6 +348,9 @@ k.Fills(form.Form{Name: "person", About: "Somebody who works at a customer.",
 that is there already only what is surely meant goes in. A model's answer counts only with words that are
 really in the sentence, and a day or an amount is read from those words by the program (`Field.As`).
 `Pieces` and `Texts` are what is left after that, cut at commas and the ends of sentences.
+The words of a field in `r.Has` count as read too, as long as the rule calls `Said` or `Guess` for it all the
+same: do not skip it because `r.Knows` or `r.Own` says yes. `r.Means("who", "Weber Bau GmbH")` in `Rest` puts
+the whole name in the place of what somebody, or the model, called a thing the app knows.
 
 Values are in the units of the API: cents, minutes, `2026-01-31`. The page turns them into what its field
 takes (`show`). The readers: `Days` (`Past` where it was already), `Euros`, `Figures` (a bare number counts,
@@ -376,6 +379,25 @@ place from the start. An operation of the app's own can take the place of `readF
 `deep` and `has` and answers `fields`, `more` and `alone`. In the example the model's answer has a property
 `fields`.
 
+## Nothing anybody said is not kept
+
+A model fills a form to its end: asked back and given half an answer, it writes the other half as if somebody
+had said it. So an operation names the fields only a person or something read can know, and the agent holds
+what it wants to keep against what it was told and what it read:
+
+```go
+op.Add(k.Ops, op.Op{Name: "addPerson", Kind: op.Write,
+	Said:   []string{"name", "phone"}, // to the letter: a name, a number, an address, an amount in whole cents
+	Retold: []string{"about"},         // in its own words, about something they said
+	…})
+```
+
+The first time the agent is told which fields nobody said, and that an empty one is right. Where it stays with
+it, because it follows from what they said, it is kept and stands in the talk as assumed (`Step.Assumed`, the
+page shows it by itself). A person's own assistant does not show its talk, so for it only the operation's own
+words can ask for this. Name no field whose content the program or the model has to work out: a day out of
+"next week", a kind, a summary's title.
+
 ## Attacks
 
 Who may do what is the part of an app that breaks without anybody noticing. The
@@ -393,7 +415,10 @@ s.Nobody().Do("GET", "/api/files/1", nil, nil)          // a stranger
 
 `attack/attack_test.go` attacks the kit itself and shows how. An app adds what
 is its own: each operation, asked by who may not. Each stage is an app of its
-own, so such tests may run side by side (`t.Parallel()`).
+own, so such tests may run side by side (`t.Parallel()`). A call through the agent
+says its values in the talk (`Say`): what nobody said is stopped before the operation
+is asked, and the test fails instead of passing without an attack (`Model.Invents`
+where that is what it is about).
 
 ## Visitors
 

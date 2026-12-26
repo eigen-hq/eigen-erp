@@ -161,8 +161,8 @@
   {#if doing.fault}<div class="broke" tabindex="-1" use:shown><Fault fault={doing.fault} small /></div>{:else if went}<Fault fault={went} small />{/if}
   {#if p.state === "timed"}
     <div class="acts">
-      <button class="b" disabled={doing.now} onclick={() => yes()}>{t("Doch gleich", "Do it now")}</button>
-      <button class="b q" disabled={doing.now} onclick={back}>{t("Doch noch nicht", "Not yet after all")}</button>
+      <button class="b" disabled={doing.now} onclick={() => yes()}>{t("Jetzt gleich machen", "Do it right now")}</button>
+      <button class="b q" disabled={doing.now} onclick={back}>{t("Anhalten", "Stop it")}</button>
     </div>
   {:else if report && !over}
     <div class="acts">

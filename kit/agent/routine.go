@@ -614,7 +614,7 @@ func (r *routines) work(ctx context.Context, o order, talk int64, me who.Person)
 	if err != nil {
 		return "", err
 	}
-	msgs := []ai.Msg{{Role: "system", Text: r.system(ctx, me) + brief}}
+	msgs := []ai.Msg{{Role: "system", Text: r.system(ctx, me, theirs) + brief}}
 	for _, k := range past {
 		if k.Role != "note" {
 			msgs = append(msgs, k.Body.Msg)

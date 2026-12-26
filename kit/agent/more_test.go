@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -69,7 +70,26 @@ func TestTalk(t *testing.T) {
 	}
 }
 
-// TestProof: what a rule can tell about the numbers in an answer.
+// TestTheirLanguage: a talk is in the language of who writes, the page's counts only where their words do not tell.
+// A task the program gives is in no language of theirs, so there the page's does.
+func TestTheirLanguage(t *testing.T) {
+	b := newBench(t)
+	me := who.With(t.Context(), who.Person{Sub: "ida", Via: who.Page, Lang: "en"})
+	talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
+	b.must(err)
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Was ist noch offen?"}}))
+	b.model.say = []any{"Nichts.", "Nothing."}
+	b.must(b.turn(me, talk, who.From(me), ""))
+	if got := b.model.got[0]; !strings.Contains(got, "Write in the language they write to you in.") || !strings.Contains(got, "write in English.") || strings.Contains(got, "{{") {
+		t.Errorf("a talk: %.900s", got)
+	}
+	_, err = b.Work(me, "tidy", "Look for what is open.", nil, 1)
+	b.must(err)
+	if got := b.model.got[1]; !strings.Contains(got, "Write in English.") || strings.Contains(got, "they write to you in") || strings.Contains(got, "{{") {
+		t.Errorf("a task: %.900s", got)
+	}
+}
+
 // TestTalkKnowsItsCards: a person says yes on the card itself, and what is said next is not that it still waits.
 func TestTalkKnowsItsCards(t *testing.T) {
 	b := newBench(t)
@@ -98,6 +118,71 @@ func TestTalkKnowsItsCards(t *testing.T) {
 	}
 }
 
+// TestInvented: what nobody said is not kept as if somebody had. Asked once more, it is left out, or kept and marked.
+func TestInvented(t *testing.T) {
+	b := newBench(t)
+	type in struct {
+		Name   string   `json:"name,omitempty"`
+		Phone  string   `json:"phone,omitempty"`
+		Mails  []string `json:"mails,omitempty"`
+		Site   string   `json:"site,omitempty"`
+		Amount op.Cents `json:"amount,omitempty"`
+		Text   string   `json:"text,omitempty"`
+	}
+	var kept []in
+	about := op.Op{Name: "keepTalk", Kind: op.Write, Title: words.T{De: "Festgehalten", En: "Noted"}, About: "Keeps it.", Said: []string{"name", "phone", "mails", "site", "amount"}, Retold: []string{"text"}}
+	op.Add(b.R, about, func(_ context.Context, in in) (in2 M, err error) { kept = append(kept, in); return M{"ok": true}, nil })
+	given := []ai.Msg{
+		{Role: "system", Text: "Muster & Söhne, 0999 1112223"},
+		{Role: "user", Text: "Herr Kettler vom Fahrradladen rief an, 0171 234 56 78, dieter@kettler.example, siehe www.kettler.example. Er will seine Werkstatt größer machen, höchstens 60.000 €."},
+		{Role: "assistant", Text: "Meinst du Dieter Kettler?"},
+		{Role: "tool", Text: `{"company":"Müller Bau GmbH","amount":118850}`},
+		{Role: "user", Text: "Ja."},
+		{Role: "assistant", Text: "Ich trage Familie Sommer ein."},
+	}
+	for _, x := range []struct {
+		args M
+		odd  string
+	}{
+		{M{"name": "Dieter Kettler", "phone": "+49 171 2345678", "mails": []string{"Dieter@Kettler.example"}, "site": "https://kettler.example/", "amount": 6000000}, ""},
+		{M{"name": "Mueller Bau", "amount": "1.188,50 €"}, "name"}, // written another way: a second look, and it stays
+		{M{"name": "Müller Bau GmbH", "amount": "1.188,50 €"}, ""},
+		{M{"name": "Familie Sommer", "amount": 750000}, "name amount"},
+		{M{"phone": "0221 9876543", "mails": []string{"dieter@kettler.example", "info@kettler.example"}}, "phone mails"},
+		{M{"phone": "0999 1112223"}, "phone"},
+		{M{"text": "Herr Kettler möchte die Werkstatt vergrößern. Budget bis 60.000 €."}, ""},
+		{M{"text": "Der Kunde war begeistert und bestellt nächste Woche drei Fenster samt Montage."}, "text"},
+		{M{"name": "", "text": "Ja"}, ""},
+	} {
+		raw, _ := json.Marshal(x.args)
+		if fields, _ := invented(b.R.Get("keepTalk"), raw, given); strings.Join(fields, " ") != x.odd {
+			t.Errorf("%s: %v", raw, fields)
+		}
+	}
+
+	me := as(t.Context(), "ida")
+	talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
+	b.must(err)
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Halt fest: Kettler will die Werkstatt vergrößern."}}))
+	b.model.say = []any{
+		M{"keepTalk": M{"name": "Kettler", "amount": 5000000}},
+		M{"keepTalk": M{"name": "Kettler"}},
+		M{"keepTalk": M{"name": "Kettler", "phone": "0221 9876543"}},
+		M{"keepTalk": M{"name": "Kettler", "phone": "0221 9876543"}},
+		"Fertig.",
+	}
+	b.must(b.turn(me, talk, who.From(me), ""))
+	turns, err := b.turns(me, talk)
+	b.must(err)
+	if s := turns[1].Steps; len(kept) != 2 || kept[0].Amount != 0 || len(s) != 2 || len(s[0].Assumed) != 0 || strings.Join(s[1].Assumed, "") != "0221 9876543" {
+		t.Errorf("%+v %+v", kept, s)
+	}
+	if !strings.Contains(b.model.got[1], "Nobody said what you put into amount") {
+		t.Error("it was not told why")
+	}
+}
+
+// TestProof: what a rule can tell about the numbers in an answer.
 func TestProof(t *testing.T) {
 	const good = "NL91 ABNA 0417 1643 00"
 	given := []ai.Msg{

@@ -117,9 +117,10 @@
                 {:else if r.last}<small>{big(day(r.last.at))}: <button class="lk" onclick={() => talk.show(r.last!.talk)}>{results[r.last.how]}</button></small>{/if}
               </div>
               <button class="sw" role="switch" aria-checked={!r.paused} aria-label={r.title} title={r.paused ? t("Wieder aufnehmen", "Resume") : t("Anhalten", "Pause")} onclick={() => pause(r)}></button>
+              <button class="b q round" aria-label={t(`Ändern: ${r.title}`, `Change: ${r.title}`)} title={t("Ändern", "Change")} onclick={() => change(r)}><Icon name="write" size={14} /></button>
               <Menu
                 label={t(`Mehr zu ${r.title}`, `More about ${r.title}`)}
-                items={[...(r.running || !here.me?.model ? [] : [{ label: t("Jetzt gleich machen", "Do it right now"), press: () => void now(r) }]), { label: t("Ändern", "Change"), press: () => change(r) }, "-", { label: t("Löschen", "Delete"), press: () => void drop(r), bad: true }]}><Icon name="dots" size={16} /></Menu
+                items={[...(r.running || !here.me?.model ? [] : [{ label: t("Jetzt gleich machen", "Do it right now"), press: () => void now(r) }, "-" as const]), { label: t("Löschen", "Delete"), press: () => void drop(r), bad: true }]}><Icon name="dots" size={16} /></Menu
               >
             {/if}
           </li>

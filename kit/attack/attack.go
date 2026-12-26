@@ -425,6 +425,9 @@ type Model struct {
 	mu     sync.Mutex
 	answer func(q Question) Answer
 	Heard  []Question
+	// Invents: the test wants the agent's own check to stop what nobody said. Everywhere else a call that ends
+	// there never came to the operation, and a test of who may do what would pass without having asked.
+	Invents bool
 }
 
 // Question is what the app sent to the model.
@@ -508,8 +511,11 @@ func model(t testing.TB) *Model {
 		if m.answer != nil {
 			a = m.answer(q)
 		}
-		n := len(m.Heard)
+		n, invents := len(m.Heard), m.Invents
 		m.mu.Unlock()
+		if !invents && strings.Contains(q.Text(), "Nobody said what you put into") {
+			t.Error("attack: the agent's check of what nobody said stopped a call before its operation was asked. Say its values in the talk, or set Model.Invents.")
+		}
 		msg := map[string]any{"role": "assistant", "content": a.Text}
 		if a.Tool != "" {
 			args, _ := json.Marshal(a.Args)

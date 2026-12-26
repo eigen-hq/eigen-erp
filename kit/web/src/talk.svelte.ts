@@ -8,7 +8,7 @@ import { tell } from "./say.svelte.ts";
 import { spoken } from "./voice.ts";
 import { t } from "./words.ts";
 
-export type Step = { op: string; title: string; ok: boolean };
+export type Step = { op: string; title: string; ok: boolean; /** Kept although nobody had said it. */ assumed?: string[] };
 export type Turn = { id: number; role: "user" | "agent"; text?: string; steps?: Step[]; cards?: number[]; files?: { id?: number; name: string; mime: string }[]; fault?: { error: string; code: string; detail?: string; next?: string; raw?: string }; at: string };
 export type Head = { id: number; title: string; ref?: string; at: string; lastAt: string };
 type Whole = { talk: Head; turns: Turn[]; running: boolean };

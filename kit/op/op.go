@@ -67,6 +67,9 @@ type Op struct {
 	Rare bool
 	// Brief is what an AI reads of the answer, where that is less than a page needs. Make it with Short.
 	Brief func(ctx context.Context, out any) any
+	// Said names the fields only a person or something read can know: a name, a number to call, an amount.
+	// Retold those with their story in other words. The app's agent keeps nothing in them that nobody said.
+	Said, Retold []string
 	// Decides: it says yes or no for a person to something else that waits, such as a card. Where a caller can
 	// ask that person (Asking), it asks them with Asked and does not take the caller's word.
 	Decides bool
@@ -328,6 +331,11 @@ func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, erro
 	o.In, o.Out = schema(reflect.TypeFor[I]()), schema(reflect.TypeFor[O]())
 	if o.In.Type != "object" || o.Out.Type != "object" {
 		panic(o.Name + " takes and answers a struct: a list goes into a field, so there is room for more later")
+	}
+	for _, f := range slices.Concat(o.Said, o.Retold) {
+		if o.In.Properties[f] == nil {
+			panic(o.Name + " takes no field " + f)
+		}
 	}
 	o.out = reflect.TypeFor[O]()
 	r.use(o.Name, reflect.TypeFor[I]())
