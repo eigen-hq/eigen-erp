@@ -229,6 +229,35 @@ test("the year opens to what is behind it, and packs everything for the tax offi
   expect(await file.failure()).toBeNull();
 });
 
+test("a customer and a sum are an invoice, and one yes sends it", async ({ page }) => {
+  await page.goto("/");
+  const line = page.locator("textarea").last();
+  await line.fill("Schreib Klee eine Rechnung über 480 Euro und schick sie");
+  await line.press("Enter");
+  // Nothing is asked back: what was assumed is on the card, and can be put right there.
+  const c = page.getByRole("article", { name: /Klee/ }).filter({ hasText: "Das habe ich angenommen." });
+  await expect(c).toHaveAccessibleName(/571,20/);
+  await expect(c.getByLabel("Gemacht am")).toHaveValue(/^20\d\d-\d\d-\d\d$/);
+  await c.getByRole("radio", { name: "ist drin" }).click();
+  await expect(c.getByText("Zu zahlen sind 480,00 €.")).toBeVisible();
+  await c.getByRole("radio", { name: "kommt dazu" }).click();
+  await expect(c.getByText("Zu zahlen sind 571,20 €.")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = (await c.locator(".assumed").boundingBox())!, pic = (await c.locator(".pic").boundingBox())!;
+  expect(box.x + box.width).toBeLessThan(390);
+  expect(box.y).toBeLessThan(pic.y); // before the paper, or it goes out unseen
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await c.getByLabel("Wofür").fill("Lesesessel aufgearbeitet");
+  await page.keyboard.press("Tab");
+  await expect(c.locator(".pic").getByText("Lesesessel aufgearbeitet")).toBeVisible();
+  await c.getByRole("button", { name: "Senden", exact: true }).click();
+  await expect(c).toBeHidden(); // it is out, and there is nothing left to change
+  await page.goto("/income");
+  await page.getByRole("link", { name: /Klee/ }).filter({ hasText: "571,20" }).first().click();
+  await expect(page.getByText("Lesesessel aufgearbeitet").first()).toBeVisible();
+  await expect(page.getByText(/^Rechnung 20\d\d-\d+$/).first()).toBeVisible();
+});
+
 test("a paper nobody can read right now is typed in on its card", async ({ page }) => {
   await page.goto("/expenses");
   const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } });

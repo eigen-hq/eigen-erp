@@ -4,15 +4,21 @@
   let { picture, children, href, label, after = false }: { picture: Snippet; children: Snippet; href?: string; label?: string; /** On a phone the words come first. */ after?: boolean } = $props();
 </script>
 
-<div class="side" class:after>
-  <div class="pic">
-    <div class="desk">{@render picture()}</div>
-    {#if href}<a class="lk" {href}>{label}</a>{/if}
+<div class="room">
+  <div class="side" class:after>
+    <div class="pic">
+      <div class="desk">{@render picture()}</div>
+      {#if href}<a class="lk" {href}>{label}</a>{/if}
+    </div>
+    <div class="say">{@render children()}</div>
   </div>
-  <div class="say">{@render children()}</div>
 </div>
 
 <style>
+  /* A card stands on a page or in the conversation: how it is laid out goes by the room it has there. */
+  .room {
+    container-type: inline-size;
+  }
   .side {
     display: grid;
     grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
@@ -51,7 +57,7 @@
     align-content: start;
     min-width: 0;
   }
-  @container (max-width: 40rem) {
+  @container (max-width: 36rem) {
     .side {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;

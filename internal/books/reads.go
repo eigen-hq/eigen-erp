@@ -118,7 +118,7 @@ func (b *Books) readSend(ctx context.Context, in sendIn, l string) (string, erro
 	if d.Number == "" {
 		s += "\n\n" + text("(An die Stelle von … kommt die Nummer.)", "(The number takes the place of …)").In(l)
 	}
-	return s + d.Takes.reads(l), nil
+	return s + d.assumes(l) + d.Takes.reads(l), nil
 }
 
 // reads says what else happens with the yes to an invoice that takes the place of another one.

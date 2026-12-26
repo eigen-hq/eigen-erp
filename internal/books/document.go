@@ -61,6 +61,7 @@ type Document struct {
 	SentAt    string       `json:"sentAt,omitempty" db:"sent_at"`
 	SentTo    string       `json:"sentTo,omitempty" db:"sent_to"`
 	Chosen    []int        `json:"chosen,omitempty" db:"chosen,json" jsonschema:"on a quote accepted on the phone or by mail: the optional lines they took, by number"`
+	Assumed   []string     `json:"assumed,omitempty" db:"assumed,json" jsonschema:"on a draft: what nobody said and I assumed. when: the work was done today; what: it was for the project that runs, or the same as last time; vague: nothing says what it was for; net or gross: tax goes on top of the sum, or is in it. The card that takes the yes shows it and lets it be changed there, so do not ask about it"`
 	AskedAt   string       `json:"askedAt,omitempty" db:"asked_at" jsonschema:"when the customer was asked about a quote they had not answered"`
 	WaitUntil string       `json:"waitUntil,omitempty" db:"wait_until" jsonschema:"no reminder before this day"`
 	Handed    string       `json:"handed,omitempty" jsonschema:"the month it went to the tax advisor with"`
@@ -70,7 +71,7 @@ type Document struct {
 	Back      string       `json:"back,omitempty" jsonschema:"the last mail about it did not arrive. gone: there is no such address; full: their mailbox is full; refused: their server did not take it"`
 }
 
-const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
+const documentCols = `SELECT id, kind, step, number, state, partner, project, contract, quote, refers, merged, replaces, title, day, due, net, gross, paid, doc, pdf, xml, issued_at, sent_at, sent_to, chosen, assumed, asked_at, wait_until, handed, at, brought, whole, ` + backOf + ` FROM document `
 
 // first are the drafts: they wait for us.
 func (d DocumentLine) first() int {
@@ -246,7 +247,10 @@ type Draft struct {
 	Down     amount.Rate  `json:"down,omitempty" jsonschema:"on a quote: per cent to be paid with the order; the progress invoice for it is ready once they accept"`
 	Sheet    string       `json:"sheet,omitempty" jsonschema:"on an invoice that bills booked hours: days sends a list of them along, names the same with who worked; left out: no list"`
 	With     []int64      `json:"with,omitempty" jsonschema:"files that go along with it, by their number: PDF, PNG, JPG, CSV, XLSX or ODS, 10 MB in all"`
-	Lines    []sales.Line `json:"lines"`
+	Lines    []sales.Line `json:"lines,omitempty"`
+	// Sum is all that was said: "an invoice for 480 euros".
+	Sum   amount.Cents `json:"sum,omitempty" jsonschema:"when one sum was said for all of it, such as an invoice for 480 euros: that sum, with no price in lines. lines may stay empty, or hold one with a title that says what for"`
+	SumIs string       `json:"sumIs,omitempty" jsonschema:"net or gross, only when they said whether tax is in the sum; left out: gross for a private person, net for a company"`
 }
 
 func (d Document) draft() Draft {
@@ -332,7 +336,7 @@ func (b *Books) documentOps() {
 			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"), Does: text("Entwurf schreiben", "Write a draft"),
-		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. When one sum was said for all of it (an invoice for 480 euros), give it as sum. What nobody said about the day, what it was for and the tax is assumed by a rule and named in assumed: the card with the yes shows it, so go on without asking. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
@@ -589,7 +593,11 @@ func (b *Books) create(ctx context.Context, in Draft, more store.Set) (id int64,
 			}
 			in.Partner = p.Partner
 		}
-		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "at": b.stamp()}); err != nil {
+		a, err := b.assume(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if id, err = b.DB.Insert(ctx, "document", store.Set{"kind": in.Kind, "state": draft, "day": b.Today().String(), "doc": "{}", "assumed": append([]string{}, a...), "at": b.stamp()}); err != nil {
 			return err
 		}
 		return b.save(ctx, id, in, more)
@@ -687,6 +695,9 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	if d.Lines == nil {
 		d.Lines = []sales.Line{}
 	}
+	if err := b.allOf(c, p, &d, in); err != nil {
+		return err
+	}
 	if err := units(d.Lines); err != nil {
 		return err
 	}
@@ -701,6 +712,7 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 			l.Vat = "" // what the rule says anyway follows the customer from now on
 		}
 	}
+	was := now.Doc
 	now.Kind, now.Step, now.Partner, now.Project, now.Doc = d.Kind, d.Step, in.Partner, in.Project, b.fill(c, p, d)
 	if id, ok := more["quote"].(int64); ok {
 		now.Quote = id
@@ -722,6 +734,9 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	full := now.Doc
 	net, gross := full.Totals().Own()
 	s := store.Set{"kind": d.Kind, "step": d.Step, "doc": d, "partner": null(in.Partner), "project": null(in.Project), "title": d.Title, "net": net, "gross": gross, "day": full.Date.String(), "due": full.Due.String()}
+	if len(was.Lines) > 0 && len(now.Assumed) > 0 {
+		s["assumed"] = still(now.Assumed, was, d, in.SumIs)
+	}
 	for k, v := range more {
 		s[k] = v
 	}
@@ -1292,7 +1307,7 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 		st = sent
 	}
 	err = b.DB.Update(ctx, "document", id, store.Set{"number": d.Number, "doc": d.Doc, "day": d.Doc.Date.String(), "due": d.Doc.Due.String(), "net": d.Net, "gross": d.Gross,
-		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st})
+		"pdf": d.PDF, "xml": d.XML, "issued_at": b.stamp(), "state": st, "assumed": []string{}}) // the yes was to all of it
 	if err != nil {
 		return err
 	}
