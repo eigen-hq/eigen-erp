@@ -160,8 +160,17 @@
   });
   const waiting = $derived(talk.files.some((f) => "wait" in f));
   const can = $derived((!!text.trim() || talk.files.length > 0) && !waiting && !writing);
+  // Sent while a file is still on its way: it goes as soon as the file is there, unless one writes on.
+  let goes = $state.raw<{ text: string; files: number }>();
+  $effect(() => {
+    if (!goes || waiting) return;
+    const was = goes;
+    goes = undefined;
+    untrack(() => was.text === text && was.files === talk.files.length && send());
+  });
   function send() {
     if (at >= 0 && hits[at]) return open(hits[at]!);
+    if (waiting && text.trim()) goes = { text, files: talk.files.length };
     if (!can) return;
     const said = text.trim();
     text = "";
