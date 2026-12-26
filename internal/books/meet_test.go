@@ -84,7 +84,8 @@ func TestWhoReadsWhichLanguage(t *testing.T) {
 		`{"name":"Alpenblick","country":"at"}`:                       "de",
 		`{"name":"Atelier Duval SARL","city":"Lyon","country":"FR"}`: "en",
 		`{"name":"Miller Ltd","city":"London","country":"GB"}`:       "en",
-		`{"name":"Somebody"}`: "en", // nothing is known: as the app speaks
+		// Nothing is known but how to write to them: as the app speaks.
+		`{"name":"Somebody Else","email":"else@mail.example"}`: "en",
 	} {
 		d := do[DocumentView](o, "createDocument", `{"kind":"quote","customer":`+customer+`,"lines":[{"title":"Regal","qty":1,"unit":"piece","price":100}]}`)
 		if d.Doc.Lang != lang {

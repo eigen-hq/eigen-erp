@@ -1,6 +1,8 @@
 # The only entry point. `make help` lists the targets.
 .PHONY: help setup dev demo gen check e2e validate image
 version := $(shell node -p 'require("./package.json").version' 2>/dev/null)
+# The one of the Go in go.mod: another version on the path lines some things up differently.
+gofmt = $(shell go env GOROOT)/bin/gofmt
 
 help: ## This list
 	@grep -hE '^[a-z0-9]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 10
@@ -18,7 +20,7 @@ gen: ## The page's types from the operations
 	npm run -s gen
 
 check: gen ## Format, vet, tests, types, build
-	@test -z "$$(gofmt -l main.go internal)" || { gofmt -l main.go internal; exit 1; }
+	@test -z "$$($(gofmt) -l main.go internal)" || { $(gofmt) -l main.go internal; exit 1; }
 	npm run -s build
 	go vet ./...
 	go test ./...
