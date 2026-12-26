@@ -104,7 +104,7 @@ func (b *Books) begin(ctx context.Context, in *Draft) error {
 	if err != nil || !ok || l.Unit != "" && l.Unit != last.Line.Unit {
 		return err
 	}
-	qty, tax := l.Qty, l.Vat
+	qty, tax := l.Qty, l.Vat // what was said stays
 	if *l = last.Line; qty == 0 && l.Unit == "flat" {
 		qty = amount.One
 	}
@@ -119,12 +119,16 @@ func (b *Books) beginAgain(ctx context.Context, d Document, in *Draft) error {
 	if d.Quote != 0 || d.Contract != 0 || d.Replaces != 0 {
 		return nil
 	}
-	if slices.Contains(d.Assumed, assumedLast) && len(d.Doc.Lines) > 0 && len(in.Lines) == 1 && in.Lines[0].Title == d.Doc.Lines[0].Title && in.Lines[0].Price == d.Doc.Lines[0].Price {
+	if slices.Contains(d.Assumed, assumedLast) && len(d.Doc.Lines) > 0 && len(in.Lines) > 0 && in.Lines[0].Title == d.Doc.Lines[0].Title && in.Lines[0].Price == d.Doc.Lines[0].Price {
+		more := in.Lines[1:]
 		in.Lines = []sales.Line{{Qty: in.Lines[0].Qty, Unit: in.Lines[0].Unit}}
-		if err := b.begin(ctx, in); err != nil || in.Lines[0].Title != "" {
+		if err := b.begin(ctx, in); err != nil {
 			return err
 		}
-		in.Lines = nil
+		if in.Lines[0].Title == "" {
+			in.Lines = nil
+		}
+		in.Lines = append(in.Lines, more...)
 	}
 	if len(in.Lines) > 0 {
 		return nil
@@ -152,14 +156,15 @@ func (b *Books) lastTo(ctx context.Context, partner int64) (Like, bool, error) {
 		return Like{}, false, err
 	}
 	x := &l[0].Line
-	x.Unit, x.Text = sales.UnitOf(x.Unit).Key, "" // the words below were about that time
+	// The words below were about that time, and so was the tax: today's follows from who buys and who sells.
+	x.Unit, x.Text, x.Vat = sales.UnitOf(x.Unit).Key, "", ""
 	list, err := b.prices(ctx, partner)
 	if err != nil {
 		return Like{}, false, err
 	}
 	for _, p := range list {
 		if priceName(p.Title, p.Unit) == priceName(x.Title, x.Unit) {
-			x.Price = cmp.Or(p.Theirs, p.Price)
+			x.Price, x.Vat = cmp.Or(p.Theirs, p.Price), p.Vat
 		}
 	}
 	return l[0], true, nil
@@ -342,8 +347,11 @@ func (d Document) assumes(l string) string {
 		case assumedWhat:
 			out = append(out, text("Wofür: "+d.Doc.Lines[0].Title+".", "What for: "+d.Doc.Lines[0].Title+".").In(l))
 		case assumedLast:
-			x := d.Doc.Lines[0]
-			out = append(out, text(x.Title+" zu "+x.Price.Text(l, "EUR")+", wie auf der letzten Rechnung.", x.Title+" at "+x.Price.Text(l, "EUR")+", as on the last invoice.").In(l))
+			x, less := d.Doc.Lines[0], text("", "")
+			if x.Discount != 0 {
+				less = text(" abzüglich Rabatt", " less a discount")
+			}
+			out = append(out, text(x.Title+" zu "+x.Price.Text(l, "EUR")+less.De+", wie auf der letzten Rechnung.", x.Title+" at "+x.Price.Text(l, "EUR")+less.En+", as on the last invoice.").In(l))
 		case assumedNet, assumedGross:
 			t := d.Doc.Totals()
 			out = append(out, text(t.Net.Text(l, "EUR")+" ohne Umsatzsteuer, "+t.Gross.Text(l, "EUR")+" mit ihr.", t.Net.Text(l, "EUR")+" without VAT, "+t.Gross.Text(l, "EUR")+" with it.").In(l))

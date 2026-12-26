@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eigen-hq/eigen-erp/internal/vat"
 	"github.com/eigen-hq/eigen-kit/who"
 )
 
@@ -77,5 +78,35 @@ func TestAnInvoiceBeginsLikeTheLast(t *testing.T) {
 	send(draft(`{"partner":` + num(old.Partner) + `,"from":"2026-02-11","lines":[{"title":"Material","qty":1,"price":300},{"title":"Anfahrt","qty":1,"price":40}]}`))
 	if x := draft(`{"partner":` + num(old.Partner) + `,"lines":[]}`); len(x.Doc.Lines) != 0 {
 		t.Fatalf("%+v", x.Doc.Lines)
+	}
+}
+
+// What stood on the last invoice was right for then and for them: the tax is today's, and a price goes with its
+// customer when the draft turns out to be for somebody else.
+func TestWhatBeganStaysRight(t *testing.T) {
+	t.Parallel()
+	const weber = `{"name":"Weber Immobilien GmbH","street":"Lindenallee 12","zip":"50668","city":"Köln","email":"buero@weber.example"}`
+	for change, want := range map[[2]string]vat.Key{
+		{"updateCompany", `{"change":{"tax":{"small":true,"from":"2026-03-01"}}}`}:                                                         vat.SmallTrade,
+		{"savePartner", `{"id":1,"change":{"party":{"street":"Ring 1","zip":"1010","city":"Wien","country":"AT","vatId":"ATU12345675"}}}`}: vat.EUService,
+	} {
+		o := newOffice(t)
+		old := do[DocumentView](o, "createDocument", `{"customer":`+weber+`,"from":"2026-02-10","lines":[{"title":"Beratung","qty":6,"unit":"hour","price":78,"vat":"7","discount":10}]}`)
+		do[DocumentView](o, "issueDocument", `{"id":`+num(old.ID)+`}`)
+		x := do[DocumentView](o, "createDocument", `{"partner":`+num(old.Partner)+`,"lines":[]}`)
+		if l := x.Doc.Lines[0]; l.Vat != "7" || l.Discount != 1000 { // a tax of its own, and what they agreed on
+			t.Errorf("%+v", l)
+		}
+		do[any](o, change[0], change[1])
+		if x = do[DocumentView](o, "createDocument", `{"partner":`+num(old.Partner)+`,"lines":[]}`); x.Doc.Lines[0].Vat != want {
+			t.Errorf("%s: %+v", change[0], x.Doc.Lines)
+		}
+
+		// A second line, and then it is for the café.
+		x = do[DocumentView](o, "updateDocument", `{"id":`+num(x.ID)+`,"change":{"lines":[{"title":"Beratung","qty":2,"unit":"hour","price":78,"discount":10},{"title":"Anfahrt","qty":1,"price":40}]}}`)
+		x = do[DocumentView](o, "updateDocument", `{"id":`+num(x.ID)+`,"change":{"partner":0,"customer":`+cafe+`}}`)
+		if len(x.Doc.Lines) != 1 || x.Doc.Lines[0].Title != "Anfahrt" || slices.Contains(x.Assumed, "last") {
+			t.Errorf("the café gets Weber's price: %+v %v", x.Doc.Lines, x.Assumed)
+		}
 	}
 }

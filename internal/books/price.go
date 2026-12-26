@@ -130,8 +130,18 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 			}
 		}
 	}
+	// Where the rule has another tax for this sale, such as none to a company abroad, it holds for things that have
+	// a tax of their own too.
+	_, to, err := b.sides(ctx, partner)
+	if err != nil {
+		return nil, err
+	}
+	then := b.forSale(c, sales.Doc{Kind: sales.Invoice})
 	out := make([]Price, 0, len(by))
 	for _, p := range by {
+		if p.Vat != "" && b.auto(then, to, sales.Line{Unit: p.Unit}) != cmp.Or(c.Tax.Usual, vat.Full) {
+			p.Vat = ""
+		}
 		out = append(out, *p)
 	}
 	slices.SortFunc(out, func(a, b Price) int {

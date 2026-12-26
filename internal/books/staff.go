@@ -82,8 +82,8 @@ func (b *Books) Looks(ctx context.Context) bool {
 	if err != nil || said != "" || !p.In(guests) {
 		return err == nil && said == "look"
 	}
-	ours, err := b.wereHere(ctx)
-	return err == nil && !slices.Contains(ours, p.Sub)
+	looks, err := b.fromOutside(ctx, p)
+	return err == nil && looks
 }
 
 // guests is the group of the people from outside. They open no app of the company but those an admin picked
@@ -91,10 +91,20 @@ func (b *Books) Looks(ctx context.Context) bool {
 // tax advisor or an auditor. So they look at the books from the start, and an admin says what else they may.
 var guests = cmp.Or(os.Getenv("GUEST_GROUP"), "cell-guests")
 
-// wereHere are those who handed in receipts of their own. Who worked here and is from outside now still waits
-// for money, and that says nothing about the books: they go on seeing what is theirs.
-func (b *Books) wereHere(ctx context.Context) ([]string, error) {
-	return store.All[string](ctx, b.DB, `SELECT sub FROM partner WHERE staff=1 AND sub<>'' UNION SELECT giver FROM expense WHERE giver<>''`)
+// fromOutside says whether that is what opens the books to somebody no admin said a word about. It does not while
+// the admins are asked about them, nor after a no, nor for somebody who worked here: they may still wait for money of
+// their own, which says nothing about the books. What they once did is read from the log, so that taking it back
+// changes nothing. And it counts from the day they signed in here as such, which is what the admins' list shows.
+func (b *Books) fromOutside(ctx context.Context, p who.Person) (bool, error) {
+	own, err := json.Marshal(ownOps)
+	if err != nil {
+		return false, err
+	}
+	return store.One[bool](ctx, b.DB, `SELECT EXISTS (SELECT 1 FROM kit_person k, json_each(k.groups) g WHERE k.sub=?1 AND k.active=1 AND g.value=?2)
+		AND NOT EXISTS (SELECT 1 FROM proposal WHERE kind='access' AND ref=?3 AND state NOT IN ('done','gone'))
+		AND NOT EXISTS (SELECT 1 FROM kit_act a, json_each(?4) o WHERE a.by_sub=?1 AND a.op=o.value)
+		AND NOT EXISTS (SELECT 1 FROM expense WHERE giver=?1)
+		AND NOT EXISTS (SELECT 1 FROM partner WHERE staff=1 AND (sub=?1 OR sub='' AND ?5<>'' AND party->>'$.email'=?5 COLLATE NOCASE))`, p.Sub, guests, accessRef(p.Sub), string(own), p.Email)
 }
 
 // Sees says whether the books are open to the person in ctx, to change them or only to look.
@@ -181,15 +191,15 @@ func (b *Books) keepers(ctx context.Context) ([]Keeper, error) {
 	if err != nil {
 		return nil, err
 	}
-	ours, err := b.wereHere(ctx)
-	if err != nil {
-		return nil, err
-	}
 	l, err := b.Auth.People(ctx)
 	out := []Keeper{}
 	for _, p := range l {
 		k := Keeper{Sub: p.Sub, Name: p.Name, Mail: p.Email, Admin: p.Admin, Keeps: p.Admin || slices.Contains(keep, p.Sub), Guest: p.In(guests)}
-		k.Looks = !k.Keeps && (others[p.Sub] == "look" || others[p.Sub] == "" && k.Guest && !slices.Contains(ours, p.Sub))
+		if k.Looks = !k.Keeps && others[p.Sub] == "look"; !k.Keeps && k.Guest && others[p.Sub] == "" {
+			if k.Looks, err = b.fromOutside(ctx, p); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, k)
 	}
 	return out, err
