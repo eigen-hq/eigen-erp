@@ -3,19 +3,20 @@
   // with its price. Nothing is picked unless someone goes there.
   import { shortDay, t } from "@cell/app";
   import { exact, one, type Price } from "../lib.ts";
-  let { value, prices, label, type, take, keys }: { value: string; prices: Price[]; label: string; type: (title: string) => void; take: (p: Price) => void; keys: (e: KeyboardEvent) => void } = $props();
+  let { value, prices, theirs = [], label, type, take, left, keys }: { value: string; prices: Price[]; /** What this customer got before, the latest first. */ theirs?: Price[]; label: string; type: (title: string) => void; take: (p: Price) => void; /** The field is left. */ left?: () => void; keys: (e: KeyboardEvent) => void } = $props();
   const id = $props.id();
   let on = $state(false), at = $state(-1);
   const words = $derived(value.toLowerCase().split(/[\s,]+/).filter(Boolean));
   const rows = $derived.by(() => {
     if (!on) return [];
     const said = value.trim().toLowerCase();
+    if (!said) return (theirs.length ? theirs : prices).slice(0, 6);
     const l = prices.filter((p) => p.title.toLowerCase() !== said && words.every((w) => `${p.title} ${p.text ?? ""}`.toLowerCase().includes(w)));
     const first = (p: Price) => (said && p.title.toLowerCase().startsWith(said) ? 0 : 1);
     return l.sort((a, b) => first(a) - first(b)).slice(0, 6);
   });
   const unit = (k: string) => (k === "piece" || k === "flat" ? "" : t(" je ", " per ") + one(k));
-  const from = (p: Price) => (p.theirs ? t(`so zuletzt am ${shortDay(p.theirsOn!)}`, `their last price, ${shortDay(p.theirsOn!)}`) : p.set ? "" : p.last ? t(`zuletzt ${shortDay(p.last)}`, `last ${shortDay(p.last)}`) : "");
+  const from = (p: Price) => (p.theirsOn ? t(`so zuletzt am ${shortDay(p.theirsOn)}`, `their last price, ${shortDay(p.theirsOn)}`) : p.set ? "" : p.last ? t(`zuletzt ${shortDay(p.last)}`, `last ${shortDay(p.last)}`) : "");
   // On a full page the list may open below what one sees.
   let list = $state<HTMLElement>();
   $effect(() => {
@@ -49,7 +50,8 @@
     {value}
     oninput={(e) => ((at = -1), (on = e.currentTarget.value.trim().length > 1), type(e.currentTarget.value))}
     onkeydown={press}
-    onblur={() => (on = false)}
+    onfocus={() => value.trim() || !theirs.length || ((at = -1), (on = true))}
+    onblur={() => ((on = false), left?.())}
   ></textarea>
   {#if rows.length}
     <div class="list" {id} bind:this={list} role="listbox" aria-label={t("Schon einmal berechnet", "Billed before")}>

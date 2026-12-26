@@ -31,7 +31,7 @@ type Price struct {
 	For   string       `json:"for,omitempty" jsonschema:"and who got it"`
 	// Theirs is for the customer asked about. A price set after that holds for them too.
 	Theirs   amount.Cents `json:"theirs,omitempty" jsonschema:"what the customer asked about got it for the last time, when that is another price"`
-	TheirsOn string       `json:"theirsOn,omitempty" jsonschema:"and when"`
+	TheirsOn string       `json:"theirsOn,omitempty" jsonschema:"when they last got it"`
 }
 
 // once is a job of its own that stood on one paper: worth finding again, but no price of the house.
@@ -132,9 +132,6 @@ func (b *Books) prices(ctx context.Context, partner int64) ([]Price, error) {
 	}
 	out := make([]Price, 0, len(by))
 	for _, p := range by {
-		if p.Theirs == 0 {
-			p.TheirsOn = ""
-		}
 		out = append(out, *p)
 	}
 	slices.SortFunc(out, func(a, b Price) int {

@@ -188,6 +188,34 @@ test("a customer only the CRM knows gets an invoice, sent to someone it knows th
   await expect(page.getByText("Ist unterwegs an birk@hofgut-birkenau.example.")).toBeVisible();
 });
 
+test("an invoice written by hand begins as the last one to them did, and only how much is left to say", async ({ page }) => {
+  const post = async (op: string, data: object) => (await page.request.post("/api/" + op, { data })).json();
+  const old = await post("createDocument", { customer: { name: "Grundstein Immobilien GmbH", street: "Lindenallee 12", zip: "50668", city: "Köln", email: "buero@grundstein.example" }, from: "2026-11-21", lines: [{ title: "Türen einstellen", qty: 6, unit: "hour", price: 78 }] });
+  await post("issueDocument", { id: old.id });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Rechnung schreiben" }).click();
+  // Whom it is for comes first, and the customers are there to be picked.
+  await expect(page.getByRole("combobox", { name: "Kunde" })).toBeFocused();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.type("Grundst");
+  await page.getByRole("option", { name: /Grundstein Immobilien GmbH/ }).click();
+  await expect(page.getByLabel("Zeile 1: Menge")).toBeFocused();
+  await expect(page.getByLabel("Zeile 1: Leistung")).toHaveValue("Türen einstellen");
+  await expect(page.getByLabel("Zeile 1: Preis")).toHaveValue("78,00");
+  await expect(page.getByText(/^Leistung und Preis wie auf Rechnung /)).toBeVisible();
+  await page.keyboard.type("12");
+  await expect(page.getByText("Als Tag der Arbeit steht heute darauf.")).toBeVisible();
+  await page.getByRole("button", { name: "Ansehen und senden" }).click();
+  await expect(page.getByLabel("Text der Mail")).toHaveValue(/1\.113,84\s€/);
+  await page.getByRole("button", { name: "Noch nicht" }).click();
+  // One more line: what they had before is offered, and typed in full it brings its price too.
+  await page.getByRole("button", { name: "Zeile", exact: true }).click();
+  await expect(page.getByRole("option", { name: /Türen einstellen.*78,00\s€/ })).toBeVisible();
+  await page.getByLabel("Zeile 2: Leistung").fill("Türen einstellen");
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Zeile 2: Preis")).toHaveValue("78,00");
+});
+
 test("hours on a project become an invoice", async ({ page }) => {
   await page.goto("/projects/3");
   await page.getByRole("button", { name: "Zeit eintragen" }).click();

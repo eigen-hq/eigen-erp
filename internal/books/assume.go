@@ -21,6 +21,7 @@ const (
 	assumedWhen  = "when"  // the work was done today
 	assumedWhat  = "what"  // it was for the project that runs, or the same as last time
 	assumedVague = "vague" // nothing says what it was for
+	assumedLast  = "last"  // what was done and its price are those of their last invoice
 	assumedNet   = "net"   // tax goes on top of the sum
 	assumedGross = "gross" // tax is in the sum
 )
@@ -63,6 +64,105 @@ func (b *Books) assume(ctx context.Context, in *Draft) error {
 	}
 	l.Title = title
 	return nil
+}
+
+// begin fills in what a new invoice most likely says, so that whoever writes it starts with what is theirs to
+// know: the work was done today, and it is what this customer was billed for last time, at the price they
+// know. How much of it stays open, because that is what differs. It stands on the paper, to be changed there.
+func (b *Books) begin(ctx context.Context, in *Draft) error {
+	if in.Kind == sales.Quote || in.Step != "" || in.Project != 0 || in.Sum > 0 || len(in.Lines) > 1 {
+		return nil
+	}
+	if len(in.Lines) == 0 {
+		if byAI(ctx) { // it says what it knows with the next call
+			return nil
+		}
+		if in.From.IsZero() && in.To.IsZero() {
+			in.From = b.Today()
+			in.assumed = append(in.assumed, assumedWhen)
+		}
+		in.Lines = []sales.Line{{}}
+		defer func() {
+			if in.Lines[0].Title == "" {
+				in.Lines = nil
+			}
+		}()
+	}
+	// "Twelve hours for Weber": the line is there, and what it was and costs is as always.
+	l, partner := &in.Lines[0], in.Partner
+	if l.Title != "" || l.Price != 0 {
+		return nil
+	}
+	if partner == 0 && in.Customer.Name != "" {
+		p, _, err := b.sameOrNew(ctx, PartnerInfo{Party: in.Customer})
+		if err != nil {
+			return err
+		}
+		partner = p.ID
+	}
+	last, ok, err := b.lastTo(ctx, partner)
+	if err != nil || !ok || l.Unit != "" && l.Unit != last.Line.Unit {
+		return err
+	}
+	qty, tax := l.Qty, l.Vat
+	if *l = last.Line; qty == 0 && l.Unit == "flat" {
+		qty = amount.One
+	}
+	l.Qty, l.Vat = qty, cmp.Or(tax, l.Vat)
+	in.assumed = append(in.assumed, assumedLast)
+	return nil
+}
+
+// beginAgain does it for a draft that goes to somebody else now: what stood there from the last invoice to the
+// one before goes, with their price. How much it is stays.
+func (b *Books) beginAgain(ctx context.Context, d Document, in *Draft) error {
+	if d.Quote != 0 || d.Contract != 0 || d.Replaces != 0 {
+		return nil
+	}
+	if slices.Contains(d.Assumed, assumedLast) && len(d.Doc.Lines) > 0 && len(in.Lines) == 1 && in.Lines[0].Title == d.Doc.Lines[0].Title && in.Lines[0].Price == d.Doc.Lines[0].Price {
+		in.Lines = []sales.Line{{Qty: in.Lines[0].Qty, Unit: in.Lines[0].Unit}}
+		if err := b.begin(ctx, in); err != nil || in.Lines[0].Title != "" {
+			return err
+		}
+		in.Lines = nil
+	}
+	if len(in.Lines) > 0 {
+		return nil
+	}
+	return b.begin(ctx, in)
+}
+
+// Like is the invoice a draft took its line from.
+type Like struct {
+	ID     int64      `json:"id"`
+	Number string     `json:"number"`
+	Day    string     `json:"day"`
+	Line   sales.Line `json:"-" db:"line,json"`
+}
+
+// lastTo is the last invoice to a customer, when it was about one thing. Where it was about several, nobody
+// knows which of them it is this time; the price list has them. The price is what they pay today: a new one on
+// the list counts more than an old invoice.
+func (b *Books) lastTo(ctx context.Context, partner int64) (Like, bool, error) {
+	l, err := store.All[Like](ctx, b.DB, `SELECT id, number, day, line FROM (
+		SELECT d.id, d.number, d.day, d.doc->'$.lines[0]' AS line, json_array_length(d.doc,'$.lines') AS n FROM document d
+		WHERE d.partner=? AND d.kind='invoice' AND d.issued_at<>'' AND d.step='' AND d.brought=0 AND d.state<>'cancelled' AND NOT EXISTS (SELECT 1 FROM worked w WHERE w.document=d.id)
+		ORDER BY d.day DESC, d.id DESC LIMIT 1) WHERE n=1`, partner)
+	if err != nil || len(l) == 0 || l[0].Line.Title == "" || l[0].Line.Price <= 0 || l[0].Line.Bill != 0 {
+		return Like{}, false, err
+	}
+	x := &l[0].Line
+	x.Unit, x.Text = sales.UnitOf(x.Unit).Key, "" // the words below were about that time
+	list, err := b.prices(ctx, partner)
+	if err != nil {
+		return Like{}, false, err
+	}
+	for _, p := range list {
+		if priceName(p.Title, p.Unit) == priceName(x.Title, x.Unit) {
+			x.Price = cmp.Or(p.Theirs, p.Price)
+		}
+	}
+	return l[0], true, nil
 }
 
 // whatFor finds what a sum is likely for: the project they named, the only one that runs for this customer,
@@ -175,10 +275,12 @@ func (b *Books) assumedNow(ctx context.Context, c Company, p Partner, d, was sal
 			gone = was.From != d.From || was.To != d.To
 		case assumedWhat, assumedVague:
 			gone = first(was).Title != first(d).Title
+		case assumedLast:
+			gone = first(was).Title != first(d).Title || first(was).Price != first(d).Price
 		default:
 			gone = other || in.Sum > 0
 		}
-		if !gone {
+		if !gone && !slices.Contains(a, x) {
 			a = append(a, x)
 		}
 	}
@@ -203,6 +305,9 @@ func (b *Books) assumedNow(ctx context.Context, c Company, p Partner, d, was sal
 func guessed(before, now []string, d sales.Doc, said amount.Cents) []string {
 	out := []string{}
 	for _, x := range append(slices.Clone(before), now...) {
+		if x == assumedLast { // the card asks what it was; the price stands on the paper beside it
+			x = assumedWhat
+		}
 		switch {
 		case slices.Contains(out, x),
 			x == assumedWhen && d.From.IsZero(),
@@ -236,6 +341,9 @@ func (d Document) assumes(l string) string {
 			out = append(out, text("Wofür es war, steht nur als „"+d.Doc.Lines[0].Title+"“ darauf; besser ist, was ihr gemacht habt.", "What it was for only says \""+d.Doc.Lines[0].Title+"\"; better is what you did.").In(l))
 		case assumedWhat:
 			out = append(out, text("Wofür: "+d.Doc.Lines[0].Title+".", "What for: "+d.Doc.Lines[0].Title+".").In(l))
+		case assumedLast:
+			x := d.Doc.Lines[0]
+			out = append(out, text(x.Title+" zu "+x.Price.Text(l, "EUR")+", wie auf der letzten Rechnung.", x.Title+" at "+x.Price.Text(l, "EUR")+", as on the last invoice.").In(l))
 		case assumedNet, assumedGross:
 			t := d.Doc.Totals()
 			out = append(out, text(t.Net.Text(l, "EUR")+" ohne Umsatzsteuer, "+t.Gross.Text(l, "EUR")+" mit ihr.", t.Net.Text(l, "EUR")+" without VAT, "+t.Gross.Text(l, "EUR")+" with it.").In(l))
