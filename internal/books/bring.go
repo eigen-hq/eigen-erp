@@ -921,7 +921,7 @@ func (b *Books) planContacts(ctx context.Context, people *crowd, list []bring.Co
 			}
 			old.Party, old.IBANs = info.Party, info.IBANs
 		default:
-			info, _ := completed(PartnerInfo{Private: x.Private, Lang: cmp.Or(x.Lang, b.Lang())}, x)
+			info, _ := completed(PartnerInfo{Private: x.Private, Lang: b.speaks(PartnerInfo{Lang: x.Lang, Party: x.Party})}, x)
 			info.Party.Name = x.Party.Name
 			if twin != nil {
 				de, en := "Klingt wie "+twin.Name+" am selben Ort.", "Sounds like "+twin.Name+" in the same place."

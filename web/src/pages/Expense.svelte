@@ -212,7 +212,7 @@
         {/if}
       </aside>
     </div>
-    {#if paid}<PaidSheet ref="expense/{id}" open={guess ? 0 : rest} out onclose={() => (paid = false)} />{/if}
+    {#if paid}<PaidSheet ref="expense/{id}" open={guess ? 0 : rest} what={t(`Der Beleg von ${e.name || "unbekannt"}`, `The bill from ${e.name || "somebody"}`)} out onclose={() => (paid = false)} />{/if}
     {#if trip && e.trip}<TripSheet {e} saved={(x) => x && read.set(x)} onclose={() => (trip = false)} />{/if}
   {/if}
 </div>

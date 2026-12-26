@@ -30,8 +30,8 @@ type Today struct {
 	Late       Heap            `json:"late" jsonschema:"of that, what is overdue"`
 	ToPay      Heap            `json:"toPay" jsonschema:"what we have to pay and nobody has prepared yet"`
 	Prepared   Heap            `json:"prepared" jsonschema:"transfers that are ready, for a person to carry out at the bank"`
-	Unbilled   Heap            `json:"unbilled" jsonschema:"work done and not billed yet"`
-	Offered    Heap            `json:"offered" jsonschema:"quotes nobody answered yet"`
+	Unbilled   Heap            `json:"unbilled" jsonschema:"work done and not billed yet, without VAT"`
+	Offered    Heap            `json:"offered" jsonschema:"quotes nobody answered yet, with VAT"`
 	Drafts     int             `json:"drafts"`
 	Look       int             `json:"look" jsonschema:"bills that wait for someone to look at them"`
 	Reading    int             `json:"reading" jsonschema:"bills being read right now"`
@@ -119,7 +119,7 @@ func (b *Books) heaps(ctx context.Context, v *Today) error {
 	}{
 		{&v.Owed, `SELECT count(*) AS count, coalesce(sum(gross-paid),0) AS sum FROM document WHERE kind='invoice' AND state='open' AND ?<>''`},
 		{&v.Late, `SELECT count(*) AS count, coalesce(sum(gross-paid),0) AS sum FROM document WHERE kind='invoice' AND state='open' AND due<?`},
-		{&v.Offered, `SELECT count(*) AS count, coalesce(sum(net),0) AS sum FROM document WHERE kind='quote' AND state='sent' AND ?<>''`},
+		{&v.Offered, `SELECT count(*) AS count, coalesce(sum(gross),0) AS sum FROM document WHERE kind='quote' AND state='sent' AND ?<>''`},
 	} {
 		h, err := store.One[Heap](ctx, b.DB, x.sql, today)
 		if err != nil {

@@ -42,10 +42,11 @@
     {:else}
       <section class="card">
         <dl class="sums">
-          <div><dt><i class="i"></i>{y.small ? t("Berechnet", "Billed") : t("Eingenommen", "Earned")}</dt><dd class="t-num">{about(y.in)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.in)}</dd>{/if}</div>
-          <div><dt><i></i>{t("Ausgegeben", "Spent")}</dt><dd class="t-num">{about(y.out)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.out)}</dd>{/if}</div>
+          <div><dt><i class="i"></i>{t("Umsatz", "Billed")}</dt><dd class="t-num">{about(y.in)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.in)}</dd>{/if}</div>
+          <div><dt><i></i>{t("Ausgaben", "Spent")}</dt><dd class="t-num">{about(y.out)}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.out)}</dd>{/if}</div>
           <div><dt>{y.left < 0 ? t("Fehlt", "Short by") : t("Übrig", "Left over")}</dt><dd class="t-num">{about(Math.abs(y.left))}</dd>{#if y.before}<dd class="mute small">{y.before.year}: {about(y.before.left)}</dd>{/if}</div>
         </dl>
+        <p class="mute small">{y.small ? t("Nach dem Datum der Rechnung, auch was noch nicht bezahlt ist", "By the date of the invoice, also what is not paid yet") : t("Ohne Umsatzsteuer und nach dem Datum der Rechnung, auch was noch nicht bezahlt ist", "Without VAT and by the date of the invoice, also what is not paid yet")}</p>
         <YearBars year={y} />
         <div class="means">
           {#each y.notes as n (n.kind)}<a class="note" href={n.kind === "small" && !may.change ? undefined : where[n.kind]}><Icon name="info" size={14} /><span>{n.says}</span><Icon name="arrow" size={14} /></a>{/each}
@@ -73,9 +74,9 @@
           <div class="stack">
             {#if buyers.length}
               <section class="card">
-                <p class="ct">{t("Die besten Kunden", "The best customers")}</p>
+                <p class="ct">{t(`Die besten Kunden ${year}`, `The best customers of ${year}`)}{#if !y.small}<span class="end">{t("ohne Umsatzsteuer", "without VAT")}</span>{/if}</p>
                 <Bars costs={buyers} shut="" pick={(id) => go("/people/" + id)} />
-                {#if best && best.share >= 40 && y.customers.length > 1}<p class="aside">{t(`${best.name} bringt ${best.share} % der Einnahmen. Fällt dieser Kunde aus, trifft es euch hart.`, `${best.name} brings ${best.share}% of what you earn. Losing this customer would hit you hard.`)}</p>{/if}
+                {#if best && best.share >= 40 && y.customers.length > 1}<p class="aside">{t(`${best.name} bringt ${best.share} % des Umsatzes. Fällt dieser Kunde aus, trifft es euch hart.`, `${best.name} brings ${best.share}% of what you bill. Losing this customer would hit you hard.`)}</p>{/if}
               </section>
             {/if}
             {#if y.pays.papers || y.open.count}
@@ -87,7 +88,7 @@
                 {#if y.pays.papers}<p class="t2 small">{t(`${num(y.pays.inTime)} von ${num(y.pays.papers)} bezahlten Rechnungen kamen pünktlich.`, `${num(y.pays.inTime)} of ${plural(y.pays.papers, ["", ""], ["paid invoice", "paid invoices"])} came in time.`)}</p>{/if}
                 <div class="rows">
                   {#each y.pays.slow as s (s.id)}<a class="row" href="/people/{s.id}"><Icon name="user" size={16} /><span class="mid cut">{s.name}</span><span class="t2 small">{t(`im Schnitt ${days(s.late)} zu spät`, `${days(s.late)} late on average`)}</span></a>{/each}
-                  {#if y.open.count}<a class="row" href="/income"><Icon name="files" size={16} /><span class="mid">{t("Noch offen", "Still open")}<small>{plural(y.open.count, ["Rechnung", "Rechnungen"], ["invoice", "invoices"])}{#if y.late.count}, {t(`davon ${about(y.late.sum)} überfällig`, `${about(y.late.sum)} of it overdue`)}{/if}</small></span><b>{exact(y.open.sum)}</b></a>{/if}
+                  {#if y.open.count}<a class="row" href="/income"><Icon name="files" size={16} /><span class="mid">{t("Heute noch offen, mit Umsatzsteuer", "Still open today, with VAT")}<small>{plural(y.open.count, ["Rechnung", "Rechnungen"], ["invoice", "invoices"])}{#if y.late.count}, {t(`davon ${about(y.late.sum)} überfällig`, `${about(y.late.sum)} of it overdue`)}{/if}</small></span><b>{exact(y.open.sum)}</b></a>{/if}
                 </div>
               </section>
             {/if}
@@ -95,7 +96,7 @@
         {/if}
         {#if y.costs.some((c) => c.sum > 0)}
           <section class="card">
-            <p class="ct">{t("Wofür das Geld ausgegeben wird", "Where the money goes")}</p>
+            <p class="ct">{t(`Ausgaben ${year}`, `Spent in ${year}`)}{#if !y.small}<span class="end">{t("ohne Umsatzsteuer", "without VAT")}</span>{/if}</p>
             <Bars costs={y.costs.filter((c) => c.sum > 0)} shut="" pick={(c) => (kind = c)} />
           </section>
         {/if}

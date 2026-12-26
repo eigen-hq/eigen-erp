@@ -311,6 +311,7 @@ func counted(n int, one, many string) string {
 type handIn struct {
 	Month   string `json:"month" jsonschema:"such as 2026-03"`
 	To      string `json:"to,omitempty" jsonschema:"left out: the tax advisor's address"`
+	Subject string `json:"subject,omitempty" jsonschema:"left out: the month and the company"`
 	Message string `json:"message,omitempty" jsonschema:"left out: a short letter that also says what is still missing"`
 	Self    bool   `json:"self,omitempty" jsonschema:"only make the files, to pass them on yourself"`
 }
@@ -357,7 +358,7 @@ func (b *Books) handing(ctx context.Context, in handIn) (v MonthView, c Company,
 		return v, c, m, err
 	}
 	m = v.Mail
-	m.To, m.Text = cmp.Or(in.To, c.Advisor.Email), cmp.Or(in.Message, m.Text)
+	m.To, m.Subject, m.Text = cmp.Or(in.To, c.Advisor.Email), cmp.Or(in.Subject, m.Subject), cmp.Or(in.Message, m.Text)
 	switch {
 	case v.State == "running":
 		return v, c, m, fault.New(409, "month-running", "Der Monat läuft noch. | Es kommen noch Belege und Zahlungen dazu. | Ich melde mich, sobald er vorbei und vollständig ist.", "The month is still running. | Papers and payments are still to come. | I will tell you once it is over and complete.")

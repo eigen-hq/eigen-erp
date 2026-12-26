@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -281,8 +282,8 @@ func (c *Cell) Search(ctx context.Context, q string, count int) ([]Hit, error) {
 	return out, nil
 }
 
-// session opens MCP to the other apps, as the person in ctx.
-func (c *Cell) session(ctx context.Context, o *mcp.ClientOptions) (*mcp.ClientSession, error) {
+// session opens MCP to the other apps, as the person in ctx: to app alone, or to all of them without one.
+func (c *Cell) session(ctx context.Context, app string, o *mcp.ClientOptions) (*mcp.ClientSession, error) {
 	if c.Tools == "" {
 		return nil, ErrOff
 	}
@@ -292,8 +293,18 @@ func (c *Cell) session(ctx context.Context, o *mcp.ClientOptions) (*mcp.ClientSe
 	}
 	h := *c.client()
 	h.Transport = bearer{t, h.Transport}
-	return mcp.NewClient(&mcp.Implementation{Name: "cell-app", Version: "1"}, o).
-		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.Tools, HTTPClient: &h, DisableStandaloneSSE: true}, nil)
+	dial := func(at string) (*mcp.ClientSession, error) {
+		return mcp.NewClient(&mcp.Implementation{Name: "cell-app", Version: "1"}, o).
+			Connect(ctx, &mcp.StreamableClientTransport{Endpoint: at, HTTPClient: &h, DisableStandaloneSSE: true}, nil)
+	}
+	// All of them together speak the oldest MCP that one of them knows, and before 2026-07-28 no app can ask
+	// back. Alone each speaks its own, and none of the others is waited for.
+	if app != "" {
+		if s, err := dial(c.Tools + "/" + url.PathEscape(app)); err == nil {
+			return s, nil
+		}
+	}
+	return dial(c.Tools)
 }
 
 type bearer struct {
@@ -321,7 +332,7 @@ type Tool struct {
 
 // OtherTools lists the other apps' tools this person may use, named <app>_<tool>.
 func (c *Cell) OtherTools(ctx context.Context) ([]Tool, error) {
-	s, err := c.session(ctx, nil)
+	s, err := c.session(ctx, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +366,9 @@ var asking = &mcp.ClientOptions{
 	Capabilities:   &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}}},
 	MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true},
 }
+
+// asksSince is the version of MCP from which on a tool can answer with a question.
+const asksSince = "2026-07-28"
 
 // DoneAlready is the code an app built on this kit answers when a yes did its work before.
 const DoneAlready = "done-already"
@@ -395,12 +409,13 @@ func asked(tool string, r *mcp.CallToolResult) error {
 }
 
 func (c *Cell) use(ctx context.Context, o *mcp.ClientOptions, p *mcp.CallToolParams, out any) error {
-	s, err := c.session(ctx, o)
+	tool := p.Name
+	app, _, _ := strings.Cut(tool, "_")
+	s, err := c.session(ctx, app, o)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	tool := p.Name
 	r, err := s.CallTool(ctx, p)
 	if no := (*jsonrpc.Error)(nil); errors.As(err, &no) && (no.Code == jsonrpc.CodeMethodNotFound || no.Code == jsonrpc.CodeInvalidParams) {
 		return err
@@ -410,6 +425,13 @@ func (c *Cell) use(ctx context.Context, o *mcp.ClientOptions, p *mcp.CallToolPar
 	}
 	if err := asked(tool, r); err != nil {
 		return err
+	}
+	if m, _ := r.StructuredContent.(map[string]any); o == asking && m["waits"] == true {
+		why, v := "its question is no simple yes, or too long for a card", s.InitializeResult().ProtocolVersion
+		if v < asksSince {
+			why = "it can only ask back since MCP " + asksSince
+		}
+		slog.Warn("another app asks for the yes itself instead of here", "tool", tool, "mcp", v, "why", why)
 	}
 	var text strings.Builder
 	for _, p := range r.Content {

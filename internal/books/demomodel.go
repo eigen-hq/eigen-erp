@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/app"
 )
 
@@ -46,11 +47,22 @@ func (m demoMsg) text() string {
 func (demoModel) RoundTrip(r *http.Request) (*http.Response, error) {
 	var in struct {
 		Messages []demoMsg `json:"messages"`
+		Tools    []struct {
+			Function struct {
+				Name       string `json:"name"`
+				Parameters struct {
+					Properties map[string]any `json:"properties"`
+				} `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return nil, err
 	}
 	text, tool, args := demoAnswer(in.Messages)
+	if len(in.Tools) == 1 && in.Tools[0].Function.Name == ai.Answer && in.Tools[0].Function.Parameters.Properties["fields"] != nil {
+		text, tool, args = "", ai.Answer, map[string]any{"fields": []any{}} // a sentence for a form (forms.go): the rules read what there is
+	}
 	delta := map[string]any{"content": text}
 	if tool != "" {
 		raw, _ := json.Marshal(args)

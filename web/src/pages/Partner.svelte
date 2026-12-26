@@ -10,7 +10,7 @@
   import Sheet from "@cell/app/Sheet.svelte";
   import { copyOf } from "@cell/app/person";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, days, exact, hours, may, type In } from "../lib.ts";
+  import { about, api, days, exact, hours, may, today, type In } from "../lib.ts";
   import Bills from "../parts/Bills.svelte";
   import Facts from "../parts/Facts.svelte";
   import Num from "../parts/Num.svelte";
@@ -47,6 +47,7 @@
     ["vatId", t("USt-IdNr.", "VAT ID")],
     ["reference", t("Leitweg-ID (nur Behörden)", "Leitweg-ID (authorities only)")],
   ]);
+  const THIS = Number(today().slice(0, 4));
   const doing = new Doing();
   const write = (kind: "invoice" | "quote") => doing.do(async () => go("/income/" + (await api.createDocument({ kind, partner: id, lines: [] })).id));
   const back = () => doing.do(async () => (await api.savePartner({ id, change: {}, back: true }), await read.again()));
@@ -90,12 +91,13 @@
     {#if p.gone}<section class="card off"><p>{t("Dieser Kontakt ist entfernt und steht in keiner Liste mehr.", "This contact is removed and on no list any more.")}</p>{#if may.change}<button class="b" disabled={doing.now} onclick={back}>{t("Zurückholen", "Bring back")}</button>{/if}</section>{/if}
     <div class="two">
       <div class="stack">
-        {#if s.owes || s.sold || s.owed || s.spent || d.known}<section class="card tiles">
-          {#if s.owes || s.sold}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div><div><b class="t-num">{about(s.sold)}</b><span>{t("Umsatz in zwölf Monaten, ohne Steuer", "earned in twelve months, without tax")}</span></div>{/if}
-          {#if s.owed || s.spent}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div>{#if s.spent}<div><b class="t-num">{about(s.spent)}</b><span>{t("ausgegeben in zwölf Monaten, mit Steuer", "spent in twelve months, with tax")}</span></div>{/if}{/if}
+        {#if s.owes || s.sold || s.soldBefore || s.owed || s.look || s.spent || s.spentBefore || d.known}<section class="card tiles">
+          {#if s.owes || s.sold || s.soldBefore}<div><b class="t-num" class:warn={s.late > 0}>{about(s.owes)}</b><span>{s.late === s.owes && s.late ? t("offen und überfällig", "open and overdue") : s.late ? t(`offen, ${about(s.late)} davon überfällig`, `open, ${about(s.late)} of it overdue`) : t("offen", "open")}</span></div>{@render year(s.sold, s.soldBefore, t("in Rechnung gestellt", "invoiced"), s.net)}{/if}
+          {#if s.owed || s.spent || s.spentBefore}{#if s.owed || !s.look}<div><b class="t-num">{about(s.owed)}</b><span>{t("müsst ihr zahlen", "for you to pay")}</span></div>{/if}{@render year(s.spent, s.spentBefore, t("ausgegeben", "spent"))}{/if}
+          {#if s.look}<div><b class="t-num">{about(s.look)}</b><span>{t("auf Belegen, die ihr noch ansehen müsst", "on bills you still have to look at")}</span></div>{/if}
           {#if d.known}<div><b class="t-num">{d.pays > 1 ? days(d.pays) : t("Pünktlich", "On time")}</b><span>{d.pays > 1 ? t("zu spät bezahlt, im Schnitt", "late with paying, on average") : t("bezahlt, meistens", "with paying, mostly")}</span></div>{/if}
         </section>{/if}
-        {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}</span><span class="mute">{hours(x.worked)}</span><b>{x.openSum ? t(`${about(x.openSum)} offen`, `${about(x.openSum)} open`) : ""}</b></a>{/each}</div></section>{/if}
+        {#if d.projects.length}<section class="card"><p class="ct">{t("Projekte", "Projects")}</p><div class="rows">{#each d.projects as x (x.id)}<a class="row" href="/projects/{x.id}"><Icon name="todo" size={16} /><span class="mid">{x.name}<small>{hours(x.worked)}{x.openSum ? t(`, ${about(x.openSum)} noch nicht abgerechnet`, `, ${about(x.openSum)} not billed yet`) : ""}</small></span><Icon name="arrow" size={14} /></a>{/each}</div></section>{/if}
         {#if d.papers.length}<section class="card"><p class="ct">{t("Rechnungen und Angebote", "Invoices and quotes")}</p><Papers papers={d.papers} who={false} open={12} /></section>{/if}
         {#if d.bills.length}<section class="card"><p class="ct">{t("Belege", "Bills")}</p><Bills bills={d.bills} {names} who={false} open={12} /></section>{/if}
         <details class="card"><summary>{t("Was hier passiert ist", "What happened here")}</summary><Log ref="partner/{id}" tables={["partner", "document"]} limit={20} /></details>
@@ -129,7 +131,15 @@
   {/if}
 </div>
 
+{#snippet year(now: number, before: number, what: string, net = 0)}
+  <div><b class="t-num">{about(now)}</b><span>{THIS} {what}{net && net !== now ? t(`, ${about(net)} ohne Umsatzsteuer`, `, ${about(net)} without VAT`) : ""}{before ? t(`. ${THIS - 1} waren es ${about(before)}`, `. ${THIS - 1}: ${about(before)}`) : ""}</span></div>
+{/snippet}
+
 <style>
+  .row small {
+    display: block;
+    color: var(--mute);
+  }
   .back {
     display: inline-flex;
     align-items: center;

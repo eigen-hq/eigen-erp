@@ -1,18 +1,18 @@
 <script lang="ts">
   // Customers or suppliers, the ones that count most first: the bar is what
   // they brought or cost.
-  import { at, data, Doing, go, t } from "@cell/app";
+  import { at, data, t } from "@cell/app";
   import Avatar from "@cell/app/Avatar.svelte";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
   import { finds } from "../find.ts";
-  import { about, api, eur, may, plural, type Partner } from "../lib.ts";
+  import { about, api, eur, may, plural, today, type Partner } from "../lib.ts";
+  import CustomerSheet from "../parts/CustomerSheet.svelte";
   import Excel from "../parts/Excel.svelte";
-  import Sheet from "@cell/app/Sheet.svelte";
   const kind = $derived(at.path === "/suppliers" ? "supplier" : "customer");
   const MANY = 300;
-  let q = $state(""), make = $state(false), name = $state(""), mail = $state("");
+  let q = $state(""), make = $state(false);
   const read = data(() => api.listPartners({ kind, limit: MANY, sort: "size" }), ["partner", "document", "expense", "payment"]);
   const total = $derived(read.value?.total ?? 0), late = $derived(read.value?.late ?? 0);
   // Of many, those who count most are here; a search looks at all of them.
@@ -21,12 +21,15 @@
   const removed = data(async () => (q.trim().length > 1 ? ((await api.listPartners({ kind: "", limit: 1, text: q.trim() })).removed ?? []) : []), ["partner"]);
   const mine = $derived(kind === "customer");
   const counted = (n: number) => (mine ? plural(n, ["Kunde", "Kunden"], ["customer", "customers"]) : plural(n, ["Lieferant", "Lieferanten"], ["supplier", "suppliers"]));
-  const worth = (p: Partner) => (mine ? p.sold : p.spent);
   const all = $derived(read.value?.partners ?? []);
-  const shown = $derived(rest.value?.partners ?? all.filter((p) => finds(q, 0, p.name, p.city, p.email)));
+  // One calendar year at a time, as everywhere else. In the first days of January that is still the last one.
+  const THIS = Number(today().slice(0, 4));
+  let asked = $state<number>();
+  const now = (p: Partner) => (mine ? p.sold : p.spent), then = (p: Partner) => (mine ? p.soldBefore : p.spentBefore);
+  const year = $derived(asked ?? (all.some(now) || !all.some(then) ? THIS : THIS - 1));
+  const worth = (p: Partner) => (year === THIS ? now(p) : then(p));
+  const shown = $derived((rest.value?.partners ?? all.filter((p) => finds(q, 0, p.name, p.city, p.email))).toSorted((a, b) => worth(b) - worth(a)));
   const most = $derived(Math.max(1, ...all.map(worth)));
-  const doing = new Doing();
-  const save = () => doing.do(async () => go("/people/" + (await api.savePartner({ change: { party: { name: name.trim(), email: mail.trim() || undefined } } })).partner.id), true);
 </script>
 
 <div class="page">
@@ -49,7 +52,10 @@
       {#if !all.length}<Empty mood="hello" title={mine ? t("Noch niemand da.", "Nobody here yet.") : t("Noch kein Beleg da.", "No bill yet.")} text={mine ? t("Wer eine Rechnung oder ein Angebot bekommt, steht danach von selbst hier.", "Whoever gets an invoice or a quote is here by themselves afterwards.") : t("Wer euch eine Rechnung schickt, steht danach von selbst hier.", "Whoever sends you a bill is here by themselves afterwards.")} />
       {:else}
         {#if all.length > 8}<input class="in" type="search" bind:value={q} placeholder={t("Name oder Ort", "Name or place")} aria-label={t("Suchen", "Search")} />{/if}
-        <p class="mute small">{mine ? t("Umsatz der letzten zwölf Monate, ohne Umsatzsteuer", "Earned in the last twelve months, without VAT") : t("Ausgaben der letzten zwölf Monate, mit Umsatzsteuer", "Spent in the last twelve months, with VAT")}</p>
+        <div class="which">
+          <p class="mute small">{mine ? t(`${year} in Rechnung gestellt, mit Umsatzsteuer`, `Invoiced in ${year}, with VAT`) : t(`${year} ausgegeben, mit Umsatzsteuer`, `Spent in ${year}, with VAT`)}</p>
+          {#if all.some(then)}<div class="seg" role="radiogroup" aria-label={t("Jahr", "Year")}>{#each [THIS - 1, THIS] as y (y)}<button role="radio" aria-checked={year === y} onclick={() => (asked = y)}>{y}</button>{/each}</div>{/if}
+        </div>
         <div class="rows play">
           {#each shown as p (p.id)}
             <a class="row" href="/people/{p.id}">
@@ -70,18 +76,16 @@
     </section>
   {/if}
 </div>
-{#if make}
-  <Sheet title={t("Neuer Kunde", "New customer")} onclose={() => (make = false)}>
-    <form id="who" class="stack" onsubmit={(e) => (e.preventDefault(), void save())}>
-      <label class="field"><span>{t("Name der Firma oder der Person", "Name of the company or person")}</span><input bind:value={name} required /></label>
-      <label class="field"><span>{t("E-Mail", "E-mail")}</span><input type="email" bind:value={mail} /></label>
-      {#if doing.fault}<Fault fault={doing.fault} small />{/if}
-    </form>
-    {#snippet foot()}<button class="b p" form="who" disabled={doing.now || !name.trim()}>{t("Anlegen", "Create")}</button>{/snippet}
-  </Sheet>
-{/if}
+{#if make}<CustomerSheet onclose={() => (make = false)} />{/if}
 
 <style>
+  .which {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+  }
   .top {
     margin-top: 12px;
   }

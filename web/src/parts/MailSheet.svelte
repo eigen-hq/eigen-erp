@@ -33,7 +33,7 @@
   {#snippet foot()}
     <button class="b p l" form="mail" disabled={doing.now}><Icon name="mail" size={14} />{doing.now ? t("Geht raus …", "Sending …") : yes}</button>
     <button class="b l" onclick={onclose}>{t("Noch nicht", "Not yet")}</button>
-    {#if hint}<span class="hint">{hint}</span>{/if}
+    <span class="hint">{t("Die Mail geht damit sofort raus.", "The mail goes out at once.")} {hint}</span>
   {/snippet}
 </Sheet>
 

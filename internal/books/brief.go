@@ -164,12 +164,16 @@ type briefPartner struct {
 	Owes  amount.Cents `json:"owes,omitempty"`
 	Late  amount.Cents `json:"late,omitempty"`
 	Owed  amount.Cents `json:"owed,omitempty"`
+	Look  amount.Cents `json:"look,omitempty"`
 	Sold  amount.Cents `json:"sold,omitempty"`
+	SoldB amount.Cents `json:"soldBefore,omitempty"`
+	Net   amount.Cents `json:"net,omitempty"`
 	Spent amount.Cents `json:"spent,omitempty"`
+	SpenB amount.Cents `json:"spentBefore,omitempty"`
 }
 
 func shortPartner(p PartnerLine) briefPartner {
-	return briefPartner{p, p.Owes, p.Late, p.Owed, p.Sold, p.Spent}
+	return briefPartner{p, p.Owes, p.Late, p.Owed, p.Look, p.Sold, p.SoldBefore, p.Net, p.Spent, p.SpentBefore}
 }
 
 // moved is money expected to move, with the balance after its day.

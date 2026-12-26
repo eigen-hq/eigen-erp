@@ -26,6 +26,8 @@
   const all = $derived(read.value?.expenses ?? []);
   const due = $derived((pay.value?.payables ?? []).filter((p) => !p.ready));
   const told = $derived((pay.value?.payables ?? []).filter((p) => p.ready && !p.sent)), gone = $derived((pay.value?.payables ?? []).filter((p) => p.sent));
+  // Bills that wait for a look are not among what is to be paid: nobody has said yet that they are right.
+  const look = $derived(all.filter((e) => e.state === "look" && e.paid !== e.gross && e.how !== "cash"));
   const sum = (l: Payable[]) => l.reduce((s, p) => s + p.sum, 0);
 
   const lanes = $derived.by((): Lane[] => {
@@ -80,7 +82,8 @@
       {#if !pay.value}&nbsp;{:else if due.length}{t(`${about(sum(due))} sind zu zahlen.`, `${about(sum(due))} to pay.`)}{:else if told.length}{t("Es fehlt nur noch das Abschicken bei der Bank.", "All that is left is to send it at the bank.")}{:else if gone.length}{t("Alles ist auf dem Weg.", "Everything is on its way.")}{:else if all.length}{t("Alles ist bezahlt.", "Everything is paid.")}{:else}{t("Hier landet jeder Beleg.", "Every bill lands here.")}{/if}
     </h1>
     {#if !may.change}{:else if due.length && told.length}<p class="lead">{t(`Weitere ${about(sum(told))} sind vorbereitet, du musst sie nur noch bei der Bank abschicken.`, `Another ${about(sum(told))} is prepared; you only have to send it at the bank.`)}</p>
-    {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>{/if}
+    {:else if !due.length && gone.length}<p class="lead">{t(`${about(sum(gone))} hast du bei der Bank abgeschickt. Mit dem nächsten Kontoauszug hake ich sie ab.`, `You sent ${about(sum(gone))} at the bank. With the next statement I tick them off.`)}</p>
+    {:else if due.length && look.length}<p class="lead">{t(`Dazu kommen ${about(look.reduce((s, e) => s + e.gross, 0))}, sobald du ${look.length === 1 ? "einen Beleg" : `${look.length} Belege`} angesehen hast.`, `Another ${about(look.reduce((s, e) => s + e.gross, 0))} joins once you have looked at ${look.length === 1 ? "one bill" : `${look.length} bills`}.`)}</p>{/if}
     {#if may.change}<div class="acts"><button class="b l" onclick={() => (trip = true)}><Icon name="plus" size={14} />{t("Fahrt oder Reise", "A drive or a trip")}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />{:else}
@@ -91,7 +94,8 @@
     {/if}
     {#if lanes.length}
       <section class="card">
-        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length && may.change}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === due.length ? t("Alle überweisen", "Pay them all") : t(`${clear.length} von ${due.length} überweisen`, `Pay ${clear.length} of ${due.length}`)}</button>{/if}</div>
+        <div class="ct"><span>{t("Was wann zu zahlen ist", "What is due when")}</span>{#if clear.length && may.change}<button class="b end" disabled={doing.now} onclick={prepare}><Icon name="out" size={14} />{clear.length === 1 ? t("Überweisung vorbereiten", "Prepare the transfer") : clear.length === due.length ? t("Alle Überweisungen vorbereiten", "Prepare all transfers") : t(`${clear.length} von ${due.length} Überweisungen vorbereiten`, `Prepare ${clear.length} of ${due.length} transfers`)}</button>{/if}</div>
+        {#if clear.length && may.change}<p class="mute small">{t("Vorbereiten bewegt noch kein Geld. Das schickst du danach selbst bei deiner Bank ab.", "Preparing moves no money yet. You send it at your bank yourself afterwards.")}</p>{/if}
         {#if doing.fault}<Fault fault={doing.fault} small />{/if}
         <Lanes {lanes} label={t("Offene Zahlungen nach Fälligkeit", "What is to be paid, by the day it is due")} />
       </section>

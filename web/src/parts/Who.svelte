@@ -6,7 +6,7 @@
   import { api, type Partner } from "../lib.ts";
   import type { Change } from "./Paper.svelte";
 
-  let { value, picked, pick, kind = "customer", label = t("Kunde", "Customer"), placeholder = t("Für wen?", "Who is it for?"), class: cls = "e" }: { value: string; picked?: number; pick: (c: Pick<Change, "partner" | "customer">) => void; kind?: string; label?: string; placeholder?: string; class?: string } = $props();
+  let { value, picked, pick, kind = "customer", label = t("Kunde", "Customer"), placeholder = t("Für wen?", "Who is it for?"), class: cls = "e", required = false }: { value: string; picked?: number; pick: (c: Pick<Change, "partner" | "customer">) => void; kind?: string; label?: string; placeholder?: string; class?: string; required?: boolean } = $props();
   // The picked name stands until the page knows it.
   let text = $state(""), mine = $state<string>(), on = $state(false), all = $state.raw<Partner[]>([]), others = $state.raw<{ name: string; city?: string }[]>([]), at = $state(0);
   $effect(() => {
@@ -61,6 +61,7 @@
     aria-autocomplete="list"
     autocomplete="off"
     {placeholder}
+    {required}
     bind:value={text}
     onfocus={(e) => ((on = true), e.currentTarget.select(), void look())}
     oninput={() => ((on = true), void look())}

@@ -27,14 +27,14 @@
     {#each slots as { name, m }, i (name)}
       {#if m}
         <a href="/months/{name}" class:right={i > 7}>
-          <span class="vh">{t(`${named(name + "-15")}: ${exact(m.in)} eingenommen, ${exact(m.out)} ausgegeben, ${exact(m.in - m.out)} übrig`, `${named(name + "-15")}: ${exact(m.in)} earned, ${exact(m.out)} spent, ${exact(m.in - m.out)} left`)}</span>
+          <span class="vh">{t(`${named(name + "-15")}: ${exact(m.in)} Umsatz, ${exact(m.out)} Ausgaben, ${exact(m.in - m.out)} übrig`, `${named(name + "-15")}: ${exact(m.in)} billed, ${exact(m.out)} spent, ${exact(m.in - m.out)} left`)}</span>
           <span class="pair" style:--i={i}><i class="i" class:none={m.in <= 0} style:--h={h(m.in)}></i><i class:none={m.out <= 0} style:--h={h(m.out)}></i></span>
           <span class="n" aria-hidden="true"><span class="w">{short(name, "short")}</span><span class="s">{short(name, "narrow")}</span></span>
           <span class="left" aria-hidden="true">{m.in || m.out ? minus(m.in - m.out) : ""}</span>
           <span class="tip" aria-hidden="true">
             <b>{named(name + "-15")}{#if name === last}<small>{t("bis heute", "until today")}</small>{/if}</b>
-            <span><em class="i"></em>{t("Eingenommen", "Earned")}<b>{exact(m.in)}</b></span>
-            <span><em></em>{t("Ausgegeben", "Spent")}<b>{exact(m.out)}</b></span>
+            <span><em class="i"></em>{t("Umsatz", "Billed")}<b>{exact(m.in)}</b></span>
+            <span><em></em>{t("Ausgaben", "Spent")}<b>{exact(m.out)}</b></span>
             <span class="sum">{t("Übrig", "Left over")}<b>{exact(m.in - m.out)}</b></span>
             {#if m.before != null}<span>{t("Ein Jahr davor", "A year earlier")}<b>{exact(m.before)}</b></span>{/if}
           </span>
@@ -49,7 +49,7 @@
   <summary>{t("Als Tabelle", "As a table")}</summary>
   <div class="tab">
     <table>
-      <thead><tr><th scope="col">{t("Monat", "Month")}</th><th scope="col">{t("Eingenommen", "Earned")}</th><th scope="col">{t("Ausgegeben", "Spent")}</th><th scope="col">{t("Übrig", "Left over")}</th>{#if compared}<th scope="col">{t("Ein Jahr davor", "A year earlier")}</th>{/if}</tr></thead>
+      <thead><tr><th scope="col">{t("Monat", "Month")}</th><th scope="col">{t("Umsatz", "Billed")}</th><th scope="col">{t("Ausgaben", "Spent")}</th><th scope="col">{t("Übrig", "Left over")}</th>{#if compared}<th scope="col">{t("Ein Jahr davor", "A year earlier")}</th>{/if}</tr></thead>
       <tbody>
         {#each year.months as m (m.month)}<tr><th scope="row"><a class="lk" href="/months/{m.month}">{named(m.month + "-15").replace(/ \d{4}$/, "")}</a></th><td>{exact(m.in)}</td><td>{exact(m.out)}</td><td>{exact(m.in - m.out)}</td>{#if compared}<td>{m.before == null ? "" : exact(m.before)}</td>{/if}</tr>{/each}
       </tbody>

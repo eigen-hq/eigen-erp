@@ -69,6 +69,7 @@ cards({ sendNote: { card: NoteCard, yes: { de: "Senden", en: "Send" }, later: tr
 | `signOut()` | signs out, asks first about what still waits here, and clears the device. Never link to `/auth/logout` |
 | `titled(() => company?.name)` | the page's name in the browser's tab, where it is not that of its area or tab |
 | `later`, `net.away` | what waits on this device (`later.inputs`), and whether the server is out of reach |
+| `Said`, `Say`, `Mark`, `Tell` | a form a sentence fills in, see [Forms](../README.md#forms); `Tell` is the field alone, typed or spoken |
 | `Sheet`, `Menu`, `Prose`, `Log`, `Look` | the rest |
 | `app.css` | `.page`, `.headline`, `.card`, `.row`, `.field`, `.seg`, `.sw`, `.tag`, `.wait` |
 

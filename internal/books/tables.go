@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eigen-hq/eigen-erp/internal/accounts"
@@ -198,10 +199,11 @@ func (b *Books) accountTable(ctx context.Context, in exportListIn) (table.Sheet,
 func (b *Books) partnersTable(ctx context.Context, in exportListIn) (table.Sheet, error) {
 	lang := b.lang(ctx)
 	number, de, en := "customer", "Kunden", "Customers"
-	s := columns(lang, de, en, "Kundennummer", "Customer number", "Name", "Name", "Ansprechpartner", "Contact", "Straße", "Street", "PLZ", "Postcode", "Ort", "City", "Land", "Country", "E-Mail", "E-mail", "Telefon", "Phone", "USt-IdNr.", "VAT ID", "Umsatz in 12 Monaten", "Sold in 12 months", "Offen", "Open")
+	year, before := strconv.Itoa(b.Today().Year()), strconv.Itoa(b.Today().Year()-1)
+	s := columns(lang, de, en, "Kundennummer", "Customer number", "Name", "Name", "Ansprechpartner", "Contact", "Straße", "Street", "PLZ", "Postcode", "Ort", "City", "Land", "Country", "E-Mail", "E-mail", "Telefon", "Phone", "USt-IdNr.", "VAT ID", "In Rechnung gestellt "+year, "Billed in "+year, "In Rechnung gestellt "+before, "Billed in "+before, "Offen", "Open")
 	if in.List == "suppliers" {
 		number = "supplier"
-		s = columns(lang, "Lieferanten", "Suppliers", "Lieferantennummer", "Supplier number", "Name", "Name", "Ansprechpartner", "Contact", "Straße", "Street", "PLZ", "Postcode", "Ort", "City", "Land", "Country", "E-Mail", "E-mail", "Telefon", "Phone", "USt-IdNr.", "VAT ID", "Ausgaben in 12 Monaten", "Spent in 12 months", "Offen", "Open")
+		s = columns(lang, "Lieferanten", "Suppliers", "Lieferantennummer", "Supplier number", "Name", "Name", "Ansprechpartner", "Contact", "Straße", "Street", "PLZ", "Postcode", "Ort", "City", "Land", "Country", "E-Mail", "E-mail", "Telefon", "Phone", "USt-IdNr.", "VAT ID", "Ausgegeben "+year, "Spent in "+year, "Ausgegeben "+before, "Spent in "+before, "Offen", "Open")
 	}
 	l, err := b.findPartners(ctx, number, in.Text, "")
 	if err != nil {
@@ -219,11 +221,11 @@ func (b *Books) partnersTable(ctx context.Context, in exportListIn) (table.Sheet
 	slices.SortFunc(l, func(a, b PartnerLine) int { return cmp.Compare(table.Fold(a.Name), table.Fold(b.Name)) })
 	for _, line := range l {
 		p := parties[at[line.ID]]
-		sum, rest := line.Sold, line.Owes
+		sum, last, rest := line.Sold, line.SoldBefore, line.Owes
 		if in.List == "suppliers" {
-			sum, rest = line.Spent, line.Owed
+			sum, last, rest = line.Spent, line.SpentBefore, line.Owed
 		}
-		s.Rows = append(s.Rows, []any{p.Number, line.Name, p.Party.Contact, p.Party.Street, p.Party.Zip, p.Party.City, p.Party.Country, p.Party.Email, p.Party.Phone, p.Party.VatID, money(sum), money(rest)})
+		s.Rows = append(s.Rows, []any{p.Number, line.Name, p.Party.Contact, p.Party.Street, p.Party.Zip, p.Party.City, p.Party.Country, p.Party.Email, p.Party.Phone, p.Party.VatID, money(sum), money(last), money(rest)})
 	}
 	return s, err
 }

@@ -631,6 +631,8 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 				f := fault.Of(err)
 				if f.Status >= 500 {
 					slog.Error("tool", "op", c.Name, "error", err)
+				} else { // no words of theirs: only what was tried, and which rule said no
+					slog.Info("the agent was told no", "op", c.Name, "step", step.Title, "code", f.Code)
 				}
 				text, _ = json.Marshal(f.Tell("en", me.Admin))
 			} else {

@@ -9,7 +9,7 @@
   import Bars from "../parts/Bars.svelte";
   import Drop from "../parts/Drop.svelte";
   import Folder from "../parts/Folder.svelte";
-  import MailSheet from "../parts/MailSheet.svelte";
+  import MonthSheet from "../parts/MonthSheet.svelte";
   import Vat from "../parts/Vat.svelte";
   let { month }: { month: string } = $props();
   const read = data(() => api.getMonth({ month }), ["month", "document", "expense", "entry", "payment", "lost_paper"]);
@@ -69,12 +69,12 @@
 
     <div class="grid2">
       <section class="card">
-        <p class="ct">{t("Rein und raus, ohne Umsatzsteuer", "In and out, without VAT")}</p>
+        <p class="ct">{t("Umsatz und Ausgaben, ohne Umsatzsteuer", "Billed and spent, without VAT")}</p>
         <dl>
-          <dt>{t("Eingenommen", "Earned")}</dt><dd><i class="in-" style:--w={m.in / top}></i><b>{exact(m.in)}</b></dd>
-          <dt>{t("Ausgegeben", "Spent")}</dt><dd><i style:--w={m.out / top}></i><b>{exact(m.out)}</b></dd>
+          <dt>{t("Umsatz", "Billed")}</dt><dd><i class="in-" style:--w={m.in / top}></i><b>{exact(m.in)}</b></dd>
+          <dt>{t("Ausgaben", "Spent")}</dt><dd><i style:--w={m.out / top}></i><b>{exact(m.out)}</b></dd>
         </dl>
-        <p class="left"><span>{m.in >= m.out ? t("Bleibt übrig", "Left over") : t("Mehr ausgegeben als eingenommen", "Spent more than earned")}</span><b class="t-num">{exact(Math.abs(m.in - m.out))}</b></p>
+        <p class="left"><span>{m.in >= m.out ? t("Bleibt übrig", "Left over") : t("Mehr Ausgaben als Umsatz", "Spent more than billed")}</span><b class="t-num">{exact(Math.abs(m.in - m.out))}</b></p>
         {#if vat?.period !== month}<p class="left small"><span>{m.tax >= 0 ? m.state === "running" ? t("Umsatzsteuer bisher", "VAT so far") : t("Umsatzsteuer ans Finanzamt", "VAT to the tax office") : t("Umsatzsteuer zurück", "VAT back")}</span><b>{exact(Math.abs(m.tax))}</b></p>{/if}
       </section>
       {#if m.costs.length}<section class="card"><p class="ct">{t("Wofür", "What for")}</p><Bars costs={m.costs.filter((c) => c.sum > 0)} /></section>{/if}
@@ -85,7 +85,7 @@
     {#if m.files.length}
       <section class="card"><p class="ct">{t("Was übergeben wurde", "What was handed over")}</p><div class="rows">{#each m.files as f (f.id)}<a class="row" href={fileURL(f.id)} download><Icon name="files" size={16} /><span class="mid cut">{f.name}<small>{size(f.size)}</small></span></a>{/each}</div></section>
     {/if}
-    {#if sheet}<MailSheet title={t(`${name} übergeben`, `Hand over ${name}`)} mail={m.mail} files={[t("Buchungen für DATEV", "Bookings for DATEV"), t("Alle Belege", "All bills"), t("Übersicht", "Overview")]} yes={t("Übergeben", "Hand it over")} hint={m.gaps.length ? t("Was noch fehlt, steht in der Mail und kommt nach.", "What is missing is named in the mail and follows later.") : ""} send={(x) => api.handOverMonth({ month, to: x.to, message: x.text })} onclose={() => (sheet = false)} />{/if}
+    {#if sheet}<MonthSheet {month} {m} onclose={() => (sheet = false)} />{/if}
   {/if}
 </div>
 

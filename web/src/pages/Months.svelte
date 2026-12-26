@@ -1,11 +1,12 @@
 <script lang="ts">
   // Every month a folder. It closes once the tax advisor has it.
-  import { data, day, daysTo, month as named, t } from "@cell/app";
+  import { data, day, daysTo, Doing, month as named, t } from "@cell/app";
   import Empty from "@cell/app/Empty.svelte";
   import Fault from "@cell/app/Fault.svelte";
   import Icon from "@cell/ui/Icon.svelte";
-  import { about, api, exact, lastMonth, may, type Month } from "../lib.ts";
+  import { about, api, exact, lastMonth, may, plural, type Month, type Out } from "../lib.ts";
   import Folder from "../parts/Folder.svelte";
+  import MonthSheet from "../parts/MonthSheet.svelte";
   const read = data(() => api.listMonths(), ["month", "document", "expense", "entry", "payment"]);
   // How the business is going stands above the folders, and opens the whole
   // year. In the first days of January that is still the last one.
@@ -29,6 +30,11 @@
   const owed = $derived(tax.value?.self && tax.value.state === "filed" && tax.value.pay?.sum && !tax.value.pay.debit && !tax.value.pay.sent ? tax.value : undefined);
   const by = $derived(vat?.until ? day(vat.until).replace(/,? \d{4}$/, "") : "");
   const name = (m: Month) => named(m.month + "-15");
+  // The oldest month that is ready goes from here: nobody has to open its folder for that.
+  let sheet = $state.raw<{ month: string; m: Out<"getMonth"> }>();
+  const doing = new Doing();
+  const hand = (m: Month) => doing.do(async () => void (sheet = { month: m.month, m: await api.getMonth({ month: m.month }) }));
+  const next = $derived(self || !may.change ? undefined : ready.toSorted((a, b) => a.month.localeCompare(b.month))[0]);
   const years = $derived([...Map.groupBy(all, (m) => m.month.slice(0, 4))]);
 </script>
 
@@ -43,6 +49,8 @@
       {:else if all.some((m) => m.state === "handed")}{t("Alles ist übergeben.", "Everything is handed over.")}
       {:else}{t("Hier sammle ich eure Monate.", "This is where I collect your months.")}{/if}
     </h1>
+    {#if next && !vat}<p class="lead">{t(`Jede Zahlung auf dem Konto ist erklärt, und die Papiere dazu sind da: ${plural(next.papers, ["Rechnung", "Rechnungen"], ["", ""])} und ${plural(next.bills, ["Beleg", "Belege"], ["", ""])}.`, `Every payment on the account is explained, and its papers are here: ${plural(next.papers, ["", ""], ["invoice", "invoices"])} and ${plural(next.bills, ["", ""], ["bill", "bills"])}.`)}</p>
+    <div class="acts top"><button class="b p l" disabled={doing.now} onclick={() => hand(next)}><Icon name="mail" size={14} />{ready.length === 1 ? t("An die Steuerberatung", "To the tax advisor") : t(`${name(next)} an die Steuerberatung`, `${name(next)} to the tax advisor`)}</button></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="240px"></div>
@@ -73,18 +81,23 @@
         <Icon name="arrow" size={16} />
       </a>
     {/if}
+    <p class="mute small">{t("Umsatz und Ausgaben ohne Umsatzsteuer, nach dem Datum der Rechnung", "Billed and spent without VAT, by the date of the invoice")}</p>
     {#each years as [y, ms] (y)}
       {#if years.length > 1}<h2 class="t-title"><a class="lk" href="/years/{y}">{y}</a></h2>{/if}
       <div class="months">
         {#each ms as m (m.month)}
-          <a href="/months/{m.month}"><Folder name={named(m.month + "-15").replace(" " + y, "")} papers={m.papers + m.bills} state={m.state} missing={m.missing} /><span class="t2">{t(`${about(m.in)} rein, ${about(m.out)} raus`, `${about(m.in)} in, ${about(m.out)} out`)}</span></a>
+          <a href="/months/{m.month}"><Folder name={named(m.month + "-15").replace(" " + y, "")} papers={m.papers + m.bills} state={m.state} missing={m.missing} /><span class="t2">{t(`${about(m.in)} Umsatz, ${about(m.out)} Ausgaben`, `${about(m.in)} billed, ${about(m.out)} spent`)}</span></a>
         {/each}
       </div>
     {/each}
   {/if}
 </div>
+{#if sheet}<MonthSheet {...sheet} onclose={() => (sheet = undefined)} />{/if}
 
 <style>
+  .top {
+    margin-top: 14px;
+  }
   .months {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
@@ -132,6 +145,7 @@
     gap: 10px;
     color: inherit;
     text-align: center;
+    text-wrap: balance;
     font-size: var(--t-sm);
     transition: translate var(--d2) var(--ease);
   }

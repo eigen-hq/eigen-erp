@@ -75,7 +75,18 @@ func gateway(t *testing.T, there *Kit, asks bool) (*mcp.Server, *cell.Cell) {
 		})
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gate }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	way := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gate }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	if asks { // that app alone, and all of them with one that knows only an older MCP, which then holds for all
+		mux.Handle("/mcp/notes", way)
+	}
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if asks && r.Header.Get("Mcp-Method") == "server/discover" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no method server/discover"}}`)
+			return
+		}
+		way.ServeHTTP(w, r)
+	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"access_token":"t","expires_in":300}`)
 	})

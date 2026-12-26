@@ -98,10 +98,16 @@ type PartnerLine struct {
 	Owes  amount.Cents `json:"owes" jsonschema:"what they still have to pay us"`
 	Late  amount.Cents `json:"late" jsonschema:"what of it is overdue"`
 	Owed  amount.Cents `json:"owed" jsonschema:"what we still have to pay them"`
-	Sold  amount.Cents `json:"sold" jsonschema:"net sales of the last twelve months"`
-	Spent amount.Cents `json:"spent" jsonschema:"what we spent there in the last twelve months, with tax"`
-	Staff bool         `json:"staff,omitempty"`
-	CRM   string       `json:"crm,omitempty"`
+	// Look is on bills nobody has looked at yet: it is not to be paid before that.
+	Look amount.Cents `json:"look" jsonschema:"what is on their bills that a person has to look at before they are to be paid"`
+	// The sums are of whole calendar years and with tax, so that they are what the papers beside them add up to.
+	Sold        amount.Cents `json:"sold" jsonschema:"what they were billed this calendar year, with VAT, as on the invoices"`
+	SoldBefore  amount.Cents `json:"soldBefore" db:"sold_before" jsonschema:"the same for the calendar year before"`
+	Net         amount.Cents `json:"net" jsonschema:"sold without VAT"`
+	Spent       amount.Cents `json:"spent" jsonschema:"what we spent there this calendar year, with VAT, as on the bills"`
+	SpentBefore amount.Cents `json:"spentBefore" db:"spent_before" jsonschema:"the same for the calendar year before"`
+	Staff       bool         `json:"staff,omitempty"`
+	CRM         string       `json:"crm,omitempty"`
 }
 
 // Other is a company we have no paper with yet.
@@ -125,10 +131,17 @@ type PartnerView struct {
 const partnerLines = `SELECT p.id, p.name, coalesce(p.party->>'city','') AS city, coalesce(p.party->>'email','') AS email, p.staff, p.crm,
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind<>'quote' AND state='open'),0) AS owes,
   coalesce((SELECT sum(gross-paid) FROM document WHERE partner=p.id AND kind='invoice' AND state='open' AND due<?1),0) AS late,
-  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state IN ('ok','look') AND how IN ('transfer','person')),0) AS owed,
-  coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND issued_at<>'' AND brought=0 AND day>=?2),0) AS sold,
-  coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent
+  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state='ok' AND how IN ('transfer','person')),0) AS owed,
+  coalesce((SELECT sum(gross-paid) FROM expense WHERE (partner=p.id AND how<>'person' OR person=p.id) AND state='look'),0) AS look,
+  coalesce((SELECT sum(gross) FROM document WHERE partner=p.id AND kind<>'quote' AND state<>'draft' AND day>=?2),0) AS sold,
+  coalesce((SELECT sum(gross) FROM document WHERE partner=p.id AND kind<>'quote' AND state<>'draft' AND day<?2 AND day>=date(?2,'-1 year')),0) AS sold_before,
+  coalesce((SELECT sum(net) FROM document WHERE partner=p.id AND kind<>'quote' AND state<>'draft' AND day>=?2),0) AS net,
+  coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day>=?2),0) AS spent,
+  coalesce((SELECT sum(gross) FROM expense WHERE partner=p.id AND state='ok' AND day<?2 AND day>=date(?2,'-1 year')),0) AS spent_before
   FROM partner p `
+
+// newYear is the first day of this calendar year.
+func (b *Books) newYear() string { return b.Today().Format("2006") + "-01-01" }
 
 // findPartners lists all of a kind that fit, those with something open first.
 func (b *Books) findPartners(ctx context.Context, kind, words, sort string) ([]PartnerLine, error) {
@@ -143,10 +156,10 @@ func (b *Books) findRemoved(ctx context.Context, kind, words, sort string) ([]Pa
 
 func (b *Books) partnerLines(ctx context.Context, which, kind, words, sort string) ([]PartnerLine, error) {
 	today := b.Today()
-	worth := map[string]string{"customer": "sold", "supplier": "spent"}[kind]
+	worth := map[string]string{"customer": "sold+sold_before", "supplier": "spent+spent_before"}[kind]
 	return store.All[PartnerLine](ctx, b.DB, `SELECT * FROM (`+partnerLines+`WHERE `+which+` AND (finds(?3, 0, name, party->>'city', party->>'email', party->>'contact') OR trim(?3) IN (CAST(customer AS TEXT), CAST(supplier AS TEXT), customer_was, supplier_was))
 		AND (?4='' OR ?4='staff' AND staff OR ?4='customer' AND (customer IS NOT NULL OR EXISTS (SELECT 1 FROM document WHERE partner=p.id)) OR ?4='supplier' AND (supplier IS NOT NULL OR EXISTS (SELECT 1 FROM expense WHERE partner=p.id))))
-		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+spent")+` DESC, name COLLATE NOCASE`, today.String(), today.Plus(-365).String(), words, kind, sort)
+		ORDER BY CASE WHEN ?5='size' THEN 0 WHEN late>0 THEN 2 WHEN owes+owed>0 THEN 1 ELSE 0 END DESC, `+cmp.Or(worth, "sold+sold_before+spent+spent_before")+` DESC, name COLLATE NOCASE`, today.String(), b.newYear(), words, kind, sort)
 }
 
 // partnersOut is a list of contacts.
@@ -161,12 +174,12 @@ type partnersOut struct {
 
 func (b *Books) partnerOps() {
 	op.Add(b.R, op.Op{Name: "listPartners", Kind: op.Read, Title: text("Kontakte ansehen", "See contacts"),
-		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was sold or spent in the last twelve months. Those with something open come first."},
+		About: "Finds customers, suppliers and colleagues by name, place or mail address, with what is open between us and what was billed or spent this calendar year and the one before. Those with something open come first."},
 		func(ctx context.Context, in struct {
 			Text  string `json:"text,omitempty" jsonschema:"part of a name, a place or a mail address, or their number"`
 			Kind  string `json:"kind,omitempty" jsonschema:"customer, supplier or staff; left out: all"`
 			Limit int    `json:"limit,omitempty" jsonschema:"how many, 100 when left out"`
-			Sort  string `json:"sort,omitempty" jsonschema:"size: who brought or cost most in the last twelve months first; left out: who has something open first"`
+			Sort  string `json:"sort,omitempty" jsonschema:"size: who brought or cost most this calendar year and the one before first; left out: who has something open first"`
 			CRM   bool   `json:"crm,omitempty" jsonschema:"also look in the cell's CRM"`
 		}) (partnersOut, error) {
 			if in.Limit <= 0 {
@@ -309,7 +322,7 @@ func (b *Books) partnerView(ctx context.Context, p Partner) (PartnerView, error)
 	v := PartnerView{Partner: p}
 	today := b.Today()
 	var err error
-	if v.Sum, err = store.One[PartnerLine](ctx, b.DB, partnerLines+`WHERE p.id=?3`, today.String(), today.Plus(-365).String(), p.ID); err != nil {
+	if v.Sum, err = store.One[PartnerLine](ctx, b.DB, partnerLines+`WHERE p.id=?3`, today.String(), b.newYear(), p.ID); err != nil {
 		return v, err
 	}
 	if v.Papers, err = b.documents(ctx, `d.partner=?`, p.ID); err != nil {

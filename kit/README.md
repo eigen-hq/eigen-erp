@@ -247,6 +247,7 @@ only for who is signed in, and gone when they sign out.
 | `table` | lists people have, read and written: Excel, CSV, copied rows, contacts from a phone, see [Lists](#lists) |
 | `mail` | any mailbox over IMAP and SMTP: read, send, take apart, see [Mail from outside](#mail-from-outside) |
 | `ical` | calendars from elsewhere: `ical.Read` lays out a whole one day by day, with what repeats, what was moved and what was called off; `ical.Zones` knows the zones as Outlook and Exchange name them |
+| `form` | forms a sentence fills in, and readers for what people say: days, amounts, numbers to call, addresses, times, see [Forms](#forms) |
 | `cell` | the platform: `Own` (a person's mailbox in the cell, `ErrNoBox` where an admin gave them none), `Call` (its API), `Use` (other apps' tools), `Search` (the web), `Teach` (Knowledge), `Mail` |
 | `site` | web pages: `site.Read` (the internet only), `site.Ours(k.Config.URL, address).Read` (the company's own website, which may run in the same cell); `site.Polite`: like Read, for what a program looks up by itself, and it stays out where robots.txt says so; `site.Fetch`: a file from there; `site.Icon`: the picture a website gives itself; `site.Shared`: a mail provider's domain |
 | `auth` | sign-in, sessions, tokens of a person in the background, SCIM |
@@ -318,6 +319,62 @@ Periods: func(ctx context.Context, k *app.Kit) []app.Period { … }, // how long
 - An app that does one of these its own way adds an operation of that name in
   `Setup`, and the kit leaves it out.
 - On the page: [`Forget` and `Privacy`](web/README.md).
+
+## Forms
+
+A form begins with one field: somebody says in a sentence what it is about, typed or spoken, and the fields
+below fill in. Rules read while they type, a model only what no rule could. What nobody said is assumed and
+says so beside the field. What a person put in with their own hands stays.
+
+The app says once what each form is and how it is read:
+
+```go
+k.Fills(form.Form{Name: "person", About: "Somebody who works at a customer.",
+	Fields: []form.Field{{Name: "role", About: "what they do there, two or three words"}}, // what a model may read
+	Rules: func(ctx context.Context, r *form.Reading) error { // they run at every pause: look, and look fast
+		for _, m := range form.Mails(r.Words) {
+			r.Said("mail", m, m) // field, value, and the words that say so
+		}
+		return nil
+	},
+	Rest: func(ctx context.Context, r *form.Reading) error { // what nobody said
+		r.Assume("lang", "de", words.T{De: "wie bei allen dort", En: "as with everybody there"})
+		return nil
+	}})
+```
+
+`Said` is what stands there, `Guess` what a rule only believes: a model that reads along may know better.
+`r.Has` is what the person set themselves, `r.About` the thing that is changed (`person/12`). In something
+that is there already only what is surely meant goes in. A model's answer counts only with words that are
+really in the sentence, and a day or an amount is read from those words by the program (`Field.As`).
+`Pieces` and `Texts` are what is left after that, cut at commas and the ends of sentences.
+
+Values are in the units of the API: cents, minutes, `2026-01-31`. The page turns them into what its field
+takes (`show`). The readers: `Days` (`Past` where it was already), `Euros`, `Figures` (a bare number counts,
+where it is clear that money is meant), `Often`, `Phones`, `Mails`, `Sites`, `Times`, `Lengths`, `Percents`.
+Each comes with its words and where they begin (`Where`), so one can look at what stands before or after.
+
+On the page (`@cell/app`):
+
+```svelte
+<script lang="ts">
+  const f = $state({ name: "", mail: "", price: "" });
+  const said = new Said(f, (x) => api.readForm({ form: "person", ...x }), { show: { price: euros } }); // fresh: false to change something
+  const save = async (form: HTMLFormElement) => { if (!(await said.ready(form))) return; … };
+</script>
+<form novalidate onsubmit={(e) => (e.preventDefault(), save(e.currentTarget))}>
+  <Say {said} hint="Jana Fiedler, leitet den Einkauf, 0171 2345678" />
+  <div class="fields">
+    <label class="field"><span>Name<Mark {said} of="name" /></span><input required bind:value={f.name} /></label>
+  </div>
+</form>
+```
+
+Enter reads to the end and leads to the button. Nothing moves while somebody types: the line below the
+sentence keeps its height, the mark stands beside the field's name, and what depends on an answer gets its
+place from the start. An operation of the app's own can take the place of `readForm`; it takes `words`,
+`deep` and `has` and answers `fields`, `more` and `alone`. In the example the model's answer has a property
+`fields`.
 
 ## Attacks
 

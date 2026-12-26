@@ -14,6 +14,7 @@ export { lazy, pages } from "./pages.svelte.ts";
 export { cards, type CardProps, type First, type Proposal } from "./cards.svelte.ts";
 export { Doing, news, tell, undo, wrong } from "./say.svelte.ts";
 export { letters } from "./letters.svelte.ts";
+export { Said, type Asked, type Got, type Value } from "./said.svelte.ts";
 export { talk } from "./talk.svelte.ts";
 export { view, type Seen } from "./view.svelte.ts";
 export { pathOf, plain, prose, things } from "./prose.ts";
