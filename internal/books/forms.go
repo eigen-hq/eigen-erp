@@ -29,16 +29,20 @@ func (b *Books) formOps() {
 			{Name: "contact", About: "who one talks to at the company: first and last name. Left out where the customer is a person"},
 			{Name: "street", About: "street and number"},
 			{Name: "city", About: "their town, without the postcode"},
+			{Name: "days", About: "within how many days they pay: the number alone", As: asDays},
+			{Name: "note", About: "what else they said that is worth knowing about this customer and that no other field takes, such as a discount, an hourly rate or when to call. Left out where there is nothing"},
 		}, Rules: b.keeping(readCustomer)},
 		forms.Form{Name: "project", About: "A piece of work for a customer or for ourselves: for whom, how it is billed, what was planned.", Fields: []forms.Field{
 			{Name: "name", About: "what the work is, two to five words, without customer, price and day"},
 			{Name: "who", About: "the customer's name"},
 			{Name: "about", About: "what is to be done, when they said more than the name. Not what another field has"},
-		}, Rules: b.keeping(b.readProject)},
+		}, Rules: b.keeping(b.readProject), Rest: b.wholeName},
 		forms.Form{Name: "contract", About: "Something a customer is billed for again and again.", Fields: []forms.Field{
 			{Name: "title", About: "what is billed, as it should stand on the invoice, without customer, price and day"},
 			{Name: "who", About: "the customer's name"},
-		}, Rules: b.keeping(b.readContract), Rest: restContract},
+		}, Rules: b.keeping(b.readContract), Rest: func(ctx context.Context, r *forms.Reading) error {
+			return cmp.Or(restContract(ctx, r), b.wholeName(ctx, r))
+		}},
 		forms.Form{Name: "time", About: "Time somebody worked on a project.", Fields: []forms.Field{
 			{Name: "note", About: "what was done, a few words, without the time, the day and the person"},
 		}, Rules: b.keeping(b.readTime)},
@@ -67,30 +71,28 @@ const (
 
 var (
 	forWhom  = regexp.MustCompile(`(?:^|\s)((?:[Ff]ür|[Bb]ei|[Ff]or|[Aa]t)\s+(?:(?:die|den|das|der|dem|the)\s+)?(` + aCalls + `(?:\s+family)?))`)
+	toWhom   = regexp.MustCompile(`(?:^|\s)((?:[Ff]ür|[Bb]ei|[Aa]n|[Mm]it|[Vv]on|[Ff]or|[Aa]t|[Tt]o|[Ww]ith)\s+(?:(?:die|den|das|der|dem|the)\s+)?(` + aCalls + `))`)
 	aFamily  = regexp.MustCompile(`(?:^|\s)((?:Familie|Firma|Frau|Herrn?)\s+` + aCalls + `)`)
-	aStreet  = regexp.MustCompile(`(\d{1,4}[a-z]?\s+(?:\p{Lu}\p{L}+\s+){1,3}(?:Street|St\.|Road|Rd\.?|Lane|Avenue|Ave\.?|Square|Way)|(?:(?:Am|An|Auf|Im|Zur|Zum|Unter|Hinter|Vor|St\.|(?:Alt|Neu|Groß|Klein|Hoh|Lang|Ober|Unter)e[rn]?)\s+(?:(?:der|den|dem)\s+)?(?:\p{Lu}[\p{L}-]+\s+)?)?[\p{L}.'-]*?(?i:str(?:aße|asse|\.)|weg|platz|allee|gasse|ufer|damm|ring|chaussee|hof|markt)\s*\d{1,4}\s?[a-z]?)(?:$|[\s,;])`)
+	aStreet  = regexp.MustCompile(`((?:Am|Im|Zum|Zur|(?:An|Auf|In|Unter|Hinter) (?:der|den|dem))\s+\p{Lu}[\p{L}-]+\s+\d{1,4}\s?[a-z]?|\d{1,4},?\s+(?:rue|avenue|boulevard|place|quai|via)\s+(?:\p{L}+\s+){0,3}\p{L}+|\p{Lu}[\p{L}-]{2,}er\s+(?i:str(?:aße|asse|\.)|weg|platz|allee|gasse|ufer|damm|ring|chaussee|markt)\s*\d{1,4}\s?[a-z]?|\d{1,4}[a-z]?\s+(?:\p{Lu}\p{L}+\s+){1,3}(?:Street|St\.|Road|Rd\.?|Lane|Avenue|Ave\.?|Square|Way)|(?:(?:Am|An|Auf|Im|Zur|Zum|Unter|Hinter|Vor|St\.|(?:Alt|Neu|Groß|Klein|Hoh|Lang|Ober|Unter)e[rn]?)\s+(?:(?:der|den|dem)\s+)?(?:\p{Lu}[\p{L}-]+\s+)?)?[\p{L}.'-]*?(?i:str(?:aße|asse|\.)|weg|platz|allee|gasse|ufer|damm|ring|chaussee|hof|markt)\s*\d{1,4}\s?[a-z]?)(?:$|[\s,;])`)
 	aTown    = regexp.MustCompile(`(?:D-|A-|CH-)?(\d{4,5})\s+(\p{Lu}[\p{L}.-]+(?:\s+(?:am|an der|im|bei|ob der)\s+\p{Lu}[\p{L}-]+|\s+\p{Lu}[\p{L}-]+)?)`)
-	fromTown = regexp.MustCompile(`(?:^|\s)((?:in|aus|from)\s+(\p{Lu}[\p{L}-]+(?:\s+(?:am|an der|im|bei)\s+\p{Lu}[\p{L}-]+)?))`)
+	fromTown = regexp.MustCompile(`(?:^|\s)((?:in|aus|from)\s+((?:(?:Bad|Sankt|St\.|New|San|Den)\s+)?\p{Lu}[\p{L}-]+(?:\s+(?:am|an der|im|bei)\s+\p{Lu}[\p{L}-]+)?))`)
 	vatSaid  = regexp.MustCompile(`(?:^|[^\p{L}\d])((?:(?i:ust-?id(?:nr\.?)?|umsatzsteuer-?id|vat(?: id)?)[\s:]*)?(DE\s?\d{3}\s?\d{3}\s?\d{3}|ATU\s?\d{8}|(?:BE|DK|ES|FI|FR|IT|LU|NL|PL|SE|CZ)\s?[A-Z0-9]{8,12}))(?:$|[^\p{L}\d])`)
-	aFirm    = regexp.MustCompile(`(?i)(?:^|\s)(?:gmbh|ug|ag|kg|ohg|gbr|e\.?\s?k\.?|e\.?\s?v\.?|eg|sarl|ltd|inc|llc|bv)\.?(?:\s|$)|(?:büro|praxis|kanzlei|handlung|bäckerei|metzgerei|tischlerei|werkstatt|studio|atelier|café|cafe|hotel|restaurant|schule|verein|agentur|bibliothek|office|shop|bakery|school|agency)`)
-	aHuman   = regexp.MustCompile(`^(?:(?:(?i:ansprechpartner(?:in)?(?:\s+ist)?|kontakt|contact(?:\s+is)?|inhaber(?:in)?|geschäftsführer(?:in)?|chef(?:in)?|owner|manager|boss)[:\s]+)?((?:(?:Herrn?|Frau|Mr\.?|Mrs\.?|Ms\.?|Dr\.|Prof\.)\s+)*\p{Lu}[\p{L}'’-]+(?:\s+(?:von|van|de|der|zu)|\s+\p{Lu}[\p{L}'’-]+){0,3}))$`)
-
-	aTitle  = regexp.MustCompile(`(?i)^(?:ansprechpartner|kontakt|contact|inhaber|geschäftsführer|chef|owner|manager|boss|herr|frau|mrs?\b|ms\b)`)
-	worksAt = regexp.MustCompile(`^(.+?)\s+(?:vom|von der|von|bei|bei der|beim|from|at|of)\s+(\p{Lu}.+)$`)
-	newOne  = regexp.MustCompile(`(?i)^\s*(?:neuer? kund(?:e|in)|new customer)(?:\s+ist|\s+is)?[:,\s]+`)
 
 	// What hangs on a piece once the sum and the day are out of it: "Wartung für", "ab".
-	hangs = regexp.MustCompile(`(?i)^(?:(?:aufschlag|markup|on top|und|and|für|for|ein|eine|einen|a|an|the|(?:neue[rs]?\s+|new\s+)?(?:projekt|project|vertrag|contract):?|es geht um|it is about|insgesamt|zusammen|in total|netto|ohne steuer|net|zu|à|je|at|bis|am|im|ab|jeweils|mit|with|der|die|das|den|zahlt|bekommt|kriegt|möchte|will|braucht|pays|gets|wants|needs)(?:\s+|$))+|(?:(?:^|\s+)(?:und|and|für|for|zu|um|à|je|von|bis|am|im|ab|seit|by|at|until|on|of|zum|circa|ca\.?|etwa|rund|about|mit|with|insgesamt|zusammen|in total|netto|net|from|starting|jeweils|aufschlag|markup|on top))+$`)
+	hangs = regexp.MustCompile(`(?i)^(?:(?:aufschlag|markup|on top|und|and|für|for|ein|eine|einen|a|an|the|(?:neue[rs]?\s+|new\s+)?(?:projekt|project|vertrag|contract):?|es geht um|it is about|insgesamt|zusammen|in total|netto|ohne steuer|net|zu|à|je|at|bis|am|im|ab|jeweils|mit|with|der|die|das|den|zahlt|bekommt|kriegt|möchte|will|braucht|soll(?:en)?|wird|werden|ist|sind|wir|ich|er|sie|es|jetzt|auch|immer|bitte|rechnen|nehmen|kalkulieren|machen?|macht|so|kostet|kosten|dauert|dauern|max\.?|maximal|we|they|should|please|make|costs|takes|pays|gets|wants|needs|is|are)(?:\s+|$))+|(?:(?:^|\s+)(?:und|and|für|for|zu|um|à|je|von|bis|am|im|ab|seit|by|at|until|on|of|zum|circa|ca\.?|etwa|rund|about|mit|with|insgesamt|zusammen|in total|netto|net|from|starting|jeweils|aufschlag|markup|on top|an|to|(?:be)?zahlen|(?:ab|be)rechnen|in rechnung(?: (?:ge)?stell\p{L}*)?|pay|be billed|billed|invoiced|kostet|dauert))+$`)
 
-	byHour  = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:pro|je|per|an|die|the|a)\s+(?:std\.?|stunde|hour)|/\s*(?:stunde|std\.?|hour|h)|nach (?:stunden|aufwand)|by the hour|stundensatz(?: von)?|hourly(?: rate)?(?: of)?)|/\s*(?:stunde|std\.?|hour|h)\b`)
-	flatly  = regexp.MustCompile(`(?i)(?:zum |als |at a )?(?:festpreis|pauschal\p{L}*|fixed price|flat rate)(?: (?:von|of))?`)
-	unpaid  = regexp.MustCompile(`(?i)(?:wird )?(?:nicht (?:abgerechnet|berechnet)|gar nicht berechnet|not billed)|für uns(?: selbst)?|for ourselves|(?:^|\s)intern(?:es|al)?(?:$|[\s,.])`)
-	planned = regexp.MustCompile(`(?i)(?:(?:geplant(?: sind)?|planned|rund|etwa|about|ca\.?)\s+)?(\d{1,4}(?:[.,]\d)?)\s*(?:stunden|std\.?|hours?|h)(?:\s+(?:geplant|planned))?(?:$|[\s,;.])`)
-	kinds   = regexp.MustCompile(`(?:(?i:arbeiten|tätigkeiten|work|mit|with)[:\s]+)(\p{Lu}\p{L}+(?:\s*(?:,|und|and)\s*\p{Lu}\p{L}+)+)`)
-	joined  = regexp.MustCompile(`\s*(?:,|\bund\b|\band\b)\s*`)
-	sheeted = regexp.MustCompile(`(?i)(?:mit |with (?:an? )?)?(?:stundennachweis|stundenzettel|timesheet)(\s+(?:mit|with)\s+(?:namen|names))?`)
-	passed  = regexp.MustCompile(`(?i)(?:einkäufe|material|auslagen|purchases|expenses)\s+(?:werden |wird |are )?(?:weiter\p{L}*|extra|billed on|passed on)`)
-	onTop   = regexp.MustCompile(`(?i)aufschlag|markup|on top`)
+	byHour    = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:pro|je|per|an|die|the|a)\s+(?:std\.?|stunde|hour)|/\s*(?:stunde|std\.?|hour|h)|nach (?:stunden|aufwand)|by the hour|stundensatz(?: von)?|hourly(?: rate)?(?: of)?)|/\s*(?:stunde|std\.?|hour|h)\b`)
+	flatly    = regexp.MustCompile(`(?i)(?:zum |als |at a )?(?:festpreis|pauschal\p{L}*|fixed price|flat rate)(?: (?:von|of))?`)
+	unpaid    = regexp.MustCompile(`(?i)(?:wird )?(?:nicht (?:abgerechnet|berechnet)|gar nicht berechnet|not billed)|für uns(?: selbst)?|for ourselves|(?:^|\s)intern(?:es|al)?(?:$|[\s,.])`)
+	rated     = regexp.MustCompile(`(?i)(?:stundensatz|stundenlohn|hourly rate)(?:\s+(?:von|ist|of|is))?[:\s]+(\d{1,3}(?:[.,]\d{1,2})?)(?:$|[\s,;]|\.(?:\s|$))`)
+	priceEach = regexp.MustCompile(`(?i)^[\s.]*(?:zu|à|a|x|×|\*|mal|at|@|times)\s*(?:je|jeweils|each)?\s*$|^[\s.]*(?:für\s+)?(?:je|jeweils)\s*$`)
+	oneOf     = regexp.MustCompile(`(?i)(?:^|\s)(?:zu|à|je|at|jeweils)\s*(?:je|jeweils|each)?\s*$`)
+	planned   = regexp.MustCompile(`(?i)(?:(?:geplant(?: sind)?|planned|rund|etwa|about|ca\.?)\s+)?(\d{1,4}(?:[.,]\d)?)\s*(?:stunden|std\.?|hours?|h)(?:\s+(?:geplant|planned))?(?:$|[\s,;.])`)
+	kinds     = regexp.MustCompile(`(?:(?i:arbeiten|tätigkeiten|work|mit|with)[:\s]+)(\p{Lu}\p{L}+(?:\s*(?:,|und|and)\s*\p{Lu}\p{L}+)+)`)
+	joined    = regexp.MustCompile(`\s*(?:,|\bund\b|\band\b)\s*`)
+	sheeted   = regexp.MustCompile(`(?i)(?:mit |with (?:an? )?)?(?:stundennachweis|stundenzettel|timesheet)(\s+(?:mit|with)\s+(?:namen|names))?`)
+	passed    = regexp.MustCompile(`(?i)(?:einkäufe|material|auslagen|purchases|expenses)\s+(?:werden |wird |are )?(?:weiter\p{L}*|extra|billed on|passed on)`)
+	onTop     = regexp.MustCompile(`(?i)aufschlag|markup|on top`)
 
 	halfYear    = regexp.MustCompile(`(?i)halbjährlich|alle (?:sechs|6) monate|(?:jedes |pro |je )?halbe[sn]? jahr|every six months|every half year|twice a year`)
 	threeMonths = regexp.MustCompile(`(?i)alle (?:drei|3) monate|every (?:three|3) months`)
@@ -157,51 +159,6 @@ func led(s string, at int, quote string, re *regexp.Regexp) string {
 	return quote
 }
 
-func readCustomer(_ context.Context, r *forms.Reading) error {
-	r.Words = newOne.ReplaceAllString(r.Words, "")
-	if l := forms.Mails(r.Words); len(l) > 0 {
-		r.Said("email", l[0], l[0])
-	}
-	for _, p := range forms.Phones(r.Words, r.Today) {
-		r.Said("phone", p.Number, p.Number)
-	}
-	if g := vatSaid.FindStringSubmatch(r.Words); g != nil {
-		r.Said("vatId", strings.ReplaceAll(g[2], " ", ""), g[1])
-	}
-	if g := aStreet.FindStringSubmatch(r.Words); g != nil {
-		r.Said("street", strings.TrimSpace(g[1]), strings.TrimSpace(g[1]))
-	}
-	if g := aTown.FindStringSubmatch(r.Words); g != nil {
-		r.Said("city", g[2], g[2])
-		r.Said("zip", g[1], g[1])
-	} else if g := fromTown.FindStringSubmatch(r.Left()); g != nil {
-		r.Guess("city", g[2], g[1])
-	}
-	var name string
-	single := func(s string) bool { return aHuman.MatchString(s) && !aFirm.MatchString(s) }
-	for _, p := range rest(r) {
-		human := aHuman.FindStringSubmatch(p)
-		switch at := worksAt.FindStringSubmatch(p); {
-		case human != nil && name != "" && aTitle.MatchString(p):
-			r.Guess("contact", human[1], p)
-		case name == "" && at != nil && single(at[1]) && aFirm.MatchString(at[2]): // Peter Müller from Hotel Adler
-			name = at[2]
-			r.Guess("name", at[2], at[2])
-			r.Guess("contact", at[1], at[1])
-		case name == "":
-			name = p
-			r.Guess("name", p, p)
-		case single(name) && aFirm.MatchString(p): // the person first, then where they work
-			r.Guess("contact", name, name)
-			name = p
-			r.Guess("name", p, p)
-		case single(p) && !single(name) && !r.Knows("contact"):
-			r.Guess("contact", human[1], p)
-		}
-	}
-	return nil
-}
-
 // whom reads the customer: one we know by any part of their name, else whoever stands behind "for".
 func (b *Books) whom(ctx context.Context, r *forms.Reading) error {
 	if r.Knows("who") {
@@ -211,7 +168,12 @@ func (b *Books) whom(ctx context.Context, r *forms.Reading) error {
 	if err != nil {
 		return err
 	}
-	switch name, quote, sure := mentioned(all, r.Left()); {
+	left := r.Left()
+	name, quote, sure := mentioned(all, cased(left))
+	if i := strings.Index(cased(left), quote); quote != "" { // typed all small: the words as they stand there
+		quote = left[i : i+len(quote)]
+	}
+	switch {
 	case sure:
 		r.Said("who", name, quote)
 	case r.About != "": // it has a customer already
@@ -223,6 +185,23 @@ func (b *Books) whom(ctx context.Context, r *forms.Reading) error {
 		} else if g := aFamily.FindStringSubmatch(r.Left()); g != nil {
 			r.Guess("who", g[1], g[1])
 		}
+	}
+	return nil
+}
+
+// wholeName puts the whole name of a customer in the place of what they were called in the sentence: a model that
+// reads along knows only the words. Where two could be meant it stays, and whoever saves is asked.
+func (b *Books) wholeName(ctx context.Context, r *forms.Reading) error {
+	said, _ := r.Get("who").(string)
+	if said == "" || r.Has["who"] != nil {
+		return nil
+	}
+	all, err := store.All[Partner](ctx, b.DB, partners+`WHERE gone=0 AND staff=0 ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	if p, err := called(all, said); err == nil && p.ID != 0 {
+		r.Means("who", p.Name)
 	}
 	return nil
 }
@@ -255,7 +234,7 @@ func mentioned(all []Partner, s string) (name, quote string, sure bool) {
 			if first := []rune(said)[0]; !unicode.IsUpper(first) && !unicode.IsDigit(first) || len([]rune(said)) < 3 {
 				break
 			}
-			lead := forWhom.FindStringSubmatchIndex(s[max(0, at[i][0]-20):at[i][1]])
+			lead := toWhom.FindStringSubmatchIndex(s[max(0, at[i][0]-20):at[i][1]])
 			led := lead != nil && lead[5] == len(s[max(0, at[i][0]-20):at[i][1]])
 			fit := slices.DeleteFunc(slices.Clone(near), func(p Partner) bool { return !expense.Means(said, p.Name, p.Party.City) })
 			if len(fit) == 0 {
@@ -296,7 +275,16 @@ func (b *Books) readProject(ctx context.Context, r *forms.Reading) error {
 		}
 	}
 	hourly := byHour.FindString(r.Words)
+	hours, until, byWhat := 0.0, 0, ""
+	if g := planned.FindStringSubmatchIndex(r.Words); g != nil {
+		hours, _ = strconv.ParseFloat(strings.Replace(r.Words[g[2]:g[3]], ",", ".", 1), 64)
+		until = len(strings.TrimRight(r.Words[:g[1]], " ,;."))
+	}
 	for _, s := range forms.Euros(r.Words) {
+		each := "" // "40 Stunden zu 95 €": the words between belong to the sum
+		if hours > 0 && s.Where() > until && priceEach.MatchString(r.Words[until:s.Where()]) {
+			each = strings.TrimSpace(r.Words[until : s.Where()+len(s.Quote)])
+		}
 		rate := byHour.FindStringIndex(r.Words[s.Where():])
 		lead := byHour.FindStringIndex(r.Words[:s.Where()])
 		switch {
@@ -304,14 +292,25 @@ func (b *Books) readProject(ctx context.Context, r *forms.Reading) error {
 			r.Said("rate", amount.Cents(s.Cents), r.Words[s.Where():s.Where()+rate[1]])
 		case lead != nil && s.Where()-lead[1] <= 2:
 			r.Said("rate", amount.Cents(s.Cents), r.Words[lead[0]:s.Where()+len(s.Quote)])
+		case flatly.MatchString(r.Words):
+			r.Said("price", amount.Cents(s.Cents), s.Quote)
+		case each != "" && s.Cents <= 50000, float64(s.Cents) < 1000*hours: // and nobody works 40 hours for 95 €
+			byWhat = cmp.Or(each, s.Quote)
+			r.Said("rate", amount.Cents(s.Cents), byWhat)
 		default:
 			r.Said("price", amount.Cents(s.Cents), s.Quote)
+		}
+	}
+	if g := rated.FindStringSubmatch(r.Words); g != nil { // "Stundensatz 95"
+		if l := forms.Euros(g[1] + " €"); len(l) > 0 {
+			byWhat = strings.TrimRight(g[0], " ,;.")
+			r.Said("rate", amount.Cents(l[0].Cents), byWhat)
 		}
 	}
 	switch {
 	case is(r, "billing", unpaid, "none"), is(r, "billing", flatly, "fixed"):
 	case r.Get("rate") != nil:
-		r.Said("billing", "hours", cmp.Or(hourly, r.Words))
+		r.Said("billing", "hours", cmp.Or(hourly, byWhat, strings.TrimSpace(r.Words)))
 	case is(r, "billing", byHour, "hours"):
 	case r.Get("price") != nil && fresh:
 		r.Guess("billing", "fixed", forms.Euros(r.Words)[0].Quote)
@@ -360,15 +359,30 @@ func (b *Books) readContract(ctx context.Context, r *forms.Reading) error {
 	} else if q := threeMonths.FindString(r.Words); q != "" {
 		r.Said("months", 3, q)
 	} else if per, q := forms.Often(r.Words); per != "" && per != "once" {
-		r.Said("months", map[string]int{"month": 1, "quarter": 3, "year": 12}[per], q)
+		if per == "hour" { // that is the price, and how often stands elsewhere
+			per, q = forms.Often(strings.Replace(r.Words, q, strings.Repeat(" ", len(q)), 1))
+		}
+		if n := map[string]int{"month": 1, "quarter": 3, "year": 12}[per]; n > 0 {
+			r.Said("months", n, q)
+		}
 	}
 	for _, s := range forms.Euros(r.Words) {
 		// "90 € im Monat" is one quote for the sum, and how often it is read already.
 		q := s.Quote
-		if s.Per != "" && r.Get("months") != nil {
+		if s.Per == "hour" {
+			r.Said("unit", "hour", q)
+		} else if s.Per != "" && r.Get("months") != nil {
 			q = strings.TrimSpace(strings.Replace(q, func() string { _, o := forms.Often(q); return o }(), "", 1))
 		}
 		r.Said("price", amount.Cents(s.Cents), q)
+	}
+	if g := planned.FindStringSubmatch(r.Words); g != nil && len(forms.Euros(r.Words)) > 0 { // "3 Stunden Wartung zu 85 €"
+		s := forms.Euros(r.Words)[0]
+		n, err := strconv.ParseFloat(strings.Replace(g[1], ",", ".", 1), 64)
+		if err == nil && s.Cents <= 50000 && (s.Per == "hour" || oneOf.MatchString(r.Words[:s.Where()])) {
+			r.Said("qty", n, strings.Trim(g[0], " ,;."))
+			r.Said("unit", "hour", strings.Trim(g[0], " ,;."))
+		}
 	}
 	for _, d := range forms.Days(r.Words, r.Today) {
 		if q := led(r.Words, d.Where(), d.Quote, ends); untils.MatchString(strings.TrimSuffix(q, d.Quote)) {

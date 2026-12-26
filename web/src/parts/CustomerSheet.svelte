@@ -6,16 +6,17 @@
   import Say from "@cell/app/Say.svelte";
   import Sheet from "@cell/app/Sheet.svelte";
   import { api, reads } from "../lib.ts";
+  import Num from "./Num.svelte";
   let { onclose }: { onclose: () => void } = $props();
-  const f = $state({ name: "", contact: "", email: "", phone: "", street: "", zip: "", city: "", vatId: "" });
+  const f = $state({ name: "", contact: "", email: "", phone: "", street: "", zip: "", city: "", vatId: "", days: undefined as number | undefined, note: "" });
   const said = new Said(f, reads("customer"));
   const doing = new Doing();
   const save = (form: HTMLFormElement) =>
     doing.do(async () => {
       if (!(await said.ready(form))) return;
-      const { name, ...rest } = $state.snapshot(f);
+      const { name, days, note, ...rest } = $state.snapshot(f);
       const party = { name: name.trim(), ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v.trim())) };
-      await go("/people/" + (await api.savePartner({ change: { party } })).partner.id);
+      await go("/people/" + (await api.savePartner({ change: { party, ...(days ? { terms: { days } } : {}), ...(note.trim() ? { note: note.trim() } : {}) } })).partner.id);
     }, true);
 </script>
 
@@ -31,6 +32,8 @@
       <label class="field"><span>{t("Ort", "Town")}</span><input bind:value={f.city} /></label>
       <label class="field"><span>{t("Telefon", "Phone")}</span><input type="tel" bind:value={f.phone} /></label>
       <label class="field"><span>{t("USt-IdNr.", "VAT ID")}</span><input bind:value={f.vatId} /></label>
+      <div class="field"><span>{t("Tage zum Zahlen", "Days to pay")}</span><Num digits={0} label={t("Tage zum Zahlen", "Days to pay")} value={f.days || undefined} placeholder={t("wie immer", "as usual")} change={(n) => (f.days = n)} /></div>
+      <label class="field"><span>{t("Notiz", "Note")}</span><input bind:value={f.note} /></label>
     </div>
     {#if doing.fault}<Fault fault={doing.fault} small />{/if}
   </form>
