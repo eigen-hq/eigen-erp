@@ -1,17 +1,20 @@
 // What a phone shares with the app (worker.js keeps it) and what a shortcut on
-// its icon asks for: it lies in the line, ready to send.
-import { wrong } from "./say.svelte.ts";
+// its icon asks for: it lies in the line, ready to send. And whoever just said
+// once more that it is them hears that it goes on.
+import { tell, wrong } from "./say.svelte.ts";
 import { talk } from "./talk.svelte.ts";
 import { Fault } from "./api.ts";
 import { t } from "./words.ts";
 
 /** Once, when the app is there. */
 export async function take() {
-  const asked = new URLSearchParams(location.search), given = asked.get("given"), say = asked.get("say");
-  if (given === null && say === null) return;
-  asked.delete("given"), asked.delete("say");
+  const asked = new URLSearchParams(location.search), given = asked.get("given"), say = asked.get("say"), again = asked.has("signedin");
+  if (given === null && say === null && !again) return;
+  for (const k of ["given", "say", "signedin"]) asked.delete(k);
   history.replaceState(null, "", location.pathname + (asked.size ? `?${asked}` : "") + location.hash);
+  if (again) tell(t("Du bist angemeldet. Mach es jetzt noch einmal, dann geht es.", "You are signed in. Do it once more now, and it goes through."));
   if (say !== null) return talk.begin(undefined, say);
+  if (given === null) return;
   const box = "caches" in window ? await caches.open("given") : undefined;
   const all = (await box?.keys()) ?? [], files: File[] = [];
   let words = "";

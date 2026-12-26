@@ -20,6 +20,10 @@ export type About = { ref: string; label: string; ask?: string };
 class Talk {
   /** The panel is open. */
   open = $state(false);
+  /** The page needed the room, so it folded by itself: the line leads back to it. */
+  aside = $state(false);
+  /** An answer came while it was folded. */
+  news = $state(false);
   id = $state(0);
   turns = $state.raw<Turn[]>([]);
   /** The answer on its way. */
@@ -37,6 +41,17 @@ class Talk {
 
   get busy() {
     return !!this.live;
+  }
+
+  /** Makes room for the page. The talk goes on where it was. */
+  fold() {
+    if (!this.open) return;
+    this.open = this.news = false;
+    this.aside = this.turns.length > 0;
+  }
+  /** Somebody is done with it for now. */
+  close() {
+    this.open = this.aside = false;
   }
 
   /** ref: the thing it is about, such as invoice/12, where that is not what the page shows. */
@@ -94,7 +109,10 @@ class Talk {
     if (e.kind === "text") this.live = { ...l, text: l.text + (e.text ?? "") };
     else if (e.kind === "again") this.live = { ...l, text: e.text ?? "" }; // a number in it was not right: the answer comes once more
     else if (e.kind === "step") this.live = { text: l.text && !l.text.endsWith("\n\n") ? l.text + "\n\n" : l.text, steps: [...l.steps, ...(e.steps ?? [])], cards: [...new Set([...l.cards, ...(e.cards ?? [])])] };
-    else void this.load(this.id);
+    else {
+      this.news = !this.open;
+      void this.load(this.id);
+    }
   }
 
   private took(w: Whole) {
@@ -125,6 +143,7 @@ class Talk {
   }
   fresh() {
     this.id = 0;
+    this.aside = false;
     this.turns = [];
     this.live = undefined;
     this.fault = undefined;

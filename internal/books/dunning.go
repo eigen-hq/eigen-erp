@@ -258,7 +258,8 @@ func (b *Books) chase(ctx context.Context) error {
 		return err
 	}
 	today := b.Today()
-	l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='open' AND due<? AND (wait_until='' OR wait_until<=?) ORDER BY partner, due`, today.String(), today.String())
+	l, err := store.All[Document](ctx, b.DB, documentCols+`WHERE kind='invoice' AND state='open' AND due<? AND (wait_until='' OR wait_until<=?)
+		AND NOT EXISTS (SELECT 1 FROM document x WHERE x.replaces=document.id AND x.state='draft') ORDER BY partner, due`, today.String(), today.String()) // nobody is reminded of an invoice that is being corrected
 	if err != nil || len(l) == 0 {
 		return err
 	}

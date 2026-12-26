@@ -72,7 +72,7 @@
   };
 
   let sheet = $state<"" | "send" | "paid" | "remind" | "ask" | "yes" | "order" | "delivery" | "cancel" | "part">("");
-  let again = $state(true), quiet = $state(false);
+  let again = $state(false), quiet = $state(false);
   const doing = new Doing();
   const act = (f: () => Promise<unknown>, said?: string) => doing.do(async () => (await f(), said && tell(said, { undo: true })));
 
@@ -96,6 +96,9 @@
       await navigator.clipboard.writeText(d!.link!.url ?? (await api.openLink({ id })).link!.url!);
       tell(t("Kopiert. Wer den Link hat, kann das Papier öffnen.", "Copied. Whoever has the link can open the paper."));
     });
+  // Wrong, and with the customer already: the right one is written as a draft, and with the yes that sends it the old one is cancelled.
+  const wrongOne = $derived(!!d && d.kind === "invoice" && (d.state === "open" || d.state === "paid") && !d.merged && !d.brought);
+  const correct = () => (d!.step === "final" ? ((again = true), (sheet = "cancel")) : void act(async () => go("/income/" + (await api.correctInvoice({ id })).id)));
   const st = $derived(d && stands({ ...d, paidOn, reminded: d.reminders.length || undefined }));
 
   const steps = $derived.by((): Step[] => {
@@ -149,7 +152,7 @@
       if (d.step !== "part") l.push({ label: t("Als Abschlag schreiben", "Make it a progress invoice"), hint: t("Für eine Arbeit, die noch nicht fertig ist.", "For work that is not finished yet."), press: () => change({ step: "part" }) });
       if (d.step !== "final") l.push({ label: t("Als Schlussrechnung schreiben", "Make it the final invoice"), hint: t("Zieht ab, was auf Abschläge bezahlt wurde.", "Takes off what was paid on progress invoices."), press: () => change({ step: "final" }) });
     }
-    if (draft && !d.step) l.push({ label: d.kind === "quote" ? t("Lieber eine Rechnung", "Make it an invoice") : t("Lieber ein Angebot", "Make it a quote"), press: () => change({ kind: d.kind === "quote" ? "invoice" : "quote" }) });
+    if (draft && !d.step && !d.takes) l.push({ label: d.kind === "quote" ? t("Lieber eine Rechnung", "Make it an invoice") : t("Lieber ein Angebot", "Make it a quote"), press: () => change({ kind: d.kind === "quote" ? "invoice" : "quote" }) });
     if (d.kind === "quote" && d.state === "sent" && d.sentAt) l.push({ label: t("Nachfragen", "Ask about it"), hint: d.askedAt ? t("Du hast schon einmal gefragt.", "You have asked once already.") : t("Eine freundliche Mail, falls es untergegangen ist.", "A kind mail, in case it got buried."), press: () => (sheet = "ask") });
     if (job && !said) l.push({ label: t("Auftrag bestätigen", "Confirm the order"), hint: t("Mit einer Auftragsbestätigung.", "With a written confirmation."), press: () => (sheet = "order") });
     if (job || (d.kind === "invoice" && !draft && d.state !== "cancelled")) l.push({ label: t("Lieferschein schreiben", "Write a delivery note"), hint: t("Ohne Preise, zum Unterschreiben.", "Without prices, to be signed."), press: () => (sheet = "delivery") });
@@ -160,8 +163,9 @@
     if (d.kind === "invoice" && open && d.late) l.push({ label: t("Eine Woche nicht erinnern", "No reminder for a week"), press: () => act(() => api.waitWithReminder({ id, until: plus(today(), 7) }), t("Gut, ich warte noch.", "All right, I will wait.")) });
     if (open) l.push("-", { label: t("Kommt nicht mehr", "It will not come"), hint: t("Ich höre auf, daran zu erinnern.", "I stop reminding about it."), press: () => act(() => api.writeOff({ id }), t("Aufgegeben.", "Given up.")) });
     if (d.state === "lost") l.push({ label: t("Es kam doch noch Geld", "Money came after all"), press: () => (sheet = "paid") });
-    if (d.kind === "invoice" && !draft && d.state !== "cancelled" && !d.merged) l.push({ label: t("Stornieren", "Cancel the invoice"), press: () => (sheet = "cancel"), bad: true });
-    if (draft) l.push("-", { label: t("Entwurf löschen", "Delete the draft"), bad: true, press: () => act(async () => (await api.deleteDraft({ id }), await go("/income")), t("Gelöscht.", "Deleted.")) });
+    if (d.kind === "invoice" && !draft && d.state !== "cancelled" && !d.merged) l.push({ label: t("Stornieren", "Cancel the invoice"), hint: t("Wenn es sie gar nicht geben sollte.", "When it should not exist at all."), press: () => ((again = false), (sheet = "cancel")), bad: true });
+    if (draft && d.takes) l.push("-", { label: t("Doch nicht korrigieren", "Do not correct it after all"), hint: t(`Die Rechnung ${d.takes.number} bleibt, wie sie ist.`, `Invoice ${d.takes.number} stays as it is.`), press: () => act(async () => (await api.deleteDraft({ id }), await go("/income/" + d!.takes!.id)), t("Gut, sie bleibt, wie sie war.", "All right, it stays as it was.")) });
+    else if (draft) l.push("-", { label: t("Entwurf löschen", "Delete the draft"), bad: true, press: () => act(async () => (await api.deleteDraft({ id }), await go("/income")), t("Gelöscht.", "Deleted.")) });
     return l;
   });
 
@@ -197,7 +201,7 @@
       <aside>
         <div class="card now">
           <div class="sum">
-            <h1>{d.number ? called(d) : kindOf(d)}</h1>
+            <h1>{d.number ? called(d) : draft && d.takes ? t(`Korrektur zu ${d.takes.number}`, `Correction of ${d.takes.number}`) : kindOf(d)}</h1>
             <p class="t-num">{exact(open && d.paid > 0 ? rest : (d.agreed?.gross ?? d.gross))}</p>
             <Dot tone={st!.tone} text={saving ? t("Wird gespeichert …", "Saving …") : st!.text} />
           </div>
@@ -215,7 +219,10 @@
             </div>
           {/if}
           {#if short.length}<p class="t2 small">{t(`Auf ${short.join(", ")} ist noch Geld offen. Kommt es, bevor diese Rechnung rausgeht, ziehe ich es ab. Sonst ist es hier enthalten.`, `Money is still open on ${short.join(", ")}. If it comes before this invoice goes out, I take it off. Otherwise it is included here.`)}</p>{/if}
+          {#if draft && d.takes}<p class="t2 small">{t("Ändere, was nicht stimmt.", "Change what is wrong.")} {d.takes.along ? t(`Mit dem Senden wird ${d.takes.number} storniert, und der Kunde bekommt beides in einer Mail. Bis dahin gilt sie weiter.`, `Sending it cancels ${d.takes.number}, and the customer gets both in one mail. Until then that one holds.`) : t(`Mit dem Senden wird ${d.takes.number} storniert. Wer sie bekommen hat, erfährt das in einer eigenen Mail.`, `Sending it cancels ${d.takes.number}. Whoever got that one hears of it in a mail of its own.`)}</p>{/if}
+          {#if d.correction}<p class="t2 small">{t("Sie wird gerade korrigiert. Solange die neue nicht verschickt ist, gilt diese hier.", "It is being corrected. As long as the new one has not been sent, this one holds.")}</p>{/if}
           <div class="acts">
+            {#if d.correction}<a class="b p l" href="/income/{d.correction}"><Icon name="files" size={14} />{t("Korrektur ansehen", "See the correction")}</a>{/if}
             {#if draft}
               <button class="b p l" disabled={d.gaps.length > 0} onclick={() => save().then(() => (sheet = "send"))}><Icon name="mail" size={14} />{t("Ansehen und senden", "Review and send")}</button>
             {:else if d.kind === "quote" && d.state === "sent"}
@@ -227,12 +234,13 @@
               {#if !bills.length && left > 0.01}<button class="b l" onclick={() => (sheet = "part")}>{t("Abschlag verlangen", "Ask for a part")}</button>{/if}
             {:else if open && d.late}
               {#if d.reminders.some((r) => r.day === today())}<button class="b l" disabled><Icon name="check" size={14} />{t("Heute erinnert", "Reminded today")}</button>
-              {:else}<button class="b l" class:p={!ready.length} onclick={() => (sheet = "remind")}><Icon name="bell" size={14} />{t("An die Zahlung erinnern", "Remind them")}</button>{/if}
+              {:else}<button class="b l" class:p={!ready.length && !d.correction} onclick={() => (sheet = "remind")}><Icon name="bell" size={14} />{t("An die Zahlung erinnern", "Remind them")}</button>{/if}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Ist bezahlt", "It is paid")}</button>
             {:else if open}
               <button class="b l" onclick={() => (sheet = "paid")}>{t("Schon bezahlt", "Already paid")}</button>
             {/if}
             {#if d.pdf && !job && !d.brought}<a class="b l" href={fileURL(d.pdf)} target="_blank" rel="noopener">PDF</a>{/if}
+            {#if wrongOne && !d.correction}<button class="b l" disabled={doing.now} onclick={correct}>{t("Korrigieren", "Correct it")}</button>{/if}
             {#if more.length}<Menu label={t("Mehr", "More")} class="b l round" items={more}><Icon name="dots" size={16} /></Menu>{/if}
           </div>
         </div>
@@ -277,9 +285,9 @@
         title={draft ? t(`${kindOf(d)} senden`, "Send it") : t("Erneut senden", "Send again")}
         mail={d.mail}
         partner={d.partner}
-        files={[kindOf(d) + ".pdf" + (d.kind === "quote" ? "" : t(", mit E-Rechnung darin", ", with the e-invoice inside")), ...(d.doc.with ?? []).map((f) => f.name), ...(draft && d.doc.sheet ? [t("Stundennachweis.pdf", "Timesheet.pdf")] : [])]}
+        files={[kindOf(d) + ".pdf" + (d.kind === "quote" ? "" : t(", mit E-Rechnung darin", ", with the e-invoice inside")), ...(d.doc.with ?? []).map((f) => f.name), ...(draft && d.doc.sheet ? [t("Stundennachweis.pdf", "Timesheet.pdf")] : []), ...(d.takes?.along ? [t(`Storno zu ${d.takes.number}.pdf`, `Cancellation of ${d.takes.number}.pdf`)] : [])]}
         yes={t("Senden", "Send")}
-        hint={draft ? t("Statt … setze ich beim Senden die Nummer ein. Danach ändert sich nichts mehr.", "I fill in the number for … when it goes out. After that nothing changes any more.") : ""}
+        hint={draft && d.takes ? t(`Damit ist die Rechnung ${d.takes.number} storniert. Statt … setze ich beim Senden die neue Nummer ein.`, `This cancels invoice ${d.takes.number}. I fill in the new number for … when it goes out.`) : draft ? t("Statt … setze ich beim Senden die Nummer ein. Danach ändert sich nichts mehr.", "I fill in the number for … when it goes out. After that nothing changes any more.") : ""}
         onclose={() => (sheet = "")}
         send={async (m) => {
           const out = await api.sendDocument({ id, ...m });
@@ -297,8 +305,8 @@
       <Sheet title={t(`${called(d)} stornieren?`, `Cancel ${called(d)}?`)} onclose={() => (sheet = "")}>
         <div class="stack">
           <p class="t2">{t("Eine Rechnung, die raus ist, darf man nicht mehr ändern. Deshalb schreibe ich eine Stornorechnung, die sie ganz aufhebt. Beide bleiben in den Büchern.", "An invoice that went out must not be changed. So I write a cancellation that takes it back in full. Both stay in the books.")}</p>
-          <label class="opt"><input type="checkbox" bind:checked={again} /><span>{t("Gleich eine neue anlegen, um sie zu berichtigen", "Also start a new one to correct it")}</span></label>
-          {#if d.paid > 0}<p class="t2 small">{again ? t(`Die ${exact(d.paid)}, die schon da sind, zählen dann für die neue.`, `The ${exact(d.paid)} that came in count for the new one.`) : t(`Die ${exact(d.paid)}, die schon da sind, gehen zurück. Ich lege sie zu den Zahlungen.`, `The ${exact(d.paid)} that came in go back. I put them with the payments.`)}</p>{/if}
+          {#if !d.correction}<label class="opt"><input type="checkbox" bind:checked={again} /><span>{t("Gleich eine neue anlegen, um sie zu berichtigen", "Also start a new one to correct it")}</span></label>{/if}
+          {#if d.paid > 0}<p class="t2 small">{again || d.correction ? t(`Die ${exact(d.paid)}, die schon da sind, zählen dann für die neue.`, `The ${exact(d.paid)} that came in count for the new one.`) : t(`Die ${exact(d.paid)}, die schon da sind, gehen zurück. Ich lege sie zu den Zahlungen.`, `The ${exact(d.paid)} that came in go back. I put them with the payments.`)}</p>{/if}
           {#if d.sentAt}<label class="opt"><input type="checkbox" checked={!quiet} onchange={(e) => (quiet = !e.currentTarget.checked)} /><span>{t(`Das Storno an ${d.sentTo} senden`, `Send the cancellation to ${d.sentTo}`)}</span></label>{/if}
         </div>
         {#snippet foot()}

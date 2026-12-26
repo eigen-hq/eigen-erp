@@ -219,6 +219,10 @@ func (b *Books) passOn(ctx context.Context, now Document, lines []sales.Line) er
 	if err != nil {
 		return err
 	}
+	_, still, err := b.corrects(ctx, now)
+	if err != nil {
+		return err
+	}
 	for _, id := range has {
 		if !want[id] {
 			if err := b.DB.Update(ctx, "expense", id, store.Set{"billed": nil}); err != nil {
@@ -228,12 +232,17 @@ func (b *Books) passOn(ctx context.Context, now Document, lines []sales.Line) er
 		delete(want, id)
 	}
 	for id := range want {
-		free, err := store.One[bool](ctx, b.DB, `SELECT count(*) FROM expense WHERE id=? AND state='ok' AND (billed IS NULL OR billed=?)`, id, now.Replaces)
+		free, err := store.One[bool](ctx, b.DB, `SELECT count(*) FROM expense WHERE id=? AND state='ok' AND (billed IS NULL OR billed=? OR billed=?)`, id, now.ID, now.Replaces)
 		if err != nil {
 			return err
 		}
 		if !free {
 			return fault.New(409, "passed-on", "Einer der Belege steht schon auf einer anderen Rechnung. | Sonst würde der Kunde ihn zweimal bezahlen. | Nimm die Zeile weg, oder schreib sie ohne den Beleg.", "One of the bills is on another invoice already. | Otherwise the customer would pay for it twice. | Take the line away, or write it without the bill.").Then("getExpense")
+		}
+		if with, err := store.One[int64](ctx, b.DB, `SELECT coalesce(billed,0) FROM expense WHERE id=?`, id); err != nil {
+			return err
+		} else if still && with == now.Replaces {
+			continue // it stays with the invoice that still holds, and comes along when this one takes its place
 		}
 		if err := b.DB.Update(ctx, "expense", id, store.Set{"billed": now.ID}); err != nil {
 			return err

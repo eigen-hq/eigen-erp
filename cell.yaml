@@ -17,7 +17,7 @@ spec:
     de:
       usedFor: Rechnungen, Ausgaben und Projekte
       description: Schreibt deine Angebote und Rechnungen, liest, was du bezahlen musst, gleicht das Bankkonto ab und gibt jeden Monat fertig an die Steuerberatung. Du schaust drüber und sagst ja.
-  version: '0.8.0'
+  version: '0.9.0'
   autoUpdate: true
   architectures: [amd64, arm64]
   source:

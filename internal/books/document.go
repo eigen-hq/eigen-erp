@@ -46,7 +46,8 @@ type Document struct {
 	Quote     int64        `json:"quote,omitempty" jsonschema:"the quote it came from"`
 	Refers    int64        `json:"refers,omitempty" jsonschema:"the invoice a cancellation takes back"`
 	Merged    int64        `json:"merged,omitempty" jsonschema:"the final invoice that accounts for this progress invoice"`
-	Replaces  int64        `json:"replaces,omitempty" jsonschema:"the cancelled invoice this one stands in for; what was paid on that one counts here"`
+	Replaces  int64        `json:"replaces,omitempty" jsonschema:"the invoice this one stands in for; what was paid on that one counts here"`
+	Takes     *Takes       `json:"takes,omitempty" db:"-" jsonschema:"the invoice that is cancelled once this draft goes out, because it takes its place"`
 	Title     string       `json:"title,omitempty"`
 	Day       string       `json:"day"`
 	Due       string       `json:"due,omitempty" jsonschema:"to be paid by; for a quote: good until"`
@@ -208,17 +209,19 @@ type DocumentView struct {
 	Letters   []Letter       `json:"letters" jsonschema:"the confirmation of the order and delivery notes"`
 	Agreed    *Agreed        `json:"agreed,omitempty" jsonschema:"on an accepted quote: what they said yes to"`
 	Related   []DocumentLine `json:"related" jsonschema:"the quote, the invoices or the cancellation that belong to it"`
-	Late      int            `json:"late,omitempty" jsonschema:"days it is overdue"`
-	Hours     amount.Qty     `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
-	Costs     int            `json:"costs,omitempty" jsonschema:"how many of the project's costs it bills on"`
-	Usual     vat.Key        `json:"usual,omitempty" jsonschema:"on a draft: the tax a line gets when nobody says another"`
-	More      []Cost         `json:"more,omitempty" jsonschema:"on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on"`
-	Job       *Job           `json:"job,omitempty" jsonschema:"how far the job is billed, when it is billed in several steps"`
-	Given     amount.Cents   `json:"given,omitempty" jsonschema:"what was given up of it"`
-	Page      *paper.Page    `json:"page,omitempty" jsonschema:"word for word what stands on it, when asked for"`
-	Link      *Link          `json:"link,omitempty" jsonschema:"the customer's own page for it, without an account"`
-	Replies   []Reply        `json:"replies" jsonschema:"what the customer said, on that page or by mail"`
-	Mails     []Sent         `json:"mails" jsonschema:"what went out about it, word for word, and whether it came back"`
+	// Correction is the draft that takes its place once it goes out.
+	Correction int64        `json:"correction,omitempty" jsonschema:"on an invoice that is being corrected: the draft that takes its place once it goes out"`
+	Late       int          `json:"late,omitempty" jsonschema:"days it is overdue"`
+	Hours      amount.Qty   `json:"hours,omitempty" jsonschema:"booked hours that are billed with it"`
+	Costs      int          `json:"costs,omitempty" jsonschema:"how many of the project's costs it bills on"`
+	Usual      vat.Key      `json:"usual,omitempty" jsonschema:"on a draft: the tax a line gets when nobody says another"`
+	More       []Cost       `json:"more,omitempty" jsonschema:"on a draft for a project by the hour: what was bought for it and is not billed on yet; addCosts puts it on"`
+	Job        *Job         `json:"job,omitempty" jsonschema:"how far the job is billed, when it is billed in several steps"`
+	Given      amount.Cents `json:"given,omitempty" jsonschema:"what was given up of it"`
+	Page       *paper.Page  `json:"page,omitempty" jsonschema:"word for word what stands on it, when asked for"`
+	Link       *Link        `json:"link,omitempty" jsonschema:"the customer's own page for it, without an account"`
+	Replies    []Reply      `json:"replies" jsonschema:"what the customer said, on that page or by mail"`
+	Mails      []Sent       `json:"mails" jsonschema:"what went out about it, word for word, and whether it came back"`
 }
 
 // Draft is what a person or an AI says about a paper; the rest follows from the company, the customer and arithmetic.
@@ -329,7 +332,7 @@ func (b *Books) documentOps() {
 			return v, nil
 		})
 	op.Add(b.R, op.Op{Name: "createDocument", Kind: op.Write, Title: text("Entwurf geschrieben", "Wrote a draft"), Does: text("Entwurf schreiben", "Write a draft"),
-		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
+		About: "Writes a draft of a quote or an invoice. It gets no number and goes nowhere until sendDocument, which takes one yes: when the customer is meant to get it, call that next with the draft's id. Say the customer (a name is enough: whom the CRM knows comes with address and VAT ID), what was done and when, and the lines; tax, sums, due day and the usual sentences come by themselves, and so does the price of a line that names something from the price list (listPrices) and has none. Look at the answer's gaps: they say what is still missing."},
 		func(ctx context.Context, in Draft) (DocumentView, error) {
 			if err := units(in.Lines); err != nil {
 				return DocumentView{}, err
@@ -349,7 +352,7 @@ func (b *Books) documentOps() {
 			return b.view(ctx, id)
 		})
 	op.Add(b.R, op.Op{Name: "updateDocument", Kind: op.Write, Title: text("Entwurf geändert", "Changed a draft"), Does: text("Entwurf ändern", "Change a draft"),
-		About: "Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: use cancelInvoice with again."},
+		About: "Changes a draft. Only what you name changes; lines are replaced as a whole, so send all of them. An issued invoice cannot change: correctInvoice writes the draft that takes its place."},
 		edit(b, func(ctx context.Context, in struct {
 			ID     int64        `json:"id" named:"paper"`
 			Change Patch[Draft] `json:"change"`
@@ -419,7 +422,7 @@ func (b *Books) documentOps() {
 			})
 		})
 	op.Add(b.R, op.Op{Name: "copyDocument", Kind: op.Write, Rare: true, Title: text("Papier kopiert", "Copied a paper"), Does: text("Papier kopieren", "Copy a paper"),
-		About: "Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote (billQuote also bills a part of it). The quote counts as accepted then."},
+		About: "Makes a new draft with the same customer and lines: the same again, a changed quote, or, with kind invoice, the invoice for a quote (billQuote also bills a part of it). The quote counts as accepted then. sendDocument sends the draft, with one yes."},
 		func(ctx context.Context, in struct {
 			ID   int64      `json:"id" named:"paper"`
 			Kind sales.Kind `json:"kind,omitempty" jsonschema:"quote or invoice; left out: the same as it is"`
@@ -443,7 +446,7 @@ func (b *Books) documentOps() {
 			return b.view(ctx, id)
 		})
 	op.Add(b.R, op.Op{Name: "answerQuote", Kind: op.Write, Title: text("Antwort auf ein Angebot", "Answer to a quote"), Does: text("Antwort auf ein Angebot festhalten", "Note the answer to a quote"),
-		About: "Notes that a customer said yes or no to a quote, on the phone or by mail. With optional lines on it, say which of them they took. Where a part of it is due with the order, the progress invoice for that is written as a draft."},
+		About: "Notes that a customer said yes or no to a quote, on the phone or by mail. With optional lines on it, say which of them they took. Where a part of it is due with the order, the progress invoice for that is written as a draft; sendDocument sends it, with one yes."},
 		func(ctx context.Context, in struct {
 			ID     int64 `json:"id" named:"paper"`
 			Yes    bool  `json:"yes"`
@@ -502,7 +505,7 @@ func (b *Books) documentOps() {
 			return b.view(ctx, in.ID)
 		}, asks(b.askIssue), reads(b, b.readIssue), op.Try(func(ctx context.Context, in sendIn) error { return b.complete(ctx, in, false) }))
 	op.Add(b.R, op.Op{Name: "cancelInvoice", Kind: op.Final, Lasting: "Eine Stornorechnung bleibt in den Büchern.", Title: text("Rechnung storniert", "Cancelled an invoice"), Does: text("Rechnung stornieren", "Cancel an invoice"),
-		About: "Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct; what the customer paid already counts for that one, otherwise it goes back to them."},
+		About: "Takes an issued invoice back with a cancellation, the only way the law knows. It goes to the customer if the invoice did. Hours in it can be billed again. With again there is a new draft with the same content to correct (updateDocument, then sendDocument); what the customer paid already counts for that one, otherwise it goes back to them. When something on it is only wrong, take correctInvoice: that needs one yes for both papers."},
 		b.cancel, asks(b.askCancel), reads(b, b.readCancel), op.Try(func(ctx context.Context, in cancelIn) error {
 			_, err := b.canCancel(ctx, in.ID)
 			return err
@@ -547,7 +550,7 @@ func issuedStays(d Document) error {
 	if d.Kind == sales.Quote {
 		return fault.New(409, "issued", "Dieses Angebot liegt schon beim Kunden. | Was dort ankam, soll auch hier so bleiben. | Mach eine Kopie und ändere die.", "The customer already has this quote. | What they got should stay the same here. | Make a copy and change that.").Then("copyDocument")
 	}
-	return fault.New(409, "issued", "Diese Rechnung ist schon ausgestellt. | Das Gesetz verbietet, sie noch zu ändern oder zu löschen. | Storniere sie und schreib sie neu, das geht in einem Schritt.", "This invoice is already issued. | The law does not allow changing or deleting it. | Cancel it and write it again, that is one step.").Then("cancelInvoice")
+	return fault.New(409, "issued", "Diese Rechnung ist schon ausgestellt. | Das Gesetz verbietet, sie noch zu ändern oder zu löschen. | Berichtige sie: Du änderst einen Entwurf, und der Kunde bekommt das Storno und die richtige Rechnung in einer Mail.", "This invoice is already issued. | The law does not allow changing or deleting it. | Correct it: you change a draft, and the customer gets the cancellation and the right invoice in one mail.").Then("correctInvoice")
 }
 
 // notOurs is for what one can only do with a paper that was written here.
@@ -705,6 +708,11 @@ func (b *Books) save(ctx context.Context, id int64, in Draft, more store.Set) er
 	if id, ok := more["replaces"].(int64); ok {
 		now.Replaces = id
 	}
+	if _, still, err := b.corrects(ctx, now); err != nil {
+		return err
+	} else if still && in.Kind == sales.Quote { // a quote takes no invoice's place
+		now.Replaces, more = 0, store.Set{"replaces": nil}
+	}
 	if err := b.passOn(ctx, now, d.Lines); err != nil {
 		return err
 	}
@@ -824,7 +832,11 @@ func (b *Books) whole(ctx context.Context, d Document) (Document, Company, Partn
 			return d, c, p, err
 		}
 		if d.Doc.Sheet != "" {
-			n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM worked WHERE document=?`, d.ID)
+			from, err := b.holder(ctx, d)
+			if err != nil {
+				return d, c, p, err
+			}
+			n, err := store.One[int](ctx, b.DB, `SELECT count(*) FROM worked WHERE document=?`, from)
 			if err != nil {
 				return d, c, p, err
 			}
@@ -835,7 +847,8 @@ func (b *Books) whole(ctx context.Context, d Document) (Document, Company, Partn
 		d.Net, d.Gross = d.Doc.Totals().Own()
 		d.Day, d.Due = d.Doc.Date.String(), d.Doc.Due.String()
 	}
-	return d, c, p, nil
+	d.Takes, err = b.takes(ctx, d)
+	return d, c, p, err
 }
 
 func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
@@ -853,6 +866,9 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 		for _, g := range b.gaps(c, p, d) {
 			v.Gaps = append(v.Gaps, b.gap(ctx, g))
 		}
+	}
+	if v.Correction, err = b.correction(ctx, id); err != nil {
+		return v, err
 	}
 	if v.Payments, err = store.All[Payment](ctx, b.DB, paymentCols+`WHERE document=? ORDER BY day, id`, id); err != nil {
 		return v, err
@@ -885,13 +901,17 @@ func (b *Books) view(ctx context.Context, id int64) (DocumentView, error) {
 	if v.Given, err = store.One[amount.Cents](ctx, b.DB, `SELECT coalesce(sum(sum),0) FROM loss WHERE document=?`, id); err != nil {
 		return v, err
 	}
-	if v.Costs, err = store.One[int](ctx, b.DB, `SELECT count(*) FROM expense WHERE billed=?`, id); err != nil {
+	from, err := b.holder(ctx, d)
+	if err != nil {
+		return v, err
+	}
+	if v.Costs, err = store.One[int](ctx, b.DB, `SELECT count(*) FROM expense WHERE billed=?`, from); err != nil {
 		return v, err
 	}
 	if v.More, err = b.more(ctx, c, d, false); err != nil {
 		return v, err
 	}
-	minutes, err := store.One[int](ctx, b.DB, `SELECT coalesce(sum(minutes),0) FROM worked WHERE document=?`, id)
+	minutes, err := store.One[int](ctx, b.DB, `SELECT coalesce(sum(minutes),0) FROM worked WHERE document=?`, from)
 	if err != nil {
 		return v, err
 	}
@@ -983,6 +1003,9 @@ func (b *Books) owed(d Document, money string) string {
 	}
 	if d.Doc.Refers != "" {
 		s = text(s.De+" Sie ersetzt die Rechnung "+d.Doc.Refers+".", s.En+" It replaces invoice "+d.Doc.Refers+".")
+		if d.Takes != nil && d.Takes.Along {
+			s = text(s.De+" Die Stornorechnung dazu liegt bei.", s.En+" The cancellation of that one is attached too.")
+		}
 	}
 	return s.In(l) + "\n\n" + thanks.In(l)
 }
@@ -1051,6 +1074,9 @@ func (b *Books) complete(ctx context.Context, in sendIn, mail bool) error {
 		err = d.notOurs()
 	}
 	if err != nil {
+		return err
+	}
+	if err := b.canTakePlace(ctx, d); err != nil {
 		return err
 	}
 	d, c, p, err := b.whole(ctx, d)
@@ -1139,18 +1165,40 @@ func (b *Books) send(ctx context.Context, in sendIn) (DocumentView, error) {
 			return DocumentView{}, err
 		}
 	}
+	old, also, elsewhere, err := b.alsoGoes(ctx, d)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	if d.Takes, err = b.takes(ctx, d); err != nil {
+		return DocumentView{}, err
+	}
 	m := b.mailWith(c, p, d, in)
-	files := []int64{d.PDF, d.XML}
+	files := append([]int64{d.PDF, d.XML}, also...)
 	for _, e := range d.Doc.With {
 		files = append(files, e.File)
 	}
+	about := Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}
+	if len(also) > 0 {
+		about.Also = []string{ref("document", old.ID)}
+	}
 	m.To = to
 	ctx = firm(ctx)
-	if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", d.ID), Name: d.Doc.Buyer.Contact, About: b.noted(d)}, m, files...); err != nil {
+	if err := b.mail(ctx, about, m, files...); err != nil {
 		return DocumentView{}, unsent(b.nameIn(d, "de"), b.nameIn(d, "en"), to, err)
 	}
-	if err := b.DB.Update(ctx, "document", d.ID, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
-		return DocumentView{}, err
+	gone := []int64{d.ID}
+	if len(also) > 0 {
+		gone = append(gone, old.ID)
+	}
+	for _, id := range gone {
+		if err := b.DB.Update(ctx, "document", id, store.Set{"sent_at": b.stamp(), "sent_to": to}); err != nil {
+			return DocumentView{}, err
+		}
+	}
+	if elsewhere != "" { // it went to the wrong customer, and they hear that it no longer holds
+		if err := b.mailCancellation(ctx, old.ID, elsewhere); err != nil {
+			return DocumentView{}, err
+		}
 	}
 	if err := b.agreed(ctx, d.Partner); err != nil {
 		return DocumentView{}, err
@@ -1215,6 +1263,9 @@ func (b *Books) issue(ctx context.Context, id int64) error {
 	}
 	if d.IssuedAt != "" {
 		return nil
+	}
+	if d, err = b.inItsPlace(ctx, d); err != nil {
+		return err
 	}
 	d, c, p, err := b.whole(ctx, d)
 	if err != nil {
@@ -1360,89 +1411,40 @@ func (b *Books) cancel(ctx context.Context, in cancelIn) (Cancelled, error) {
 	if err != nil {
 		return out, err
 	}
-	c, err := b.company(ctx)
-	if err != nil {
-		return out, err
-	}
-	p, err := b.partner(ctx, d.Partner)
-	if err != nil {
-		return out, err
-	}
-	came, err := b.came(ctx, d)
-	if err != nil {
-		return out, err
-	}
-	x := Document{Kind: sales.Cancellation, Step: d.Step, Partner: d.Partner, Project: d.Project, Refers: d.ID, Title: d.Title, Doc: sales.Cancel(d.Doc)}
-	x.Doc.Date = b.Today()
-	err = b.DB.Do(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := b.write(ctx, c, p, &x); err != nil {
-			return err
-		}
-		net, gross := x.Doc.Totals().Own()
-		st := paid
-		if came != 0 {
-			st = open // the money that came in goes back
-		}
-		if x.ID, err = b.DB.Insert(ctx, "document", store.Set{"kind": x.Kind, "step": x.Step, "number": x.Number, "state": st, "partner": null(d.Partner), "project": null(d.Project), "refers": d.ID, "title": d.Title,
-			"day": x.Doc.Date.String(), "due": x.Doc.Date.Plus(7).String(), "net": net, "gross": gross, "paid": gross + came, "doc": x.Doc, "pdf": x.PDF, "xml": x.XML, "issued_at": b.stamp(), "at": b.stamp()}); err != nil {
-			return err
-		}
-		if err := b.lose(ctx, d, 0, b.Today()); err != nil { // the cancellation takes all of it back
-			return err
-		}
-		if err := b.DB.Update(ctx, "document", d.ID, store.Set{"state": cancelled}); err != nil {
-			return err
-		}
-		if d.Step == sales.Final {
-			if err := b.part(ctx, d.ID); err != nil {
-				return err
+	var x int64
+	var came amount.Cents
+	err = b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) (err error) {
+		x, out.Draft, came, err = b.takeBack(ctx, d.ID, func(ctx context.Context, d Document) (int64, error) {
+			if id, err := b.correction(ctx, d.ID); err != nil || id != 0 || !in.Again {
+				return id, err // the one they began already keeps its hours and its money
 			}
-		}
-		if err := b.unbilled(ctx, d.ID); err != nil {
-			return err
-		}
-		if in.Again {
-			if out.Draft, err = b.again(ctx, d, in.Taxed); err != nil {
-				return err
-			}
-			out.Carried = came
-		}
-		// Hours and costs go with the corrected invoice, or can be billed again.
-		for _, s := range []string{`UPDATE worked SET document=? WHERE document=?`, `UPDATE expense SET billed=? WHERE billed=?`} {
-			if _, err := tx.ExecContext(ctx, s, null(out.Draft), d.ID); err != nil {
-				return err
-			}
-		}
-		if err := b.drop(ctx, ref("document", d.ID)); err != nil {
-			return err
-		}
-		store.Note(ctx, ref("document", d.ID), b.noted(d))
+			return b.again(ctx, d, in.Taxed)
+		})
 		return err
 	})
 	if err != nil {
 		return out, err
 	}
-	out.Refund = came - out.Carried
-	if d.SentTo != "" && !in.Quiet && b.canMail() == nil {
-		x, err := b.document(ctx, x.ID)
+	if out.Draft != 0 {
+		n, err := b.document(ctx, out.Draft)
 		if err != nil {
 			return out, err
 		}
-		m := b.letter(c, p, x)
-		m.To = d.SentTo
-		ctx = firm(ctx)
-		if err := b.mail(ctx, Sent{Kind: mailPaper, Ref: ref("document", x.ID), Name: x.Doc.Buyer.Contact, About: b.noted(x)}, m, x.PDF, x.XML); err != nil {
-			return out, unsent(b.nameIn(x, "de"), b.nameIn(x, "en"), m.To, err)
+		if n.Partner == d.Partner {
+			out.Carried = came
 		}
-		if err := b.DB.Update(ctx, "document", x.ID, store.Set{"sent_at": b.stamp(), "sent_to": d.SentTo}); err != nil {
+	}
+	out.Refund = came - out.Carried
+	if d.SentTo != "" && !in.Quiet && b.canMail() == nil {
+		if err := b.mailCancellation(ctx, x, d.SentTo); err != nil {
 			return out, err
 		}
 	}
-	out.Cancellation, err = b.view(ctx, x.ID)
+	out.Cancellation, err = b.view(ctx, x)
 	return out, err
 }
 
-// again writes a cancelled invoice once more as a draft, with the money that came in on it.
+// again writes an invoice once more as a draft that takes its place.
 func (b *Books) again(ctx context.Context, d Document, taxed bool) (int64, error) {
 	in := d.draft()
 	if taxed {
@@ -1469,11 +1471,7 @@ func (b *Books) again(ctx context.Context, d Document, taxed bool) (int64, error
 	if d.Contract != 0 {
 		more["contract"] = d.Contract
 	}
-	id, err := b.create(ctx, in, more)
-	if err != nil {
-		return 0, err
-	}
-	return id, b.carry(ctx, d.ID, id, false)
+	return b.create(ctx, in, more)
 }
 
 func (b *Books) copy(ctx context.Context, d Document, kind sales.Kind) (int64, error) {

@@ -228,6 +228,15 @@ func (a *Auth) Handle(mux *http.ServeMux, fail func(w http.ResponseWriter, r *ht
 
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) error {
 	to := local(r.URL.Query().Get("to"))
+	// What does lasting harm wants a sign-in from a short while ago: the identity asks for the password where
+	// theirs is older, and the page they come back to says that it goes on (given.ts).
+	within, _ := strconv.Atoi(r.URL.Query().Get("max_age"))
+	if u, err := url.Parse(to); err == nil && within > 0 {
+		q := u.Query()
+		q.Set("signedin", "1")
+		u.RawQuery = q.Encode()
+		to = u.String()
+	}
 	if len(a.Demo) > 0 {
 		http.Redirect(w, r, to, http.StatusFound)
 		return nil
@@ -237,12 +246,16 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	b := begun{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), To: to, Until: time.Now().Add(15 * time.Minute)}
+	how := []oauth2.AuthCodeOption{oidc.Nonce(b.Nonce), oauth2.S256ChallengeOption(b.Verifier)}
+	if within > 0 {
+		how = append(how, oauth2.SetAuthURLParam("max_age", strconv.Itoa(within)))
+	}
 	v, err := Seal(a.box, b)
 	if err != nil {
 		return err
 	}
 	http.SetCookie(w, a.cookie("begin", v, 15*time.Minute))
-	http.Redirect(w, r, c.AuthCodeURL(b.State, oidc.Nonce(b.Nonce), oauth2.S256ChallengeOption(b.Verifier)), http.StatusFound)
+	http.Redirect(w, r, c.AuthCodeURL(b.State, how...), http.StatusFound)
 	return nil
 }
 
@@ -435,7 +448,7 @@ func (a *Auth) Person(r *http.Request) (who.Person, error) {
 	case lang != p.Lang:
 		_, _, _ = a.DB.Exec(ctx, `UPDATE kit_person SET lang = ? WHERE sub = ?`, lang, p.Sub)
 	}
-	p.Lang, p.Via = lang, who.Page
+	p.Lang, p.Via, p.Session = lang, who.Page, s.Hash
 	return p, nil
 }
 
@@ -511,9 +524,14 @@ func (a *Auth) people(ctx context.Context, where string, args ...any) ([]who.Per
 var ErrAway = errors.New("this person is not signed in")
 
 // Token is an access token of a person who is signed in, also while their
-// browser is closed, as long as the identity keeps their session.
+// browser is closed, as long as the identity keeps their session. Where they are at the page, it is that of
+// the sign-in they came with.
 func (a *Auth) Token(ctx context.Context, sub string) (string, error) {
-	rows, err := store.All[row](ctx, a.DB, `SELECT hash, sub, tokens, expires_at, seen_at FROM kit_session WHERE sub = ? ORDER BY seen_at DESC LIMIT 5`, sub)
+	mine := ""
+	if p := who.From(ctx); p.Sub == sub {
+		mine = p.Session
+	}
+	rows, err := store.All[row](ctx, a.DB, `SELECT hash, sub, tokens, expires_at, seen_at FROM kit_session WHERE sub = ? ORDER BY hash = ? DESC, seen_at DESC LIMIT 5`, sub, mine)
 	if err != nil {
 		return "", err
 	}

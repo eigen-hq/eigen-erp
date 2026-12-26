@@ -81,6 +81,19 @@ func (r *Runner) Drop(ctx context.Context, name, key string) (bool, error) {
 	return n > 0, err
 }
 
+// Back takes up at once what waits because of one of these faults, by their codes: what they were about is over.
+func (r *Runner) Back(ctx context.Context, codes ...string) error {
+	raw, err := json.Marshal(codes)
+	if err != nil {
+		return err
+	}
+	_, n, err := r.db.Exec(ctx, `UPDATE kit_job SET run_at=?1 WHERE state='waiting' AND run_at>?1 AND error IN (SELECT value FROM json_each(?2))`, store.Now(), string(raw))
+	if n > 0 {
+		r.Poke()
+	}
+	return err
+}
+
 // Poke makes the runner look now.
 func (r *Runner) Poke() {
 	select {
@@ -241,9 +254,10 @@ func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 	keep := context.WithoutCancel(ctx)
 	var again Again
 	var f *fault.Fault
+	waits := ""
 	if !errors.As(err, &again) && errors.As(err, &f) && f.Wait > 0 && time.Since(store.Parse(j.At)) < patience {
 		slog.Info("job waits", "kind", j.Kind, "key", j.Key, "for", f.Wait.String(), "error", err)
-		again.At = time.Now().Add(f.Wait)
+		again.At, waits = time.Now().Add(f.Wait), f.Code
 	}
 	switch {
 	case err == nil:
@@ -251,7 +265,7 @@ func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 	case ctx.Err() != nil:
 		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1 WHERE id=? AND state='running'`, j.ID) // unless Run did it
 	case !again.At.IsZero():
-		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1, run_at=? WHERE id=?`, store.Time(again.At), j.ID)
+		_, _, err = r.db.Exec(keep, `UPDATE OR REPLACE kit_job SET state='waiting', tries=tries-1, error=?, run_at=? WHERE id=?`, waits, store.Time(again.At), j.ID)
 	case j.Tries+1 >= k.tries:
 		slog.Error("job given up", "kind", j.Kind, "key", j.Key, "error", err)
 		_, _, err = r.db.Exec(keep, `UPDATE kit_job SET state='failed', error=? WHERE id=?`, err.Error(), j.ID)

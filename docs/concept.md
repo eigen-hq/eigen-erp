@@ -23,7 +23,8 @@ One I am not sure about." Like a good office manager: they do not ask how to do 
 folder on the desk.
 
 - **A stack, not an inbox.** What needs a yes lies on one stack, one paper at a time, with the reason
-  and one recommended step. When the stack is empty, there is nothing to do, and the app says so.
+  and one recommended step. When the stack is empty, there is nothing to do, and the app says so. It never says
+  so while work is not billed or money will be missing: then it says that, with the step that helps.
 - **The real thing, editable where it stands.** What a person sees is what goes out. They change a
   price by clicking the price.
 - **Say it.** One line, always in the same place: "Write to Weber: two days of photography, 1,200 a
@@ -33,6 +34,9 @@ folder on the desk.
   that is complete, or shows the gap.
 - **It says what it did, and everything can be taken back**, except what the law forbids to take back (an
   issued invoice is cancelled with a second paper, never changed) and what somebody outside already has.
+- **What is wrong is put right in one go.** "Correct it" on an invoice that went out opens the right one as a
+  draft. Until it is sent, the old one holds; then the customer gets the cancellation and the new invoice in one
+  mail. Nobody has to know that the law wants two papers.
 
 ## Who decides what
 
@@ -40,7 +44,7 @@ folder on the desk.
 |---|---|---|
 | Read a paper that came in, sort it, check it | Send a quote, an invoice, a reminder to a customer | Move money: a person does that at their bank |
 | Assign a payment that is certain | Pay: which bills, on which day, as one code or file | Change or delete an issued invoice |
-| Bill hours into a draft at the end of the month | Hand a month over to the tax advisor | Invent a number: every sum is computed |
+| Bill hours into a draft at the end of the month, or later when they come late | Hand a month over to the tax advisor | Invent a number: every sum is computed |
 | Notice what is missing and ask for it | Write off what will not be paid | Send something to someone new without a person |
 
 A person who asks for it has said yes: "send Weber the invoice" sends it. When someone has agreed

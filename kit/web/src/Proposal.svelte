@@ -148,7 +148,11 @@
   </header>
   {#if p.why}<div class="why" class:report><Prose text={p.why} /></div>{/if}
   {#if look.card}
-    <look.card {p} {input} {change} done={over} />
+    <!-- One card that breaks takes nothing else on the page with it. -->
+    <svelte:boundary onerror={(e) => console.error("card", p.kind, e)}>
+      <look.card {p} {input} {change} done={over} />
+      {#snippet failed()}{#each plain as [k, v] (k)}{#if /\s/.test(String(v))}<p class="said">{v}</p>{/if}{/each}{/snippet}
+    </svelte:boundary>
   {:else if plain.length && !report}
     <dl>{#each plain as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
   {/if}
@@ -251,6 +255,11 @@
   .why {
     color: var(--t2);
     line-height: 1.5;
+  }
+  .said {
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .report {
     color: var(--ink);

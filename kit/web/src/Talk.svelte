@@ -53,7 +53,7 @@
     <button class="b sm" aria-expanded={!!past} onclick={history}><Icon name="clock" size={14} />{t("Frühere", "Earlier")}</button>
     <span class="grow"></span>
     {#if talk.id}<button class="b sm" onclick={() => ((past = undefined), talk.fresh(), talk.focus++)}>{t("Neu anfangen", "Start anew")}</button>{/if}
-    <button class="b sm round" aria-label={t("Schließen", "Close")} onclick={() => (talk.open = false)}><Icon name="caret" size={14} /></button>
+    <button class="b sm round" aria-label={t("Schließen", "Close")} onclick={() => talk.close()}><Icon name="caret" size={14} /></button>
   </div>
   <div class="body" bind:this={box} onscroll={() => (stick = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 60)}>
     {#if past}

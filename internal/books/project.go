@@ -211,6 +211,7 @@ type billIn struct {
 	Sheet  *string      `json:"sheet,omitempty" jsonschema:"for work by the hour: days sends a list of the hours along, names the same with who worked, empty text none; left out: as the last time"`
 	Costs  *bool        `json:"costs,omitempty" jsonschema:"for work by the hour: also bill what was bought for the project and is not billed on yet; left out: as the last time"`
 	Markup *amount.Rate `json:"markup,omitempty" jsonschema:"per cent on top of those costs; left out: as the last time"`
+	Offer  bool         `json:"offer,omitempty" jsonschema:"also lay the draft among what waits for a yes, ready to go out"`
 }
 
 func sheetOf(s string) string {
@@ -422,7 +423,7 @@ func (b *Books) projectOps() {
 			return struct{}{}, b.DB.Delete(ctx, "worked", w.ID)
 		})
 	op.Add(b.R, op.Op{Name: "billProject", Kind: op.Write, Rare: true, Title: text("Projekt abgerechnet", "Billed a project"), Does: text("Projekt abrechnen", "Bill a project"),
-		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it."},
+		About: "Writes the draft of an invoice for a project: the time that was not billed yet, grouped into lines, or a fixed price. For work by the hour a list of the hours can go along, and what was bought for the project can be billed on, with or without something on top. With share or sum it is a progress invoice (Abschlagsrechnung) that asks for a part before the work is done; the next one without them is the final invoice (Schlussrechnung), which takes off what was paid. sendDocument then sends it, with one yes."},
 		func(ctx context.Context, in billIn) (DocumentView, error) {
 			away := b.syncProject(ctx, in.Project)
 			id, err := b.billProject(ctx, in)
@@ -431,6 +432,15 @@ func (b *Books) projectOps() {
 			}
 			if err != nil {
 				return DocumentView{}, err
+			}
+			if in.Offer {
+				until := in.Until
+				if until.IsZero() {
+					until = b.Today()
+				}
+				if err := b.offerWork(ctx, in.Project, id, until); err != nil {
+					return DocumentView{}, err
+				}
 			}
 			return b.view(ctx, id)
 		})

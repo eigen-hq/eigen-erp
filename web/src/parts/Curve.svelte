@@ -41,6 +41,11 @@
   };
   const lit = moves();
   const labelLeft = $derived(lowest >= 0 && x(lowest) > w - 170);
+  // The lowest sum is said near the foot, where the months are: the month it would lie on gives way.
+  const under = (i: number) => {
+    const at = x(i) + 6, l = x(lowest);
+    return lowest > now + 2 && y(outlook.low.sum) + 22 > H - 24 && (labelLeft ? at > l - 200 && at < l : at > l - 130 && at < l + 80);
+  };
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -50,7 +55,7 @@
       <linearGradient id="money" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s1" /><stop offset="1" class="s2" /></linearGradient>
       <linearGradient id="light" x1="0" y1="0" x2={w} y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--vz1)" /><stop offset=".34" stop-color="var(--vz2)" /><stop offset=".67" stop-color="var(--vz3)" /><stop offset="1" stop-color="var(--vz4)" /></linearGradient>
     </defs>
-    {#each months as m (m.i)}<line class="grid" x1={x(m.i)} x2={x(m.i)} y1={TOP - 6} y2={H - FOOT} /><text x={x(m.i) + 6} y={H - 8}>{monthName(m.p.day)}</text>{/each}
+    {#each months as m (m.i)}<line class="grid" x1={x(m.i)} x2={x(m.i)} y1={TOP - 6} y2={H - FOOT} />{#if !under(m.i)}<text x={x(m.i) + 6} y={H - 8}>{monthName(m.p.day)}</text>{/if}{/each}
     <line class="zero" x1="0" x2={w} y1={y(0)} y2={y(0)} />
     <path class="area" d="{steps(0, now)}V{y(low)}H0Z" />
     <path class="area far" d="{steps(now, all.length - 1)}V{y(low)}H{x(now)}Z" />
