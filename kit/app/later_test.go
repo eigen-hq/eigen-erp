@@ -247,3 +247,51 @@ func (l listens) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return l.heard.RoundTrip(r)
 }
+
+// Until what somebody said without a network is in a talk, the list says that it is on its way: the newest talk is another.
+func TestSaidLaterIsComing(t *testing.T) {
+	a := clock()
+	a.DemoModel = func(*Kit) http.RoundTripper { return listens{heard{make(chan string, 9)}} }
+	k, err := New(t.Context(), a, slog.New(slog.DiscardHandler), true, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.DB.Close()
+	ann := who.With(t.Context(), who.Person{Sub: "ann", Name: "Ann", Via: who.Page, Lang: "de"})
+	ben := who.With(t.Context(), who.Person{Sub: "ben", Name: "Ben", Via: who.Page, Lang: "de"})
+	if _, err := op.Call[struct{}](op.Pressed(ann, time.Now()), k.R, sayLater, map[string]any{"text": "Gerade mit Jan telefoniert."}); err != nil {
+		t.Fatal(err)
+	}
+	type list struct {
+		Talks  []struct{} `json:"talks"`
+		Coming bool       `json:"coming"`
+	}
+	look := func(ctx context.Context) (l list) {
+		t.Helper()
+		out, err := k.R.Run(ctx, "listTalks", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		_ = json.Unmarshal(raw, &l)
+		return l
+	}
+	if l := look(ann); !l.Coming || len(l.Talks) != 0 {
+		t.Errorf("before it is there: %+v", l)
+	}
+	if look(ben).Coming {
+		t.Error("a colleague hears of it")
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { _ = k.Jobs.Run(ctx); close(ended) }()
+	defer func() { stop(); <-ended }()
+	for end := time.Now().Add(5 * time.Second); look(ann).Coming; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it never came")
+		}
+	}
+	if l := look(ann); len(l.Talks) != 1 {
+		t.Errorf("once it is there: %+v", l)
+	}
+}

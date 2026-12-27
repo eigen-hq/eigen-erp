@@ -5626,6 +5626,8 @@ export interface components {
         };
         talks: {
             talks: components["schemas"]["Talk"][];
+            /** @description something they said without a network is here and not in a talk yet: ask again in a moment */
+            coming?: boolean;
         };
         task: {
             "@type": string;

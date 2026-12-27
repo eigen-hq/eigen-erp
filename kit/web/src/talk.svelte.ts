@@ -99,8 +99,15 @@ class Talk {
   }
   /** What waited is with the agent now. */
   arrived() {
-    const press = () => void call<{ talks: Head[] }>("listTalks").then(({ talks }) => talks[0] && this.show(talks[0].id));
-    tell(t("Ist angekommen. Ich kümmere mich darum.", "It arrived. I am taking care of it."), { button: { label: t("Ansehen", "Show"), press } });
+    // Pressed at once, it may not be in a talk yet: the newest one would be another.
+    const press = async () => {
+      for (let i = 0; ; i++) {
+        const { talks, coming } = await call<{ talks: Head[]; coming?: boolean }>("listTalks");
+        if (!coming || i === 20) return void (talks[0] && this.show(talks[0].id));
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    };
+    tell(t("Ist angekommen. Ich kümmere mich darum.", "It arrived. I am taking care of it."), { button: { label: t("Ansehen", "Show"), press: () => void press() } });
   }
 
   heard(e: TalkEvent) {

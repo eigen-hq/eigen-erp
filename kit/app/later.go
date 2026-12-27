@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eigen-hq/eigen-kit/agent"
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/fault"
 	"github.com/eigen-hq/eigen-kit/jobs"
@@ -140,7 +141,7 @@ func (k *Kit) tellLater() {
 	}
 }
 
-const sayLater = "sayLater"
+const sayLater = agent.SayLater
 
 type said struct {
 	Talk  int64   `json:"talk,omitempty" jsonschema:"the conversation to go on with; left out, a new one starts"`

@@ -167,15 +167,23 @@ func (a *Agent) Register(d *desk.Desk) {
 			return struct{}{}, nil
 		})
 	type talks struct {
-		Talks []Talk `json:"talks"`
+		Talks  []Talk `json:"talks"`
+		Coming bool   `json:"coming,omitempty" jsonschema:"something they said without a network is here and not in a talk yet: ask again in a moment"`
 	}
 	op.Add(a.R, op.Op{Name: "listTalks", Kind: op.Read, Title: words.T{De: "Gespräche ansehen", En: "See conversations"}, Closed: own,
 		About: "Lists the person's own conversations with the agent, newest first."},
 		func(ctx context.Context, _ struct{}) (talks, error) {
 			l, err := store.All[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE sub=? ORDER BY last_at DESC LIMIT 50`, who.From(ctx).Sub)
-			return talks{l}, err
+			if err != nil {
+				return talks{}, err
+			}
+			n, err := store.One[int](ctx, a.R.DB, `SELECT count(*) FROM kit_job WHERE kind=? AND state IN ('waiting','running') AND payload->>'$.sub'=?`, SayLater, who.From(ctx).Sub)
+			return talks{l, n > 0}, err
 		})
 }
+
+// SayLater is the operation, and the job, that brings what somebody said without a network into a talk.
+const SayLater = "sayLater"
 
 func (a *Agent) talk(ctx context.Context, id int64) (Talk, error) {
 	t, err := store.One[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE id=? AND sub=?`, id, who.From(ctx).Sub)
