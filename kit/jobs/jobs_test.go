@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,6 +183,34 @@ func TestOneKindHoldsUpNoOther(t *testing.T) {
 	}
 	close(on)
 	r.busy.Wait()
+}
+
+// Once it is idle nothing goes on any more, the clock's first look neither: also where the runner itself
+// gets to start late, on a busy computer.
+func TestIdle(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	db, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := New(db)
+	var looked atomic.Bool
+	r.Every("look", time.Hour, func(context.Context) error {
+		time.Sleep(100 * time.Millisecond)
+		looked.Store(true)
+		return nil
+	})
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		time.Sleep(50 * time.Millisecond)
+		_ = r.Run(ctx)
+	}()
+	defer func() { stop(); <-over }()
+	if err := r.Idle(ctx); err != nil || !looked.Load() {
+		t.Fatalf("idle before the clock's first look was over (%v)", err)
+	}
 }
 
 // What belongs to an hour of the day waits for that hour, also in an app that starts for the first time.

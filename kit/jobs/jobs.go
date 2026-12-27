@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/eigen-hq/eigen-kit/fault"
@@ -27,6 +28,9 @@ type Runner struct {
 	// Zone is the company's time zone, for work at an hour of the day.
 	Zone func() *time.Location
 	busy sync.WaitGroup
+	// rounds is how many the clock set off are under way, looked whether it had its first look: for Idle.
+	rounds atomic.Int32
+	looked atomic.Bool
 	// grace is how long a job under way may go on once the program is asked to end.
 	grace time.Duration
 }
@@ -147,6 +151,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				slog.Error("jobs", "error", err)
 			}
 		}
+		r.looked.Store(true)
 		select {
 		case <-ctx.Done():
 			ended := make(chan struct{})
@@ -218,8 +223,10 @@ func (r *Runner) due(ctx context.Context) {
 			continue
 		}
 		r.busy.Add(1)
+		r.rounds.Add(1)
 		go func() {
 			defer r.busy.Done()
+			defer r.rounds.Add(-1)
 			if err := fault.Safely(func() error { return c.run(r.ctx(ctx)) }); err != nil && ctx.Err() == nil {
 				slog.Error("clock", "name", c.name, "error", err)
 			}
@@ -292,11 +299,14 @@ func (r *Runner) finish(ctx context.Context, j row, k kind, err error) {
 	}
 }
 
-// Idle waits until nothing is due or under way: for tests and the example mode.
+// Idle waits until nothing is due or under way, neither a job nor what the clock set off: for tests, which
+// run Run beside it. The clock's first look falls into the first moments of an app, so a test that did not
+// wait for it found things changed under its hands on a slow computer.
 func (r *Runner) Idle(ctx context.Context) error {
 	for {
+		still := r.looked.Load() && r.rounds.Load() == 0 // asked first: a round may leave a job behind
 		n, err := store.One[int](ctx, r.db, `SELECT count(*) FROM kit_job WHERE state='running' OR (state='waiting' AND run_at<=?)`, store.Now())
-		if err != nil || n == 0 {
+		if err != nil || n == 0 && still {
 			return err
 		}
 		r.Poke()

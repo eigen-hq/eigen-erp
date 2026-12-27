@@ -18,6 +18,6 @@ export default defineConfig({
     { name: "look", testMatch: "look.spec.ts", fullyParallel: true, use: { baseURL: `http://localhost:${port + 1}` } },
     { name: "first", testMatch: "first.spec.ts", use: { baseURL: `http://localhost:${port + 2}` } },
   ],
-  // `npm run e2e` builds the program first.
+  // `npm run e2e` builds the program first, and its PDF reader as the image does: the first paper would wait five seconds for it.
   webServer: houses.map(([name, flag], i) => ({ name, command: `${process.env.ERP ?? "node_modules/.cache/erp"} demo ${flag} -port ${port + i}`, url: `http://localhost:${port + i}/healthz`, reuseExistingServer: false, timeout: 90_000 })).filter((s) => !asked.length || asked.includes(s.name)),
 });
