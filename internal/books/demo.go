@@ -452,7 +452,15 @@ func (d *demo) plan() {
 		case 5:
 			d.move(ago, -18900, "Handwerker Versicherung AG", insurance, "Betriebshaftpflicht 88-1203")
 			d.on(ago-1, func() { d.look() })
-			d.on(ago-2, func() { d.rule(d.closeMonths); d.yes("month") })
+		case 8:
+			// The month before goes to the tax advisor, and what is missing follows. The last one waits for a yes;
+			// in the first days of a month that is the one before, since the last days are still open.
+			d.on(ago, func() {
+				d.rule(d.closeMonths)
+				if d.day(4).Format("2006-01") > day.Format("2006-01") {
+					d.yes("month")
+				}
+			})
 		case 10:
 			d.move(ago, -87400, "Finanzamt Köln-West", iban("37000000", 1500), "Lohnsteuer "+day.AddDate(0, -1, 0).Format("01/06"))
 			d.move(ago, -112000, "Finanzamt Köln-West", iban("37000000", 1500), "Umsatzsteuer "+day.AddDate(0, -1, 0).Format("01/06"))

@@ -563,57 +563,74 @@ func TestReads(t *testing.T) {
 }
 
 // TestDemo plays the example company: what the page then shows, and the sentences its little model
-// understands.
+// understands. The example is told from today, and whoever tries it out does so on any day: also in the
+// first hour of a year, when the last month still has gaps, before a month goes to the tax advisor, and in the
+// night the clocks change.
 func TestDemo(t *testing.T) {
 	t.Parallel()
-	o := &office{t: t}
-	_, err := app.New(t.Context(), App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("x")}}, func(b *Books) { o.Books = b }), slog.New(slog.DiscardHandler), true, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = o.DB.Close() })
-	o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
-	if err := o.Play(who.With(t.Context(), who.App(who.Rule, "de"))); err != nil {
-		t.Fatal(err)
-	}
-	v := do[Today](o, "getToday", `{}`)
-	if v.Empty || !v.Known || v.Balance <= 0 || v.Late.Count == 0 || v.ToPay.Count == 0 || v.Look != 2 || v.Unclear != 2 || len(v.Outlook.Items) == 0 {
-		t.Fatalf("%+v", v)
-	}
-	kinds := map[string]bool{}
-	for _, p := range o.cards() {
-		kinds[p.Kind] = true
-	}
-	for _, k := range []string{"account", "payments", "reminder", "month", "entry", "document", "alone"} {
-		if !kinds[k] {
-			t.Errorf("no card of the kind %s: %v", k, kinds)
-		}
-	}
-	for _, m := range do[struct {
-		Months []Month `json:"months"`
-	}](o, "listMonths", `{}`).Months[1:] {
-		if one := do[MonthView](o, "getMonth", `{"month":"`+m.Month+`"}`); m.Missing > 0 || one.Month != m {
-			t.Errorf("%+v, the month itself %+v", m, one.Month)
-		}
-	}
-	o.short()
-	for ask, want := range map[string]string{
-		"Schreib Weber eine Rechnung über 12 Stunden": "816,00", "Wer schuldet uns noch Geld?": "Hotel am Markt",
-		"Rechne das Hotel ab": "Der Entwurf für", "Wie steht es ums Konto?": "€", "Who still owes us money?": "overdue",
-	} {
-		l := []demoMsg{{Role: "user", Content: json.RawMessage(`"` + ask + `"`)}}
-		_, tool, args := demoAnswer(l)
-		in, _ := json.Marshal(args)
-		_, raw, err := o.R.Tell(o.ctx, tool, in)
-		if err != nil {
-			t.Fatalf("%s: %s %s: %v", ask, tool, in, err)
-		}
-		said, _ := json.Marshal(string(raw))
-		call := demoMsg{Role: "assistant"}
-		_ = json.Unmarshal([]byte(`[{"function":{"name":"`+tool+`"}}]`), &call.Calls)
-		if text, _, _ := demoAnswer(append(l, call, demoMsg{Role: "tool", Content: said})); !strings.Contains(text, want) {
-			t.Errorf("%s: %s", ask, text)
-		}
+	for _, at := range []string{"2026-12-28 14:00", "2027-01-01 00:20", "2027-01-06 09:00", "2027-03-28 03:20"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			o := &office{t: t}
+			_, err := app.New(t.Context(), App("ERP", "0", fstest.MapFS{"index.html": {Data: []byte("x")}}, func(b *Books) {
+				o.Books = b
+				from, err := time.ParseInLocation("2006-01-02 15:04", at, b.Config.Zone)
+				if err != nil {
+					t.Fatal(err)
+				}
+				began := time.Now()
+				b.Now = func() time.Time { return from.Add(time.Since(began)) }
+			}), slog.New(slog.DiscardHandler), true, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = o.DB.Close() })
+			o.ctx = who.With(t.Context(), who.Person{Sub: "mia", Name: "Mia Sommer", Username: "mia", Admin: true, Lang: "de"})
+			if err := o.Play(who.With(t.Context(), who.App(who.Rule, "de"))); err != nil {
+				t.Fatal(err)
+			}
+			v := do[Today](o, "getToday", `{}`)
+			if v.Empty || !v.Known || v.Balance <= 0 || v.Late.Count == 0 || v.ToPay.Count == 0 || v.Look != 2 || v.Unclear != 2 || len(v.Outlook.Items) == 0 {
+				t.Fatalf("%+v", v)
+			}
+			kinds := map[string]int{}
+			for _, p := range o.cards() {
+				kinds[p.Kind]++
+			}
+			for _, k := range []string{"account", "payments", "reminder", "month", "entry", "document", "alone"} {
+				if kinds[k] == 0 || k == "month" && kinds[k] > 1 {
+					t.Errorf("%d cards of the kind %s: %v", kinds[k], k, kinds)
+				}
+			}
+			// What moved in the last days is still open; every month before them is complete.
+			for _, m := range do[struct {
+				Months []Month `json:"months"`
+			}](o, "listMonths", `{}`).Months[1:] {
+				open := m.Month == o.Today().Plus(-4).Format("2006-01")
+				if one := do[MonthView](o, "getMonth", `{"month":"`+m.Month+`"}`); m.Missing > 0 && !open || one.Month != m {
+					t.Errorf("%+v, the month itself %+v", m, one.Month)
+				}
+			}
+			o.short()
+			for ask, want := range map[string]string{
+				"Schreib Weber eine Rechnung über 12 Stunden": "816,00", "Wer schuldet uns noch Geld?": "Hotel am Markt",
+				"Rechne das Hotel ab": "Der Entwurf für", "Wie steht es ums Konto?": "€", "Who still owes us money?": "overdue",
+			} {
+				l := []demoMsg{{Role: "user", Content: json.RawMessage(`"` + ask + `"`)}}
+				_, tool, args := demoAnswer(l)
+				in, _ := json.Marshal(args)
+				_, raw, err := o.R.Tell(o.ctx, tool, in)
+				if err != nil {
+					t.Fatalf("%s: %s %s: %v", ask, tool, in, err)
+				}
+				said, _ := json.Marshal(string(raw))
+				call := demoMsg{Role: "assistant"}
+				_ = json.Unmarshal([]byte(`[{"function":{"name":"`+tool+`"}}]`), &call.Calls)
+				if text, _, _ := demoAnswer(append(l, call, demoMsg{Role: "tool", Content: said})); !strings.Contains(text, want) {
+					t.Errorf("%s: %s", ask, text)
+				}
+			}
+		})
 	}
 }
 
