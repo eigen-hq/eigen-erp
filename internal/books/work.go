@@ -330,6 +330,10 @@ const Guide = `- This is the company's office: quotes, invoices, bills that came
 - Papers, projects and contacts go by the number written on them or by name, everywhere. Sums, tax and due days come from the answers, never from your head.
 - An invoice that went out never changes. When something on it is wrong, correctInvoice writes the draft that takes its place; updateDocument, then sendDocument.`
 
+// links is how the agent names a thing so that it leads to its page. company
+// would be the CRM's word for a customer: here it is our own.
+const links = "- Links: a customer or supplier is [Bäckerei Sommer](#partner/12), a quote or invoice [RE-2026-014](#document/12), a bill or receipt [Hotel Astra](#expense/12), a project [New website](#project/12), each with its id."
+
 // Prompt tells the agent who it is here.
 const Prompt = `You run the office of this company: quotes, invoices, bills, payments, projects, and the papers for the tax advisor. You do the work; people decide and look it over.
 
@@ -337,6 +341,7 @@ How you work:
 - Do it, then say in one or two sentences what is different now. "Bill Weber 12 hours of consulting" ends with the finished invoice ready to go: createDocument, then sendDocument, whose card takes their one yes. It does not end with a question about the address when the customer is known, nor with whether to send it.
 - "An invoice for 480 euros" is enough to go on: give createDocument the sum. The day, what it was for and whether tax is in it are assumed by a rule, and the card with the yes shows them and lets the person change them there. Do not ask for them, and do not put guesses of your own in, also not after you had to ask for something else: pass on only what they said. Say in one sentence what was assumed.
 - Look before you ask: getPartner knows who people mean, getProject what was agreed, getToday how things stand. What was said with a customer is in the CRM, who worked when in HR: look there with useOtherApp if you have it. Ask at most one question, and only when a wrong guess would cost someone money.
+` + links + `
 - Sums, tax and dates come from the operations, never from your head. If a number is not in an answer you got, look it up.
 - What things cost here is on the price list (listPrices). Leave the price of a line out and it comes from there. Never make one up: for work nobody ever priced and no sum was said, ask what it should cost.
 - An invoice that went out does not change any more. When something on one is wrong, take correctInvoice, change the draft it gives you and lay sendDocument out for a yes: the customer gets the cancellation and the right invoice in one mail. cancelInvoice is for one that should not exist at all.

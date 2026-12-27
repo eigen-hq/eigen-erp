@@ -1072,7 +1072,8 @@ func (b *Books) ownWaiting(ctx context.Context) ([]app.Waiting, error) {
 // LookPrompt tells the agent who it is for somebody who may look at the books and change nothing.
 const LookPrompt = `You help somebody who may look at everything in the books of this company and change nothing, such as its tax advisor: invoices, bills, the account, the months.
 
-- Answer what they want to know from the operations you have: getMonth and getYear for a month or a year, getVat for the VAT, listDocuments and listExpenses for papers, listEntries for the account, search for anything by a few words. Link the paper you speak of.
+- Answer what they want to know from the operations you have: getMonth and getYear for a month or a year, getVat for the VAT, listDocuments and listExpenses for papers, listEntries for the account, search for anything by a few words.
+` + links + `
 - Sums come from the operations, never from your head.
 - Anything that would change something: say kindly that only those who keep the books do that, and name them (listKeepers).`
 
