@@ -3,9 +3,9 @@
   // tax advisor has it.
   import Icon from "@cell/ui/Icon.svelte";
   import { t } from "@cell/app";
-  let { name, papers, state, missing = 0, big = false }: { name: string; papers: number; state: string; missing?: number; big?: boolean } = $props();
+  let { name, papers, state, missing = 0, late = 0, big = false }: { name: string; papers: number; state: string; missing?: number; late?: number; big?: boolean } = $props();
   const sheets = $derived(Math.min(5, Math.ceil(papers / 3)));
-  const says = $derived(state === "handed" ? t("übergeben", "handed over") : state === "ready" ? t("vollständig", "complete") : state === "running" ? t("läuft noch", "still running") : missing ? t(missing === 1 ? "eine Sache fehlt" : `${missing} Sachen fehlen`, missing === 1 ? "one thing is missing" : `${missing} things are missing`) : t("es fehlt etwas", "something is missing"));
+  const says = $derived(state === "handed" && late ? t("etwas kam nach", "something came later") : state === "handed" ? t("übergeben", "handed over") : state === "ready" ? t("vollständig", "complete") : state === "running" ? t("läuft noch", "still running") : missing ? t(missing === 1 ? "eine Sache fehlt" : `${missing} Sachen fehlen`, missing === 1 ? "one thing is missing" : `${missing} things are missing`) : t("es fehlt etwas", "something is missing"));
 </script>
 
 <div class="f {state}" class:big>
@@ -13,7 +13,7 @@
   {#each { length: sheets } as _, i (i)}<div class="sheet" style:--i={i} style:--n={sheets}></div>{/each}
   <div class="front">
     <b>{name}</b>
-    <span>{#if state === "handed" || state === "ready"}<Icon name="check" size={12} />{:else if state === "gaps"}<i class="dot warn"></i>{/if}{says}</span>
+    <span>{#if (state === "handed" && !late) || state === "ready"}<Icon name="check" size={12} />{:else if state === "gaps"}<i class="dot warn"></i>{/if}{says}</span>
   </div>
 </div>
 

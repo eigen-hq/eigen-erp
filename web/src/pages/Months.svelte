@@ -18,6 +18,8 @@
   const most = $derived(Math.max(1, ...(now.value?.months ?? []).flatMap((m) => [m.in, m.out])));
   const all = $derived(read.value?.months ?? []);
   const ready = $derived(all.filter((m) => m.state === "ready")), gaps = $derived(all.filter((m) => m.state === "gaps"));
+  // What came in after a month was handed over: the tax advisor does not have it yet.
+  const late = $derived(all.filter((m) => m.state === "handed" && m.fresh));
   // Without a tax advisor the VAT is the thing to do here.
   const tax = data(async () => (may.change ? api.getVat({}) : undefined), ["vat_return", "document", "expense", "payment", "setting", "loss", "transfer", "entry"]);
   const self = $derived(!!tax.value?.self);
@@ -35,6 +37,7 @@
   const doing = new Doing();
   const hand = (m: Month) => doing.do(async () => void (sheet = { month: m.month, m: await api.getMonth({ month: m.month }) }));
   const next = $derived(self || !may.change ? undefined : ready.toSorted((a, b) => a.month.localeCompare(b.month))[0]);
+  const tells = $derived(late.length > 0 && !vat && !ready.length && !gaps.length);
   const years = $derived([...Map.groupBy(all, (m) => m.month.slice(0, 4))]);
 </script>
 
@@ -46,11 +49,14 @@
       {:else if ready.length && self}{t(ready.length === 1 ? `${name(ready[0]!)} ist vollständig.` : `${ready.length} Monate sind vollständig.`, ready.length === 1 ? `${name(ready[0]!)} is complete.` : `${ready.length} months are complete.`)}
       {:else if ready.length}{t(ready.length === 1 ? `${name(ready[0]!)} ist fertig für die Steuerberatung.` : `${ready.length} Monate sind fertig für die Steuerberatung.`, ready.length === 1 ? `${name(ready[0]!)} is ready for the tax advisor.` : `${ready.length} months are ready for the tax advisor.`)}
       {:else if gaps.length}{t(`In ${name(gaps[0]!)} fehlt noch etwas.`, `Something is missing in ${name(gaps[0]!)}.`)}
+      {:else if late.length}{t(late.length === 1 ? `Für ${name(late[0]!)} kam noch etwas nach.` : `Für ${late.length} Monate kam noch etwas nach.`, late.length === 1 ? `Something came in later for ${name(late[0]!)}.` : `Something came in later for ${late.length} months.`)}
       {:else if all.some((m) => m.state === "handed")}{t("Alles ist übergeben.", "Everything is handed over.")}
       {:else}{t("Hier sammle ich eure Monate.", "This is where I collect your months.")}{/if}
     </h1>
     {#if next && !vat}<p class="lead">{t(`Jede Zahlung auf dem Konto ist erklärt, und die Papiere dazu sind da: ${plural(next.papers, ["Rechnung", "Rechnungen"], ["", ""])} und ${plural(next.bills, ["Beleg", "Belege"], ["", ""])}.`, `Every payment on the account is explained, and its papers are here: ${plural(next.papers, ["", ""], ["invoice", "invoices"])} and ${plural(next.bills, ["", ""], ["bill", "bills"])}.`)}</p>
     <div class="acts top"><button class="b p l" disabled={doing.now} onclick={() => hand(next)}><Icon name="mail" size={14} />{ready.length === 1 ? t("An die Steuerberatung", "To the tax advisor") : t(`${name(next)} an die Steuerberatung`, `${name(next)} to the tax advisor`)}</button></div>{/if}
+    {#if tells}<p class="lead">{t("Es geht mit dem nächsten Monat von selbst mit. Eilt es, reich es gleich nach.", "It goes along with the next month by itself. If it is urgent, send it now.")}</p>
+    <div class="acts top"><a class="b l" href="/months/{late[0]!.month}">{t("Ansehen", "Take a look")}</a></div>{/if}
   </header>
   {#if read.fault && !read.value}<Fault fault={read.fault} again={read.again} />
   {:else if !read.value}<div class="wait" style:height="240px"></div>
@@ -86,7 +92,7 @@
       {#if years.length > 1}<h2 class="t-title"><a class="lk" href="/years/{y}">{y}</a></h2>{/if}
       <div class="months">
         {#each ms as m (m.month)}
-          <a href="/months/{m.month}"><Folder name={named(m.month + "-15").replace(" " + y, "")} papers={m.papers + m.bills} state={m.state} missing={m.missing} /><span class="t2">{t(`${about(m.in)} Umsatz, ${about(m.out)} Ausgaben`, `${about(m.in)} billed, ${about(m.out)} spent`)}</span></a>
+          <a href="/months/{m.month}"><Folder name={named(m.month + "-15").replace(" " + y, "")} papers={m.papers + m.bills} state={m.state} missing={m.missing} late={m.fresh} /><span class="t2">{t(`${about(m.in)} Umsatz, ${about(m.out)} Ausgaben`, `${about(m.in)} billed, ${about(m.out)} spent`)}</span></a>
         {/each}
       </div>
     {/each}

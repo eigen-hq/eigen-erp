@@ -239,6 +239,12 @@ test("the month goes to the tax advisor with its files", async ({ page }) => {
   if (early) await expect(await page.request.post("/api/handOverMonth", { data: { month: last } })).toBeOK();
   await page.goto("/months");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
+  // A bill for that month comes in afterwards: the tax advisor does not have it, and the page says so.
+  const { id } = await (await page.request.post("/api/createExpense", { data: { supplier: { name: "Holzhandel Spät" }, number: "S-1", date: `${last}-15`, gross: 119, category: "goods", how: "cash" } })).json();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Für \S+ \d{4} kam noch etwas nach\.$/, { timeout: 20_000 });
+  await page.getByRole("link", { name: "Ansehen", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Nachreichen" })).toBeVisible();
+  await expect(await page.request.post("/api/discardExpense", { data: { id } })).toBeOK();
 });
 
 test("without a tax advisor the VAT is there to be reported, with a file for ELSTER", async ({ page }) => {
