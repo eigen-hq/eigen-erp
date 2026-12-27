@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eigen-hq/eigen-kit/ai"
 	"github.com/eigen-hq/eigen-kit/words"
@@ -168,5 +170,36 @@ func TestANameWithAFullStop(t *testing.T) {
 	r := Reading{In: In{Words: "Das ist die Peters GmbH & Co. KG. Unsere Adresse"}}
 	if l := r.Pieces(); len(l) != 2 || l[0] != "Das ist die Peters GmbH & Co. KG" {
 		t.Errorf("%q", l)
+	}
+}
+
+// TestWhatElseTheySaid: a note takes only what no other field has, also when the model puts it into both.
+func TestWhatElseTheySaid(t *testing.T) {
+	inDays := func(s string, _ time.Time) (any, bool) {
+		g := regexp.MustCompile(`(?:zahlt in|Zahlungsziel) (\d+)`).FindStringSubmatch(s)
+		if g == nil {
+			return nil, false
+		}
+		return g[1], true
+	}
+	for _, x := range []struct{ words, value, quote, want string }{
+		{"Nordlicht GmbH, zahlt in 30 Tagen", "zahlt in 30 Tagen", "zahlt in 30 Tagen", ""},
+		{"Nordlicht GmbH, sie zahlt in 30 Tagen", "Zahlungsziel 30 Tage", "sie zahlt in 30 Tagen", ""},
+		{"Nordlicht GmbH zahlt in 30 Tagen und bekommt 5 % Rabatt", "zahlt in 30 Tagen und bekommt 5 % Rabatt", "zahlt in 30 Tagen und bekommt 5 % Rabatt", "Bekommt 5 % Rabatt"},
+		{"Nordlicht GmbH zahlt in 30 Tagen, vormittags anrufen", "Zahlungsziel 30 Tage, vormittags anrufen", "zahlt in 30 Tagen, vormittags anrufen", "Vormittags anrufen"},
+		{"Nordlicht GmbH zahlt in 30 Tagen, Nordlicht und Partner vormittags anrufen", "Nordlicht nur vormittags anrufen", "Nordlicht und Partner vormittags anrufen", "Nordlicht nur vormittags anrufen"},
+	} {
+		c := &ai.Client{URL: "http://model.example/v1", HTTP: &http.Client{Transport: model(func(string) string {
+			raw, _ := json.Marshal(map[string]any{"fields": []map[string]string{{"field": "note", "value": x.value, "quote": x.quote}, {"field": "name", "value": "Nordlicht GmbH", "quote": "Nordlicht GmbH"}, {"field": "days", "value": "30", "quote": "zahlt in 30 Tagen"}}})
+			return string(raw)
+		})}}
+		f := Form{Name: "x", Fields: []Field{{Name: "note", Else: true}, {Name: "name"}, {Name: "days", As: inDays}}}
+		got, err := f.Fill(t.Context(), c, In{Words: x.words, Deep: true}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := got.Fields["note"].Value.(string); v != x.want || got.Fields["days"].Value != "30" {
+			t.Errorf("%q: %+v", x.words, got.Fields)
+		}
 	}
 }

@@ -42,6 +42,9 @@ type Field struct {
 	// As turns words into what the form keeps, such as an amount in cents. It is tried on the quote before it is
 	// tried on what the model made of it: numbers and days are for the program. Left out, the text stays as it is.
 	As func(said string, today time.Time) (any, bool)
+	// Else marks the field for what else they said, such as a note. What another field has already stays out of it,
+	// also where a model puts it into both.
+	Else bool
 }
 
 // Value is what a field gets, and where it comes from.
@@ -281,12 +284,63 @@ func open(r *Reading) bool {
 	return n > 2
 }
 
+type got struct {
+	Field string `json:"field" jsonschema:"its name, from the list"`
+	Value string `json:"value" jsonschema:"what goes in"`
+	Quote string `json:"quote" jsonschema:"the words that say so, letter by letter as they stand in the sentence"`
+}
+
 type answer struct {
-	Fields []struct {
-		Field string `json:"field" jsonschema:"its name, from the list"`
-		Value string `json:"value" jsonschema:"what goes in"`
-		Quote string `json:"quote" jsonschema:"the words that say so, letter by letter as they stand in the sentence"`
-	} `json:"fields"`
+	Fields []got `json:"fields"`
+}
+
+var (
+	// parts are where a remark has another one beside it.
+	parts  = regexp.MustCompile(`\s*[,;\n]+\s*|[.!?]+(?:\s+|$)|\s+(?:und|and)\s+`)
+	aWord  = regexp.MustCompile(`[\p{L}\d]+`)
+	filler = regexp.MustCompile(`^(?:er|sie|es|wir|die|der|das|und|and|he|she|they|we|the|it|is|ist|sind|are|immer|always|auch|also|netto|net|in|von|of|to|zu|innerhalb|within|kunde|customer)$`)
+)
+
+// besides is what a remark says that no other field has, "" when that is nothing.
+func (f Form) besides(r *Reading, field, value, quote string) string {
+	taken := map[string]bool{}
+	for n, v := range r.got {
+		if n != field {
+			for _, w := range aWord.FindAllString(strings.ToLower(v.Quote), -1) {
+				taken[w] = true
+			}
+		}
+	}
+	for _, q := range r.spent {
+		for _, w := range aWord.FindAllString(strings.ToLower(q), -1) {
+			taken[w] = true
+		}
+	}
+	known := func(part string) bool {
+		for _, x := range f.Fields { // the same in other words: "Zahlungsziel 30 Tage"
+			if x.As != nil && x.Name != field && r.Knows(x.Name) {
+				if v, ok := x.As(part, r.Today); ok && fmt.Sprint(v) == fmt.Sprint(r.Get(x.Name)) {
+					return true
+				}
+			}
+		}
+		return !slices.ContainsFunc(aWord.FindAllString(strings.ToLower(part), -1), func(w string) bool { return !taken[w] && !filler.MatchString(w) })
+	}
+	all := parts.Split(strings.TrimSpace(value), -1)
+	if !slices.ContainsFunc(parts.Split(quote, -1), func(s string) bool { return !known(s) }) {
+		return ""
+	}
+	left := slices.DeleteFunc(slices.Clone(all), known)
+	switch n := len(slices.DeleteFunc(all, func(s string) bool { return s == "" })); {
+	case len(left) == n:
+		return value
+	case len(left) == 0:
+		return ""
+	}
+	first := []rune(left[0])
+	first[0] = unicode.ToUpper(first[0])
+	left[0] = string(first)
+	return strings.Join(left, ", ")
 }
 
 func (f Form) ask(ctx context.Context, c *ai.Client, r *Reading, l []Field) error {
@@ -319,8 +373,18 @@ Its fields:
 	if err != nil {
 		return err
 	}
+	last := func(n string) int { // what else they said comes last: by then it is known what the others have
+		if slices.ContainsFunc(l, func(x Field) bool { return x.Name == n && x.Else }) {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(a.Fields, func(x, y got) int { return last(x.Field) - last(y.Field) })
 	for _, v := range a.Fields {
 		i := slices.IndexFunc(l, func(x Field) bool { return x.Name == v.Field })
+		if i >= 0 && l[i].Else {
+			v.Value = f.besides(r, v.Field, v.Value, v.Quote)
+		}
 		if i < 0 || strings.TrimSpace(v.Value) == "" {
 			continue
 		}

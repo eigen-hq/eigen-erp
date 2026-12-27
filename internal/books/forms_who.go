@@ -50,7 +50,9 @@ var (
 	kindOf = regexp.MustCompile(`(?i)(?:büro|praxis|kanzlei|handlung|handel|bäckerei|metzgerei|fleischerei|konditorei|tischlerei|schreinerei|schlosserei|zimmerei|gärtnerei|brauerei|druckerei|werkstatt|werkstätten|studio|studios|atelier|agentur|bibliothek|bücherei|schule|kita|kindergarten|verein|verband|stiftung|institut|universität|hochschule|klinik|apotheke|werke|werft|verlag|museum|theater|galerie|gemeinde|verwaltung|bau|technik|logistik|transporte|reisen|immobilien|elektro|sanitär|office|shop|store|bakery|school|agency|gallery|consulting|solutions|services|systems|partners?)$|^(?:café|cafe|hotel|gasthaus|gasthof|pension|restaurant|bistro|bar|weingut|hof|gut|haus|autohaus|stadt|familie|family|eheleute|blumen|foto|garten|holz|küchen|moden|salon|friseur|physio|bio)$`)
 	aHead  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:heißt|heisst|namens|firma|unternehmen|betrieb|called|named|company|(?:name|kundin|kunde|customer|client)(?:\s+(?:ist|is|heißt))?)(?:\s+(?:die|der|das|the))?[:\s]+$`)
 	aRole  = regexp.MustCompile(`(?i)((?:ansprechpartner(?:in)?|ansprechperson|kontakt(?:person)?|contact(?: person)?|inhaber(?:in)?|geschäftsführer(?:in)?|chef(?:in)?|leiter(?:in)?|owner|manager|boss|director)(?:\s+(?:dort|da|there))?(?:\s+(?:ist|is|heißt))?[:\s]+)$`)
-	aTitle = regexp.MustCompile(`^(?:Herrn?|Frau|Mr\.?|Mrs\.?|Ms\.?|Dr\.|Prof\.)$`)
+	aTitle = regexp.MustCompile(`^(?i:Herrn?|Frau|Mr\.?|Mister|Mrs\.?|Missus|Misses|Ms\.?|Miss|Mx\.?|Sir|Madam|Dr\.?|Prof\.?|Doctor|Professor)$`)
+	// atFirm is somebody with a title and where they work: "Mister Olaf Brandt from Nordlicht in Hamburg".
+	atFirm = regexp.MustCompile(`(?:^|[^\p{L}])(?i:Herrn?|Frau|Mr\.?|Mister|Mrs\.?|Ms\.?|Miss|Dr\.?)(?:\s+\p{Lu}[\p{L}.'’-]*){1,3}\s+(?i:from|of|at|with|von|bei)\s+(?:(?i:der|dem|the)\s+)?(` + aWord + `(?:\s+(?:(?:&|\+|und|and)\s+)?` + aWord + `)*)`)
 
 	// bigTown are the towns one names without saying "in": "Nordlicht GmbH, Hamburg".
 	bigTown = set("Aachen Augsburg Basel Berlin Bern Bielefeld Bochum Bonn Braunschweig Bremen Bremerhaven Chemnitz Cottbus Darmstadt Dortmund Dresden Duisburg Düsseldorf Erfurt Erlangen Essen Flensburg Frankfurt Freiburg Gelsenkirchen Göttingen Graz Hagen Hamburg Hamm Hannover Heidelberg Heilbronn Hildesheim Ingolstadt Innsbruck Jena Karlsruhe Kassel Kiel Koblenz Köln Krefeld Leipzig Leverkusen Linz Lübeck Ludwigshafen Magdeburg Mainz Mannheim Mönchengladbach München Münster Neuss Nürnberg Oldenburg Osnabrück Paderborn Pforzheim Potsdam Regensburg Rostock Saarbrücken Salzburg Schwerin Siegen Solingen Stuttgart Trier Ulm Wien Wiesbaden Wolfsburg Wuppertal Würzburg Zürich")
@@ -209,6 +211,14 @@ func readCustomer(_ context.Context, r *forms.Reading) error {
 	if g := aStreet.FindStringSubmatch(r.Words); g != nil {
 		r.Said("street", strings.TrimSpace(g[1]), strings.TrimSpace(g[1]))
 	}
+	firm := ""
+	if g := atFirm.FindStringSubmatchIndex(r.Words); g != nil {
+		// "from Nordlicht" may be a town as well. Where another one is named, it is where they work.
+		after := r.Words[g[1]:]
+		if x := r.Words[g[2]:g[3]]; !bigTown[x] && (fromTown.MatchString(after) || aTown.MatchString(r.Words) || slices.ContainsFunc(callings(after), func(c calling) bool { return bigTown[c.name] })) {
+			firm = x
+		}
+	}
 	if g := aTown.FindStringSubmatchIndex(r.Words); g != nil {
 		city := r.Words[g[4]:g[5]]
 		if first, more, ok := strings.Cut(city, " "); ok && talk[strings.ToLower(more)] { // "20457 Hamburg Tel. …"
@@ -220,6 +230,9 @@ func readCustomer(_ context.Context, r *forms.Reading) error {
 	} else {
 		left := r.Left()
 		for _, g := range fromTown.FindAllStringSubmatchIndex(left, -1) {
+			if firm != "" && strings.HasPrefix(left[g[4]:], firm) {
+				continue
+			}
 			if !slices.ContainsFunc(callings(left[g[4]:]), func(c calling) bool { return c.at == 0 && c.firm }) { // "from Baker & Co"
 				r.Guess("city", left[g[4]:g[5]], left[g[2]:g[3]])
 			}
@@ -241,6 +254,9 @@ func readCustomer(_ context.Context, r *forms.Reading) error {
 				is = c
 			}
 		}
+	}
+	if firm != "" && !is.firm {
+		is = calling{name: firm, firm: true, well: 4}
 	}
 	if is.well == 0 {
 		// Nobody but who one talks to was named: "contact is Petra Lund" is that and no name of a customer.

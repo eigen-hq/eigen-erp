@@ -167,15 +167,23 @@ func (a *Agent) Register(d *desk.Desk) {
 			return struct{}{}, nil
 		})
 	type talks struct {
-		Talks []Talk `json:"talks"`
+		Talks  []Talk `json:"talks"`
+		Coming bool   `json:"coming,omitempty" jsonschema:"something they said without a network is here and not in a talk yet: ask again in a moment"`
 	}
 	op.Add(a.R, op.Op{Name: "listTalks", Kind: op.Read, Title: words.T{De: "Gespräche ansehen", En: "See conversations"}, Closed: own,
 		About: "Lists the person's own conversations with the agent, newest first."},
 		func(ctx context.Context, _ struct{}) (talks, error) {
 			l, err := store.All[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE sub=? ORDER BY last_at DESC LIMIT 50`, who.From(ctx).Sub)
-			return talks{l}, err
+			if err != nil {
+				return talks{}, err
+			}
+			n, err := store.One[int](ctx, a.R.DB, `SELECT count(*) FROM kit_job WHERE kind=? AND state IN ('waiting','running') AND payload->>'$.sub'=?`, SayLater, who.From(ctx).Sub)
+			return talks{l, n > 0}, err
 		})
 }
+
+// SayLater is the operation, and the job, that brings what somebody said without a network into a talk.
+const SayLater = "sayLater"
 
 func (a *Agent) talk(ctx context.Context, id int64) (Talk, error) {
 	t, err := store.One[Talk](ctx, a.R.DB, `SELECT id, sub, title, ref, at, last_at FROM kit_talk WHERE id=? AND sub=?`, id, who.From(ctx).Sub)
@@ -393,7 +401,11 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 	if err != nil {
 		return err
 	}
-	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me, theirs)}}
+	lang, write := spoken(past), theirs
+	if l := tongues[lang]; l != "" {
+		write = "Write in " + l + ": they do. The page, a tool's answer or a text they pass on may be in another language, your answer is not."
+	}
+	msgs := []ai.Msg{{Role: "system", Text: a.system(ctx, me, write)}}
 	for i, k := range past {
 		m := k.Body.Msg
 		if k.Role == "note" {
@@ -463,7 +475,7 @@ func (a *Agent) turn(ctx context.Context, talk int64, me who.Person, ref string)
 	}
 	msgs[0].Text += o.lacking()
 	said := ""
-	return a.loop(ctx, work{what: "talk", msgs: msgs, tools: tools, others: o, rounds: rounds,
+	return a.loop(ctx, work{what: "talk", lang: lang, asks: onlyAsks(a.spoke(ctx, talk).Text), msgs: msgs, tools: tools, others: o, rounds: rounds,
 		on:    func(s string) { a.tell(me, talk, "text", map[string]any{"text": s}) },
 		again: func() { a.tell(me, talk, "again", map[string]any{"text": said}) },
 		keep: func(b body) error {
@@ -574,6 +586,8 @@ const most = 24_000 // characters of a tool's answer the model reads
 // work is what the model is given, and who hears of it.
 type work struct {
 	what   string
+	lang   string // what the person writes in, "" where no rule can tell
+	asks   bool   // they want to know something and nothing else
 	msgs   []ai.Msg
 	tools  []ai.Tool
 	others others
@@ -595,8 +609,11 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			return err
 		}
 		var doubt string
-		if m.Text, doubt = proof(m.Text, msgs); doubt == "" && w.again != nil { // somebody is there to say yes
+		if m.Text, doubt = proof(m.Text, msgs); doubt == "" && w.again != nil && !w.asks { // somebody is there to say yes
 			doubt = a.offered(m.Text, w.tools, cards)
+		}
+		if s := strange(m.Text, w.lang); s != "" {
+			doubt = strings.TrimSpace(doubt + "\n\n" + s)
 		}
 		if doubt != "" && len(m.Calls) == 0 && !looked {
 			looked = true // once: what it says after a second look stays
@@ -627,6 +644,9 @@ func (a *Agent) loop(ctx context.Context, w work) error {
 			fields, values := invented(does, args, msgs)
 			if again := c.Name + " " + strings.Join(values, "|"); len(fields) > 0 && !doubted[again] {
 				doubted[again], err = true, nobodySaid(fields)
+			}
+			if w.asks && err == nil && does != nil && (does.Kind == op.Reach || does.Kind == op.Final) && !doubted[does.Name] {
+				doubted[does.Name], err = true, unasked()
 			}
 			asked := err != nil
 			switch {

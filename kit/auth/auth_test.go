@@ -105,7 +105,7 @@ func TestSignIn(t *testing.T) {
 	mux := http.NewServeMux()
 	app := httptest.NewServer(mux)
 	defer app.Close()
-	a, err := New(db, Config{Issuer: id.URL, ClientID: "crm", ClientSecret: "x", URL: app.URL, Gateway: "cell-mcp", SCIM: "people-key"}, "a secret of enough length")
+	a, err := New(db, Config{Issuer: id.URL, ClientID: "crm", ClientSecret: "x", URL: app.URL, Gateway: "cell-mcp", SCIM: "people-key", Lang: func() string { return "de" }}, "a secret of enough length")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +189,15 @@ func TestSignIn(t *testing.T) {
 	}
 	if err := bearer(id.token(map[string]any{"typ": "Bearer", "azp": "cell-mcp"})); err != nil {
 		t.Fatal(err)
+	}
+	// Asked for somebody who never opened the app, by a call that names no language, it speaks the company's.
+	for want, extra := range map[string]map[string]any{"de": {"sub": "new"}, "en": {"sub": "new", "locale": "en"}} {
+		extra["typ"], extra["azp"], extra["aud"] = "Bearer", "cell-mcp", "crm/waiting"
+		r := httptest.NewRequest("POST", "/mcp", nil)
+		r.Header.Set("Authorization", "Bearer "+id.token(extra))
+		if p, _, only, err := a.Tools(r); err != nil || !only || p.Lang != want {
+			t.Errorf("%v: %q, only %v, %v", extra, p.Lang, only, err)
+		}
 	}
 	for name, extra := range map[string]map[string]any{
 		"an ID token":              {"typ": "ID", "azp": "cell-mcp"},

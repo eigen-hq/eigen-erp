@@ -77,7 +77,7 @@ func TestTheirLanguage(t *testing.T) {
 	me := who.With(t.Context(), who.Person{Sub: "ida", Via: who.Page, Lang: "en"})
 	talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
 	b.must(err)
-	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Was ist noch offen?"}}))
+	b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: "Weber"}}))
 	b.model.say = []any{"Nichts.", "Nothing."}
 	b.must(b.turn(me, talk, who.From(me), ""))
 	if got := b.model.got[0]; !strings.Contains(got, "Write in the language they write to you in.") || !strings.Contains(got, "write in English.") || strings.Contains(got, "{{") {
@@ -87,6 +87,70 @@ func TestTheirLanguage(t *testing.T) {
 	b.must(err)
 	if got := b.model.got[1]; !strings.Contains(got, "Write in English.") || strings.Contains(got, "they write to you in") || strings.Contains(got, "{{") {
 		t.Errorf("a task: %.900s", got)
+	}
+}
+
+// TestAnswersInTheirLanguage: a rule tells which language they write in, and an answer in the other one is
+// written once more before they have it.
+func TestAnswersInTheirLanguage(t *testing.T) {
+	for _, c := range []struct {
+		asks []string // what they wrote, one after the other
+		say  []any
+		told string
+		want string
+	}{
+		{[]string{"Who owes us money?"}, []any{"Drei Kunden schulden euch Geld.", "Three customers owe you money."}, "Write in English: they do.", "Three customers owe you money."},
+		{[]string{"Who owes us money?"}, []any{"Three customers owe you money."}, "Write in English: they do.", "Three customers owe you money."},
+		{[]string{"Who owes us money?", "Weber"}, []any{"Weber schuldet euch nichts.", "Weber owes you nothing, they are fine."}, "Write in English: they do.", "Weber owes you nothing, they are fine."},
+		{[]string{"Wer schuldet uns Geld?"}, []any{"Three customers owe you money.", "Drei Kunden schulden euch Geld."}, "Write in German: they do.", "Drei Kunden schulden euch Geld."},
+		{[]string{"Who owes us money?", "ja"}, []any{"It is done, and they have it."}, "Write in English: they do.", "It is done, and they have it."},
+		// They say themselves which language it shall be: the model's to sort out.
+		{[]string{"Wie heißt das auf Englisch?"}, []any{"What is it that we have?"}, "Write in the language they write to you in.", "What is it that we have?"},
+	} {
+		b := newBench(t)
+		me := who.With(t.Context(), who.Person{Sub: "ida", Via: who.Page, Lang: "de"})
+		talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
+		b.must(err)
+		for i, text := range c.asks {
+			if i > 0 {
+				b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "assistant", Text: "…"}}))
+			}
+			b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: text}}))
+		}
+		b.model.say = c.say
+		b.must(b.turn(me, talk, who.From(me), ""))
+		turns, err := b.turns(me, talk)
+		b.must(err)
+		if got := turns[len(turns)-1].Text; got != c.want || !strings.Contains(b.model.got[0], c.told) || len(b.model.got) != len(c.say) {
+			t.Errorf("%q: %q after %d calls", c.asks, got, len(b.model.got))
+		}
+	}
+}
+
+// TestAQuestionGetsNoCard: "Who owes us money?" lays out no reminder nobody asked for, and is not pushed to one.
+func TestAQuestionGetsNoCard(t *testing.T) {
+	for text, only := range map[string]bool{
+		"who owes us money": true, "Who owes us money?": true, "Wer schuldet uns Geld?": true, "Was ist noch offen?": true, "Hallo, wie viel ist offen?": true,
+		"Who owes us money? Remind them.": false, "Can you remind Weber?": false, "Kannst du Weber mahnen?": false, "Remind Weber": false, "Was soll ich Weber antworten?": false,
+	} {
+		b, sent := newBench(t), 0
+		op.Add(b.R, op.Op{Name: "remind", Kind: op.Reach, Title: words.T{De: "Erinnert", En: "Reminded"}, About: "Reminds a customer."},
+			func(context.Context, struct{}) (map[string]any, error) { sent++; return nil, nil })
+		me := as(t.Context(), "ida")
+		talk, err := b.R.DB.Insert(me, "kit_talk", store.Set{"sub": "ida", "title": "x", "ref": "", "at": store.Now(), "last_at": store.Now()})
+		b.must(err)
+		b.must(b.keep(me, talk, body{Msg: ai.Msg{Role: "user", Text: text}}))
+		last := "Weber: Shall I / soll ich?"
+		if only {
+			b.model.say = []any{M{"remind": M{}}, last}
+		} else {
+			b.model.say = []any{M{"remind": M{}}, "Weber does."}
+		}
+		b.must(b.turn(me, talk, who.From(me), ""))
+		held := strings.Contains(strings.Join(b.model.got, ""), "only-asked")
+		if held != only || len(b.model.got) != 2 || only && sent != 0 {
+			t.Errorf("%q: held %v, asked %d times, sent %d", text, held, len(b.model.got), sent)
+		}
 	}
 }
 
