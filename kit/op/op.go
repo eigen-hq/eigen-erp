@@ -321,14 +321,7 @@ func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, erro
 	if o.Later && o.Kind != Write {
 		panic(o.Name + " cannot wait for a network: only what changes something inside the app can")
 	}
-	schema := func(t reflect.Type) *jsonschema.Schema {
-		s, err := jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: r.types})
-		if err != nil {
-			panic(fmt.Sprintf("%s: %v", o.Name, err))
-		}
-		return plain(s)
-	}
-	o.In, o.Out = schema(reflect.TypeFor[I]()), schema(reflect.TypeFor[O]())
+	o.In, o.Out = schemaOf(o.Name, reflect.TypeFor[I](), r.types), schemaOf(o.Name, reflect.TypeFor[O](), r.types)
 	if o.In.Type != "object" || o.Out.Type != "object" {
 		panic(o.Name + " takes and answers a struct: a list goes into a field, so there is room for more later")
 	}
@@ -358,10 +351,22 @@ func Add[I, O any](r *Registry, o Op, f func(ctx context.Context, in I) (O, erro
 	r.ops[o.Name] = &o
 }
 
+// schemaOf describes t, for the operation or type it is part of. types say how some look.
+func schemaOf(of string, t reflect.Type, types map[reflect.Type]*jsonschema.Schema) *jsonschema.Schema {
+	s, err := jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: types})
+	if err != nil {
+		panic(fmt.Sprintf("%s: %v", of, err))
+	}
+	return plain(s)
+}
+
 // plain drops the null Go's slices and maps could be: Tidy answers empty ones instead.
 func plain(s *jsonschema.Schema) *jsonschema.Schema {
 	if s == nil {
 		return nil
+	}
+	if s.Ref != "" { // a pointer to a type that is described elsewhere
+		s.Types = nil
 	}
 	if len(s.Types) == 2 && slices.Contains(s.Types, "null") && (slices.Contains(s.Types, "array") || slices.Contains(s.Types, "object")) {
 		i := 1 - slices.Index(s.Types, "null")
@@ -815,43 +820,5 @@ func tidy(v reflect.Value) {
 				tidy(v.Field(i))
 			}
 		}
-	}
-}
-
-// OpenAPI describes all operations as an OpenAPI 3.1 document.
-func (r *Registry) OpenAPI(title, version string) map[string]any {
-	paths := map[string]any{}
-	refused := map[string]any{"description": "It did not work: what happened, why and what helps.", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Fault"}}}}
-	for _, o := range r.All() {
-		about := o.About
-		if o.Closed != "" {
-			about += " Not for an AI: " + o.Closed
-		}
-		answers := map[string]any{
-			"200":     map[string]any{"description": "Done.", "content": map[string]any{"application/json": map[string]any{"schema": o.Out}}},
-			"default": refused,
-		}
-		post := map[string]any{
-			"operationId": o.Name, "summary": o.Doing().En, "description": about, "x-kind": o.Kind,
-			"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": o.In}}},
-			"responses":   answers,
-		}
-		if o.Later {
-			answers["204"] = map[string]any{"description": "This key was here before, so nothing was done again."}
-			post["parameters"] = []any{
-				map[string]any{"in": "header", "name": "Idempotency-Key", "schema": map[string]any{"type": "string", "minLength": 16, "maxLength": 64}, "description": "Your own name for this call: sent again within 14 days, it counts once."},
-				map[string]any{"in": "header", "name": "X-At", "schema": map[string]any{"type": "string", "format": "date-time"}, "description": "When the person did it, if that was earlier; at most 14 days ago."},
-			}
-		}
-		paths["/api/"+o.Name] = map[string]any{"post": post}
-	}
-	str := map[string]any{"type": "string"}
-	return map[string]any{
-		"openapi": "3.1.0", "info": map[string]any{"title": title, "version": version},
-		"paths": paths,
-		"components": map[string]any{"schemas": map[string]any{"Fault": map[string]any{
-			"type": "object", "required": []string{"error", "code"},
-			"properties": map[string]any{"error": str, "code": str, "detail": str, "next": str, "operation": str, "raw": str},
-		}}},
 	}
 }
