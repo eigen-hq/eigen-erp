@@ -20,7 +20,7 @@ spec:
       guests: Sieht alle Rechnungen, Belege und das Konto und ändert nichts, bis ein Admin dort mehr erlaubt.
   # Whom an admin lets in from outside (group cell-guests) looks and changes nothing.
   guests: Sees all invoices, bills and the account and changes nothing, until an admin allows more there.
-  version: '0.13.2'
+  version: '0.13.3'
   autoUpdate: true
   architectures: [amd64, arm64]
   source:
