@@ -30,12 +30,12 @@ func (b *Books) formOps() {
 			{Name: "street", About: "street and number"},
 			{Name: "city", About: "their town, without the postcode"},
 			{Name: "days", About: "within how many days they pay: the number alone", As: asDays},
-			{Name: "note", About: "what else they said that is worth knowing about this customer and that no other field takes, such as a discount, an hourly rate or when to call. Left out where there is nothing"},
+			{Name: "note", About: "what else they said that is worth knowing about this customer and that no other field takes, such as a discount, an hourly rate or when to call. Left out where there is nothing", Else: true},
 		}, Rules: b.keeping(readCustomer)},
 		forms.Form{Name: "project", About: "A piece of work for a customer or for ourselves: for whom, how it is billed, what was planned.", Fields: []forms.Field{
 			{Name: "name", About: "what the work is, two to five words, without customer, price and day"},
 			{Name: "who", About: "the customer's name"},
-			{Name: "about", About: "what is to be done, when they said more than the name. Not what another field has"},
+			{Name: "about", About: "what is to be done, when they said more than the name. Not what another field has", Else: true},
 		}, Rules: b.keeping(b.readProject), Rest: b.wholeName},
 		forms.Form{Name: "contract", About: "Something a customer is billed for again and again.", Fields: []forms.Field{
 			{Name: "title", About: "what is billed, as it should stand on the invoice, without customer, price and day"},

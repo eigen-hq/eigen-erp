@@ -252,7 +252,7 @@ func New(ctx context.Context, a App, log *slog.Logger, demo bool, dir string) (*
 	k.Jobs.Lang = func() string { return k.Lang() }
 	k.Jobs.Zone = func() *time.Location { return c.Zone }
 
-	ac := auth.Config{Issuer: env("OIDC_ISSUER", ""), ClientID: env("OIDC_CLIENT_ID", ""), ClientSecret: env("OIDC_CLIENT_SECRET", ""), URL: c.URL, AdminGroup: env("ADMIN_GROUP", "cell-admins"), Gateway: env("MCP_GATEWAY_CLIENT", ""), SCIM: env("SCIM_TOKEN", "")}
+	ac := auth.Config{Issuer: env("OIDC_ISSUER", ""), ClientID: env("OIDC_CLIENT_ID", ""), ClientSecret: env("OIDC_CLIENT_SECRET", ""), URL: c.URL, AdminGroup: env("ADMIN_GROUP", "cell-admins"), Gateway: env("MCP_GATEWAY_CLIENT", ""), SCIM: env("SCIM_TOKEN", ""), Lang: k.Lang}
 	if demo {
 		ac = auth.Config{URL: c.URL, Demo: a.DemoPeople, SCIM: ac.SCIM}
 		if len(ac.Demo) == 0 {

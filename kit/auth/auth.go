@@ -45,6 +45,8 @@ type Config struct {
 	Demo []who.Person
 	// SCIM is the key the platform brings people with; empty: no such address.
 	SCIM string
+	// Lang is the language the app works in, for people nobody knows a language of.
+	Lang func() string
 }
 
 // Auth knows who is there.
@@ -742,6 +744,9 @@ func (a *Auth) Tools(r *http.Request) (_ who.Person, token string, only bool, _ 
 	me.Lang = cmp.Or(old.Lang, me.Lang) // who never opened the app is known by what the cell knows of them
 	if h := r.Header.Get("Accept-Language"); h != "" && me.Lang == "" {
 		me.Lang = words.Pick(h)
+	}
+	if me.Lang == "" && a.Lang != nil { // the platform asks for somebody who never opened the app: no English by accident
+		me.Lang = a.Lang()
 	}
 	me.Via = who.Assistant
 	if only {
