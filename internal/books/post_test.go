@@ -166,6 +166,40 @@ func TestMailThatCameBack(t *testing.T) {
 	}
 }
 
+// Somebody who answers while the model still reads has answered: no card asks them to do it once more.
+func TestSomebodyAnswersFirst(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	put := mailServer(t, o)
+	if err := o.setBox(o.ctx, officeAt, box{Writes: true}); err != nil {
+		t.Fatal(err)
+	}
+	q := o.quote(theke)
+	first := o.lastMail().ID
+	for i, c := range []struct {
+		text string
+		m    meant
+		op   string
+		in   string
+	}{
+		{"Geht auch Buche?", meant{Means: meansQuestion, Answer: "Ja, gern."}, "answerQuestion", `{"reply":%d,"text":"Buche geht auch."}`},
+		{"Passt, bitte machen.", meant{Means: meansYes}, "answerQuote", `{"reply":%d,"id":` + num(q.ID) + `,"yes":true}`},
+	} {
+		var id int64
+		o.asker = func(context.Context, *ai.Client, ai.Req) (meant, error) {
+			do[any](o, c.op, fmt.Sprintf(c.in, id))
+			return c.m, nil
+		}
+		put(inboxOf(officeAt), written(`"Anna Lindgren" <anna@lindgren.example>`, fmt.Sprintf("%d@lindgren.example", i), first, "Re: Ihr Angebot", c.text))
+		o.collectNow()
+		id = one[int64](o, `SELECT max(id) FROM reply`)
+		o.job(func(ctx context.Context) error { return o.readAnswer(ctx, documentID{id}) })
+		if n := one[int](o, `SELECT count(*) FROM proposal WHERE state='open' AND op IN ('answerQuestion','answerQuote')`); n != 0 {
+			t.Errorf("%s: %d cards for what is answered", c.text, n)
+		}
+	}
+}
+
 // Customers answer a mail, and the next step lies ready. Everything else in the company's mailbox is
 // none of our business.
 func TestCustomersAnswerByMail(t *testing.T) {
