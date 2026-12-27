@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "./hands.ts";
+import { day, expect, type Page, test } from "./hands.ts";
 import { finds } from "../web/src/find.ts";
 import { heard } from "../web/src/said.ts";
 
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
+// In the first days of a month the last one still has gaps: what moved on the account a few days ago is not clear yet.
+const date = Number(day().slice(8)), last = day(-date).slice(0, 7), early = date < 5;
 const undo = (page: Page) => page.locator("[aria-live=polite]").getByRole("button", { name: "Rückgängig" });
 const pile = (page: Page) => page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: /alle zeigen/ });
 /** Whether a card lies on the pile, on top or beneath. */
@@ -233,6 +235,8 @@ test("the month goes to the tax advisor with its files", async ({ page }) => {
   // The tax advisor has the papers now, so nothing offers to take that back.
   await expect(page.locator("[aria-live=polite]").getByText("Der Monat ist übergeben.")).toBeVisible();
   await expect(undo(page)).toHaveCount(0);
+  // The last month has gaps and no card yet? It goes as well, what is missing follows.
+  if (early) await expect(await page.request.post("/api/handOverMonth", { data: { month: last } })).toBeOK();
   await page.goto("/months");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alles ist übergeben.", { timeout: 20_000 });
 });
@@ -251,10 +255,13 @@ test("without a tax advisor the VAT is there to be reported, with a file for ELS
   await page.getByRole("button", { name: /^Umsätze zu 19 %/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Hotel am Markt GmbH");
   await page.keyboard.press("Escape");
-  // The same on the stack: the yes there says that a person has sent it.
-  await card(page, /^Umsatzsteuer für .+ melden/);
-  await page.getByRole("button", { name: "Ist gemeldet" }).click();
-  await expect(undo(page)).toBeVisible();
+  // The same on the stack: the yes there says that a person has sent it. With gaps it comes there only shortly before it is due.
+  if (early) await expect(await page.request.post("/api/fileVat", { data: { period: last } })).toBeOK();
+  else {
+    await card(page, /^Umsatzsteuer für .+ melden/);
+    await page.getByRole("button", { name: "Ist gemeldet" }).click();
+    await expect(undo(page)).toBeVisible();
+  }
   await page.goto("/months");
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Umsatzsteuer/);
   await firm("kern@kanzlei-kern.example");
@@ -262,7 +269,7 @@ test("without a tax advisor the VAT is there to be reported, with a file for ELS
 
 test("the year opens to what is behind it, and packs everything for the tax office", async ({ page }) => {
   await page.goto("/months");
-  await page.locator('main a[href^="/years/"]').first().click();
+  await page.locator(`main a[href="/years/${last.slice(0, 4)}"]`).first().click(); // in January the new one has next to nothing
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^\d{4} /);
   await page.getByRole("button", { name: /^Miete/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Rheinauer Grundstücks GbR");
@@ -286,7 +293,7 @@ test("a customer and a sum are an invoice, and one yes sends it", async ({ page 
   await expect(c.getByLabel("Gemacht am")).toHaveValue(/^20\d\d-\d\d-\d\d$/);
   await c.getByRole("radio", { name: "ist drin" }).click();
   await expect(c.getByText("Zu zahlen sind 480,00 €.")).toBeVisible();
-  await card(page, /Klee/); // whoever comes back later finds the choice as they left it, and the way back
+  await card(page, /^Rechnung an Buchhandlung Klee/); // whoever comes back later finds the choice as they left it, and the way back
   await expect(c.getByRole("radio", { name: "ist drin" })).toBeChecked();
   await c.getByRole("radio", { name: "kommt dazu" }).click();
   await expect(c.getByText("Zu zahlen sind 571,20 €.")).toBeVisible();
@@ -424,7 +431,8 @@ test("the tax advisor sees the books and finds nothing there to change them with
   await hers.goto(base);
   await expect(main.getByRole("heading", { level: 1 })).toHaveText(/Steuerberatung|übergeben/);
   await expect(hers.getByRole("navigation").getByRole("link", { name: "Heute" })).toHaveCount(0);
-  await main.getByRole("link", { name: /Oktober/ }).click();
+  const { months } = await (await own.request.post(new URL("/api/listMonths", base).href, { data: {} })).json();
+  await main.locator(`a[href="/months/${months.find((m: { state: string }) => m.state === "handed").month}"]`).first().click();
   await expect(main.getByText("Was übergeben wurde")).toBeVisible();
   // Everything one can press there only shows more: no field, no switch, nothing that writes, sends or deletes.
   for (const at of ["/months", "/income/17", "/income/18", "/income/20", "/expenses/2", "/people/5", "/regular", "/projects", "/running"]) {

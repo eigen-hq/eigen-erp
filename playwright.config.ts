@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 // The built program with its example company, one to look at, one for the tests
-// that change things and an empty one for the first day. PORT0 moves them.
+// that change things and an empty one for the first day. PORT0 moves them, ERP names another program.
 const port = Number(process.env.PORT0 ?? 8090);
 export default defineConfig({
   testDir: "e2e",
@@ -15,5 +15,6 @@ export default defineConfig({
     { name: "look", testMatch: "look.spec.ts", fullyParallel: true, use: { baseURL: `http://localhost:${port + 1}` } },
     { name: "first", testMatch: "first.spec.ts", use: { baseURL: `http://localhost:${port + 2}` } },
   ],
-  webServer: ["", "", "-empty"].map((flag, i) => ({ command: `go run . demo ${flag} -port ${port + i}`, url: `http://localhost:${port + i}/healthz`, reuseExistingServer: false, timeout: 90_000 })),
+  // `npm run e2e` builds the program first.
+  webServer: ["", "", "-empty"].map((flag, i) => ({ command: `${process.env.ERP ?? "node_modules/.cache/erp"} demo ${flag} -port ${port + i}`, url: `http://localhost:${port + i}/healthz`, reuseExistingServer: false, timeout: 90_000 })),
 });
