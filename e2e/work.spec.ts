@@ -6,7 +6,7 @@ import { heard } from "../web/src/said.ts";
 // One example company, worked through in order, as a person would.
 test.describe.configure({ mode: "serial" });
 // In the first days of a month the last one still has gaps: what moved on the account a few days ago is not clear yet.
-const date = Number(day().slice(8)), last = day(-date).slice(0, 7), early = date < 5;
+const date = Number(day().slice(8)), month = day().slice(0, 7), last = day(-date).slice(0, 7), early = date < 5;
 const undo = (page: Page) => page.locator("[aria-live=polite]").getByRole("button", { name: "Rückgängig" });
 const pile = (page: Page) => page.getByRole("navigation", { name: "Der Stapel" }).getByRole("button", { name: /alle zeigen/ });
 /** Whether a card lies on the pile, on top or beneath. */
@@ -99,7 +99,7 @@ test("money that nearly fits is matched with one yes", async ({ page }) => {
 
 test("an e-invoice without a picture reads like a paper", async ({ page }) => {
   await page.goto("/");
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID><cbc:ID>L-77</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:DueDate>2027-01-15</cbc:DueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Am Hafen 2</cbc:StreetName><cbc:CityName>Bremen</cbc:CityName><cbc:PostalZone>28195</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyLegalEntity><cbc:RegistrationName>Lichtwerk Bremen GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Tischlerei Sommer GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty><cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>DE02120300000000202051</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:TaxTotal><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">100.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">119.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Werkstattlampe</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID><cbc:ID>L-77</cbc:ID><cbc:IssueDate>${month}-01</cbc:IssueDate><cbc:DueDate>${day(19)}</cbc:DueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Am Hafen 2</cbc:StreetName><cbc:CityName>Bremen</cbc:CityName><cbc:PostalZone>28195</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyLegalEntity><cbc:RegistrationName>Lichtwerk Bremen GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Tischlerei Sommer GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty><cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>DE02120300000000202051</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:TaxTotal><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">100.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">119.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Werkstattlampe</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>`;
   const [files] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Beleg abgeben" }).click()]);
   await files.setFiles({ name: "L-77.xml", mimeType: "application/xml", buffer: Buffer.from(xml) });
   await page.getByRole("button", { name: "Ansehen" }).click();
@@ -126,7 +126,7 @@ test("a sentence becomes a draft, the draft becomes an invoice", async ({ page }
   await page.keyboard.press("Tab");
   await expect(page.locator("aside").getByText("809,20 €")).toBeVisible();
   const from = page.locator("input[type=date]").first();
-  await from.fill("2026-12-01");
+  await from.fill(`${month}-01`);
   await page.keyboard.press("Tab");
   await page.getByRole("button", { name: "Ansehen und senden" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Senden" }).click();
@@ -192,7 +192,7 @@ test("a customer only the CRM knows gets an invoice, sent to someone it knows th
 
 test("an invoice written by hand begins as the last one to them did, and only how much is left to say", async ({ page }) => {
   const post = async (op: string, data: object) => (await page.request.post("/api/" + op, { data })).json();
-  const old = await post("createDocument", { customer: { name: "Grundstein Immobilien GmbH", street: "Lindenallee 12", zip: "50668", city: "Köln", email: "buero@grundstein.example" }, from: "2026-11-21", lines: [{ title: "Türen einstellen", qty: 6, unit: "hour", price: 78 }] });
+  const old = await post("createDocument", { customer: { name: "Grundstein Immobilien GmbH", street: "Lindenallee 12", zip: "50668", city: "Köln", email: "buero@grundstein.example" }, from: day(-36), lines: [{ title: "Türen einstellen", qty: 6, unit: "hour", price: 78 }] });
   await post("issueDocument", { id: old.id });
   await page.goto("/");
   await page.getByRole("button", { name: "Rechnung schreiben" }).click();
@@ -435,7 +435,7 @@ test("the tax advisor sees the books and finds nothing there to change them with
   await own.request.post(new URL("/auth/as/kern", base).href);
   const main = hers.getByRole("main");
   await hers.goto(base);
-  await expect(main.getByRole("heading", { level: 1 })).toHaveText(/Steuerberatung|übergeben/);
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(/Steuerberatung|übergeben|kam noch etwas nach/); // on the 1st what was paid yesterday
   await expect(hers.getByRole("navigation").getByRole("link", { name: "Heute" })).toHaveCount(0);
   const { months } = await (await own.request.post(new URL("/api/listMonths", base).href, { data: {} })).json();
   await main.locator(`a[href="/months/${months.find((m: { state: string }) => m.state === "handed").month}"]`).first().click();
