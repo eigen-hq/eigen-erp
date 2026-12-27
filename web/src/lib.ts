@@ -218,6 +218,7 @@ export const pageOf = (ref: string): string | undefined => {
     case "mine":
       return "/";
     case "company":
+      return id ? undefined : "/settings"; // company/12 is one of the CRM's, and nobody here
     case "alone":
       return "/settings";
   }
