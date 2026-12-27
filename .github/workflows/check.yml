@@ -28,7 +28,7 @@ jobs:
       - name: The generated types are the ones in the repository
         run: git diff --exit-code
 
-  # The walks in a browser, on two computers side by side: every page looked at, and what people do there.
+  # The walks in a browser, on three computers side by side: every page looked at, and what people do there.
   e2e:
     name: e2e ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -37,8 +37,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: look
-            projects: --project look
+          - name: look 1
+            projects: --project look --shard 1/2
+          - name: look 2
+            projects: --project look --shard 2/2
           - name: ways
             projects: --project work --project first
     steps:
@@ -60,7 +62,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: test-results-${{ matrix.name }}
+          name: test-results ${{ matrix.name }}
           path: test-results
           if-no-files-found: ignore
           retention-days: 7
