@@ -317,14 +317,21 @@ func (b *Books) readAnswer(ctx context.Context, in documentID) error {
 			m = meant{Means: meansQuestion}
 		}
 	}
-	// What it cannot be about this paper is a question for a person.
-	switch {
-	case r.Kind != wroteMail,
-		(m.Means == meansYes || m.Means == meansNo) && (d.Kind != sales.Quote || d.State != sent),
-		m.Means == meansPaid && (d.Kind != sales.Invoice || d.State != open):
-		m.Means = meansQuestion
-	}
 	return b.DB.Do(ctx, func(ctx context.Context, _ *store.Tx) error {
+		// Somebody may have been faster than the model: what is answered gets no card.
+		if r, err = store.One[Reply](ctx, b.DB, replyCols+`WHERE id=?`, in.ID); err != nil || r.AnsweredAt != "" {
+			return err
+		}
+		if d, err = b.document(ctx, id); err != nil {
+			return err
+		}
+		// What it cannot be about this paper is a question for a person.
+		switch {
+		case r.Kind != wroteMail,
+			(m.Means == meansYes || m.Means == meansNo) && (d.Kind != sales.Quote || d.State != sent),
+			m.Means == meansPaid && (d.Kind != sales.Invoice || d.State != open):
+			m.Means = meansQuestion
+		}
 		if r.Kind == wroteMail {
 			if err := b.DB.Update(ctx, "reply", r.ID, store.Set{"means": m.Means}); err != nil {
 				return err
