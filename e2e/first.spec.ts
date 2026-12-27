@@ -1,4 +1,4 @@
-import { expect, test } from "./hands.ts";
+import { day, expect, test } from "./hands.ts";
 
 test("the first day: from nothing to an invoice of one's own", async ({ page }) => {
   await page.goto("/");
@@ -15,7 +15,7 @@ test("the first day: from nothing to an invoice of one's own", async ({ page }) 
 });
 
 test("coming over from another program: who owes what comes from a list", async ({ page }) => {
-  const year = new Date().getFullYear(), h1 = page.getByRole("heading", { level: 1 });
+  const today = day().split("-").reverse().join("."), year = today.slice(6), h1 = page.getByRole("heading", { level: 1 });
   const paste = async (...rows: string[]) => {
     await page.getByLabel("Oder Zeilen aus einer Tabelle kopieren und hier einfügen").fill(rows.join("\n"));
     await page.getByRole("button", { name: "Diese Zeilen lesen" }).click();
@@ -32,7 +32,7 @@ test("coming over from another program: who owes what comes from a list", async 
   await expect(h1).toHaveText("Zurückgenommen, es ist nichts übernommen.");
   await customers();
 
-  await paste("Rechnungsnummer;Auftrag von;Datum;Betrag;Offen", `RE-${year}-0017;Hotel Lange;02.01.${year};4.760,00;2.380,00`, `RE-${year}-0018;Café Krume;03.01.${year};1.190,00;1.190,00`, `RE-${year}-0019;Café Krume;04.01.${year};50,00;0,00`);
+  await paste("Rechnungsnummer;Auftrag von;Datum;Betrag;Offen", `RE-${year}-0017;Hotel Lange;${today};4.760,00;2.380,00`, `RE-${year}-0018;Café Krume;${today};1.190,00;1.190,00`, `RE-${year}-0019;Café Krume;${today};50,00;0,00`);
   await expect(h1).toHaveText("Eine Spalte erkenne ich nicht.");
   await page.getByRole("button", { name: "Auftrag von" }).click();
   await expect(h1).toHaveText("Ich habe 2 offene Rechnungen gefunden.");
@@ -58,8 +58,7 @@ test("coming over from another program: who owes what comes from a list", async 
 test("work of last month nobody was billed for: today says so, and one press lays the invoice out", async ({ page }) => {
   const ask = async (op: string, data: object) => (await page.request.post("/api/" + op, { data })).json();
   const { project } = await ask("saveProject", { change: { name: "Umbau", rate: 78, customer: { name: "Praxis Winter", street: "Markt 2", zip: "50667", city: "Köln", email: "praxis@winter.example" } } });
-  const now = new Date(), day = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0)).toISOString().slice(0, 10);
-  await ask("bookTime", { project: project.id, day, minutes: 840 });
+  await ask("bookTime", { project: project.id, day: day(-Number(day().slice(8))), minutes: 840 });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Für 1.092 € Arbeit fehlt noch die Rechnung." })).toBeVisible();
   await page.getByRole("button", { name: "Rechnung vorbereiten" }).click();

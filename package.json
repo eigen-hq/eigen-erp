@@ -9,7 +9,7 @@
     "check": "svelte-check --fail-on-warnings",
     "build": "rm -rf dist/assets && vite build",
     "dev": "vite",
-    "e2e": "playwright test --trace off",
+    "e2e": "go build -o node_modules/.cache/erp . && playwright test --trace off",
     "icons": "node kit/web/icons.js"
   },
   "dependencies": {

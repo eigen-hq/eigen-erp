@@ -11,3 +11,6 @@ export const test = base.extend<{ hands: void }>({
     { auto: true },
   ],
 });
+
+// day is today at the company, so many days on, as 2026-12-27. The clock of a computer in between two days says another one.
+export const day = (n = 0) => new Date(Date.parse(new Date().toLocaleDateString("sv", { timeZone: "Europe/Berlin" })) + n * 864e5).toISOString().slice(0, 10);
