@@ -20,6 +20,7 @@ gen: ## The page's types from the operations
 	npm run -s gen
 
 check: gen ## Format, vet, tests, types, build
+	@sh kit/unchanged.sh
 	@test -z "$$($(gofmt) -l main.go internal)" || { $(gofmt) -l main.go internal; exit 1; }
 	npm run -s build
 	go vet ./...
