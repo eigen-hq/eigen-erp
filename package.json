@@ -9,7 +9,8 @@
     "check": "svelte-check --fail-on-warnings",
     "build": "rm -rf dist/assets && vite build",
     "dev": "vite",
-    "e2e": "go build -o node_modules/.cache/erp . && playwright test --trace off",
+    "e2e": "go build -o node_modules/.cache/erp . && npm run -s pdf && playwright test --trace off",
+    "pdf": "GODEBUG=cpu.bmi1=off,cpu.atomics=off node_modules/.cache/erp read-pdf </dev/null >/dev/null 2>&1",
     "icons": "node kit/web/icons.js"
   },
   "dependencies": {
