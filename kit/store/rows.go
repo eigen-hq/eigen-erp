@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"strconv"
 	"strings"
@@ -174,8 +175,14 @@ func (n nullable) Scan(src any) error {
 	return fmt.Errorf("a %T does not fit into %s", src, n.to.Type())
 }
 
-// All reads every row of a query into Ts.
-func All[T any](ctx context.Context, d *DB, q string, args ...any) ([]T, error) {
+// All reads every row of a query into Ts. A query that fails is a mistake in the program, so the log names it,
+// also where the caller goes on without an answer.
+func All[T any](ctx context.Context, d *DB, q string, args ...any) (all []T, err error) {
+	defer func() {
+		if err != nil && ctx.Err() == nil {
+			slog.Error("query", "error", err, "query", q)
+		}
+	}()
 	rows, err := d.Reader(ctx).QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -197,6 +204,15 @@ func One[T any](ctx context.Context, d *DB, q string, args ...any) (T, error) {
 		return none, err
 	}
 	return all[0], nil
+}
+
+// Maybe reads the first row, or an empty one when there is none. Only a query that failed is an error.
+func Maybe[T any](ctx context.Context, d *DB, q string, args ...any) (T, error) {
+	x, err := One[T](ctx, d, q, args...)
+	if errors.Is(err, ErrNone) {
+		err = nil
+	}
+	return x, err
 }
 
 // Set is the columns of a row to write, by name.

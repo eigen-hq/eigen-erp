@@ -376,9 +376,11 @@ func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port st
 	}
 	s := &http.Server{Addr: ":" + port, Handler: k.Web(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
 	s.RegisterOnShutdown(k.Hub.Close)
-	done := make(chan error, 2)
+	done, worked := make(chan error, 2), make(chan struct{})
+	work, stop := context.WithCancel(ctx)
+	defer stop()
 	go func() { done <- s.ListenAndServe() }()
-	go func() { done <- k.Jobs.Run(ctx) }()
+	go func() { defer close(worked); done <- k.Jobs.Run(work) }()
 	log.Info("ready", "url", k.Config.URL, "demo", demo)
 	select {
 	case <-ctx.Done():
@@ -389,7 +391,12 @@ func serve(ctx context.Context, a App, log *slog.Logger, demo bool, dir, port st
 	}
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
+	stop()
 	_ = s.Shutdown(end)
+	select { // a mail on its way is noted as gone before the database closes
+	case <-worked:
+	case <-end.Done():
+	}
 	return err
 }
 

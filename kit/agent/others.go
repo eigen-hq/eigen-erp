@@ -99,6 +99,9 @@ func (o others) lacking() string {
 	return ""
 }
 
+// Away says whether the other apps gave no answer when asked what they can do: there may be some.
+func (a *Agent) Away(ctx context.Context) bool { return a.others(ctx).away }
+
 // OtherApp is one of the company's other apps, as far as the person may use it.
 type OtherApp struct {
 	Name, Title, URL string

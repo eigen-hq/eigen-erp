@@ -93,6 +93,7 @@ func TestCutOff(t *testing.T) {
 		}
 	}
 	r, began := New(db), make(chan struct{})
+	r.grace = 20 * time.Millisecond
 	Handle(r, "read", 1, 2, func(ctx context.Context, _ json.RawMessage) error { close(began); <-ctx.Done(); return ctx.Err() })
 	done := make(chan error)
 	go func() { done <- r.Run(ctx) }()
@@ -119,6 +120,68 @@ func TestCutOff(t *testing.T) {
 	if j := all[2]; j.State != "failed" {
 		t.Errorf("cut off three times: %+v", j)
 	}
+}
+
+// The program is asked to end while a mail leaves: it is still noted as gone, and goes out once.
+func TestEndingLetsAJobEnd(t *testing.T) {
+	ctx, end := context.WithCancel(t.Context())
+	db, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := New(db)
+	Handle(r, "send", 1, 2, func(ctx context.Context, _ json.RawMessage) error {
+		end()
+		time.Sleep(50 * time.Millisecond) // the mail server takes it
+		return db.SetSetting(ctx, "sent", "1")
+	})
+	if err := r.Add(ctx, "send", "1", 1, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.One[int](t.Context(), db, `SELECT count(*) FROM kit_job`); err != nil || n != 0 || db.Setting(t.Context(), "sent", "") != "1" {
+		t.Errorf("%d jobs are left, %v: the mail would go out again", n, err)
+	}
+}
+
+// Many jobs of one kind, all older, hold up none of another; within a kind the oldest comes first, and never
+// more at once than it has slots.
+func TestOneKindHoldsUpNoOther(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r, sent, read, on := New(db), make(chan int, 1), make(chan int, 9), make(chan struct{})
+	Handle(r, "read", 2, 2, func(_ context.Context, n int) error { read <- n; <-on; return nil })
+	Handle(r, "send", 1, 2, func(_ context.Context, n int) error { sent <- n; return nil })
+	for i := range 300 {
+		if err := r.Add(ctx, "read", fmt.Sprint(i), i, time.Now().Add(time.Duration(i-1000)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Add(ctx, "send", "1", 7, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := r.start(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-sent:
+	case <-time.After(5 * time.Second):
+		t.Error("a mail waits behind 300 others that are read")
+	}
+	if a, b := <-read, <-read; a+b != 1 || len(read) != 0 {
+		t.Errorf("%d and %d are read, and %d more, want the two oldest alone", a, b, len(read))
+	}
+	close(on)
+	r.busy.Wait()
 }
 
 // What belongs to an hour of the day waits for that hour, also in an app that starts for the first time.
